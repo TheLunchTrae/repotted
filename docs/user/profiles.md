@@ -585,15 +585,15 @@ it does not edit the source profiles or save an assignment.
 
 Within a retained entry, omitted fields keep their live values. This includes
 ruleset conditions, target, enforcement, rules, bypass actors and rule
-parameters; environment wait timers, reviewers, self-review protection and
-deployment patterns; and label colors and descriptions. Explicit lists replace
-lists, and an empty list clears them. Names identify rulesets exactly;
-environment and label names match without regard to case. A label's rename
-sources are kept until its rename applies. Inherited organization rulesets
-remain outside repository control, and the plan says so for a repository that
-an organization owns. Environment secrets, variables and custom
-protection rules are outside this ownership model; secrets and variables in
-retained environments remain untouched.
+parameters; environment wait timers, reviewers, self-review protection,
+administrator bypass and deployment patterns; and label colors and
+descriptions. Explicit lists replace lists, and an empty list clears them.
+Names identify rulesets exactly; environment and label names match without
+regard to case. A label's rename sources are kept until its rename applies.
+Inherited organization rulesets remain outside repository control, and the plan
+says so for a repository that an organization owns. Environment secrets,
+variables and custom protection rules are outside this ownership model; secrets
+and variables in retained environments remain untouched.
 
 Deleting an environment also deletes its secrets and variables. Deleting a
 label removes it from issues and pull requests. Every removal appears in the

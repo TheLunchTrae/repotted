@@ -79,7 +79,8 @@ marks its dependent assignments as changed. Saving the file does not write to
 GitHub, and a changed effective plan must be reviewed again.
 
 Partial management is the default. Omitted wait timers, reviewers, self-review
-prevention, and deployment policies keep their live values. Specifying
+prevention, administrator bypass, and deployment policies keep their live
+values. Specifying
 `reviewers` replaces that list; specifying `branch_policies` manages the whole
 pattern list. See [Environments](profiles.md#environments) for these fields.
 Unrelated environments and other repository sections stay untouched. Environment
