@@ -846,6 +846,17 @@ function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.El
             change(withKey(entry, 'prevent_self_review', value));
           }}
         />
+        <Choice
+          label="Allow administrators to bypass"
+          options={[
+            ['On', true],
+            ['Off', false],
+          ]}
+          value={entry['can_admins_bypass']}
+          onChoose={(value) => {
+            change(withKey(entry, 'can_admins_bypass', value));
+          }}
+        />
       </Group>
       <Group title="Deployment branches and tags">
         <Choice

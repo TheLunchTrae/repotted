@@ -14,6 +14,8 @@ interface StoredEnvironment {
   name: string;
   wait_timer: number;
   prevent_self_review: boolean;
+  /** GitHub's default is true, so a fixture that leaves it out lets admins bypass. */
+  can_admins_bypass?: boolean;
   reviewers: { type: string; id: number }[];
   deployment_branch_policy: { protected_branches: boolean; custom_branch_policies: boolean } | null;
   branch_policies: { id: number; name: string; type: string }[];
@@ -670,6 +672,7 @@ export class FakeGitHub implements GitHub {
       environments: this.state.environments.slice((page - 1) * perPage, page * perPage).map((stored) => ({
         id: stored.name.length,
         name: stored.name,
+        can_admins_bypass: stored.can_admins_bypass ?? true,
         protection_rules: [
           ...(stored.wait_timer > 0 ? [{ id: 1, type: 'wait_timer', wait_timer: stored.wait_timer }] : []),
           ...(stored.reviewers.length > 0
@@ -747,7 +750,13 @@ export class FakeGitHub implements GitHub {
 
   /** A PUT replaces the environment's settings: keys it leaves out go back to their defaults. */
   private saveEnvironment(name: string, found: StoredEnvironment | undefined, body: Record<string, unknown>): unknown {
-    const allowed = new Set(['wait_timer', 'prevent_self_review', 'reviewers', 'deployment_branch_policy']);
+    const allowed = new Set([
+      'wait_timer',
+      'prevent_self_review',
+      'can_admins_bypass',
+      'reviewers',
+      'deployment_branch_policy',
+    ]);
     const unknown = Object.keys(body).filter((key) => !allowed.has(key));
     if (unknown.length > 0) {
       throw new GitHubError(422, `Invalid request: ${unknown.join(', ')} is not a permitted key`);
@@ -777,6 +786,7 @@ export class FakeGitHub implements GitHub {
       name: found?.name ?? name,
       wait_timer: typeof body['wait_timer'] === 'number' ? body['wait_timer'] : 0,
       prevent_self_review: body['prevent_self_review'] === true,
+      can_admins_bypass: body['can_admins_bypass'] !== false,
       reviewers,
       deployment_branch_policy: deploymentBranchPolicy,
       branch_policies: deploymentBranchPolicy?.custom_branch_policies === true ? (found?.branch_policies ?? []) : [],

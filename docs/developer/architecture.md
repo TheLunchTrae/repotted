@@ -18,7 +18,7 @@ endpoints are listed and what they need. Most
 sections capture the API's response as it is.
 Environments are the exception: `plan/sections/environments.ts` turns GitHub's
 protection rules into `wait_timer`, `reviewers`, and `prevent_self_review`,
-and reads `branch_policies` from a separate endpoint. The schema's objects
+reads `can_admins_bypass` from the environment itself, and reads `branch_policies` from a separate endpoint. The schema's objects
 strip unknown keys on load. Profile edits remove those keys from the saved
 YAML, including drafts; known draft values may remain unfinished or invalid.
 A rule's `parameters` and a ruleset's `conditions` are

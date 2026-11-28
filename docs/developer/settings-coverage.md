@@ -150,7 +150,10 @@ the plan deletes and makes again one that differs.
 ### `rulesets` and `environments`
 
 Rulesets cover branch, tag and push protection. Environments include their
-deployment branch policies.
+deployment branch policies. GitHub's REST description leaves out an
+environment's `can_admins_bypass`, but its list and update endpoints read
+and write it, and an update that leaves it out turns it back on, so every
+environment write sends it.
 
 ### `labels`
 
@@ -355,12 +358,10 @@ Moderation:
 - Pull request limits: the exemptions by account age and by merged pull
   requests, under `pull_request_creation_cap`.
 
-Rules and environments:
+Rulesets:
 
 - The ruleset rule **Require secret scanning alerts are resolved**, in public
   preview.
-- Environments: **Allow administrators to bypass configured protection
-  rules**.
 
 Code security:
 

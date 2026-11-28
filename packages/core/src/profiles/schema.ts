@@ -536,6 +536,7 @@ export const environment = z
     name: z.string().min(1),
     wait_timer: z.number().int().min(0).max(43_200).optional(),
     prevent_self_review: z.boolean().optional(),
+    can_admins_bypass: z.boolean().optional(),
     reviewers: z.array(environmentReviewer).max(6).optional(),
     deployment_branch_policy: deploymentBranchPolicy.nullable().optional(),
     branch_policies: z.array(branchPolicy).optional(),
