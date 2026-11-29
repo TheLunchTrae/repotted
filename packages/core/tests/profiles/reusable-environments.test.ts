@@ -67,6 +67,7 @@ test('direct and referenced environments update the same target and preserve omi
       body: {
         wait_timer: 15,
         prevent_self_review: true,
+        can_admins_bypass: true,
         reviewers: [{ type: 'User', id: 12 }],
         deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
       },
@@ -173,6 +174,7 @@ test('captures one environment by case-insensitive name without reading unrelate
           name: 'Production',
           wait_timer: 15,
           prevent_self_review: true,
+          can_admins_bypass: true,
           reviewers: [{ type: 'User', id: 7 }],
           deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
           branch_policies: [{ name: 'v*', type: 'tag' }],

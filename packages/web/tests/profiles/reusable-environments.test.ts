@@ -93,6 +93,7 @@ test('captures one named environment into browser storage and leaves unavailable
       name: 'Production',
       wait_timer: 20,
       prevent_self_review: false,
+      can_admins_bypass: true,
       reviewers: [],
       deployment_branch_policy: null,
     },

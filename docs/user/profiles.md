@@ -26,7 +26,7 @@ a profile can be planned or applied.
 | `autolinks`         | A list of autolink references: `key_prefix`, `url_template`, `is_alphanumeric`                                                                                                                                                                                                                                                                                               |
 | `actions_policies`  | Named workflow policies: `name`, `enforcement`, `conditions.workflow_path`, and `rules`                                                                                                                                                                                                                                                                                      |
 | `rulesets`          | A list of repository rulesets, as the rulesets API describes them                                                                                                                                                                                                                                                                                                            |
-| `environments`      | A list of deployment environments: `name`, `wait_timer`, `prevent_self_review`, `reviewers`, `deployment_branch_policy`, and `branch_policies`                                                                                                                                                                                                                               |
+| `environments`      | A list of deployment environments: `name`, `wait_timer`, `prevent_self_review`, `can_admins_bypass`, `reviewers`, `deployment_branch_policy`, and `branch_policies`                                                                                                                                                                                                          |
 | `labels`            | A list of issue and pull request labels: `name`, `color`, `description`, and Repotted's own `renamed_from`                                                                                                                                                                                                                                                                   |
 
 Most keys are settings GitHub keeps on the repository. The rest each have an
@@ -236,7 +236,8 @@ unmanaged.
 
 Environments also match by name, without regard to case, as GitHub does. A
 setting the profile leaves out keeps its current value. A new environment gets
-no wait timer and no reviewers, and lets every branch deploy.
+no wait timer and no reviewers, lets every branch deploy, and lets
+administrators bypass its protection rules.
 
 - `reviewers` lists users and teams by ID, as `{ type: User, id: 123 }`, and
   replaces the repository's list whole.
@@ -249,6 +250,9 @@ no wait timer and no reviewers, and lets every branch deploy.
   it on the required-reviewers rule. The plan refuses it on an environment
   that would have no reviewers, and a profile that removes every reviewer turns
   it off.
+- `can_admins_bypass` is GitHub's **Allow administrators to bypass configured
+  protection rules**. Set it to `false` so that administrators wait for the
+  wait timer and the required reviewers like everyone else.
 
 ## Repository settings that name the repository
 
@@ -581,15 +585,15 @@ it does not edit the source profiles or save an assignment.
 
 Within a retained entry, omitted fields keep their live values. This includes
 ruleset conditions, target, enforcement, rules, bypass actors and rule
-parameters; environment wait timers, reviewers, self-review protection and
-deployment patterns; and label colors and descriptions. Explicit lists replace
-lists, and an empty list clears them. Names identify rulesets exactly;
-environment and label names match without regard to case. A label's rename
-sources are kept until its rename applies. Inherited organization rulesets
-remain outside repository control, and the plan says so for a repository that
-an organization owns. Environment secrets, variables and custom
-protection rules are outside this ownership model; secrets and variables in
-retained environments remain untouched.
+parameters; environment wait timers, reviewers, self-review protection,
+administrator bypass and deployment patterns; and label colors and
+descriptions. Explicit lists replace lists, and an empty list clears them.
+Names identify rulesets exactly; environment and label names match without
+regard to case. A label's rename sources are kept until its rename applies.
+Inherited organization rulesets remain outside repository control, and the plan
+says so for a repository that an organization owns. Environment secrets,
+variables and custom protection rules are outside this ownership model; secrets
+and variables in retained environments remain untouched.
 
 Deleting an environment also deletes its secrets and variables. Deleting a
 label removes it from issues and pull requests. Every removal appears in the

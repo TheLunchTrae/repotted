@@ -733,6 +733,50 @@ drafts:
     expect((await createPlan(github, repo, desired)).changes).toEqual([]);
   });
 
+  test('keeps admins from bypassing an environment when a profile changes its other settings', async () => {
+    const github = new FakeGitHub({
+      environments: [
+        {
+          name: 'npm',
+          wait_timer: 0,
+          prevent_self_review: false,
+          can_admins_bypass: false,
+          reviewers: [],
+          deployment_branch_policy: null,
+          branch_policies: [],
+        },
+      ],
+    });
+    const desired: Profile = { environments: [{ name: 'npm', wait_timer: 5 }] };
+
+    await applyPlan(github, await createPlan(github, repo, desired));
+
+    expect(github.state.environments[0]).toMatchObject({ wait_timer: 5, can_admins_bypass: false });
+  });
+
+  test('sets whether admins can bypass an environment', async () => {
+    const github = new FakeGitHub({
+      environments: [
+        {
+          name: 'npm',
+          wait_timer: 0,
+          prevent_self_review: false,
+          reviewers: [],
+          deployment_branch_policy: null,
+          branch_policies: [],
+        },
+      ],
+    });
+    const desired: Profile = { environments: [{ name: 'npm', can_admins_bypass: false }] };
+
+    const plan = await createPlan(github, repo, desired);
+    expect(plan.changes[0]?.fields).toEqual([{ field: 'can_admins_bypass', from: true, to: false }]);
+
+    await applyPlan(github, plan);
+    expect(github.state.environments[0]?.can_admins_bypass).toBe(false);
+    expect((await createPlan(github, repo, desired)).changes).toEqual([]);
+  });
+
   test('drops old deployment patterns before adding new ones, and only in named environments', async () => {
     const custom = { protected_branches: false, custom_branch_policies: true };
     const github = new FakeGitHub({

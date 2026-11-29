@@ -11,6 +11,7 @@ type Reviewer = NonNullable<Environment['reviewers']>[number];
 interface EnvironmentSettings {
   readonly wait_timer: number;
   readonly prevent_self_review: boolean;
+  readonly can_admins_bypass: boolean;
   readonly reviewers: Reviewer[];
   readonly deployment_branch_policy: { protected_branches: boolean; custom_branch_policies: boolean } | null;
 }
@@ -48,6 +49,9 @@ const environmentList = z.object({
   environments: z.array(
     z.object({
       name: z.string(),
+      // GitHub's REST description leaves this out, but the endpoints read and
+      // write it, and a PUT that leaves it out turns it back on.
+      can_admins_bypass: z.boolean().optional(),
       protection_rules: z.array(protectionRule).nullish(),
       deployment_branch_policy: z
         .object({ protected_branches: z.boolean(), custom_branch_policies: z.boolean() })
@@ -73,6 +77,7 @@ function settingsFrom(listed: z.infer<typeof environmentList>['environments'][nu
   return {
     wait_timer: rules.find((rule) => rule.type === 'wait_timer')?.wait_timer ?? 0,
     prevent_self_review: reviewers?.prevent_self_review ?? false,
+    can_admins_bypass: listed.can_admins_bypass ?? true,
     reviewers: (reviewers?.reviewers ?? []).map((entry) => ({ type: entry.type, id: entry.reviewer.id })),
     deployment_branch_policy: listed.deployment_branch_policy ?? null,
   };
@@ -142,6 +147,7 @@ function writeSettings(entry: Environment, current: EnvironmentSettings | undefi
     // Removing every reviewer removes the rule that holds prevent_self_review.
     prevent_self_review:
       entry.prevent_self_review ?? (reviewers.length === 0 ? false : current?.prevent_self_review) ?? false,
+    can_admins_bypass: entry.can_admins_bypass ?? current?.can_admins_bypass ?? true,
     reviewers,
     deployment_branch_policy:
       entry.deployment_branch_policy === undefined
