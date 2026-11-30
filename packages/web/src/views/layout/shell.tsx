@@ -69,6 +69,26 @@ export function useMenuClosedWhenLayoutChanges(menu: RefObject<HTMLDetailsElemen
   }, [onPhone, menu]);
 }
 
+type CancelButtonProps = Pick<JSX.IntrinsicElements['button'], 'autofocus' | 'disabled'> & {
+  readonly dialog: RefObject<HTMLDialogElement | null>;
+};
+
+/** A dialog's Cancel, which closes it with `cancel` as the value it returns. */
+export function CancelButton({ dialog, ...props }: CancelButtonProps): JSX.Element {
+  return (
+    <button
+      class="button button-quiet"
+      type="button"
+      onClick={() => {
+        dialog.current?.close('cancel');
+      }}
+      {...props}
+    >
+      Cancel
+    </button>
+  );
+}
+
 interface AccountMenuProps extends Omit<ShellProps, 'children' | 'status'> {
   readonly holdsPageLinks: boolean;
 }

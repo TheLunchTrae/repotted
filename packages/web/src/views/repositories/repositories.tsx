@@ -31,7 +31,7 @@ import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
 import { run } from '../layout/run.js';
-import { useDismissibleMenu, useMenuClosedWhenLayoutChanges, useModal } from '../layout/shell.js';
+import { CancelButton, useDismissibleMenu, useMenuClosedWhenLayoutChanges, useModal } from '../layout/shell.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
 
@@ -472,15 +472,7 @@ function FolderNameDialog({ repositories, dialog: asked, onClose }: FolderNamePr
           </label>
         )}
         <div class="form-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} />
           <button class="button button-primary" type="submit" value="save">
             {renaming === undefined ? 'Create folder' : 'Rename folder'}
           </button>
@@ -521,16 +513,7 @@ function DeleteFolderDialog({
         <p>Its repositories go back to their owners in the list. Nothing changes on GitHub.</p>
         <div class="form-actions">
           {/* Cancel takes the focus, so Enter doesn't delete. */}
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            autofocus
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} autofocus />
           <button class="button button-danger" type="submit" value="delete">
             Delete folder
           </button>

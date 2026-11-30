@@ -7,7 +7,7 @@ import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repository } from '../../app/repositories/repositories.js';
 import type { AssignmentStatus, RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import { OwnershipChoices } from '../apply/ownership.js';
-import { useModal } from '../layout/shell.js';
+import { CancelButton, useModal } from '../layout/shell.js';
 
 /** As the list names a profile: by its path, without `.yaml`, which tells two of one name apart. */
 function shownName(profilePath: string): string {
@@ -391,15 +391,7 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
           Saving changes this repository's profiles and ownership. Nothing is applied until you review an apply.
         </p>
         <div class="form-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} />
           <button class="button button-primary" type="submit" value="save">
             Save
           </button>
