@@ -14,6 +14,7 @@ import { Loading } from '../layout/loading.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { run } from '../layout/run.js';
+import { useModal } from '../layout/shell.js';
 import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 
@@ -23,13 +24,13 @@ const kindNames: Readonly<Record<DefinitionKind, string>> = {
   environment: 'an environment',
 };
 
-/** The page an import opens on: the profiles page or a library, with `?import`. */
-export function importAddress(kind: DefinitionKind | undefined): string {
-  return `${definitionTypes.find((item) => item.kind === kind)?.path ?? '/profiles'}?import`;
-}
-
 function landingOf(kind: DefinitionKind | undefined): string {
   return definitionTypes.find((item) => item.kind === kind)?.path ?? '/profiles';
+}
+
+/** The page an import opens on: the profiles page or a library, with `?import`. */
+export function importAddress(kind: DefinitionKind | undefined): string {
+  return `${landingOf(kind)}?import`;
 }
 
 export function ImportProblem({
@@ -39,10 +40,7 @@ export function ImportProblem({
   readonly problem: string;
   readonly onClose: () => void;
 }): JSX.Element {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+  const dialog = useModal();
   return (
     <dialog class="dialog" ref={dialog} aria-labelledby="import-problem-heading" onClose={onClose}>
       <form method="dialog">
@@ -59,7 +57,7 @@ export function ImportProblem({
 }
 
 function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; readonly onChosen: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const importing = profiles.importing.value;
   const bundled = importing?.imported.bundled ?? [];
   const [choice, setChoice] = useState<BundledChoice>('reusable');
@@ -76,9 +74,6 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
       renaming.current.add(item.bundled.reference);
     }
   };
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   useEffect(() => {
     let current = true;
     profiles.importedDefinitions(names).then(
