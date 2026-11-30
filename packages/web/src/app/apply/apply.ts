@@ -297,7 +297,7 @@ export class Apply {
     this.#file = file;
     this.addToRepositoryProfiles.value = true;
     const name = profiles.map((profile) => profile.name).join(', ');
-    await this.#work(repository, name, 'reviewing', async (current) => {
+    await this.#work({ repository, profileName: name }, 'reviewing', async (current) => {
       await closing;
       await mkdir(dirname(file), { recursive: true });
       try {
@@ -327,9 +327,7 @@ export class Apply {
     if (state.kind !== 'editing' || !(await saveOneOffEdits(this.editor.value)) || this.state.value !== state) {
       return;
     }
-    await this.#work(state.repository, state.profileName, 'reviewing', (_current, file) =>
-      this.#review(state.repository, file, undefined),
-    );
+    await this.#work(state, 'reviewing', (_current, file) => this.#review(state.repository, file, undefined));
   }
 
   async setAuthoritative(authoritative: readonly AuthoritativeSection[]): Promise<void> {
@@ -337,7 +335,7 @@ export class Apply {
     if (state.kind !== 'editing' || !(await saveOneOffEdits(this.editor.value)) || this.state.value !== state) {
       return;
     }
-    await this.#work(state.repository, state.profileName, 'reviewing', async (current, file) => {
+    await this.#work(state, 'reviewing', async (current, file) => {
       await editStagedApply(file, [{ authoritative }]);
       return this.#edit(state.repository, file, current);
     });
@@ -346,9 +344,7 @@ export class Apply {
   async backToEdits(): Promise<void> {
     const state = this.state.value;
     if (state.kind === 'reviewed' || state.kind === 'failed') {
-      await this.#work(state.repository, state.profileName, 'reviewing', (current, file) =>
-        this.#edit(state.repository, file, current),
-      );
+      await this.#work(state, 'reviewing', (current, file) => this.#edit(state.repository, file, current));
     }
   }
 
@@ -437,7 +433,7 @@ export class Apply {
     if (state.kind === 'editing' && !out) {
       // Put back from the edits, where what is left out can't be edited: the edits stay open, with the value back.
       if ((await saveOneOffEdits(this.editor.value)) && this.state.value === state) {
-        await this.#work(state.repository, state.profileName, 'reviewing', async (current, file) => {
+        await this.#work(state, 'reviewing', async (current, file) => {
           await editStagedApply(file, [{ exclude: key, excluded: false }]);
           return this.#edit(state.repository, file, current);
         });
@@ -445,7 +441,7 @@ export class Apply {
       return;
     }
     if (state.kind === 'reviewed') {
-      await this.#work(state.repository, state.profileName, 'reviewing', async (_current, file) => {
+      await this.#work(state, 'reviewing', async (_current, file) => {
         await editStagedApply(file, [{ exclude: key, excluded: out }]);
         return this.#review(state.repository, file, undefined);
       });
@@ -485,7 +481,7 @@ export class Apply {
         return;
       }
     }
-    await this.#work(state.repository, state.profileName, 'reviewing', (_current, currentFile) =>
+    await this.#work(state, 'reviewing', (_current, currentFile) =>
       this.#review(state.repository, currentFile, undefined),
     );
   }
@@ -507,7 +503,7 @@ export class Apply {
     if (plan.repository.toLowerCase() !== state.repository.toLowerCase()) {
       return;
     }
-    await this.#work(state.repository, state.profileName, 'applying', async (current, file) => {
+    await this.#work(state, 'applying', async (current, file) => {
       try {
         const written = await this.#queue.add(this.#request(state, plan), this);
         await rm(dirname(file), { recursive: true, force: true });
@@ -548,7 +544,7 @@ export class Apply {
     if (state.kind !== 'reviewed' || !this.canRecordWithoutChanges.value) {
       return;
     }
-    await this.#work(state.repository, state.profileName, 'applying', async (current, file) => {
+    await this.#work(state, 'applying', async (current, file) => {
       try {
         await this.#queue.add(this.#request(state, state.plan), this);
       } catch (error) {
@@ -682,8 +678,7 @@ export class Apply {
 
   /** One piece of work counts at a time. */
   async #work(
-    repository: string,
-    profile: string,
+    { repository, profileName }: Target,
     kind: 'reviewing' | 'applying',
     work: (current: () => boolean, file: string) => Promise<ApplyState>,
   ): Promise<void> {
@@ -692,7 +687,7 @@ export class Apply {
       return;
     }
     const turn = (this.#turn += 1);
-    this.state.value = { kind, repository, profileName: profile };
+    this.state.value = { kind, repository, profileName };
     try {
       const next = await work(() => turn === this.#turn, file);
       if (turn === this.#turn) {
@@ -710,12 +705,7 @@ export class Apply {
         this.#onSignedOut();
       }
       if (turn === this.#turn) {
-        this.state.value = {
-          kind: 'failed',
-          repository,
-          profileName: profile,
-          message: cleaned(messageOf(error), file),
-        };
+        this.state.value = { kind: 'failed', repository, profileName, message: cleaned(messageOf(error), file) };
         if (kind === 'applying') {
           await this.#queue.shownBy(this);
         }
