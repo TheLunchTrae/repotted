@@ -1,5 +1,5 @@
 import { type InstallationMissingPermissions, permissionsInProse } from '@repotted/core';
-import type { JSX, RefObject } from 'preact';
+import type { ComponentChildren, JSX, RefObject } from 'preact';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ChangeOnce } from '../apply/change-once.js';
 import { PendingButton } from '../layout/pending-button.js';
@@ -833,6 +833,63 @@ function FolderSection({
   );
 }
 
+interface ProfileFormProps {
+  readonly profiles: Profiles;
+  readonly id: string;
+  readonly label: string;
+  readonly onSubmit: (profile: ComparedProfile) => void;
+  /** What follows the picker, for the profile picked. */
+  readonly children: (profile: ComparedProfile) => ComponentChildren;
+}
+
+/** Picks one of the profiles that can be read, or says to make one first. */
+function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormProps): JSX.Element {
+  const listings = profiles.listings.value.filter((listing) => listing.problem === null);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const listing = listings.find((listed) => listed.file === picked) ?? listings[0];
+  const nameOf = (listed: (typeof listings)[number]): string => profiles.pathOf(listed).replace(/\.ya?ml$/u, '');
+  // The profile goes by its path in the list, which tells two of one name apart.
+  const profile =
+    listing === undefined ? undefined : { file: listing.file, name: nameOf(listing), folder: profiles.folder.value };
+  return (
+    <form
+      class="panel-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (profile !== undefined) {
+          onSubmit(profile);
+        }
+      }}
+    >
+      {profile === undefined ? (
+        <>
+          <strong>{label}</strong>
+          <p class="muted small">Make a profile first, on the Profiles page.</p>
+        </>
+      ) : (
+        <>
+          <label for={id}>{label}</label>
+          <select
+            id={id}
+            class="field"
+            value={profile.file}
+            onChange={(event) => {
+              setPicked(event.currentTarget.value);
+            }}
+          >
+            {listings.map((listed) => (
+              <option key={listed.file} value={listed.file}>
+                {nameOf(listed)}
+              </option>
+            ))}
+          </select>
+          {children(profile)}
+        </>
+      )}
+    </form>
+  );
+}
+
 interface PanelProps {
   readonly repository: Repository;
   readonly repositories: Repositories;
@@ -867,10 +924,6 @@ function RepositoryPanel({
   const usesProfiles =
     assignments.profilesOf(repository.full_name).length > 0 ||
     assignments.authoritativeOf(repository.full_name).length > 0;
-  const listings = profiles.listings.value.filter((listing) => listing.problem === null);
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-  const profile = listings.find((listing) => listing.file === picked) ?? listings[0];
-  const nameOf = (listing: (typeof listings)[number]): string => profiles.pathOf(listing).replace(/\.ya?ml$/u, '');
   const [owner, name] = repository.full_name.split('/');
   const hidden = repositories.isHidden(repository);
   const back = useRef<HTMLButtonElement>(null);
@@ -949,44 +1002,16 @@ function RepositoryPanel({
         }}
         onImport={(fileName, text) => onApplyImport(repository.full_name, fileName, text)}
       />
-      <form
-        class="panel-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (profile !== undefined) {
-            // The profile goes by its path in the list, which tells two of one name apart.
-            onCompare(repository.full_name, {
-              file: profile.file,
-              name: nameOf(profile),
-              folder: profiles.folder.value,
-            });
-          }
+      <ProfileForm
+        profiles={profiles}
+        id="compare-profile"
+        label={usesProfiles ? 'Compare with another profile' : 'Compare with a profile'}
+        onSubmit={(profile) => {
+          onCompare(repository.full_name, profile);
         }}
       >
-        {listings.length === 0 ? (
+        {(profile) => (
           <>
-            <strong>{usesProfiles ? 'Compare with another profile' : 'Compare with a profile'}</strong>
-            <p class="muted small">Make a profile first, on the Profiles page.</p>
-          </>
-        ) : (
-          <>
-            <label for="compare-profile">
-              {usesProfiles ? 'Compare with another profile' : 'Compare with a profile'}
-            </label>
-            <select
-              id="compare-profile"
-              class="field"
-              value={profile?.file}
-              onChange={(event) => {
-                setPicked(event.currentTarget.value);
-              }}
-            >
-              {listings.map((listing) => (
-                <option key={listing.file} value={listing.file}>
-                  {nameOf(listing)}
-                </option>
-              ))}
-            </select>
             <div class="form-actions">
               <button class="button button-primary" type="submit">
                 Compare
@@ -995,24 +1020,18 @@ function RepositoryPanel({
                 class="button"
                 type="button"
                 onClick={() => {
-                  if (profile !== undefined) {
-                    onApply(repository.full_name, {
-                      file: profile.file,
-                      name: nameOf(profile),
-                      folder: profiles.folder.value,
-                    });
-                  }
+                  onApply(repository.full_name, profile);
                 }}
               >
                 Apply
               </button>
             </div>
-            {profile !== undefined && profiles.unsaved.value.has(profile.file) && (
+            {profiles.unsaved.value.has(profile.file) && (
               <p class="muted small">It compares the profile as saved, without your unsaved changes.</p>
             )}
           </>
         )}
-      </form>
+      </ProfileForm>
       <button
         class="button button-quiet"
         type="button"
@@ -1179,10 +1198,6 @@ function SelectedPanel({
 }: SelectedProps): JSX.Element {
   const selected = repositories.selected.value;
   const target = repositories.moveTarget.value;
-  const listings = profiles.listings.value.filter((listing) => listing.problem === null);
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-  const profile = listings.find((listing) => listing.file === picked) ?? listings[0];
-  const nameOf = (listing: (typeof listings)[number]): string => profiles.pathOf(listing).replace(/\.ya?ml$/u, '');
   return (
     <aside class="panel" aria-label="Selected repositories">
       <h2>{selected.length === 1 ? '1 repository selected' : `${selected.length} repositories selected`}</h2>
@@ -1238,47 +1253,26 @@ function SelectedPanel({
           </button>
         </div>
       </form>
-      <form
-        class="panel-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (profile !== undefined) {
-            onBatch(
-              selected.map((repository) => repository.full_name),
-              { file: profile.file, name: nameOf(profile), folder: profiles.folder.value },
-            );
-          }
+      <ProfileForm
+        profiles={profiles}
+        id="batch-profile"
+        label="Apply a profile to them"
+        onSubmit={(profile) => {
+          onBatch(
+            selected.map((repository) => repository.full_name),
+            profile,
+          );
         }}
       >
-        {listings.length === 0 ? (
+        {() => (
           <>
-            <strong>Apply a profile to them</strong>
-            <p class="muted small">Make a profile first, on the Profiles page.</p>
-          </>
-        ) : (
-          <>
-            <label for="batch-profile">Apply a profile to them</label>
-            <select
-              id="batch-profile"
-              class="field"
-              value={profile?.file}
-              onChange={(event) => {
-                setPicked(event.currentTarget.value);
-              }}
-            >
-              {listings.map((listing) => (
-                <option key={listing.file} value={listing.file}>
-                  {nameOf(listing)}
-                </option>
-              ))}
-            </select>
             <button class="button button-primary" type="submit">
               Review apply
             </button>
             <p class="muted small">Each repository is reviewed first. Nothing is written until you apply.</p>
           </>
         )}
-      </form>
+      </ProfileForm>
       <ChangeOnce
         onEdit={() => {
           onBatch(
