@@ -6,7 +6,7 @@ import { randomHex } from './bytes.js';
 // Antivirus or the search indexer can briefly hold a file that was just written.
 const transientWindowsFileLockErrorCodes = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
-function errorCode(error: unknown): string | undefined {
+export function errorCode(error: unknown): string | undefined {
   return error instanceof Error && 'code' in error ? String(error.code) : undefined;
 }
 

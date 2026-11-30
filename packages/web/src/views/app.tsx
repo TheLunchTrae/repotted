@@ -356,55 +356,57 @@ function SignedIn({
             repositories={repositories}
             address={address}
             profiles={profiles}
-            onCapture={(repository) => {
-              setRepositoryToCapture(repository);
-              router.go('/profiles/new');
-            }}
-            onBatch={(names, profile) => {
-              run(
-                (profile === 'once' ? batch.startWithoutProfile(names) : batch.start(names, profile)).then(() => {
-                  // The selection has done its work once a batch started from it holds the repositories.
-                  if (batch.state.value.kind === 'reviewed' || batch.state.value.kind === 'editing') {
-                    repositories.deselectAll();
-                  }
-                }),
-              );
-              applyStartedIn.current['/batch'] = '/';
-              router.go('/batch');
-            }}
-            onApply={(repository, profile) => {
-              run(profile === 'once' ? apply.startWithoutProfile(repository) : apply.start(repository, profile));
-              applyStartedIn.current['/apply'] = '/';
-              router.go('/apply');
-            }}
-            onApplyImport={async (repository, fileName, text) => {
-              const start = await apply.startFromImport(repository, fileName, text);
-              if (start.kind === 'started') {
-                applyStartedIn.current['/apply'] = '/';
-                router.go('/apply');
-              }
-              return start.kind === 'refused' ? start.problem : undefined;
-            }}
-            onBatchImport={async (names, fileName, text) => {
-              const start = await batch.startFromImport(names, fileName, text);
-              if (start.kind === 'started') {
-                // The selection has done its work once a batch started from it holds the repositories.
-                repositories.deselectAll();
+            assignments={assignments}
+            handlers={{
+              onCapture: (repository) => {
+                setRepositoryToCapture(repository);
+                router.go('/profiles/new');
+              },
+              onBatch: (names, profile) => {
+                run(
+                  (profile === 'once' ? batch.startWithoutProfile(names) : batch.start(names, profile)).then(() => {
+                    // The selection has done its work once a batch started from it holds the repositories.
+                    if (batch.state.value.kind === 'reviewed' || batch.state.value.kind === 'editing') {
+                      repositories.deselectAll();
+                    }
+                  }),
+                );
                 applyStartedIn.current['/batch'] = '/';
                 router.go('/batch');
-              }
-              return start.kind === 'refused' ? start.problem : undefined;
-            }}
-            onApplyProfiles={(repository, assigned) => {
-              run(apply.startFromProfiles(repository, assigned));
-              applyStartedIn.current['/apply'] = '/';
-              router.go('/apply');
-            }}
-            assignments={assignments}
-            onReviewProfiles={reviewProfiles}
-            onCompare={(repository, profile) => {
-              run(comparison.compare(repository, profile));
-              router.go('/compare');
+              },
+              onApply: (repository, profile) => {
+                run(profile === 'once' ? apply.startWithoutProfile(repository) : apply.start(repository, profile));
+                applyStartedIn.current['/apply'] = '/';
+                router.go('/apply');
+              },
+              onApplyImport: async (repository, fileName, text) => {
+                const start = await apply.startFromImport(repository, fileName, text);
+                if (start.kind === 'started') {
+                  applyStartedIn.current['/apply'] = '/';
+                  router.go('/apply');
+                }
+                return start.kind === 'refused' ? start.problem : undefined;
+              },
+              onBatchImport: async (names, fileName, text) => {
+                const start = await batch.startFromImport(names, fileName, text);
+                if (start.kind === 'started') {
+                  // The selection has done its work once a batch started from it holds the repositories.
+                  repositories.deselectAll();
+                  applyStartedIn.current['/batch'] = '/';
+                  router.go('/batch');
+                }
+                return start.kind === 'refused' ? start.problem : undefined;
+              },
+              onApplyProfiles: (repository, assigned) => {
+                run(apply.startFromProfiles(repository, assigned));
+                applyStartedIn.current['/apply'] = '/';
+                router.go('/apply');
+              },
+              onReviewProfiles: reviewProfiles,
+              onCompare: (repository, profile) => {
+                run(comparison.compare(repository, profile));
+                router.go('/compare');
+              },
             }}
           />
         ) : path === '/batch' ? (

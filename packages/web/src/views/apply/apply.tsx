@@ -1,12 +1,12 @@
 import type { JSX } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { Spinner } from '../layout/loading.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ImportedNotice } from './imported-notice.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { Apply } from '../../app/apply/apply.js';
-import { type CompareRow, type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
+import { type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import { BarActions } from '../layout/action-bar.js';
@@ -14,85 +14,10 @@ import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
 import { run } from '../layout/run.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
+import { ChangeRow } from './change-row.js';
+import { ConfirmApply } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
 import { ReviewNotes, SkippedSetting } from './review-notes.js';
-
-const kinds: Readonly<Record<CompareRow['kind'], string>> = { changes: 'Changes', adds: 'Adds', removes: 'Removes' };
-
-function Row({ row, apply }: { readonly row: CompareRow; readonly apply: Apply }): JSX.Element {
-  return (
-    <li class="compare-row">
-      <span class="compare-what">
-        <strong>{row.label}</strong>
-        <span class="mono small muted">{row.key}</span>
-      </span>
-      <span class="compare-values">
-        <span class="visually-hidden">{kinds[row.kind]}: on GitHub now, </span>
-        <span class={row.kind === 'adds' ? 'muted' : 'compare-now'}>{row.now}</span>
-        <span aria-hidden="true">→</span>
-        <span class="visually-hidden">; after the apply, </span>
-        <span class={row.kind === 'removes' ? 'compare-removed' : 'compare-wanted'}>{row.wanted}</span>
-      </span>
-      {row.lockReason !== undefined && <span class="pill pill-remove">{row.lockReason}</span>}
-      {row.oneOff === true && <span class="pill pill-drift">One-off edit</span>}
-      {row.leaveOut !== undefined && (
-        <button
-          class="button button-quiet button-small"
-          type="button"
-          aria-label={`Leave out ${row.label}, ${row.key}`}
-          onClick={() => {
-            run(apply.leaveOut(row.leaveOut ?? '', true));
-          }}
-        >
-          Leave out
-        </button>
-      )}
-    </li>
-  );
-}
-
-function Confirm({ apply, onClose }: { readonly apply: Apply; readonly onClose: () => void }): JSX.Element {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const state = apply.state.value;
-  const changes = apply.counts.value.changes;
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  return (
-    <dialog class="dialog" ref={dialog} aria-labelledby="apply-heading" onClose={onClose}>
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'apply') {
-            run(apply.apply());
-          }
-        }}
-      >
-        <h2 id="apply-heading">Apply to {state.kind === 'idle' ? '' : state.repository}?</h2>
-        <p>
-          This writes {changes === 1 ? 'the 1 change' : `the ${changes} changes`} you reviewed to the repository on
-          GitHub. Repotted checks the repository first, and writes nothing if it changed since the review.
-        </p>
-        <div class="form-actions">
-          {/* The dialog opens with the keyboard on Cancel, so Enter never applies by itself. */}
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            autofocus
-          >
-            Cancel
-          </button>
-          <button class="button button-primary" type="submit" value="apply">
-            Apply now
-          </button>
-        </div>
-      </form>
-    </dialog>
-  );
-}
 
 interface ApplyProps {
   readonly apply: Apply;
@@ -401,7 +326,14 @@ export function ApplyPage({ apply, router, earlierApplies }: ApplyProps): JSX.El
                           }}
                         />
                       ) : (
-                        <Row key={`${row.label} ${row.key}`} row={row} apply={apply} />
+                        <ChangeRow
+                          key={`${row.label} ${row.key}`}
+                          row={row}
+                          wantedIntro="; after the apply, "
+                          onLeaveOut={(key) => {
+                            run(apply.leaveOut(key, true));
+                          }}
+                        />
                       ),
                     )}
                   </ul>
@@ -437,12 +369,22 @@ export function ApplyPage({ apply, router, earlierApplies }: ApplyProps): JSX.El
         )}
         {/* Before the action bar, so the bar stays the page's last child. */}
         {confirming && (
-          <Confirm
-            apply={apply}
+          <ConfirmApply
+            headingId="apply-heading"
+            heading={`Apply to ${state.repository}?`}
+            onApply={() => {
+              run(apply.apply());
+            }}
             onClose={() => {
               setConfirming(false);
             }}
-          />
+          >
+            <p>
+              This writes {counts.changes === 1 ? 'the 1 change' : `the ${counts.changes} changes`} you reviewed to the
+              repository on GitHub. Repotted checks the repository first, and writes nothing if it changed since the
+              review.
+            </p>
+          </ConfirmApply>
         )}
         {state.kind !== 'applied' && state.kind !== 'editing' && (
           <div class="save-bar">

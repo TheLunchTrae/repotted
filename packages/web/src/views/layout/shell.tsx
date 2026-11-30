@@ -45,6 +45,50 @@ export function useDismissibleMenu(): RefObject<HTMLDetailsElement | null> {
   return menu;
 }
 
+/**
+ * A change of layout, such as crossing the phone width, adds or removes some
+ * of a menu's items, which can take the focused one with them, so an open menu
+ * closes and gives the focus back to its button.
+ */
+export function useMenuClosedWhenLayoutChanges(menu: RefObject<HTMLDetailsElement | null>, layout: boolean): void {
+  const previousLayout = useRef(layout);
+  useEffect(() => {
+    const element = menu.current;
+    if (previousLayout.current === layout || element === null) {
+      return;
+    }
+    previousLayout.current = layout;
+    if (element.open) {
+      // The focused item may already be unmounted by this render.
+      const focusLost = document.activeElement === document.body || element.contains(document.activeElement);
+      element.open = false;
+      if (focusLost) {
+        element.querySelector('summary')?.focus();
+      }
+    }
+  }, [layout, menu]);
+}
+
+type CancelButtonProps = Pick<JSX.IntrinsicElements['button'], 'autofocus' | 'disabled'> & {
+  readonly dialog: RefObject<HTMLDialogElement | null>;
+};
+
+/** A dialog's Cancel, which closes it with `cancel` as the value it returns. */
+export function CancelButton({ dialog, ...props }: CancelButtonProps): JSX.Element {
+  return (
+    <button
+      class="button button-quiet"
+      type="button"
+      onClick={() => {
+        dialog.current?.close('cancel');
+      }}
+      {...props}
+    >
+      Cancel
+    </button>
+  );
+}
+
 interface AccountMenuProps extends Omit<ShellProps, 'children' | 'status'> {
   readonly holdsPageLinks: boolean;
 }
@@ -53,23 +97,7 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
   const menu = useDismissibleMenu();
   // A phone's button shows only the avatar, so its menu names who's signed in even without a display name.
   const signedIn = user.name ?? (holdsPageLinks ? user.login : null);
-  const heldPageLinksBefore = useRef(holdsPageLinks);
-  // Crossing the phone width adds or removes the menu's pages, which can take
-  // the focused link with them, so an open menu closes and gives focus back to its button.
-  useEffect(() => {
-    const element = menu.current;
-    if (heldPageLinksBefore.current === holdsPageLinks || element === null) {
-      return;
-    }
-    heldPageLinksBefore.current = holdsPageLinks;
-    if (element.open) {
-      const focusLost = document.activeElement === document.body || element.contains(document.activeElement);
-      element.open = false;
-      if (focusLost) {
-        element.querySelector('summary')?.focus();
-      }
-    }
-  }, [holdsPageLinks, menu]);
+  useMenuClosedWhenLayoutChanges(menu, holdsPageLinks);
   return (
     <details class="menu account-menu" ref={menu}>
       <summary aria-label={holdsPageLinks ? `Menu: ${user.login}` : `Account: ${user.login}`}>

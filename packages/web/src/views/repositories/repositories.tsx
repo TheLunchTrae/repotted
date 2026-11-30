@@ -1,5 +1,5 @@
 import { type InstallationMissingPermissions, permissionsInProse } from '@repotted/core';
-import type { JSX, RefObject } from 'preact';
+import type { ComponentChildren, JSX, RefObject } from 'preact';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ChangeOnce } from '../apply/change-once.js';
 import { PendingButton } from '../layout/pending-button.js';
@@ -31,7 +31,7 @@ import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
 import { run } from '../layout/run.js';
-import { useDismissibleMenu, useModal } from '../layout/shell.js';
+import { CancelButton, useDismissibleMenu, useMenuClosedWhenLayoutChanges, useModal } from '../layout/shell.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
 
@@ -472,15 +472,7 @@ function FolderNameDialog({ repositories, dialog: asked, onClose }: FolderNamePr
           </label>
         )}
         <div class="form-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} />
           <button class="button button-primary" type="submit" value="save">
             {renaming === undefined ? 'Create folder' : 'Rename folder'}
           </button>
@@ -521,16 +513,7 @@ function DeleteFolderDialog({
         <p>Its repositories go back to their owners in the list. Nothing changes on GitHub.</p>
         <div class="form-actions">
           {/* Cancel takes the focus, so Enter doesn't delete. */}
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            autofocus
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} autofocus />
           <button class="button button-danger" type="submit" value="delete">
             Delete folder
           </button>
@@ -575,6 +558,12 @@ function FolderPicker({ repositories, id, value, onChange }: FolderPickerProps):
   );
 }
 
+const folderMenuDialogs = [
+  { kind: 'profiles', label: 'Profiles' },
+  { kind: 'rename', label: 'Rename' },
+  { kind: 'delete', label: 'Delete folder' },
+] as const;
+
 function FolderMenu({
   name,
   onDialog,
@@ -589,22 +578,7 @@ function FolderMenu({
   readonly everySelected: boolean;
 }): JSX.Element {
   const menu = useDismissibleMenu();
-  const previousPhone = useRef(phone);
-  useEffect(() => {
-    const element = menu.current;
-    if (previousPhone.current === phone || element === null) {
-      return;
-    }
-    previousPhone.current = phone;
-    if (element.open) {
-      // The focused phone-only action may already be unmounted by this render.
-      const focusLost = document.activeElement === document.body || element.contains(document.activeElement);
-      element.open = false;
-      if (focusLost) {
-        element.querySelector('summary')?.focus();
-      }
-    }
-  }, [phone, menu]);
+  useMenuClosedWhenLayoutChanges(menu, phone);
   const pick = (dialog: FolderDialog): void => {
     if (menu.current !== null) {
       menu.current.open = false;
@@ -633,33 +607,18 @@ function FolderMenu({
             {everySelected ? 'Deselect all in folder' : 'Select all in folder'}
           </button>
         )}
-        <button
-          class="menu-item"
-          type="button"
-          onClick={() => {
-            pick({ kind: 'profiles', name });
-          }}
-        >
-          Profiles
-        </button>
-        <button
-          class="menu-item"
-          type="button"
-          onClick={() => {
-            pick({ kind: 'rename', name });
-          }}
-        >
-          Rename
-        </button>
-        <button
-          class="menu-item"
-          type="button"
-          onClick={() => {
-            pick({ kind: 'delete', name });
-          }}
-        >
-          Delete folder
-        </button>
+        {folderMenuDialogs.map(({ kind, label }) => (
+          <button
+            key={kind}
+            class="menu-item"
+            type="button"
+            onClick={() => {
+              pick({ kind, name });
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     </details>
   );
@@ -833,11 +792,65 @@ function FolderSection({
   );
 }
 
-interface PanelProps {
-  readonly repository: Repository;
-  readonly repositories: Repositories;
-  readonly onDialog: (dialog: FolderDialog) => void;
+interface ProfileFormProps {
   readonly profiles: Profiles;
+  readonly id: string;
+  readonly label: string;
+  readonly onSubmit: (profile: ComparedProfile) => void;
+  /** What follows the picker, for the profile picked. */
+  readonly children: (profile: ComparedProfile) => ComponentChildren;
+}
+
+/** Picks one of the profiles that can be read, or says to make one first. */
+function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormProps): JSX.Element {
+  const listings = profiles.listings.value.filter((listing) => listing.problem === null);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const listing = listings.find((listed) => listed.file === picked) ?? listings[0];
+  const nameOf = (listed: (typeof listings)[number]): string => profiles.pathOf(listed).replace(/\.ya?ml$/u, '');
+  // The profile goes by its path in the list, which tells two of one name apart.
+  const profile =
+    listing === undefined ? undefined : { file: listing.file, name: nameOf(listing), folder: profiles.folder.value };
+  return (
+    <form
+      class="panel-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (profile !== undefined) {
+          onSubmit(profile);
+        }
+      }}
+    >
+      {profile === undefined ? (
+        <>
+          <strong>{label}</strong>
+          <p class="muted small">Make a profile first, on the Profiles page.</p>
+        </>
+      ) : (
+        <>
+          <label for={id}>{label}</label>
+          <select
+            id={id}
+            class="field"
+            value={profile.file}
+            onChange={(event) => {
+              setPicked(event.currentTarget.value);
+            }}
+          >
+            {listings.map((listed) => (
+              <option key={listed.file} value={listed.file}>
+                {nameOf(listed)}
+              </option>
+            ))}
+          </select>
+          {children(profile)}
+        </>
+      )}
+    </form>
+  );
+}
+
+/** What the page asks the app to start, for one repository or for the selected ones. */
+interface StartHandlers {
   readonly onCapture: (repository: string) => void;
   readonly onCompare: (repository: string, profile: ComparedProfile) => void;
   /** With `once`, starts an apply that changes settings without a profile. */
@@ -845,6 +858,23 @@ interface PanelProps {
   /** Starts an apply that changes what the file sets, once; says why when it can't. */
   readonly onApplyImport: (repository: string, fileName: string, text: string) => Promise<string | undefined>;
   readonly onApplyProfiles: (repository: string, profiles: readonly ComparedProfile[]) => void;
+  /** With `once`, starts a batch that changes settings without a profile. */
+  readonly onBatch: (repositories: readonly string[], profile: ComparedProfile | 'once') => void;
+  /** Starts a batch that changes what the file sets, once; says why when it can't. */
+  readonly onBatchImport: (
+    repositories: readonly string[],
+    fileName: string,
+    text: string,
+  ) => Promise<string | undefined>;
+  readonly onReviewProfiles: (repositories: readonly string[]) => void;
+}
+
+interface PanelProps {
+  readonly repository: Repository;
+  readonly repositories: Repositories;
+  readonly onDialog: (dialog: FolderDialog) => void;
+  readonly profiles: Profiles;
+  readonly handlers: Pick<StartHandlers, 'onCapture' | 'onCompare' | 'onApply' | 'onApplyImport' | 'onApplyProfiles'>;
   readonly assignments: RepositoryProfiles;
   /** Goes back to the list, given when the panel is a screen of its own, as on a phone. */
   readonly onBack?: (() => void) | undefined;
@@ -855,11 +885,7 @@ function RepositoryPanel({
   repositories,
   onDialog,
   profiles,
-  onCapture,
-  onCompare,
-  onApply,
-  onApplyImport,
-  onApplyProfiles,
+  handlers,
   assignments,
   onBack,
 }: PanelProps): JSX.Element {
@@ -867,10 +893,6 @@ function RepositoryPanel({
   const usesProfiles =
     assignments.profilesOf(repository.full_name).length > 0 ||
     assignments.authoritativeOf(repository.full_name).length > 0;
-  const listings = profiles.listings.value.filter((listing) => listing.problem === null);
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-  const profile = listings.find((listing) => listing.file === picked) ?? listings[0];
-  const nameOf = (listing: (typeof listings)[number]): string => profiles.pathOf(listing).replace(/\.ya?ml$/u, '');
   const [owner, name] = repository.full_name.split('/');
   const hidden = repositories.isHidden(repository);
   const back = useRef<HTMLButtonElement>(null);
@@ -916,7 +938,7 @@ function RepositoryPanel({
         repository={repository}
         assignments={assignments}
         folder={profiles.folder.value}
-        onApplyProfiles={onApplyProfiles}
+        onApplyProfiles={handlers.onApplyProfiles}
         onEdit={() => {
           setEditingProfiles(true);
         }}
@@ -938,55 +960,27 @@ function RepositoryPanel({
         class="button"
         type="button"
         onClick={() => {
-          onCapture(repository.full_name);
+          handlers.onCapture(repository.full_name);
         }}
       >
         Capture as a new profile
       </button>
       <ChangeOnce
         onEdit={() => {
-          onApply(repository.full_name, 'once');
+          handlers.onApply(repository.full_name, 'once');
         }}
-        onImport={(fileName, text) => onApplyImport(repository.full_name, fileName, text)}
+        onImport={(fileName, text) => handlers.onApplyImport(repository.full_name, fileName, text)}
       />
-      <form
-        class="panel-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (profile !== undefined) {
-            // The profile goes by its path in the list, which tells two of one name apart.
-            onCompare(repository.full_name, {
-              file: profile.file,
-              name: nameOf(profile),
-              folder: profiles.folder.value,
-            });
-          }
+      <ProfileForm
+        profiles={profiles}
+        id="compare-profile"
+        label={usesProfiles ? 'Compare with another profile' : 'Compare with a profile'}
+        onSubmit={(profile) => {
+          handlers.onCompare(repository.full_name, profile);
         }}
       >
-        {listings.length === 0 ? (
+        {(profile) => (
           <>
-            <strong>{usesProfiles ? 'Compare with another profile' : 'Compare with a profile'}</strong>
-            <p class="muted small">Make a profile first, on the Profiles page.</p>
-          </>
-        ) : (
-          <>
-            <label for="compare-profile">
-              {usesProfiles ? 'Compare with another profile' : 'Compare with a profile'}
-            </label>
-            <select
-              id="compare-profile"
-              class="field"
-              value={profile?.file}
-              onChange={(event) => {
-                setPicked(event.currentTarget.value);
-              }}
-            >
-              {listings.map((listing) => (
-                <option key={listing.file} value={listing.file}>
-                  {nameOf(listing)}
-                </option>
-              ))}
-            </select>
             <div class="form-actions">
               <button class="button button-primary" type="submit">
                 Compare
@@ -995,24 +989,18 @@ function RepositoryPanel({
                 class="button"
                 type="button"
                 onClick={() => {
-                  if (profile !== undefined) {
-                    onApply(repository.full_name, {
-                      file: profile.file,
-                      name: nameOf(profile),
-                      folder: profiles.folder.value,
-                    });
-                  }
+                  handlers.onApply(repository.full_name, profile);
                 }}
               >
                 Apply
               </button>
             </div>
-            {profile !== undefined && profiles.unsaved.value.has(profile.file) && (
+            {profiles.unsaved.value.has(profile.file) && (
               <p class="muted small">It compares the profile as saved, without your unsaved changes.</p>
             )}
           </>
         )}
-      </form>
+      </ProfileForm>
       <button
         class="button button-quiet"
         type="button"
@@ -1140,30 +1128,15 @@ interface RepositoriesProps {
   readonly repositories: Repositories;
   readonly address: AddressedRepository;
   readonly profiles: Profiles;
-  readonly onCapture: (repository: string) => void;
-  readonly onCompare: PanelProps['onCompare'];
-  readonly onApply: PanelProps['onApply'];
-  readonly onApplyProfiles: PanelProps['onApplyProfiles'];
   readonly assignments: RepositoryProfiles;
-  /** With `once`, starts a batch that changes settings without a profile. */
-  readonly onBatch: (repositories: readonly string[], profile: ComparedProfile | 'once') => void;
-  /** Starts a batch that changes what the file sets, once; says why when it can't. */
-  readonly onBatchImport: (
-    repositories: readonly string[],
-    fileName: string,
-    text: string,
-  ) => Promise<string | undefined>;
-  readonly onApplyImport: PanelProps['onApplyImport'];
-  readonly onReviewProfiles: (repositories: readonly string[]) => void;
-  /** While an apply writes to GitHub, when no review can start. */
+  readonly handlers: StartHandlers;
 }
 
 interface SelectedProps {
   readonly repositories: Repositories;
   readonly onDialog: (dialog: FolderDialog) => void;
   readonly profiles: Profiles;
-  readonly onBatch: RepositoriesProps['onBatch'];
-  readonly onBatchImport: RepositoriesProps['onBatchImport'];
+  readonly handlers: Pick<StartHandlers, 'onBatch' | 'onBatchImport'>;
   readonly onMoved: (folder: string | undefined) => void;
   readonly onDeselectAll: () => void;
 }
@@ -1172,17 +1145,12 @@ function SelectedPanel({
   repositories,
   onDialog,
   profiles,
-  onBatch,
-  onBatchImport,
+  handlers,
   onMoved,
   onDeselectAll,
 }: SelectedProps): JSX.Element {
   const selected = repositories.selected.value;
   const target = repositories.moveTarget.value;
-  const listings = profiles.listings.value.filter((listing) => listing.problem === null);
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-  const profile = listings.find((listing) => listing.file === picked) ?? listings[0];
-  const nameOf = (listing: (typeof listings)[number]): string => profiles.pathOf(listing).replace(/\.ya?ml$/u, '');
   return (
     <aside class="panel" aria-label="Selected repositories">
       <h2>{selected.length === 1 ? '1 repository selected' : `${selected.length} repositories selected`}</h2>
@@ -1238,56 +1206,35 @@ function SelectedPanel({
           </button>
         </div>
       </form>
-      <form
-        class="panel-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (profile !== undefined) {
-            onBatch(
-              selected.map((repository) => repository.full_name),
-              { file: profile.file, name: nameOf(profile), folder: profiles.folder.value },
-            );
-          }
+      <ProfileForm
+        profiles={profiles}
+        id="batch-profile"
+        label="Apply a profile to them"
+        onSubmit={(profile) => {
+          handlers.onBatch(
+            selected.map((repository) => repository.full_name),
+            profile,
+          );
         }}
       >
-        {listings.length === 0 ? (
+        {() => (
           <>
-            <strong>Apply a profile to them</strong>
-            <p class="muted small">Make a profile first, on the Profiles page.</p>
-          </>
-        ) : (
-          <>
-            <label for="batch-profile">Apply a profile to them</label>
-            <select
-              id="batch-profile"
-              class="field"
-              value={profile?.file}
-              onChange={(event) => {
-                setPicked(event.currentTarget.value);
-              }}
-            >
-              {listings.map((listing) => (
-                <option key={listing.file} value={listing.file}>
-                  {nameOf(listing)}
-                </option>
-              ))}
-            </select>
             <button class="button button-primary" type="submit">
               Review apply
             </button>
             <p class="muted small">Each repository is reviewed first. Nothing is written until you apply.</p>
           </>
         )}
-      </form>
+      </ProfileForm>
       <ChangeOnce
         onEdit={() => {
-          onBatch(
+          handlers.onBatch(
             selected.map((repository) => repository.full_name),
             'once',
           );
         }}
         onImport={(fileName, text) =>
-          onBatchImport(
+          handlers.onBatchImport(
             selected.map((repository) => repository.full_name),
             fileName,
             text,
@@ -1325,15 +1272,8 @@ export function RepositoriesPage({
   repositories,
   address,
   profiles,
-  onCapture,
-  onCompare,
-  onApply,
-  onApplyImport,
-  onApplyProfiles,
   assignments,
-  onBatch,
-  onBatchImport,
-  onReviewProfiles,
+  handlers,
 }: RepositoriesProps): JSX.Element {
   const selected = repositories.selected.value;
   const search = useSlashKeyToFocusSearch();
@@ -1447,7 +1387,7 @@ export function RepositoriesPage({
         {list !== undefined && (
           <ChangedProfilesNotice
             changed={changedInView(assignments, repositories.repositoriesBeforeSearch.value)}
-            onReviewProfiles={onReviewProfiles}
+            onReviewProfiles={handlers.onReviewProfiles}
           />
         )}
         {repositories.installationsMissingPermissions.value.map((installation) => (
@@ -1690,8 +1630,7 @@ export function RepositoriesPage({
           repositories={repositories}
           onDialog={setDialog}
           profiles={profiles}
-          onBatch={onBatch}
-          onBatchImport={onBatchImport}
+          handlers={handlers}
           onMoved={(folder) => {
             focusFolder(folder, 'toggle');
           }}
@@ -1704,11 +1643,7 @@ export function RepositoriesPage({
             repositories={repositories}
             onDialog={setDialog}
             profiles={profiles}
-            onCapture={onCapture}
-            onCompare={onCompare}
-            onApply={onApply}
-            onApplyImport={onApplyImport}
-            onApplyProfiles={onApplyProfiles}
+            handlers={handlers}
             assignments={assignments}
             onBack={
               details

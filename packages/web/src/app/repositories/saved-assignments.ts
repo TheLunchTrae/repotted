@@ -49,3 +49,7 @@ export function assignmentsIn(value: unknown): Readonly<Record<string, Assignmen
   const parsed = savedAssignments.safeParse(value);
   return parsed.success ? parsed.data : {};
 }
+
+export function isSameList(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((item, index) => item === right[index]);
+}

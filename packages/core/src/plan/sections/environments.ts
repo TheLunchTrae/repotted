@@ -134,10 +134,6 @@ export function describeEnvironment(live: LiveEnvironment): Environment {
   };
 }
 
-function isAbsent(entry: EnvironmentEntry): entry is Extract<EnvironmentEntry, { absent: true }> {
-  return entry.absent === true;
-}
-
 // The endpoint replaces every setting, so each one the profile leaves out is
 // sent with its live value, or its default for a new environment.
 function writeSettings(entry: Environment, current: EnvironmentSettings | undefined): EnvironmentSettings {
@@ -193,7 +189,7 @@ export function planEnvironments(
     // GitHub matches names without case, so requests use the name it holds.
     const name = current?.name ?? entry.name;
     const path = environmentPath(repo, name);
-    if (isAbsent(entry)) {
+    if (entry.absent === true) {
       if (current !== undefined) {
         deletes.push({
           section: 'environments',

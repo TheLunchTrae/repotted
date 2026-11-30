@@ -1,3 +1,5 @@
+import { getIn, isRecord } from '../shared/records.js';
+
 export const ownerTypes = ['user', 'organization'] as const;
 
 export type OwnerType = (typeof ownerTypes)[number];
@@ -76,14 +78,6 @@ export function partOwnerTypeCannotHold(path: readonly string[], type: OwnerType
     : `${rule.path.join('.')} is something ${describeNeed(rule.needs)}, and this profile is for ${describeOwnerType(type)}`;
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function valueAt(root: unknown, path: readonly string[]): unknown {
-  return path.reduce<unknown>((value, key) => (isRecord(value) ? value[key] : undefined), root);
-}
-
 /**
  * `edit` is what an owner type change does to the part: unset a setting, drop
  * an entry, or write the entry without what it can't have.
@@ -123,7 +117,7 @@ function checkedEntry(
 
 function settingConflicts(settings: unknown, type: OwnerType, at: readonly string[] = []): OwnerConflict[] {
   return settingRules.flatMap((rule) => {
-    const value = valueAt(settings, rule.path);
+    const value = getIn(settings, rule.path);
     if (value === undefined || (rule.value !== undefined && value !== rule.value) || ownerHas(type, rule.needs)) {
       return [];
     }
@@ -203,7 +197,7 @@ function rulesetConflicts(
           ? [
               {
                 path: ['rulesets', index, 'rules', at],
-                message: `${where} has a ${String(valueAt(rule, ['type']))} rule, which only organizations have`,
+                message: `${where} has a ${String(getIn(rule, ['type']))} rule, which only organizations have`,
                 edit,
               },
             ]
@@ -214,7 +208,7 @@ function rulesetConflicts(
           ? [
               {
                 path: ['rulesets', index, 'bypass_actors', at],
-                message: `${where} lets ${String(valueAt(actor, ['actor_type']))} bypass it, which only organizations have`,
+                message: `${where} lets ${String(getIn(actor, ['actor_type']))} bypass it, which only organizations have`,
                 edit,
               },
             ]

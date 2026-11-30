@@ -1,7 +1,7 @@
 import type { AuthoritativeSection, Plan, StagedApply } from '@repotted/core';
 
 import { profileName, profileVersion } from './repository-profiles.js';
-import type { AppliedVersion } from './saved-assignments.js';
+import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
 type AssignableProfiles = { readonly kind: 'own' } | { readonly kind: 'add'; readonly profileName: string };
 
@@ -36,10 +36,6 @@ export const noAssignments: ProfileAssignments = {
 
 export function assignmentKey(assignments: ProfileAssignments, repository: string): string {
   return JSON.stringify([assignments.profilesOf(repository), [...assignments.authoritativeOf(repository)].toSorted()]);
-}
-
-function isSameList(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
 function profilesApplyFully(staged: StagedApply, plan: Plan): boolean {

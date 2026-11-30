@@ -4,6 +4,7 @@ import * as z from 'zod/mini';
 
 import { join } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
+import { messageOf } from '../failure.js';
 import type { ProfilesSource } from '../profiles/profiles.js';
 import { readRepositoryFile, writeRepositoryFile } from '../storage/repository-files.js';
 import { SerialQueue } from '../storage/serial-queue.js';
@@ -58,10 +59,6 @@ function withChanges(values: Record<string, unknown>, changes: readonly Pending[
     }
   }
   return next;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

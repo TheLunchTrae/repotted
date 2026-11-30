@@ -2,6 +2,7 @@ import type { DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
@@ -14,8 +15,10 @@ import { Loading } from '../layout/loading.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { run } from '../layout/run.js';
+import { useModal } from '../layout/shell.js';
 import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
+import { RadioChoice } from './radio-choice.js';
 
 const kindNames: Readonly<Record<DefinitionKind, string>> = {
   'actions-policy': 'an Actions policy',
@@ -23,13 +26,13 @@ const kindNames: Readonly<Record<DefinitionKind, string>> = {
   environment: 'an environment',
 };
 
-/** The page an import opens on: the profiles page or a library, with `?import`. */
-export function importAddress(kind: DefinitionKind | undefined): string {
-  return `${definitionTypes.find((item) => item.kind === kind)?.path ?? '/profiles'}?import`;
-}
-
 function landingOf(kind: DefinitionKind | undefined): string {
   return definitionTypes.find((item) => item.kind === kind)?.path ?? '/profiles';
+}
+
+/** The page an import opens on: the profiles page or a library, with `?import`. */
+export function importAddress(kind: DefinitionKind | undefined): string {
+  return `${landingOf(kind)}?import`;
 }
 
 export function ImportProblem({
@@ -39,10 +42,7 @@ export function ImportProblem({
   readonly problem: string;
   readonly onClose: () => void;
 }): JSX.Element {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+  const dialog = useModal();
   return (
     <dialog class="dialog" ref={dialog} aria-labelledby="import-problem-heading" onClose={onClose}>
       <form method="dialog">
@@ -59,7 +59,7 @@ export function ImportProblem({
 }
 
 function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; readonly onChosen: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const importing = profiles.importing.value;
   const bundled = importing?.imported.bundled ?? [];
   const [choice, setChoice] = useState<BundledChoice>('reusable');
@@ -77,9 +77,6 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
     }
   };
   useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  useEffect(() => {
     let current = true;
     profiles.importedDefinitions(names).then(
       (found) => {
@@ -91,7 +88,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
       },
       (error: unknown) => {
         if (current) {
-          setProblem(error instanceof Error ? error.message : String(error));
+          setProblem(messageOf(error));
         }
       },
     );
@@ -150,38 +147,20 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
         </ul>
         <fieldset class="choices" disabled={continuing}>
           <legend class="visually-hidden">Keep the reusable items</legend>
-          <label class="choice">
-            <input
-              type="radio"
-              name="bundled"
-              checked={choice === 'reusable'}
-              onChange={() => {
-                setChoice('reusable');
-              }}
-            />
-            <span>
-              <strong>Save as reusable</strong>
-              <span class="muted small">
-                Each one goes to its library, and the profile uses it from there, as other profiles can.
-              </span>
-            </span>
-          </label>
-          <label class="choice">
-            <input
-              type="radio"
-              name="bundled"
-              checked={choice === 'inside'}
-              onChange={() => {
-                setChoice('inside');
-              }}
-            />
-            <span>
-              <strong>Keep in the profile</strong>
-              <span class="muted small">
-                Their settings are written into this profile, and nothing is added to the libraries.
-              </span>
-            </span>
-          </label>
+          <RadioChoice
+            name="bundled"
+            title="Save as reusable"
+            help="Each one goes to its library, and the profile uses it from there, as other profiles can."
+            checked={choice === 'reusable'}
+            onPick={() => setChoice('reusable')}
+          />
+          <RadioChoice
+            name="bundled"
+            title="Keep in the profile"
+            help="Their settings are written into this profile, and nothing is added to the libraries."
+            checked={choice === 'inside'}
+            onPick={() => setChoice('inside')}
+          />
         </fieldset>
         {choice === 'reusable' && there.length > 0 && (
           <div class="notice small">

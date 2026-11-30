@@ -1,5 +1,6 @@
+import { isListSection } from '../profiles/schema.js';
 import { settingCondition } from '../profiles/setting-dependencies.js';
-import { type Change, isListSection } from './change.js';
+import type { Change } from './change.js';
 
 /** Keep adapter order except where a planned setting needs another planned write first. */
 export function orderSettingChanges(changes: readonly Change[]): Change[] {

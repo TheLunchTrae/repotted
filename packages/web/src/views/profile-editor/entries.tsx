@@ -2,7 +2,13 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import type { GitHubAppLookup } from '../../app/profile-editor/bypass-actors.js';
-import { canBePutBack, type EntryField, type EntryList, type EntryRow } from '../../app/profile-editor/entry-edits.js';
+import {
+  canBePutBack,
+  type EntryField,
+  type EntryList,
+  entryNouns,
+  type EntryRow,
+} from '../../app/profile-editor/entry-edits.js';
 import {
   branchPolicies,
   deploymentBranches,
@@ -41,13 +47,6 @@ import { type BatchAction, BatchActions, describeEntriesDone } from './batch-act
 import { BypassList } from './bypass-list.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { ReusableDefinitionOption } from './reusable-definition.js';
-
-const nouns: Readonly<Record<EntryList, { readonly one: string; readonly many: string; readonly title: string }>> = {
-  actions_policies: { one: 'Actions policy', many: 'Actions policies', title: 'Actions policy' },
-  rulesets: { one: 'ruleset', many: 'rulesets', title: 'Ruleset' },
-  environments: { one: 'environment', many: 'environments', title: 'Environment' },
-  labels: { one: 'label', many: 'labels', title: 'Label' },
-};
 
 /** GitHub's own label colors, as its color picker offers them. */
 const palette: readonly (readonly [string, string])[] = [
@@ -264,6 +263,26 @@ function TextBox({
   );
 }
 
+interface LinesProps extends Omit<TextProps, 'value' | 'onText' | 'multiline'> {
+  readonly lines: readonly string[];
+  readonly onLines: (lines: string[]) => void;
+}
+
+/** A text box of one item a line, which gives each line once, trimmed, and leaves out the blank ones. */
+function LinesBox({ lines, onLines, ...box }: LinesProps): JSX.Element {
+  return (
+    <TextBox
+      {...box}
+      multiline
+      value={lines.join('\n')}
+      onText={(typed) => {
+        onLines(uniqueTrimmedNonBlankLines(typed));
+        return undefined;
+      }}
+    />
+  );
+}
+
 interface CheckProps {
   readonly label: string;
   readonly checked: boolean;
@@ -307,6 +326,35 @@ function Group({ title, description, children }: GroupProps): JSX.Element {
   );
 }
 
+interface KeyChoiceProps extends Pick<FormProps, 'entry' | 'change'>, Pick<ChoiceProps, 'label' | 'options'> {
+  readonly name: string;
+}
+
+/** A choice that sets one key of the entry, or leaves the key out so each repository keeps its own. */
+function KeyChoice({ entry, change, name, label, options }: KeyChoiceProps): JSX.Element {
+  return (
+    <Choice
+      label={label}
+      options={options}
+      value={entry[name]}
+      onChoose={(value) => {
+        change(withKey(entry, name, value));
+      }}
+    />
+  );
+}
+
+const enforcementOptions = [
+  ['Active', 'active'],
+  ['Evaluate', 'evaluate'],
+  ['Disabled', 'disabled'],
+] as const;
+
+const onOrOff = [
+  ['On', true],
+  ['Off', false],
+] as const;
+
 interface KeptProps extends Omit<FormProps, 'problemIn'> {
   readonly name: string;
   readonly label: string;
@@ -325,16 +373,7 @@ function Kept({ entry, saved, change, name, label, none, noun }: KeptProps): JSX
   if (kept.length > 0) {
     options.push([`${kept.length} ${kept.length === 1 ? noun : `${noun}s`}, as in the profile file`, kept]);
   }
-  return (
-    <Choice
-      label={label}
-      options={options}
-      value={entry[name]}
-      onChoose={(value) => {
-        change(withKey(entry, name, value));
-      }}
-    />
-  );
+  return <KeyChoice entry={entry} change={change} name={name} label={label} options={options} />;
 }
 
 interface RefTargetsProps extends Omit<FormProps, 'problemIn'> {
@@ -415,20 +454,18 @@ function RefTargets({ entry, saved, change, side }: RefTargetsProps): JSX.Elemen
         )}
       </div>
       {patternsSelected && (
-        <TextBox
+        <LinesBox
           nested
           field={`${side}-patterns`}
           label={tags ? 'Tag patterns' : 'Branch patterns'}
           mono
-          multiline
-          value={patterns.join('\n')}
+          lines={patterns}
           placeholder={tags ? 'refs/tags/v*' : 'refs/heads/release/*'}
           note={`One a line, such as ${tags ? 'refs/tags/v*' : 'refs/heads/release/*'}.`}
           problem={refPatternsProblem(entry, side)}
-          onText={(typed) => {
+          onLines={(typed) => {
             setPatternsOpened(true);
-            change(withRefPatterns(entry, side, uniqueTrimmedNonBlankLines(typed), saved));
-            return undefined;
+            change(withRefPatterns(entry, side, typed, saved));
           }}
         />
       )}
@@ -472,16 +509,7 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
         title="Enforcement"
         description="Evaluate reports policy violations without blocking workflows and requires GitHub Enterprise."
       >
-        <Choice
-          label="Enforcement"
-          options={[
-            ['Active', 'active'],
-            ['Evaluate', 'evaluate'],
-            ['Disabled', 'disabled'],
-          ]}
-          value={entry['enforcement']}
-          onChoose={(value) => change(withKey(entry, 'enforcement', value))}
-        />
+        <KeyChoice entry={entry} change={change} name="enforcement" label="Enforcement" options={enforcementOptions} />
       </Group>
       <Group
         title="Target workflows"
@@ -500,25 +528,22 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
         />
         {targeting === 'selected' &&
           (['include', 'exclude'] as const).map((side) => (
-            <TextBox
+            <LinesBox
               key={side}
               label={side === 'include' ? 'Include workflow paths' : 'Exclude workflow paths'}
               field="workflow-paths"
               problem={problemIn('workflow-paths')}
-              multiline
               mono
-              value={workflowPaths(entry, side).join('\n')}
+              lines={workflowPaths(entry, side)}
               note={
                 side === 'include'
                   ? 'One path or glob per line, such as .github/workflows/release.yml. Empty includes all workflows except exclusions.'
                   : 'One path or glob per line. Excluded workflows are outside this policy.'
               }
-              onText={(typed) => {
-                const paths = uniqueTrimmedNonBlankLines(typed);
+              onLines={(paths) => {
                 change(
                   withWorkflowPaths(entry, side === 'include' ? paths : include, side === 'exclude' ? paths : exclude),
                 );
-                return undefined;
               }}
             />
           ))}
@@ -532,25 +557,16 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
             onCheck={(on) => toggleRule('restrict_action_events', 'allowed_events', on)}
           />
           {events !== undefined && (
-            <TextBox
+            <LinesBox
               label="Allowed events"
-              multiline
               mono
               field="policy-rules"
               problem={problemIn('policy-rules')}
-              value={items(eventParameters['allowed_events']).map(String).join('\n')}
+              lines={items(eventParameters['allowed_events']).map(String)}
               note="One event per line, such as push, pull_request, release, or workflow_dispatch."
-              onText={(typed) => {
-                change(
-                  withRuleParameter(
-                    entry,
-                    'restrict_action_events',
-                    'allowed_events',
-                    uniqueTrimmedNonBlankLines(typed),
-                  ),
-                );
-                return undefined;
-              }}
+              onLines={(allowed) =>
+                change(withRuleParameter(entry, 'restrict_action_events', 'allowed_events', allowed))
+              }
             />
           )}
           <Check
@@ -657,30 +673,18 @@ function RulesetForm({
   return (
     <>
       <Group title="Target">
-        <Choice
+        <KeyChoice
+          entry={entry}
+          change={change}
+          name="target"
           label="Applies to"
           options={[
             ['Branches', 'branch'],
             ['Tags', 'tag'],
             ...(ownerTypeHasPushRulesets ? [['Pushes', 'push'] as const] : []),
           ]}
-          value={entry['target']}
-          onChoose={(value) => {
-            change(withKey(entry, 'target', value));
-          }}
         />
-        <Choice
-          label="Enforcement"
-          options={[
-            ['Active', 'active'],
-            ['Evaluate', 'evaluate'],
-            ['Disabled', 'disabled'],
-          ]}
-          value={entry['enforcement']}
-          onChoose={(value) => {
-            change(withKey(entry, 'enforcement', value));
-          }}
-        />
+        <KeyChoice entry={entry} change={change} name="enforcement" label="Enforcement" options={enforcementOptions} />
         <RefTargets entry={entry} saved={saved} change={change} side="include" />
         <RefTargets entry={entry} saved={saved} change={change} side="exclude" />
       </Group>
@@ -758,18 +762,14 @@ function RulesetForm({
                     change(withRuleParameter(entry, type, 'strict_required_status_checks_policy', checked));
                   }}
                 />
-                <TextBox
+                <LinesBox
                   label="Status checks"
                   field="status-checks"
                   problem={problemIn('status-checks')}
                   mono
-                  multiline
-                  value={statusChecks(entry).join('\n')}
+                  lines={statusChecks(entry)}
                   note="One check a line, by the name it reports."
-                  onText={(typed) => {
-                    change(withStatusChecks(entry, uniqueTrimmedNonBlankLines(typed)));
-                    return undefined;
-                  }}
+                  onLines={(contexts) => change(withStatusChecks(entry, contexts))}
                 />
               </div>
             )}
@@ -796,18 +796,14 @@ function isDeploymentBranches(value: unknown): value is DeploymentBranches | und
 function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.Element {
   const branches = deploymentBranches(entry);
   const patterns = (type: 'branch' | 'tag'): JSX.Element => (
-    <TextBox
+    <LinesBox
       label={type === 'branch' ? 'Branch patterns' : 'Tag patterns'}
       field={`${type}-patterns`}
       problem={problemIn(`${type}-patterns`)}
       mono
-      multiline
-      value={branchPolicies(entry, type).join('\n')}
+      lines={branchPolicies(entry, type)}
       note={type === 'branch' ? 'One pattern a line, such as main or release/*.' : 'One pattern a line, such as v*.'}
-      onText={(typed) => {
-        change(withBranchPolicies(entry, type, uniqueTrimmedNonBlankLines(typed)));
-        return undefined;
-      }}
+      onLines={(names) => change(withBranchPolicies(entry, type, names))}
     />
   );
   return (
@@ -835,27 +831,19 @@ function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.El
           none="None"
           noun="reviewer"
         />
-        <Choice
+        <KeyChoice
+          entry={entry}
+          change={change}
+          name="prevent_self_review"
           label="Prevent self-review"
-          options={[
-            ['On', true],
-            ['Off', false],
-          ]}
-          value={entry['prevent_self_review']}
-          onChoose={(value) => {
-            change(withKey(entry, 'prevent_self_review', value));
-          }}
+          options={onOrOff}
         />
-        <Choice
+        <KeyChoice
+          entry={entry}
+          change={change}
+          name="can_admins_bypass"
           label="Allow administrators to bypass"
-          options={[
-            ['On', true],
-            ['Off', false],
-          ]}
-          value={entry['can_admins_bypass']}
-          onChoose={(value) => {
-            change(withKey(entry, 'can_admins_bypass', value));
-          }}
+          options={onOrOff}
         />
       </Group>
       <Group title="Deployment branches and tags">
@@ -974,18 +962,13 @@ function LabelForm({
         title="Renames"
         description="A repository that has one of these names and not the label has it renamed, so issues and pull requests keep the label."
       >
-        <TextBox
+        <LinesBox
           label="Renamed from"
           field="renamed-from"
           problem={problemIn('renamed-from')}
-          multiline
-          value={renamedFrom.join('\n')}
+          lines={renamedFrom}
           note="One old name a line."
-          onText={(typed) => {
-            const names = uniqueTrimmedNonBlankLines(typed);
-            change(withKey(entry, 'renamed_from', names.length > 0 ? names : undefined));
-            return undefined;
-          }}
+          onLines={(names) => change(withKey(entry, 'renamed_from', names.length > 0 ? names : undefined))}
         />
         {renamed && !renamedFrom.some((old) => old.toLowerCase() === savedName.toLowerCase()) && (
           <div class="setting">
@@ -1052,7 +1035,7 @@ function EntryForm({
   goTo,
   single,
 }: EntryFormProps): JSX.Element {
-  const noun = nouns[row.list];
+  const noun = entryNouns[row.list];
   const back = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
   // The form takes the keyboard when it opens, since the row that opened it is gone, or the field it opened to go
@@ -1293,7 +1276,7 @@ export function Entries({ editor, list: kind, ownerTypeHasPushRulesets, goTo, si
     }
   }, [goTo]);
   const rows = editor.entries.value[kind];
-  const noun = nouns[kind];
+  const noun = entryNouns[kind];
   const batch = editor.entryListBatches.value[kind];
   const missingPermissions = editor.entryListMissingPermissions.value[kind];
   const turnedOff = missingPermissions.length > 0;

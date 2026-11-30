@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { type GitHub, GitHubError, repoPath, type RepoRef } from '../github/client.js';
 import { requiredPermission } from '../github/permissions.js';
 import { activeSettings } from '../profiles/setting-dependencies.js';
+import { isRecord } from '../shared/records.js';
 import type { Change, RefusalRemedy, Section, SectionPlan, SettingsSection, Warning } from './change.js';
 import { fieldChanges } from './match.js';
 
@@ -64,10 +65,6 @@ export type Unavailable =
   | { readonly available: false; readonly cause: 'unavailable'; readonly reason: string };
 
 export type EndpointValue = { readonly available: true; readonly value: unknown } | Unavailable;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 export function refusedRead(error: GitHubError, path: string, what: string): Unavailable {
   const permission = requiredPermission('GET', path);
@@ -333,9 +330,9 @@ export function captureEndpoints(
   section: Section,
   endpoints: readonly Endpoint[],
   values: ReadonlyMap<string, EndpointValue>,
-): { settings: Record<string, unknown>; warnings: Warning[] } {
+  warnings: Warning[],
+): Record<string, unknown> {
   const settings: Record<string, unknown> = {};
-  const warnings: Warning[] = [];
   for (const endpoint of endpoints) {
     const value = values.get(endpoint.key);
     if (value === undefined) {
@@ -364,5 +361,5 @@ export function captureEndpoints(
       warnings.push({ section, key: endpoint.key, ...warningForUnavailable(value) });
     }
   }
-  return { settings, warnings };
+  return settings;
 }

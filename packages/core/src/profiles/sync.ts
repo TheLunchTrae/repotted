@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath } from '../github/client.js';
 import { fromBase64, hexDigest, toBase64 } from '../shared/bytes.js';
-import { replaceFile } from '../shared/files.js';
+import { errorCode, replaceFile } from '../shared/files.js';
 import { configCommitMessage, type ProfileFileChange, profileFileChanges } from './commit-messages.js';
 
 // JSON, so profile listings skip it.
@@ -119,7 +119,7 @@ async function readState(folder: string): Promise<SyncState | undefined> {
   try {
     text = await readFile(path.join(folder, syncStateFile), 'utf8');
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    if (errorCode(error) === 'ENOENT') {
       return undefined;
     }
     throw error;
@@ -140,7 +140,7 @@ async function pullTarget(folder: string, file: string): Promise<string> {
   for (let index = 1; index < segments.length; index += 1) {
     const step = path.join(folder, ...segments.slice(0, index));
     const found = await lstat(step).catch((error: unknown) => {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      if (errorCode(error) === 'ENOENT') {
         return undefined;
       }
       throw error;
@@ -159,7 +159,7 @@ async function pullTarget(folder: string, file: string): Promise<string> {
 
 async function gitBlobIdOnDisk(target: string, file: string): Promise<string | undefined> {
   const found = await lstat(target).catch((error: unknown) => {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    if (errorCode(error) === 'ENOENT') {
       return undefined;
     }
     throw error;

@@ -6,7 +6,6 @@ import {
   copyEditsEverywhere,
   createBatch,
   createStagedApply,
-  describeFailure,
   discardBatchMember,
   editEverywhere,
   editStagedApply,
@@ -25,6 +24,7 @@ import {
 import { mkdir, rm } from '../../engine/files.js';
 import { basename, dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
+import { messageOf } from '../failure.js';
 import { ProfileEditor } from '../profile-editor/profile-editor.js';
 import {
   assignmentKey,
@@ -36,32 +36,18 @@ import {
 } from '../repositories/assignment-review.js';
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
 import type { AppliedVersion } from '../repositories/saved-assignments.js';
-import { type ApplyQueue, type AssignmentRecord, pageQueue } from './apply-queue.js';
-import { type ImportedEdits, type ImportStart, stagedStore } from './apply.js';
-import {
-  type ComparedProfile,
-  type CompareSection,
-  compareSections,
-  draftNote,
-  exclusionLabel,
-  type LinkedReviewNote,
-  type SkippedSettingRow,
-  reviewOfWarnings,
-} from './comparison.js';
+import { type ApplyQueue, type AssignmentRecord, pageQueue, partlyWritten } from './apply-queue.js';
+import { holdsOneOffEdits, type ImportedEdits, type ImportStart, saveOneOffEdits, stagedStore } from './apply.js';
+import { type ComparedProfile, exclusionLabel, type PlanReview, reviewOfPlan } from './comparison.js';
 
-export interface BatchMemberView {
+export interface BatchMemberView extends PlanReview {
   readonly repository: string;
   readonly profiles: readonly string[];
   readonly authoritative: readonly AuthoritativeSection[];
   readonly status: 'changes' | 'in-line' | 'needs-access' | 'failed' | 'left-out';
   readonly changes: number;
   readonly comparisonFailureMessage: string | undefined;
-  readonly sections: readonly CompareSection[];
   readonly leftOut: readonly string[];
-  readonly skippedDrafts: readonly string[];
-  readonly warnings: readonly LinkedReviewNote[];
-  /** The settings the plan skips because another setting turns them off, which the review shows in their sections. */
-  readonly skippedSettings: readonly SkippedSettingRow[];
 }
 
 /** `key` leaves the change out everywhere; `repositories` names those whose plans include it. */
@@ -127,10 +113,6 @@ export interface BatchResult {
   readonly said: string;
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function nameOf(profiles: readonly string[]): string {
   return profiles.map((profile) => basename(profile).replace(/\.ya?ml$/u, '')).join(', ');
 }
@@ -150,38 +132,26 @@ function failureOf(repository: string, error: unknown): BatchResult {
   if (error instanceof StalePlanError) {
     return { repository, finished: false, said: 'Not written: the repository changed since the review.' };
   }
-  if (error instanceof ApplyError) {
-    return {
-      repository,
-      finished: false,
-      // The message's first line says what failed and why; the rest is advice for a terminal.
-      said: `${describeFailure(error).split('\n')[0] ?? ''}. ${count(error.applied.length, 'change')} before it ${error.applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`,
-    };
-  }
-  return { repository, finished: false, said: cleaned(messageOf(error)) };
+  return {
+    repository,
+    finished: false,
+    said: error instanceof ApplyError ? partlyWritten(error) : cleaned(messageOf(error)),
+  };
 }
 
 function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined): BatchMemberView[] {
-  const planned = plan.plans.map((member): BatchMemberView => {
-    const locks = new Map(member.locks.map((lock) => [lock.change, lock.reason]));
-    const sections = compareSections(member, locks, member.exclusions);
-    const { skipped, notes } = reviewOfWarnings(member, sections);
-    return {
-      repository: member.repository,
-      profiles: member.staged.profiles.map((file) =>
-        (assignments?.pathOf(file) ?? basename(file)).replace(/\.ya?ml$/iu, ''),
-      ),
-      authoritative: member.authoritative ?? [],
-      status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
-      changes: member.changes.length,
-      comparisonFailureMessage: undefined,
-      sections,
-      leftOut: member.staged.exclude,
-      skippedDrafts: member.skipped.map(draftNote),
-      warnings: notes,
-      skippedSettings: skipped,
-    };
-  });
+  const planned = plan.plans.map((member): BatchMemberView => ({
+    repository: member.repository,
+    profiles: member.staged.profiles.map((file) =>
+      (assignments?.pathOf(file) ?? basename(file)).replace(/\.ya?ml$/iu, ''),
+    ),
+    authoritative: member.authoritative ?? [],
+    status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
+    changes: member.changes.length,
+    comparisonFailureMessage: undefined,
+    ...reviewOfPlan(member, new Map(member.locks.map((lock) => [lock.change, lock.reason])), member.exclusions),
+    leftOut: member.staged.exclude,
+  }));
   const rest = (repository: string, status: 'failed' | 'left-out', message: string | undefined): BatchMemberView => ({
     repository,
     profiles: [],
@@ -221,18 +191,7 @@ export class BatchApply {
   readonly state = signal<BatchState>({ kind: 'idle' });
   /** Only for a batch that changes settings once, without a profile: the edits each repository gets. */
   readonly editor = signal<ProfileEditor | undefined>(undefined);
-  /** One-off edits that leaving the page would discard with the apply, saved to it or not. */
-  readonly holdsOneOffEdits = computed(() => {
-    const kind = this.state.value.kind;
-    const editor = this.editor.value;
-    return (
-      kind !== 'idle' &&
-      kind !== 'applying' &&
-      kind !== 'applied' &&
-      editor !== undefined &&
-      (editor.dirty.value || editor.setsAnything.value)
-    );
-  });
+  readonly holdsOneOffEdits = computed(() => holdsOneOffEdits(this.state.value.kind, this.editor.value));
 
   /** The file a one-time batch's edits came from, while the batch lasts. */
   readonly imported = signal<ImportedEdits | undefined>(undefined);
@@ -405,7 +364,12 @@ export class BatchApply {
     const state = this.state.value;
     const edits = this.#edits;
     // The page may have moved on while the edits were saved, and then there is nothing here to review.
-    if (state.kind !== 'editing' || edits === undefined || !(await this.#saveEdits()) || this.state.value !== state) {
+    if (
+      state.kind !== 'editing' ||
+      edits === undefined ||
+      !(await saveOneOffEdits(this.editor.value)) ||
+      this.state.value !== state
+    ) {
       return;
     }
     await this.#work(state.profileName, [], async (folder) => {
@@ -445,20 +409,6 @@ export class BatchApply {
         repositories: (await readBatch(folder)).members.map((member) => member.repository),
       }));
     }
-  }
-
-  /** Says whether nothing is left unsaved. */
-  async #saveEdits(): Promise<boolean> {
-    const editor = this.editor.value;
-    if (editor === undefined || !editor.dirty.value) {
-      return true;
-    }
-    if (!editor.canSave.value) {
-      return false;
-    }
-    await editor.save((work) => work());
-    // Read afresh: the save has changed them since they were looked at above.
-    return !editor.dirty.peek() && editor.saveError.peek() === undefined;
   }
 
   async #start(
@@ -710,13 +660,7 @@ export class BatchApply {
       await this.close();
       return;
     }
-    this.#turn += 1;
-    this.#folder = undefined;
-    this.#edits = undefined;
-    this.editor.value = undefined;
-    this.imported.value = undefined;
-    this.#assigned = new Map();
-    this.state.value = { kind: 'idle' };
+    this.#forget();
     this.#queue.letGo(this);
   }
 
@@ -725,6 +669,14 @@ export class BatchApply {
     if (this.#writing()) {
       return;
     }
+    const folder = this.#forget();
+    if (folder !== undefined) {
+      await rm(dirname(folder), { recursive: true, force: true });
+    }
+  }
+
+  /** Ends the work under way and empties the page. Says which folder held the batch, for whoever discards it. */
+  #forget(): string | undefined {
     this.#turn += 1;
     const folder = this.#folder;
     this.#folder = undefined;
@@ -733,9 +685,7 @@ export class BatchApply {
     this.imported.value = undefined;
     this.#assigned = new Map();
     this.state.value = { kind: 'idle' };
-    if (folder !== undefined) {
-      await rm(dirname(folder), { recursive: true, force: true });
-    }
+    return folder;
   }
 
   #writing(): boolean {

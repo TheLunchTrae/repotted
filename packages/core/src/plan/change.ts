@@ -1,4 +1,5 @@
 import type { Method } from '../github/client.js';
+import { type ListSection, listSections } from '../profiles/schema.js';
 import type { FieldChange } from './match.js';
 
 export interface Request {
@@ -15,28 +16,12 @@ export const sections = [
   'actions',
   'custom_properties',
   'pages',
-  'autolinks',
-  'actions_policies',
-  'rulesets',
-  'environments',
-  'labels',
+  ...listSections,
 ] as const;
 
 export type Section = (typeof sections)[number];
 
-export const listSections = [
-  'autolinks',
-  'actions_policies',
-  'rulesets',
-  'environments',
-  'labels',
-] as const satisfies readonly Section[];
-
-export type SettingsSection = Exclude<Section, (typeof listSections)[number]>;
-
-export function isListSection(section: Section): section is (typeof listSections)[number] {
-  return (listSections as readonly Section[]).includes(section);
-}
+export type SettingsSection = Exclude<Section, ListSection>;
 
 interface ChangeEntry {
   /** An autolink's key prefix; any other entry's name. */
@@ -52,8 +37,19 @@ interface Write {
 }
 
 export type Change =
-  | (Write & { readonly section: (typeof listSections)[number]; readonly entry: ChangeEntry })
+  | (Write & { readonly section: ListSection; readonly entry: ChangeEntry })
   | (Write & { readonly section: SettingsSection; readonly entry?: never });
+
+/** A change to the list entry that `name` targets. */
+export function entryChange(
+  section: ListSection,
+  action: Write['action'],
+  name: string,
+  fields: readonly FieldChange[],
+  request: Request,
+): Change {
+  return { section, action, target: name, entry: { name }, fields, request };
+}
 
 /**
  * `refused`: GitHub would not show it, as for want of a permission, a role or a

@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
@@ -12,7 +13,7 @@ import { Loading, LoadingList } from '../layout/loading.js';
 import { useNotifications, useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { run } from '../layout/run.js';
-import { useDismissibleMenu, useModal } from '../layout/shell.js';
+import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
 import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
@@ -286,16 +287,7 @@ export function FolderNameDialog({ profiles, dialog: asked, onClose }: FolderNam
           )}
         </div>
         <div class="form-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            disabled={moving}
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} disabled={moving} />
           <PendingButton
             pending={moving}
             class="button button-primary"
@@ -402,17 +394,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
         )}
         <div class="form-actions">
           {/* The dialog opens with the keyboard on Cancel, so Enter never deletes by itself. */}
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            disabled={deleting}
-            autofocus
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} disabled={deleting} autofocus />
           <PendingButton
             pending={deleting}
             class="button button-danger"
@@ -638,7 +620,7 @@ export function Profile({ listing, profiles, router, standalone, onSaved }: Prof
                     } catch (error) {
                       notifications?.show({
                         message: `Couldn't export ${listing.name}.yaml.`,
-                        detail: error instanceof Error ? error.message : String(error),
+                        detail: messageOf(error),
                       });
                       return;
                     }

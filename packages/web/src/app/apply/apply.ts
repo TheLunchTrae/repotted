@@ -24,6 +24,7 @@ import {
 import { mkdir, rm, stat } from '../../engine/files.js';
 import { basename, dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
+import { messageOf } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder } from '../profiles/config-protection.js';
 import {
@@ -36,29 +37,16 @@ import {
   reviewedProfileVersions,
 } from '../repositories/assignment-review.js';
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
-import type { AppliedVersion } from '../repositories/saved-assignments.js';
-import { type ApplyQueue, type AssignmentRecord, pageQueue } from './apply-queue.js';
-import {
-  type ComparedProfile,
-  type CompareSection,
-  compareSections,
-  draftNote,
-  type LinkedReviewNote,
-  type SkippedSettingRow,
-  reviewOfWarnings,
-} from './comparison.js';
+import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
+import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
+import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
 
-export interface Reviewed {
+export interface Reviewed extends PlanReview {
   /** Travels with the review, so no other plan can be applied in its place. */
   readonly plan: Plan;
   readonly lockedChangeCount: number;
-  readonly sections: readonly CompareSection[];
   /** By the keys that put each back. */
   readonly leftOut: readonly string[];
-  readonly skippedDrafts: readonly string[];
-  readonly warnings: readonly LinkedReviewNote[];
-  /** The settings the plan skips because another setting turns them off, which the review shows in their sections. */
-  readonly skippedSettings: readonly SkippedSettingRow[];
   readonly appAccess: { readonly settings: string } | 'install' | undefined;
   /** Why the last try to apply wrote nothing, or stopped partway, with what this review then shows. */
   readonly notice: string | undefined;
@@ -122,12 +110,28 @@ function profileNameOfApply(profiles: readonly string[]): string {
   return profiles.map((profile) => basename(profile).replace(/\.ya?ml$/u, '')).join(', ');
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */
+export function holdsOneOffEdits(kind: ApplyState['kind'], editor: ProfileEditor | undefined): boolean {
+  return (
+    kind !== 'idle' &&
+    kind !== 'applying' &&
+    kind !== 'applied' &&
+    editor !== undefined &&
+    (editor.dirty.value || editor.setsAnything.value)
+  );
 }
 
-function isSameList(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((item, index) => item === right[index]);
+/** Saves one-off edits that aren't saved to their apply, and says whether nothing is left unsaved. */
+export async function saveOneOffEdits(editor: ProfileEditor | undefined): Promise<boolean> {
+  if (editor === undefined || !editor.dirty.value) {
+    return true;
+  }
+  if (!editor.canSave.value) {
+    return false;
+  }
+  await editor.save((work) => work());
+  // Read afresh: the save has changed them since they were looked at above.
+  return !editor.dirty.peek() && editor.saveError.peek() === undefined;
 }
 
 /**
@@ -139,18 +143,7 @@ function isSameList(left: readonly string[], right: readonly string[]): boolean 
 export class Apply {
   readonly state = signal<ApplyState>({ kind: 'idle' });
   readonly editor = signal<ProfileEditor | undefined>(undefined);
-  /** One-off edits that leaving the page would discard with the apply, saved to it or not. */
-  readonly holdsOneOffEdits = computed(() => {
-    const kind = this.state.value.kind;
-    const editor = this.editor.value;
-    return (
-      kind !== 'idle' &&
-      kind !== 'applying' &&
-      kind !== 'applied' &&
-      editor !== undefined &&
-      (editor.dirty.value || editor.setsAnything.value)
-    );
-  });
+  readonly holdsOneOffEdits = computed(() => holdsOneOffEdits(this.state.value.kind, this.editor.value));
   readonly editError = signal<string | undefined>(undefined);
   /** For an apply of a profile the repository doesn't use: whether applying adds it to the repository's profiles. */
   readonly addToRepositoryProfiles = signal(true);
@@ -297,7 +290,7 @@ export class Apply {
     this.#file = file;
     this.addToRepositoryProfiles.value = true;
     const name = profiles.map((profile) => profile.name).join(', ');
-    await this.#work(repository, name, 'reviewing', async (current) => {
+    await this.#work({ repository, profileName: name }, 'reviewing', async (current) => {
       await closing;
       await mkdir(dirname(file), { recursive: true });
       try {
@@ -324,20 +317,18 @@ export class Apply {
   async review(): Promise<void> {
     const state = this.state.value;
     // The page may have moved on while the edits were saved, and then there is nothing here to review.
-    if (state.kind !== 'editing' || !(await this.#saveEdits()) || this.state.value !== state) {
+    if (state.kind !== 'editing' || !(await saveOneOffEdits(this.editor.value)) || this.state.value !== state) {
       return;
     }
-    await this.#work(state.repository, state.profileName, 'reviewing', (_current, file) =>
-      this.#review(state.repository, file, undefined),
-    );
+    await this.#work(state, 'reviewing', (_current, file) => this.#review(state.repository, file, undefined));
   }
 
   async setAuthoritative(authoritative: readonly AuthoritativeSection[]): Promise<void> {
     const state = this.state.value;
-    if (state.kind !== 'editing' || !(await this.#saveEdits()) || this.state.value !== state) {
+    if (state.kind !== 'editing' || !(await saveOneOffEdits(this.editor.value)) || this.state.value !== state) {
       return;
     }
-    await this.#work(state.repository, state.profileName, 'reviewing', async (current, file) => {
+    await this.#work(state, 'reviewing', async (current, file) => {
       await editStagedApply(file, [{ authoritative }]);
       return this.#edit(state.repository, file, current);
     });
@@ -346,9 +337,7 @@ export class Apply {
   async backToEdits(): Promise<void> {
     const state = this.state.value;
     if (state.kind === 'reviewed' || state.kind === 'failed') {
-      await this.#work(state.repository, state.profileName, 'reviewing', (current, file) =>
-        this.#edit(state.repository, file, current),
-      );
+      await this.#work(state, 'reviewing', (current, file) => this.#edit(state.repository, file, current));
     }
   }
 
@@ -362,7 +351,7 @@ export class Apply {
       file === undefined ||
       !state.fromProfile ||
       state.builtIn ||
-      !(await this.#saveEdits()) ||
+      !(await saveOneOffEdits(this.editor.value)) ||
       this.state.value !== state
     ) {
       return;
@@ -383,20 +372,6 @@ export class Apply {
     if (this.state.value === state) {
       await this.editor.value?.load();
     }
-  }
-
-  /** Says whether nothing is left unsaved. */
-  async #saveEdits(): Promise<boolean> {
-    const editor = this.editor.value;
-    if (editor === undefined || !editor.dirty.value) {
-      return true;
-    }
-    if (!editor.canSave.value) {
-      return false;
-    }
-    await editor.save((work) => work());
-    // Read afresh: the save has changed them since they were looked at above.
-    return !editor.dirty.peek() && editor.saveError.peek() === undefined;
   }
 
   async #edit(repository: string, file: string, current: () => boolean): Promise<ApplyState> {
@@ -450,8 +425,8 @@ export class Apply {
     const state = this.state.value;
     if (state.kind === 'editing' && !out) {
       // Put back from the edits, where what is left out can't be edited: the edits stay open, with the value back.
-      if ((await this.#saveEdits()) && this.state.value === state) {
-        await this.#work(state.repository, state.profileName, 'reviewing', async (current, file) => {
+      if ((await saveOneOffEdits(this.editor.value)) && this.state.value === state) {
+        await this.#work(state, 'reviewing', async (current, file) => {
           await editStagedApply(file, [{ exclude: key, excluded: false }]);
           return this.#edit(state.repository, file, current);
         });
@@ -459,7 +434,7 @@ export class Apply {
       return;
     }
     if (state.kind === 'reviewed') {
-      await this.#work(state.repository, state.profileName, 'reviewing', async (_current, file) => {
+      await this.#work(state, 'reviewing', async (_current, file) => {
         await editStagedApply(file, [{ exclude: key, excluded: out }]);
         return this.#review(state.repository, file, undefined);
       });
@@ -499,7 +474,7 @@ export class Apply {
         return;
       }
     }
-    await this.#work(state.repository, state.profileName, 'reviewing', (_current, currentFile) =>
+    await this.#work(state, 'reviewing', (_current, currentFile) =>
       this.#review(state.repository, currentFile, undefined),
     );
   }
@@ -521,7 +496,7 @@ export class Apply {
     if (plan.repository.toLowerCase() !== state.repository.toLowerCase()) {
       return;
     }
-    await this.#work(state.repository, state.profileName, 'applying', async (current, file) => {
+    await this.#work(state, 'applying', async (current, file) => {
       try {
         const written = await this.#queue.add(this.#request(state, plan), this);
         await rm(dirname(file), { recursive: true, force: true });
@@ -562,7 +537,7 @@ export class Apply {
     if (state.kind !== 'reviewed' || !this.canRecordWithoutChanges.value) {
       return;
     }
-    await this.#work(state.repository, state.profileName, 'applying', async (current, file) => {
+    await this.#work(state, 'applying', async (current, file) => {
       try {
         await this.#queue.add(this.#request(state, state.plan), this);
       } catch (error) {
@@ -578,12 +553,6 @@ export class Apply {
       await rm(dirname(file), { recursive: true, force: true });
       return { kind: 'applied', repository: state.repository, profileName: state.profileName, changes: 0 };
     });
-  }
-
-  #checkAssignment(repository: string, reviewed: string | undefined): void {
-    if (reviewed !== undefined && reviewed !== assignmentKey(this.#assignments, repository)) {
-      throw new Error('The repository assignment changed since review. Review again before applying.');
-    }
   }
 
   #request(state: Reviewed & Target, plan: Plan) {
@@ -614,26 +583,27 @@ export class Apply {
    * this page so.
    */
   async #moveOn(): Promise<void> {
-    const state = this.state.value;
-    if (state.kind !== 'applying') {
+    if (this.state.value.kind !== 'applying') {
       await this.close();
       return;
     }
-    this.#turn += 1;
-    this.#file = undefined;
-    this.editor.value = undefined;
-    this.editError.value = undefined;
-    this.imported.value = undefined;
-    this.#lastAppAccessRead = undefined;
-    this.state.value = { kind: 'idle' };
+    this.#forget();
     this.#queue.letGo(this);
   }
 
   /** Leaving discards the pending apply, but a write already under way finishes. */
   async close(): Promise<void> {
-    if (this.#writing()) {
+    if (this.state.value.kind === 'applying') {
       return;
     }
+    const file = this.#forget();
+    if (file !== undefined) {
+      await rm(dirname(file), { recursive: true, force: true });
+    }
+  }
+
+  /** Ends the work under way and empties the page. Says which file held the apply, for whoever discards it. */
+  #forget(): string | undefined {
     this.#turn += 1;
     const file = this.#file;
     this.#file = undefined;
@@ -642,19 +612,13 @@ export class Apply {
     this.imported.value = undefined;
     this.#lastAppAccessRead = undefined;
     this.state.value = { kind: 'idle' };
-    if (file !== undefined) {
-      await rm(dirname(file), { recursive: true, force: true });
-    }
-  }
-
-  #writing(): boolean {
-    return this.state.value.kind === 'applying';
+    return file;
   }
 
   async #review(repository: string, file: string, notice: string | undefined): Promise<ApplyState> {
     const turn = this.#turn;
     const reviewedAssignment = this.#assignmentKey;
-    this.#checkAssignment(repository, reviewedAssignment);
+    checkAssignment(this.#assignments, repository, reviewedAssignment);
     const sourceVersions = await Promise.all(this.#profiles.map((source) => profileVersion(source.file)));
     const [staged, access] = await Promise.all([
       planStagedApply(this.#github, file),
@@ -682,9 +646,7 @@ export class Apply {
       assignment.kind === 'none'
         ? []
         : await reviewedProfileVersions(this.#assignments, staged.staged.profiles, sourceVersions);
-    this.#checkAssignment(repository, reviewedAssignment);
-    const sections = compareSections(staged.plan, locks, staged.exclusions);
-    const { skipped, notes } = reviewOfWarnings(staged.plan, sections);
+    checkAssignment(this.#assignments, repository, reviewedAssignment);
     return {
       assignment,
       appliedVersions,
@@ -694,12 +656,9 @@ export class Apply {
       profileName: profile,
       plan: staged.plan,
       lockedChangeCount: locks.size,
-      sections,
+      ...reviewOfPlan(staged.plan, locks, staged.exclusions),
       fromProfile: staged.staged.profiles.length > 0,
       leftOut: staged.staged.exclude,
-      skippedDrafts: staged.plan.skipped.map(draftNote),
-      warnings: notes,
-      skippedSettings: skipped,
       appAccess:
         access.app.status === 'not_installed'
           ? 'install'
@@ -712,8 +671,7 @@ export class Apply {
 
   /** One piece of work counts at a time. */
   async #work(
-    repository: string,
-    profile: string,
+    { repository, profileName }: Target,
     kind: 'reviewing' | 'applying',
     work: (current: () => boolean, file: string) => Promise<ApplyState>,
   ): Promise<void> {
@@ -722,7 +680,7 @@ export class Apply {
       return;
     }
     const turn = (this.#turn += 1);
-    this.state.value = { kind, repository, profileName: profile };
+    this.state.value = { kind, repository, profileName };
     try {
       const next = await work(() => turn === this.#turn, file);
       if (turn === this.#turn) {
@@ -740,12 +698,7 @@ export class Apply {
         this.#onSignedOut();
       }
       if (turn === this.#turn) {
-        this.state.value = {
-          kind: 'failed',
-          repository,
-          profileName: profile,
-          message: cleaned(messageOf(error), file),
-        };
+        this.state.value = { kind: 'failed', repository, profileName, message: cleaned(messageOf(error), file) };
         if (kind === 'applying') {
           await this.#queue.shownBy(this);
         }

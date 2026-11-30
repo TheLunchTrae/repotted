@@ -1,4 +1,5 @@
 import { isDeepEqual } from '../shared/equal.js';
+import { getIn, isRecord } from '../shared/records.js';
 import type { Profile } from './schema.js';
 
 export interface SettingCondition {
@@ -141,14 +142,6 @@ export function settingCondition(section: string, key: string): SettingCondition
   return dependencyFor(section, key);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function get(settings: object, key: string): unknown {
-  return key.split('.').reduce<unknown>((value, part) => (isRecord(value) ? value[part] : undefined), settings);
-}
-
 export interface InactiveSetting {
   readonly key: string;
   readonly reason: string;
@@ -173,7 +166,7 @@ export function activeSettings<T extends object>(
     if (parent !== undefined) {
       return parent;
     }
-    const value = get(desired, other) ?? get(live, other);
+    const value = getIn(desired, other.split('.')) ?? getIn(live, other.split('.'));
     return rule.values.some((blocked) => isDeepEqual(blocked, value)) ? rule : undefined;
   };
   const keep = <Settings extends object>(settings: Settings, prefix: string): Settings => {

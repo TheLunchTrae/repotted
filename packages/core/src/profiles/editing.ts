@@ -3,6 +3,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
+import { isRecord } from '../shared/records.js';
 import type { OwnerType } from './owner.js';
 import { profileFields } from './profile-fields.js';
 import {
@@ -12,11 +13,18 @@ import {
   resolveProfile,
   settingPath,
   settingsSections,
+  sourcesOf,
 } from './profile.js';
-import { draftSettings, profile, profileFile, profileReferences } from './schema.js';
+import {
+  draftSettings,
+  type ListSection,
+  listSections,
+  listSectionEntries,
+  profile,
+  profileFile,
+  profileReferences,
+} from './schema.js';
 
-const lists = ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const;
-type EntryList = (typeof lists)[number];
 type Entry = Readonly<Record<string, unknown>>;
 
 export interface ConfigurationProblem {
@@ -31,12 +39,8 @@ export interface EditableProfile extends Omit<ResolvedProfile, 'profile'> {
   readonly problems?: readonly ConfigurationProblem[];
   readonly rawText?: string;
   readonly unknownFields?: readonly string[];
-  readonly entryPositions?: Partial<Record<EntryList, readonly (number | undefined)[]>>;
-  readonly draftEntryPositions?: Partial<Record<EntryList, readonly (number | undefined)[]>>;
-}
-
-function isRecord(value: unknown): value is Entry {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  readonly entryPositions?: Partial<Record<ListSection, readonly (number | undefined)[]>>;
+  readonly draftEntryPositions?: Partial<Record<ListSection, readonly (number | undefined)[]>>;
 }
 
 function issues(schema: z.ZodType, value: unknown, file: string): ConfigurationProblem[] {
@@ -50,26 +54,13 @@ function issues(schema: z.ZodType, value: unknown, file: string): ConfigurationP
 type EditingSources = { -readonly [Key in keyof ResolvedProfile['sources']]: ResolvedProfile['sources'][Key] };
 
 function emptySources(): EditingSources {
-  const sections = () => ({
-    repository: {},
-    merge: {},
-    actions: {},
-    security: {},
-    custom_properties: {},
-    pages: {},
-    autolinks: {},
-    actions_policies: {},
-    rulesets: {},
-    environments: {},
-    labels: {},
-  });
-  return { ...sections(), drafts: { ...sections(), unset: {} } };
+  return { ...sourcesOf({ settings: {} }), drafts: { ...sourcesOf({ settings: {} }), unset: {} } };
 }
 
-function nameOf(list: EntryList, entry: Entry): string {
-  const value = entry[list === 'autolinks' ? 'key_prefix' : 'name'];
-  const name = typeof value === 'string' ? value : '';
-  return list === 'labels' || list === 'environments' ? name.toLowerCase() : name;
+function nameOf(list: ListSection, entry: Entry): string {
+  const { key, nameField } = listSectionEntries[list];
+  const name = entry[nameField];
+  return key(typeof name === 'string' ? name : '');
 }
 
 function mergeSettings(
@@ -162,7 +153,7 @@ export async function readProfileForEditing(file: string, replacementText?: stri
       }
     }
   }
-  for (const list of lists) {
+  for (const list of listSections) {
     const raw = data[list];
     const own = Array.isArray(raw) ? raw : [];
     const applying = own.flatMap((entry, index) =>

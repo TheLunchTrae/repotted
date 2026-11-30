@@ -1,11 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type Document, isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLSeq } from 'yaml';
+import { isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLSeq } from 'yaml';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
+import { isRecord } from '../shared/records.js';
+import { documentText } from './profile-fields.js';
 import { declaredReferences, ProfileError } from './profile.js';
-import { definitionKind, definitionSections, type DefinitionKind, environmentKey } from './schema.js';
+import {
+  definitionKind,
+  definitionSections,
+  type DefinitionKind,
+  listSectionEntries,
+  isListSection,
+} from './schema.js';
 
 /**
  * An exported profile carries each reusable definition it references under
@@ -34,16 +42,8 @@ export interface ProfileImport {
   readonly bundled: readonly BundledDefinition[];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function lineEndingsOf(source: string, text: string): string {
   return source.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
-}
-
-function written(document: Document, source: string): string {
-  return lineEndingsOf(source, document.toString({ lineWidth: 0, indent: /^( +)\S/mu.exec(source)?.[1]?.length ?? 2 }));
 }
 
 /**
@@ -76,7 +76,7 @@ export async function exportProfile(file: string): Promise<string> {
     bundled[reference] = parse(definition) as unknown;
   }
   document.set(bundledKey, document.createNode(bundled));
-  return written(document, text);
+  return documentText(document, text);
 }
 
 function referencedSections(value: Record<string, unknown>): Map<string, DefinitionSection> {
@@ -160,7 +160,7 @@ export function readProfileImport(text: string): ProfileImport {
     });
   }
   document.delete(bundledKey);
-  return { kind, text: written(document, text), bundled };
+  return { kind, text: documentText(document, text), bundled };
 }
 
 function valueOf(item: unknown): unknown {
@@ -171,7 +171,7 @@ function entryKey(section: DefinitionSection, entry: unknown): string | undefine
   if (!isRecord(entry) || typeof entry['name'] !== 'string') {
     return undefined;
   }
-  const name = section === 'environments' ? environmentKey(entry['name']) : entry['name'];
+  const name = listSectionEntries[section].key(entry['name']);
   // A draft and an applying entry of one name stand side by side, so they replace only their own kind.
   return `${entry['draft'] === true ? 'draft' : 'entry'}:${name}`;
 }
@@ -275,7 +275,7 @@ export function withBundledInside(imported: ProfileImport): string {
       document.delete('references');
     }
   }
-  return written(document, imported.text);
+  return documentText(document, imported.text);
 }
 
 export interface OneTimeSettings {
@@ -319,13 +319,12 @@ export function oneTimeSettings(imported: ProfileImport): OneTimeSettings {
       `${imported.kind ?? ''} definitions may only set that section (${section ?? ''}), its drafts, and owner_type`,
     );
   }
-  const lists = new Set(['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels']);
   const settings: Record<string, unknown> = {};
   let leftOutDrafts = false;
   for (const [key, entry] of Object.entries(read)) {
     if (key === 'drafts') {
       leftOutDrafts = true;
-    } else if (lists.has(key) && Array.isArray(entry)) {
+    } else if (isListSection(key) && Array.isArray(entry)) {
       const kept = entry.filter((item: unknown) => !isRecord(item) || item['draft'] !== true);
       leftOutDrafts ||= kept.length < entry.length;
       if (kept.length > 0) {

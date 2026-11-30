@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
 import { bypassActorIdGitHubKeeps } from '../../profiles/bypass-actors.js';
 import type { Ruleset, RulesetEntry } from '../../profiles/schema.js';
-import type { Change, SectionPlan } from '../change.js';
+import { type Change, entryChange, type SectionPlan } from '../change.js';
 import { type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches, overlay } from '../match.js';
 
@@ -96,10 +96,6 @@ export async function readRulesets(github: GitHub, repo: RepoRef): Promise<LiveR
   return { available: true, rulesets };
 }
 
-function isAbsent(entry: RulesetEntry): entry is Extract<RulesetEntry, { absent: true }> {
-  return entry.absent === true;
-}
-
 // Parameters the rulesets API requires but gives a documented default. A new
 // rule gets them unless the profile sets them, and the plan shows them.
 const ruleDefaults: Record<string, Record<string, unknown>> = {
@@ -170,39 +166,23 @@ export function planRulesets(desired: readonly RulesetEntry[], live: LiveRuleset
   const deletes: Change[] = [];
 
   for (const written of desired) {
-    const entry = isAbsent(written) ? written : withBypassActorIdsGitHubKeeps(written);
-    const current = byName.get(entry.name);
-    if (isAbsent(entry)) {
+    const current = byName.get(written.name);
+    if (written.absent === true) {
       if (current !== undefined) {
-        deletes.push({
-          section: 'rulesets',
-          action: 'delete',
-          target: entry.name,
-          entry: { name: entry.name },
-          fields: [],
-          request: { method: 'DELETE', path: `${base}/${current.id}` },
-        });
+        const request = { method: 'DELETE', path: `${base}/${current.id}` } as const;
+        deletes.push(entryChange('rulesets', 'delete', written.name, [], request));
       }
-    } else if (current === undefined) {
+      continue;
+    }
+    const entry = withBypassActorIdsGitHubKeeps(written);
+    if (current === undefined) {
       const body = writeRuleset(entry, undefined);
-      creates.push({
-        section: 'rulesets',
-        action: 'create',
-        target: entry.name,
-        entry: { name: entry.name },
-        fields: bodyChanges(body, undefined),
-        request: { method: 'POST', path: base, body },
-      });
+      const request = { method: 'POST', path: base, body } as const;
+      creates.push(entryChange('rulesets', 'create', entry.name, bodyChanges(body, undefined), request));
     } else if (!matches(entry, current.ruleset)) {
       const body = writeRuleset(entry, current.ruleset);
-      updates.push({
-        section: 'rulesets',
-        action: 'update',
-        target: entry.name,
-        entry: { name: entry.name },
-        fields: bodyChanges(body, current.ruleset),
-        request: { method: 'PUT', path: `${base}/${current.id}`, body },
-      });
+      const request = { method: 'PUT', path: `${base}/${current.id}`, body } as const;
+      updates.push(entryChange('rulesets', 'update', entry.name, bodyChanges(body, current.ruleset), request));
     }
   }
 

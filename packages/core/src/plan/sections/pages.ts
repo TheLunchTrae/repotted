@@ -51,10 +51,6 @@ export async function readPages(github: GitHub, repo: RepoRef): Promise<LivePage
   };
 }
 
-function isAbsent(entry: PagesEntry): entry is Extract<PagesEntry, { absent: true }> {
-  return entry.absent === true;
-}
-
 export function planPages(input: PagesEntry, live: LivePages, repo: RepoRef): SectionPlan {
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'pages', ...warningForUnavailable(live) }] };
@@ -62,7 +58,7 @@ export function planPages(input: PagesEntry, live: LivePages, repo: RepoRef): Se
   const path = `${repoPath(repo)}/pages`;
   const target = 'GitHub Pages site';
   const { site } = live;
-  if (isAbsent(input)) {
+  if (input.absent === true) {
     return {
       changes:
         site === null

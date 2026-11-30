@@ -2,8 +2,8 @@ import { signal } from '@preact/signals';
 import { createPlan, type GitHub, type OwnerType, parseProfile, parseRepo } from '@repotted/core';
 
 import { mkdir, writeFile } from '../../engine/files.js';
-import { isSignedOut } from '../account/account.js';
 import type { ComparedProfile } from '../apply/comparison.js';
+import { failureMessage } from '../failure.js';
 
 /** Where the browser keeps the built-in protection an apply starts from, apart from the profiles. */
 export const builtInFolder = '/built-in';
@@ -60,10 +60,6 @@ export type ProtectionState =
     }
   | { readonly kind: 'failed'; readonly repository: string; readonly message: string };
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function signedInAccountIsRepositoryAdmin(answer: unknown): boolean {
   const permissions: unknown =
     typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'permissions') : undefined;
@@ -115,10 +111,7 @@ export class ConfigProtection {
         };
       }
     } catch (error) {
-      if (isSignedOut(error)) {
-        this.#onSignedOut();
-      }
-      next = { kind: 'failed', repository, message: messageOf(error) };
+      next = { kind: 'failed', repository, message: failureMessage(error, this.#onSignedOut) };
     }
     if (turn === this.#latestCheckTurn) {
       this.state.value = next;

@@ -33,10 +33,11 @@ GitHub's REST description constrains, such as a `pull_request` rule's
 `allowed_merge_methods`, so a profile GitHub would refuse partway through an
 apply fails when it loads. Each parameter there is optional, because a rule
 keeps the live parameters the profile leaves out; other parameters and rule
-types stay open. Entry lists and `pages` pick a branch by `absent` and, in a
-profile file, by `draft`, with zod's discriminated unions, so an error names
-the field that fails rather than the whole entry. Every branch but the one a
-key marks has that key as `undefined`, which a discriminated union needs.
+types stay open. A list section's entries and `pages` pick a branch by
+`absent` and, in a profile file, by `draft`, with zod's discriminated unions,
+so an error names the field that fails rather than the whole entry. Every
+branch but the one a key marks has that key as `undefined`, which a
+discriminated union needs.
 
 `profileFileJsonSchema` turns `profileFile` into a Draft 7 JSON Schema for
 editors, which `repotted schema` prints. JSON Schema has no `undefined`, so
@@ -158,7 +159,10 @@ no other change. Draft settings merge with the same `mergeSettings` as
 settings, so a group such as `selected_actions` merges key by key in drafts
 too. A new settings section goes in `settingsSections` in `profile.ts` and in
 `draftSettings` in `schema.ts`, which a test keeps in step; `skippedDrafts` in
-`plan.ts` follows `sections` in `change.ts`.
+`plan.ts` follows `sections` in `change.ts`. A new list section goes in
+`listSections` and `listSectionEntries` in `schema.ts`, which give its
+entries' name field, the key that pairs two of them, their noun, and their
+schema to the profile reader, staged applies, the planner, and plan output.
 
 A file can hold a draft and an entry of the same name, which is how a change
 to a ruleset is drafted beside the version that applies. An `EntryEdit`
@@ -607,7 +611,8 @@ matches.
 
 ### Explicit section ownership
 
-`plan/ownership.ts` defines the supported authoritative sections: the
+The sections an apply can own are the list sections, which
+`plan/ownership.ts` takes from `listSections` in `profiles/schema.ts`: the
 sections that are lists of named entries. Fixed sets of settings, such as
 Actions settings, have nothing to prune, so they are not ownable. Ownership
 belongs to staged applies and plans, never profiles: it applies to the

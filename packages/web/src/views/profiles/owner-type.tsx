@@ -6,6 +6,8 @@ import type { OwnerChoice, ProfileEditor } from '../../app/profile-editor/profil
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
+import { CancelButton } from '../layout/shell.js';
+import { RadioChoice } from './radio-choice.js';
 
 const choices: readonly { readonly type: OwnerChoice; readonly label: string; readonly help: string }[] = [
   { type: 'user', label: 'Personal accounts', help: 'Settings only organizations have stay hidden.' },
@@ -73,21 +75,15 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
         {from !== undefined && <p class="notice">{from} sets the type, so it is changed there.</p>}
         <fieldset class="choices" disabled={from !== undefined}>
           <legend class="visually-hidden">Owner type</legend>
-          {choices.map(({ type, label: name, help }) => (
-            <label key={type} class="choice">
-              <input
-                type="radio"
-                name="owner-type"
-                checked={picked === type}
-                onChange={() => {
-                  setPicked(type);
-                }}
-              />
-              <span>
-                <strong>{name}</strong>
-                <span class="muted small">{help}</span>
-              </span>
-            </label>
+          {choices.map(({ type, label: title, help }) => (
+            <RadioChoice
+              key={type}
+              name="owner-type"
+              title={title}
+              help={help}
+              checked={picked === type}
+              onPick={() => setPicked(type)}
+            />
           ))}
         </fieldset>
         {picked !== current && leaving.length > 0 && (
@@ -110,15 +106,7 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
           </p>
         )}
         <div class="form-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} />
           <PendingButton
             pending={changing}
             class="button button-primary"

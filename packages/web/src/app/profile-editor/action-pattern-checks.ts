@@ -1,6 +1,8 @@
 import { computed, signal } from '@preact/signals';
 import { type checkActionPatterns, describeActionCheck } from '@repotted/core';
 
+import { messageOf } from '../failure.js';
+
 export type ActionPatternCheck = Awaited<ReturnType<typeof checkActionPatterns>>[number];
 
 type PatternCheckState =
@@ -77,10 +79,6 @@ function patternOf(line: string): string {
 
 function checkable(pattern: string): boolean {
   return pattern !== '' && !pattern.includes(',');
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**

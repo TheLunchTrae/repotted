@@ -12,21 +12,11 @@ import {
 } from 'yaml';
 import { z } from 'zod';
 
+import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
-import { actionPolicyEntry, autolinkEntry, environmentEntry, labelEntry, profileFile, rulesetEntry } from './schema.js';
+import { listSectionEntries, isListSection, profileFile } from './schema.js';
 
 type FieldPath = readonly (string | number)[];
-const entries = {
-  autolinks: autolinkEntry,
-  actions_policies: actionPolicyEntry,
-  rulesets: rulesetEntry,
-  environments: environmentEntry,
-  labels: labelEntry,
-};
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function acceptsDiscriminator(schema: z.core.$ZodType, key: string, value: unknown): boolean {
   if (schema instanceof z.ZodDiscriminatedUnion) {
@@ -43,9 +33,8 @@ function schemaAt(schema: z.core.$ZodType, path: FieldPath): z.core.$ZodType {
     const field: unknown = Reflect.get(profileFile.shape, key);
     return field instanceof z.ZodType ? field : schema;
   }
-  if (path.length === 2 && typeof section === 'string' && typeof key === 'number') {
-    const entry: unknown = Reflect.get(entries, section);
-    return entry instanceof z.ZodType ? entry : schema;
+  if (path.length === 2 && typeof section === 'string' && typeof key === 'number' && isListSection(section)) {
+    return listSectionEntries[section].schema;
   }
   return schema;
 }
@@ -173,6 +162,12 @@ export function removeUnknownProfileFields(document: Document): void {
   retain(document.contents, known);
 }
 
+/** With the source's indent width and line endings. */
+export function documentText(document: Document, source: string): string {
+  const text = document.toString({ lineWidth: 0, indent: /^( +)\S/mu.exec(source)?.[1]?.length ?? 2 });
+  return source.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
+}
+
 export function tidyProfileDocument(document: Document): void {
   removeUnknownProfileFields(document);
   settleIgnoredBypassActorIds(document);
@@ -190,7 +185,5 @@ export function tidiedProfileText(text: string): string {
   if (!hasUnknownFields && !settledBypassActorIds) {
     return text;
   }
-  const indent = /^( +)\S/mu.exec(text)?.[1]?.length ?? 2;
-  const result = document.toString({ lineWidth: 0, indent });
-  return text.includes('\r\n') ? result.replaceAll('\n', '\r\n') : result;
+  return documentText(document, text);
 }

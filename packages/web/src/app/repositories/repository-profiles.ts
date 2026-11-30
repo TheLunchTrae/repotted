@@ -11,6 +11,7 @@ import {
   type AppliedVersion,
   type Assignment,
   assignmentsIn,
+  isSameList,
   type OwnableSection,
   ownableSections,
   repositoryProfilesKey,
@@ -114,10 +115,6 @@ async function sha256(text: string): Promise<string> {
 /** What the profile sets, with what it references, so an edit to a draft changes nothing. */
 export async function profileVersion(file: string): Promise<string> {
   return sha256(stringifyProfile((await resolveProfile(file)).profile));
-}
-
-function isSameList(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
 /**

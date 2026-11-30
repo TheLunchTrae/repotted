@@ -1,6 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import type { FoundGitHubApp } from '@repotted/core';
 
+import { messageOf } from '../failure.js';
 import { type Entry, isEntry, withKey } from './entry-forms.js';
 
 export type BypassMode = 'always' | 'pull_request' | 'exempt';
@@ -217,7 +218,7 @@ export class GitHubAppLookup {
       this.#state.value = { kind: 'found', app };
     } catch (error) {
       if (turn === this.#latestLookupTurn) {
-        this.#state.value = { kind: 'failed', message: error instanceof Error ? error.message : String(error) };
+        this.#state.value = { kind: 'failed', message: messageOf(error) };
       }
     }
   }

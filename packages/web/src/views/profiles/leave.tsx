@@ -1,9 +1,10 @@
 import type { JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { PendingButton } from '../layout/pending-button.js';
 
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { run } from '../layout/run.js';
+import { useModal } from '../layout/shell.js';
 
 interface LeaveProps {
   readonly profiles: Profiles;
@@ -12,15 +13,12 @@ interface LeaveProps {
 }
 
 export function SignOutQuestion({ profiles, onLeave, onClose }: LeaveProps): JSX.Element {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [working, setWorking] = useState(false);
   const [saving, setSaving] = useState(true);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [savedButNotSynced, setSavedButNotSynced] = useState(false);
   const names = profiles.unsavedNames.value;
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   const signOut = (): void => {
     dialog.current?.close();
     onLeave();

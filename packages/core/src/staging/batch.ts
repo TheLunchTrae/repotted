@@ -14,7 +14,7 @@ import { OwnerMismatchError, type Plan } from '../plan/plan.js';
 import { parsePlan } from '../plan/saved-plan.js';
 import { ProfileError, resolveProfile, resolveProfilesTogether } from '../profiles/profile.js';
 import { hexDigest } from '../shared/bytes.js';
-import { replaceFile } from '../shared/files.js';
+import { errorCode, replaceFile } from '../shared/files.js';
 import {
   copyStagedEdits,
   createStagedApply,
@@ -109,10 +109,6 @@ export interface Batch {
 
 function memberProfiles(batch: Batch, member: BatchMember): readonly string[] {
   return member.profiles ?? batch.profiles;
-}
-
-function errorCode(error: unknown): string | undefined {
-  return error instanceof Error && 'code' in error ? String(error.code) : undefined;
 }
 
 async function removeEmptyFolders(topFolder: string, deepestFolder: string, keepTopFolder = false): Promise<void> {

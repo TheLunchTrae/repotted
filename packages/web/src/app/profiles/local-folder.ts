@@ -1,7 +1,9 @@
 import * as z from 'zod/mini';
 
-import { mkdir, readdir, readFile, rm, writeFile } from '../../engine/files.js';
+import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { dirname, join } from '../../engine/path.js';
+import { messageOf } from '../failure.js';
+import { profilePaths } from './profile-files.js';
 
 export interface LocalFolder {
   readonly name: string;
@@ -31,21 +33,11 @@ export interface FolderSyncResult {
 
 const lastSyncRecordFileName = '.repotted-folder.json';
 
-async function workingFiles(folder: string, prefix = ''): Promise<Map<string, string>> {
+async function workingFiles(folder: string): Promise<Map<string, string>> {
   const files = new Map<string, string>();
-  for (const entry of await readdir(join(folder, prefix), { withFileTypes: true })) {
-    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-    // The same files stay out on both sides, or one left out of the folder's would read as deleted there.
-    if (entry.name.startsWith('.') || entry.name === 'node_modules') {
-      continue;
-    }
-    if (entry.isDirectory()) {
-      for (const [inner, text] of await workingFiles(folder, path)) {
-        files.set(inner, text);
-      }
-    } else if (/\.ya?ml$/iu.test(entry.name)) {
-      files.set(path, await readFile(join(folder, path), 'utf8'));
-    }
+  // The same files stay out on both sides, or one left out of the folder's would read as deleted there.
+  for (const path of await profilePaths(folder, 'node_modules')) {
+    files.set(path, await readFile(join(folder, path), 'utf8'));
   }
   return files;
 }
@@ -142,7 +134,7 @@ export async function syncLocalFolder(
           conflicts.push(path);
         }
       } catch (error) {
-        failures.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+        failures.push(`${path}: ${messageOf(error)}`);
       }
     }
   } finally {

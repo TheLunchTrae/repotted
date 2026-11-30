@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import { repoPattern } from '../github/client.js';
-import { profile } from '../profiles/schema.js';
-import { listSections, sections, skipCauses, type Warning } from './change.js';
+import { listSections, profile } from '../profiles/schema.js';
+import { sections, skipCauses, type Warning } from './change.js';
 import { authoritativeSchema } from './ownership.js';
 import type { Plan } from './plan.js';
 
