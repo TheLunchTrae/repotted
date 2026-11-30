@@ -91,6 +91,11 @@ export class OwnerMismatchError extends Error {
   }
 }
 
+const byName = {
+  nameOf: (entry: { readonly name: string }): string => entry.name,
+  absent: (name: string) => ({ name, absent: true as const }),
+};
+
 /** `skipped` lists the profile's drafts, which `desired` never holds, so the plan can say what it left out. */
 export async function createPlan(
   github: GitHub,
@@ -126,36 +131,29 @@ export async function createPlan(
     : enabled === undefined
       ? await readActionsEnabled(github, repo)
       : { available: true as const, value: enabled };
-  if (
-    desired.repository !== undefined ||
-    desired.merge !== undefined ||
-    security?.security_and_analysis !== undefined
-  ) {
-    const live = await readRepository(github, repo, Object.keys(desired.repository ?? {}));
-    add(planRepository(desired, live, repo));
-    if (security !== undefined) {
-      const named = securityEndpoints.filter(
-        (endpoint) =>
-          Object.hasOwn(security, endpoint.key) ||
-          (endpoint.key === 'vulnerability_alerts' && security.automated_security_fixes !== undefined),
-      );
-      add(
-        planSecurity(
-          security,
-          liveSecurityAndAnalysis(live.securityAndAnalysis),
-          await readEndpoints(github, repo, named),
-          repo,
-          actionsEnabled,
-        ),
-      );
-    }
-  } else if (security !== undefined) {
+  const readsRepository =
+    desired.repository !== undefined || desired.merge !== undefined || security?.security_and_analysis !== undefined;
+  const liveRepository = readsRepository
+    ? await readRepository(github, repo, Object.keys(desired.repository ?? {}))
+    : undefined;
+  if (liveRepository !== undefined) {
+    add(planRepository(desired, liveRepository, repo));
+  }
+  if (security !== undefined) {
     const named = securityEndpoints.filter(
       (endpoint) =>
         Object.hasOwn(security, endpoint.key) ||
         (endpoint.key === 'vulnerability_alerts' && security.automated_security_fixes !== undefined),
     );
-    add(planSecurity(security, undefined, await readEndpoints(github, repo, named), repo, actionsEnabled));
+    add(
+      planSecurity(
+        security,
+        liveSecurityAndAnalysis(liveRepository?.securityAndAnalysis),
+        await readEndpoints(github, repo, named),
+        repo,
+        actionsEnabled,
+      ),
+    );
   }
   if (desired.actions !== undefined && liveActions !== undefined) {
     const { actions } = desired;
@@ -177,63 +175,38 @@ export async function createPlan(
   }
   if (desired.autolinks !== undefined || owns(ownership, 'autolinks')) {
     const live = await readAutolinks(github, repo);
-    const entries = pruneEntries(
-      desired.autolinks ?? [],
-      live.available ? live.autolinks.map((entry) => entry.key_prefix) : [],
-      (entry) => entry.key_prefix,
-      (key_prefix) => ({ key_prefix, absent: true as const }),
-      'autolinks',
-      ownership,
-    );
+    const liveNames = live.available ? live.autolinks.map((entry) => entry.key_prefix) : [];
+    const entries = pruneEntries('autolinks', ownership, desired.autolinks, liveNames, {
+      nameOf: (entry) => entry.key_prefix,
+      absent: (key_prefix) => ({ key_prefix, absent: true as const }),
+    });
     add(planAutolinks(entries, live, repo));
   }
   if (desired.actions_policies !== undefined || owns(ownership, 'actions_policies')) {
     const live = await readActionPolicies(github, repo);
-    const entries = pruneEntries(
-      desired.actions_policies ?? [],
-      live.available ? live.policies.map((entry) => entry.policy.name) : [],
-      (entry) => entry.name,
-      (name) => ({ name, absent: true as const }),
-      'actions_policies',
-      ownership,
-    );
+    const liveNames = live.available ? live.policies.map((entry) => entry.policy.name) : [];
+    const entries = pruneEntries('actions_policies', ownership, desired.actions_policies, liveNames, byName);
     add(planActionPolicies(entries, live, repo));
   }
   if (desired.rulesets !== undefined || owns(ownership, 'rulesets')) {
     const live = await readRulesets(github, repo);
-    const entries = pruneEntries(
-      desired.rulesets ?? [],
-      live.available ? live.rulesets.map((entry) => entry.ruleset.name) : [],
-      (entry) => entry.name,
-      (name) => ({ name, absent: true as const }),
-      'rulesets',
-      ownership,
-    );
+    const liveNames = live.available ? live.rulesets.map((entry) => entry.ruleset.name) : [];
+    const entries = pruneEntries('rulesets', ownership, desired.rulesets, liveNames, byName);
     add(planRulesets(entries, live, repo));
   }
   if (desired.environments !== undefined || owns(ownership, 'environments')) {
     const live = await readEnvironments(github, repo);
-    const entries = pruneEntries(
-      desired.environments ?? [],
-      live.available ? live.environments.map((entry) => entry.name) : [],
-      (entry) => entry.name,
-      (name) => ({ name, absent: true as const }),
-      'environments',
-      ownership,
-    );
+    const liveNames = live.available ? live.environments.map((entry) => entry.name) : [];
+    const entries = pruneEntries('environments', ownership, desired.environments, liveNames, byName);
     add(planEnvironments(entries, live, repo));
   }
   if (desired.labels !== undefined || owns(ownership, 'labels')) {
     const live = await readLabels(github, repo);
-    const entries = pruneEntries(
-      desired.labels ?? [],
-      live.available ? live.labels.map((entry) => entry.name) : [],
-      (entry) => entry.name,
-      (name) => ({ name, absent: true as const }),
-      'labels',
-      ownership,
-      (desired.labels ?? []).flatMap((entry) => (entry.absent === true ? [] : (entry.renamed_from ?? []))),
+    const liveNames = live.available ? live.labels.map((entry) => entry.name) : [];
+    const renamedFrom = (desired.labels ?? []).flatMap((entry) =>
+      entry.absent === true ? [] : (entry.renamed_from ?? []),
     );
+    const entries = pruneEntries('labels', ownership, desired.labels, liveNames, byName, renamedFrom);
     const kept = entries.filter(
       (entry) =>
         entry.absent === true || entry.renamed_from?.some((name) => excludedEntry(ownership, 'labels', name)) !== true,

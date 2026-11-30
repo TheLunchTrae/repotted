@@ -38,12 +38,11 @@ export function excludedEntry(ownership: Ownership, section: Section, name: stri
 }
 
 export function pruneEntries<Entry>(
-  desired: readonly Entry[],
-  liveNames: readonly string[],
-  nameOf: (entry: Entry) => string,
-  absent: (name: string) => Entry,
   section: Section,
   ownership: Ownership,
+  desired: readonly Entry[] = [],
+  liveNames: readonly string[],
+  { nameOf, absent }: { nameOf: (entry: NoInfer<Entry>) => string; absent: (name: string) => NoInfer<Entry> },
   aliases: readonly string[] = [],
 ): readonly Entry[] {
   if (!owns(ownership, section)) {
