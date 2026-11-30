@@ -162,6 +162,12 @@ export function removeUnknownProfileFields(document: Document): void {
   retain(document.contents, known);
 }
 
+/** With the source's indent width and line endings. */
+export function documentText(document: Document, source: string): string {
+  const text = document.toString({ lineWidth: 0, indent: /^( +)\S/mu.exec(source)?.[1]?.length ?? 2 });
+  return source.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
+}
+
 export function tidyProfileDocument(document: Document): void {
   removeUnknownProfileFields(document);
   settleIgnoredBypassActorIds(document);
@@ -179,7 +185,5 @@ export function tidiedProfileText(text: string): string {
   if (!hasUnknownFields && !settledBypassActorIds) {
     return text;
   }
-  const indent = /^( +)\S/mu.exec(text)?.[1]?.length ?? 2;
-  const result = document.toString({ lineWidth: 0, indent });
-  return text.includes('\r\n') ? result.replaceAll('\n', '\r\n') : result;
+  return documentText(document, text);
 }

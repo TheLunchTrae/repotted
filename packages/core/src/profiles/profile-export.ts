@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type Document, isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLSeq } from 'yaml';
+import { isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLSeq } from 'yaml';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
 import { isRecord } from '../shared/records.js';
+import { documentText } from './profile-fields.js';
 import { declaredReferences, ProfileError } from './profile.js';
 import { definitionKind, definitionSections, type DefinitionKind, entryLists, isEntryList } from './schema.js';
 
@@ -39,10 +40,6 @@ function lineEndingsOf(source: string, text: string): string {
   return source.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
 }
 
-function written(document: Document, source: string): string {
-  return lineEndingsOf(source, document.toString({ lineWidth: 0, indent: /^( +)\S/mu.exec(source)?.[1]?.length ?? 2 }));
-}
-
 /**
  * The profile's saved file with each definition its own `references` name
  * carried under `bundled`. A definition exports as its file is, since it
@@ -73,7 +70,7 @@ export async function exportProfile(file: string): Promise<string> {
     bundled[reference] = parse(definition) as unknown;
   }
   document.set(bundledKey, document.createNode(bundled));
-  return written(document, text);
+  return documentText(document, text);
 }
 
 function referencedSections(value: Record<string, unknown>): Map<string, DefinitionSection> {
@@ -157,7 +154,7 @@ export function readProfileImport(text: string): ProfileImport {
     });
   }
   document.delete(bundledKey);
-  return { kind, text: written(document, text), bundled };
+  return { kind, text: documentText(document, text), bundled };
 }
 
 function valueOf(item: unknown): unknown {
@@ -272,7 +269,7 @@ export function withBundledInside(imported: ProfileImport): string {
       document.delete('references');
     }
   }
-  return written(document, imported.text);
+  return documentText(document, imported.text);
 }
 
 export interface OneTimeSettings {

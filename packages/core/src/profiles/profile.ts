@@ -23,7 +23,7 @@ import { replaceFile } from '../shared/files.js';
 import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
-import { moveLeadingCommentAndBlankLine, profileFields, tidyProfileDocument } from './profile-fields.js';
+import { documentText, moveLeadingCommentAndBlankLine, profileFields, tidyProfileDocument } from './profile-fields.js';
 import {
   actionsSettings,
   type ActionPolicyEntry,
@@ -1573,7 +1573,6 @@ interface EditedLayer<Read extends LayerRead> {
   readonly before: () => Promise<ResolvedProfile>;
   readonly result: ResolvedLayer<Read>;
   readonly file: string;
-  readonly original: string;
   readonly text: string;
 }
 
@@ -1673,14 +1672,12 @@ async function editChain<Read extends LayerRead>(
   if (removed) {
     result = resolveEdited();
   }
-  const text = document.toString({ lineWidth: 0, indent });
   layer.check(result);
   return {
     before: async () => (await resolveLayer(own.file, layer, original)).resolved,
     result,
     file: own.file,
-    original,
-    text,
+    text: documentText(document, original),
   };
 }
 
@@ -1695,11 +1692,7 @@ export async function editLayer<Read extends LayerRead>(
 ): Promise<ResolvedLayer<Read>> {
   const edited = await editChain(file, edits, layer);
   try {
-    await replaceFile(
-      edited.file,
-      edited.original.includes('\r\n') ? edited.text.replaceAll('\n', '\r\n') : edited.text,
-      { create: false },
-    );
+    await replaceFile(edited.file, edited.text, { create: false });
   } catch (error) {
     throw new ProfileError(`Cannot save ${layer.noun} ${edited.file}`, { cause: error });
   }
@@ -1819,6 +1812,5 @@ export function withRewrittenReferences(text: string, rewrite: (reference: strin
       }
     }
   }
-  const result = document.toString({ lineWidth: 0, indent: /^( +)\S/mu.exec(text)?.[1]?.length ?? 2 });
-  return text.includes('\r\n') ? result.replaceAll('\n', '\r\n') : result;
+  return documentText(document, text);
 }
