@@ -133,6 +133,23 @@ function fileOf(id: string): string {
   return `${applyQueueFolder}/${id}.json`;
 }
 
+/** What failed in a write that GitHub refused partway, and what the write left behind. */
+export function partlyWritten(error: ApplyError): string {
+  // The message's first line says what failed and why; the rest is advice for a terminal.
+  return `${describeFailure(error).split('\n')[0] ?? ''}. ${count(error.applied.length, 'change')} before it ${error.applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`;
+}
+
+/** Refuses a repository whose profiles are not as they were reviewed; `reviewed` is undefined when none were. */
+export function checkAssignment(
+  assignments: ProfileAssignments,
+  repository: string,
+  reviewed: string | undefined,
+): void {
+  if (reviewed !== undefined && reviewed !== assignmentKey(assignments, repository)) {
+    throw new Error('The repository assignment changed since review. Review again before applying.');
+  }
+}
+
 function problemOf(entry: Entry, error: unknown): z.infer<typeof savedProblem> {
   if (error instanceof StalePlanError) {
     return {
@@ -140,14 +157,7 @@ function problemOf(entry: Entry, error: unknown): z.infer<typeof savedProblem> {
       message: `${entry.repository} changed since you reviewed this apply, so nothing ${entry.hasBegun ? 'more ' : ''}was written. Review it again.`,
     };
   }
-  if (error instanceof ApplyError) {
-    return {
-      kind: 'failed',
-      // The message's first line says what failed and why; the rest is advice for a terminal.
-      message: `${describeFailure(error).split('\n')[0] ?? ''}. ${count(error.applied.length, 'change')} before it ${error.applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`,
-    };
-  }
-  return { kind: 'failed', message: messageOf(error) };
+  return { kind: 'failed', message: error instanceof ApplyError ? partlyWritten(error) : messageOf(error) };
 }
 
 export class ApplyQueue {
@@ -471,12 +481,7 @@ export class ApplyQueue {
       await this.#options.filesKept();
       const plan = waiter?.plan ?? entry.plan;
       const applied = await (entry.hasBegun ? resumeApply : applyPlan)(this.#options.github, plan, () => {
-        if (
-          entry.assignmentKey !== undefined &&
-          entry.assignmentKey !== assignmentKey(this.#options.assignments, entry.repository)
-        ) {
-          throw new Error('The repository assignment changed since review. Review again before applying.');
-        }
+        checkAssignment(this.#options.assignments, entry.repository, entry.assignmentKey);
       });
       const recorded = this.#record(entry);
       this.#recording.add(entry.id);

@@ -37,7 +37,7 @@ import {
 } from '../repositories/assignment-review.js';
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
 import type { AppliedVersion } from '../repositories/saved-assignments.js';
-import { type ApplyQueue, type AssignmentRecord, pageQueue } from './apply-queue.js';
+import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
 import {
   type ComparedProfile,
   type CompareSection,
@@ -580,12 +580,6 @@ export class Apply {
     });
   }
 
-  #checkAssignment(repository: string, reviewed: string | undefined): void {
-    if (reviewed !== undefined && reviewed !== assignmentKey(this.#assignments, repository)) {
-      throw new Error('The repository assignment changed since review. Review again before applying.');
-    }
-  }
-
   #request(state: Reviewed & Target, plan: Plan) {
     const [added] = state.appliedVersions;
     const record: AssignmentRecord | undefined =
@@ -654,7 +648,7 @@ export class Apply {
   async #review(repository: string, file: string, notice: string | undefined): Promise<ApplyState> {
     const turn = this.#turn;
     const reviewedAssignment = this.#assignmentKey;
-    this.#checkAssignment(repository, reviewedAssignment);
+    checkAssignment(this.#assignments, repository, reviewedAssignment);
     const sourceVersions = await Promise.all(this.#profiles.map((source) => profileVersion(source.file)));
     const [staged, access] = await Promise.all([
       planStagedApply(this.#github, file),
@@ -682,7 +676,7 @@ export class Apply {
       assignment.kind === 'none'
         ? []
         : await reviewedProfileVersions(this.#assignments, staged.staged.profiles, sourceVersions);
-    this.#checkAssignment(repository, reviewedAssignment);
+    checkAssignment(this.#assignments, repository, reviewedAssignment);
     const sections = compareSections(staged.plan, locks, staged.exclusions);
     const { skipped, notes } = reviewOfWarnings(staged.plan, sections);
     return {

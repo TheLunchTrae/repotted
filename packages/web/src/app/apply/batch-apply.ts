@@ -6,7 +6,6 @@ import {
   copyEditsEverywhere,
   createBatch,
   createStagedApply,
-  describeFailure,
   discardBatchMember,
   editEverywhere,
   editStagedApply,
@@ -36,7 +35,7 @@ import {
 } from '../repositories/assignment-review.js';
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
 import type { AppliedVersion } from '../repositories/saved-assignments.js';
-import { type ApplyQueue, type AssignmentRecord, pageQueue } from './apply-queue.js';
+import { type ApplyQueue, type AssignmentRecord, pageQueue, partlyWritten } from './apply-queue.js';
 import { type ImportedEdits, type ImportStart, stagedStore } from './apply.js';
 import {
   type ComparedProfile,
@@ -150,15 +149,11 @@ function failureOf(repository: string, error: unknown): BatchResult {
   if (error instanceof StalePlanError) {
     return { repository, finished: false, said: 'Not written: the repository changed since the review.' };
   }
-  if (error instanceof ApplyError) {
-    return {
-      repository,
-      finished: false,
-      // The message's first line says what failed and why; the rest is advice for a terminal.
-      said: `${describeFailure(error).split('\n')[0] ?? ''}. ${count(error.applied.length, 'change')} before it ${error.applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`,
-    };
-  }
-  return { repository, finished: false, said: cleaned(messageOf(error)) };
+  return {
+    repository,
+    finished: false,
+    said: error instanceof ApplyError ? partlyWritten(error) : cleaned(messageOf(error)),
+  };
 }
 
 function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined): BatchMemberView[] {
