@@ -849,11 +849,8 @@ function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormPro
   );
 }
 
-interface PanelProps {
-  readonly repository: Repository;
-  readonly repositories: Repositories;
-  readonly onDialog: (dialog: FolderDialog) => void;
-  readonly profiles: Profiles;
+/** What the page asks the app to start, for one repository or for the selected ones. */
+interface StartHandlers {
   readonly onCapture: (repository: string) => void;
   readonly onCompare: (repository: string, profile: ComparedProfile) => void;
   /** With `once`, starts an apply that changes settings without a profile. */
@@ -861,6 +858,23 @@ interface PanelProps {
   /** Starts an apply that changes what the file sets, once; says why when it can't. */
   readonly onApplyImport: (repository: string, fileName: string, text: string) => Promise<string | undefined>;
   readonly onApplyProfiles: (repository: string, profiles: readonly ComparedProfile[]) => void;
+  /** With `once`, starts a batch that changes settings without a profile. */
+  readonly onBatch: (repositories: readonly string[], profile: ComparedProfile | 'once') => void;
+  /** Starts a batch that changes what the file sets, once; says why when it can't. */
+  readonly onBatchImport: (
+    repositories: readonly string[],
+    fileName: string,
+    text: string,
+  ) => Promise<string | undefined>;
+  readonly onReviewProfiles: (repositories: readonly string[]) => void;
+}
+
+interface PanelProps {
+  readonly repository: Repository;
+  readonly repositories: Repositories;
+  readonly onDialog: (dialog: FolderDialog) => void;
+  readonly profiles: Profiles;
+  readonly handlers: StartHandlers;
   readonly assignments: RepositoryProfiles;
   /** Goes back to the list, given when the panel is a screen of its own, as on a phone. */
   readonly onBack?: (() => void) | undefined;
@@ -871,11 +885,7 @@ function RepositoryPanel({
   repositories,
   onDialog,
   profiles,
-  onCapture,
-  onCompare,
-  onApply,
-  onApplyImport,
-  onApplyProfiles,
+  handlers,
   assignments,
   onBack,
 }: PanelProps): JSX.Element {
@@ -928,7 +938,7 @@ function RepositoryPanel({
         repository={repository}
         assignments={assignments}
         folder={profiles.folder.value}
-        onApplyProfiles={onApplyProfiles}
+        onApplyProfiles={handlers.onApplyProfiles}
         onEdit={() => {
           setEditingProfiles(true);
         }}
@@ -950,23 +960,23 @@ function RepositoryPanel({
         class="button"
         type="button"
         onClick={() => {
-          onCapture(repository.full_name);
+          handlers.onCapture(repository.full_name);
         }}
       >
         Capture as a new profile
       </button>
       <ChangeOnce
         onEdit={() => {
-          onApply(repository.full_name, 'once');
+          handlers.onApply(repository.full_name, 'once');
         }}
-        onImport={(fileName, text) => onApplyImport(repository.full_name, fileName, text)}
+        onImport={(fileName, text) => handlers.onApplyImport(repository.full_name, fileName, text)}
       />
       <ProfileForm
         profiles={profiles}
         id="compare-profile"
         label={usesProfiles ? 'Compare with another profile' : 'Compare with a profile'}
         onSubmit={(profile) => {
-          onCompare(repository.full_name, profile);
+          handlers.onCompare(repository.full_name, profile);
         }}
       >
         {(profile) => (
@@ -979,7 +989,7 @@ function RepositoryPanel({
                 class="button"
                 type="button"
                 onClick={() => {
-                  onApply(repository.full_name, profile);
+                  handlers.onApply(repository.full_name, profile);
                 }}
               >
                 Apply
@@ -1118,30 +1128,15 @@ interface RepositoriesProps {
   readonly repositories: Repositories;
   readonly address: AddressedRepository;
   readonly profiles: Profiles;
-  readonly onCapture: (repository: string) => void;
-  readonly onCompare: PanelProps['onCompare'];
-  readonly onApply: PanelProps['onApply'];
-  readonly onApplyProfiles: PanelProps['onApplyProfiles'];
   readonly assignments: RepositoryProfiles;
-  /** With `once`, starts a batch that changes settings without a profile. */
-  readonly onBatch: (repositories: readonly string[], profile: ComparedProfile | 'once') => void;
-  /** Starts a batch that changes what the file sets, once; says why when it can't. */
-  readonly onBatchImport: (
-    repositories: readonly string[],
-    fileName: string,
-    text: string,
-  ) => Promise<string | undefined>;
-  readonly onApplyImport: PanelProps['onApplyImport'];
-  readonly onReviewProfiles: (repositories: readonly string[]) => void;
-  /** While an apply writes to GitHub, when no review can start. */
+  readonly handlers: StartHandlers;
 }
 
 interface SelectedProps {
   readonly repositories: Repositories;
   readonly onDialog: (dialog: FolderDialog) => void;
   readonly profiles: Profiles;
-  readonly onBatch: RepositoriesProps['onBatch'];
-  readonly onBatchImport: RepositoriesProps['onBatchImport'];
+  readonly handlers: StartHandlers;
   readonly onMoved: (folder: string | undefined) => void;
   readonly onDeselectAll: () => void;
 }
@@ -1150,8 +1145,7 @@ function SelectedPanel({
   repositories,
   onDialog,
   profiles,
-  onBatch,
-  onBatchImport,
+  handlers,
   onMoved,
   onDeselectAll,
 }: SelectedProps): JSX.Element {
@@ -1217,7 +1211,7 @@ function SelectedPanel({
         id="batch-profile"
         label="Apply a profile to them"
         onSubmit={(profile) => {
-          onBatch(
+          handlers.onBatch(
             selected.map((repository) => repository.full_name),
             profile,
           );
@@ -1234,13 +1228,13 @@ function SelectedPanel({
       </ProfileForm>
       <ChangeOnce
         onEdit={() => {
-          onBatch(
+          handlers.onBatch(
             selected.map((repository) => repository.full_name),
             'once',
           );
         }}
         onImport={(fileName, text) =>
-          onBatchImport(
+          handlers.onBatchImport(
             selected.map((repository) => repository.full_name),
             fileName,
             text,
@@ -1278,15 +1272,8 @@ export function RepositoriesPage({
   repositories,
   address,
   profiles,
-  onCapture,
-  onCompare,
-  onApply,
-  onApplyImport,
-  onApplyProfiles,
   assignments,
-  onBatch,
-  onBatchImport,
-  onReviewProfiles,
+  handlers,
 }: RepositoriesProps): JSX.Element {
   const selected = repositories.selected.value;
   const search = useSlashKeyToFocusSearch();
@@ -1400,7 +1387,7 @@ export function RepositoriesPage({
         {list !== undefined && (
           <ChangedProfilesNotice
             changed={changedInView(assignments, repositories.repositoriesBeforeSearch.value)}
-            onReviewProfiles={onReviewProfiles}
+            onReviewProfiles={handlers.onReviewProfiles}
           />
         )}
         {repositories.installationsMissingPermissions.value.map((installation) => (
@@ -1643,8 +1630,7 @@ export function RepositoriesPage({
           repositories={repositories}
           onDialog={setDialog}
           profiles={profiles}
-          onBatch={onBatch}
-          onBatchImport={onBatchImport}
+          handlers={handlers}
           onMoved={(folder) => {
             focusFolder(folder, 'toggle');
           }}
@@ -1657,11 +1643,7 @@ export function RepositoriesPage({
             repositories={repositories}
             onDialog={setDialog}
             profiles={profiles}
-            onCapture={onCapture}
-            onCompare={onCompare}
-            onApply={onApply}
-            onApplyImport={onApplyImport}
-            onApplyProfiles={onApplyProfiles}
+            handlers={handlers}
             assignments={assignments}
             onBack={
               details
