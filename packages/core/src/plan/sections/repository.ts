@@ -12,7 +12,7 @@ import {
 } from '../../profiles/schema.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { activeSettingsForPlan, type Endpoint, type EndpointValue, planEndpoint, readEndpoints } from '../endpoints.js';
-import { fieldChanges, matches } from '../match.js';
+import { fieldChanges, isRecord, matches } from '../match.js';
 
 export const repositoryEndpoints: readonly Endpoint[] = [
   {
@@ -42,10 +42,6 @@ export interface LiveRepository {
   readonly securityAndAnalysis: Record<string, unknown> | undefined;
   readonly endpoints: ReadonlyMap<string, EndpointValue>;
   readonly owner: OwnerType | undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function repositoryOwnerType(data: unknown): OwnerType | undefined {

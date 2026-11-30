@@ -4,7 +4,7 @@ import { type GitHub, GitHubError, repoPath, type RepoRef } from '../github/clie
 import { requiredPermission } from '../github/permissions.js';
 import { activeSettings } from '../profiles/setting-dependencies.js';
 import type { Change, RefusalRemedy, Section, SectionPlan, SettingsSection, Warning } from './change.js';
-import { fieldChanges } from './match.js';
+import { fieldChanges, isRecord } from './match.js';
 
 interface EndpointBase {
   readonly key: string;
@@ -64,10 +64,6 @@ export type Unavailable =
   | { readonly available: false; readonly cause: 'unavailable'; readonly reason: string };
 
 export type EndpointValue = { readonly available: true; readonly value: unknown } | Unavailable;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 export function refusedRead(error: GitHubError, path: string, what: string): Unavailable {
   const permission = requiredPermission('GET', path);
