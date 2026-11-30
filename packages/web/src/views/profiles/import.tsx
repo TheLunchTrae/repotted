@@ -17,6 +17,7 @@ import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
 import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
+import { Choice } from './choice.js';
 
 const kindNames: Readonly<Record<DefinitionKind, string>> = {
   'actions-policy': 'an Actions policy',
@@ -145,38 +146,20 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
         </ul>
         <fieldset class="choices" disabled={continuing}>
           <legend class="visually-hidden">Keep the reusable items</legend>
-          <label class="choice">
-            <input
-              type="radio"
-              name="bundled"
-              checked={choice === 'reusable'}
-              onChange={() => {
-                setChoice('reusable');
-              }}
-            />
-            <span>
-              <strong>Save as reusable</strong>
-              <span class="muted small">
-                Each one goes to its library, and the profile uses it from there, as other profiles can.
-              </span>
-            </span>
-          </label>
-          <label class="choice">
-            <input
-              type="radio"
-              name="bundled"
-              checked={choice === 'inside'}
-              onChange={() => {
-                setChoice('inside');
-              }}
-            />
-            <span>
-              <strong>Keep in the profile</strong>
-              <span class="muted small">
-                Their settings are written into this profile, and nothing is added to the libraries.
-              </span>
-            </span>
-          </label>
+          <Choice
+            name="bundled"
+            title="Save as reusable"
+            help="Each one goes to its library, and the profile uses it from there, as other profiles can."
+            checked={choice === 'reusable'}
+            onPick={() => setChoice('reusable')}
+          />
+          <Choice
+            name="bundled"
+            title="Keep in the profile"
+            help="Their settings are written into this profile, and nothing is added to the libraries."
+            checked={choice === 'inside'}
+            onPick={() => setChoice('inside')}
+          />
         </fieldset>
         {choice === 'reusable' && there.length > 0 && (
           <div class="notice small">

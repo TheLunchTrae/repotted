@@ -10,6 +10,7 @@ import type { Repositories } from '../../app/repositories/repositories.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
+import { Choice } from './choice.js';
 
 type OwnerChoice = (typeof ownerTypes)[number] | 'any';
 
@@ -206,57 +207,44 @@ export function NewProfileForm({
 
       <fieldset class="choices" disabled={working}>
         <legend>Start from</legend>
-        <label class="choice">
-          <input
-            type="radio"
-            name="start"
-            checked={kind === 'empty'}
-            onChange={() => {
-              setKind('empty');
-            }}
-          />
-          <span>
-            <strong>Nothing</strong>
-            <span class="muted small">An empty profile, which manages nothing until you set something.</span>
-          </span>
-        </label>
-        <label class="choice">
-          <input
-            type="radio"
-            name="start"
-            checked={kind === 'repository'}
-            disabled={captured.length === 0}
-            onChange={() => {
-              setKind('repository');
-            }}
-          />
-          <span>
-            <strong>A repository</strong>
-            <span class="muted small">
-              {captured.length > 0
-                ? library === undefined
-                  ? 'Captures its settings, Actions policies, rulesets, environments, and labels as they are on GitHub now. This only reads from GitHub.'
-                  : `Captures the ${library.kind === 'actions-policy' ? library.label : library.label.toLowerCase()} named above. This only reads from GitHub.`
-                : 'No repositories are listed. Add the Repotted App to one first.'}
-            </span>
-            {kind === 'repository' && (
-              <select
-                class="field mono"
-                aria-label="Repository to capture"
-                value={from}
-                onChange={(event) => {
-                  setFrom(event.currentTarget.value);
-                }}
-              >
-                {captured.map((item) => (
-                  <option key={item.full_name} value={item.full_name}>
-                    {item.full_name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </span>
-        </label>
+        <Choice
+          name="start"
+          title="Nothing"
+          help="An empty profile, which manages nothing until you set something."
+          checked={kind === 'empty'}
+          onPick={() => setKind('empty')}
+        />
+        <Choice
+          name="start"
+          title="A repository"
+          help={
+            captured.length > 0
+              ? library === undefined
+                ? 'Captures its settings, Actions policies, rulesets, environments, and labels as they are on GitHub now. This only reads from GitHub.'
+                : `Captures the ${library.kind === 'actions-policy' ? library.label : library.label.toLowerCase()} named above. This only reads from GitHub.`
+              : 'No repositories are listed. Add the Repotted App to one first.'
+          }
+          checked={kind === 'repository'}
+          disabled={captured.length === 0}
+          onPick={() => setKind('repository')}
+        >
+          {kind === 'repository' && (
+            <select
+              class="field mono"
+              aria-label="Repository to capture"
+              value={from}
+              onChange={(event) => {
+                setFrom(event.currentTarget.value);
+              }}
+            >
+              {captured.map((item) => (
+                <option key={item.full_name} value={item.full_name}>
+                  {item.full_name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Choice>
       </fieldset>
 
       <label class="form-field">

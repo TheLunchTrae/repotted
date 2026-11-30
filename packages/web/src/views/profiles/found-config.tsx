@@ -6,6 +6,7 @@ import { run } from '../layout/run.js';
 import type { ConfigDiscovery, FoundRepository } from '../../app/profiles/config-discovery.js';
 import { configTopic } from '../../app/profiles/config-marker.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
+import { Choice } from './choice.js';
 
 interface FoundConfigProps {
   readonly discovery: ConfigDiscovery;
@@ -87,20 +88,15 @@ export function FoundConfig({ discovery, profiles }: FoundConfigProps): JSX.Elem
           <fieldset class="choices found-config-list" disabled={state.busy}>
             <legend class="visually-hidden">Config repository</legend>
             {state.found.map((found) => (
-              <label class="choice" key={found.repository}>
-                <input
-                  type="radio"
-                  name="found-config"
-                  checked={found.repository === picked}
-                  onChange={() => {
-                    setPicked(found.repository);
-                  }}
-                />
-                <span>
-                  <strong class="mono found-config-name">{found.repository}</strong>
-                  <span class="muted small">{folderText(found.folder)}</span>
-                </span>
-              </label>
+              <Choice
+                key={found.repository}
+                name="found-config"
+                title={found.repository}
+                titleClass="mono found-config-name"
+                help={folderText(found.folder)}
+                checked={found.repository === picked}
+                onPick={() => setPicked(found.repository)}
+              />
             ))}
           </fieldset>
         </>
