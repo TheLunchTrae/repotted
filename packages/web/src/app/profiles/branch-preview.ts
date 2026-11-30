@@ -10,7 +10,6 @@ import {
 
 import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
-import { isSignedOut } from '../account/account.js';
 import {
   isRecord,
   kindOf,
@@ -22,6 +21,7 @@ import {
   sectionTitles,
 } from '../apply/comparison.js';
 import { branchPreviewFolder } from '../storage/kept-files.js';
+import { failureMessage, messageOf } from './failure.js';
 import { profilePaths } from './profile-files.js';
 import type { ProfilesSource } from './profiles.js';
 
@@ -106,10 +106,6 @@ type EntryList = (typeof entryLists)[number];
 
 function isEntryList(section: Section): section is EntryList {
   return entryLists.some((list) => list === section);
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 async function copyVisibleProfiles(from: string, to: string): Promise<void> {
@@ -431,13 +427,6 @@ export class BranchPreview {
     this.#onSignedOut = onSignedOut;
   }
 
-  #failed(error: unknown): string {
-    if (isSignedOut(error)) {
-      this.#onSignedOut();
-    }
-    return messageOf(error);
-  }
-
   async listBranches(repository: string): Promise<void> {
     const turn = (this.#latestListingTurn += 1);
     this.branches.value = { kind: 'loading' };
@@ -447,7 +436,7 @@ export class BranchPreview {
         this.branches.value = { kind: 'listed', ...listed };
       }
     } catch (error) {
-      const message = this.#failed(error);
+      const message = failureMessage(error, this.#onSignedOut);
       if (turn === this.#latestListingTurn) {
         this.branches.value = { kind: 'failed', message };
       }
@@ -546,7 +535,7 @@ export class BranchPreview {
         await rm(old, { recursive: true, force: true });
       }
     } catch (error) {
-      const message = this.#failed(error);
+      const message = failureMessage(error, this.#onSignedOut);
       if (turn === this.#latestLoadTurn) {
         this.state.value = { kind: 'failed', branch, message };
         await this.#removeCurrentPreviewFolder();

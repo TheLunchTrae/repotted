@@ -34,6 +34,7 @@ import { type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor
 import { SerialQueue } from '../storage/serial-queue.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
 import { definitionTypes } from './definition-types.js';
+import { failureMessage, messageOf } from './failure.js';
 import {
   type LocalFolder,
   type LocalFolders,
@@ -126,10 +127,6 @@ function folderOf(source: ProfilesSource): string {
   }
   // One working copy for each repository and folder in it, since a copy syncs with only one.
   return `/profiles/github/${source.repository.toLowerCase()}/@${encodeURIComponent(source.path)}`;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 async function exists(file: string): Promise<boolean> {
@@ -504,10 +501,7 @@ export class Profiles {
       } else {
         await rm(target, { recursive: true, force: true });
       }
-      if (isSignedOut(error)) {
-        this.#onSignedOut();
-      }
-      return messageOf(error);
+      return failureMessage(error, this.#onSignedOut);
     }
   }
 
@@ -564,12 +558,9 @@ export class Profiles {
       try {
         await unmarkConfigRepository(this.#github, previous.repository);
       } catch (error) {
-        if (isSignedOut(error)) {
-          signedOut = true;
-          this.#onSignedOut();
-        }
+        signedOut = isSignedOut(error);
         problems.push(
-          `Couldn't take the repotted-config topic off ${previous.repository}, so a new browser may still offer it: ${messageOf(error)}`,
+          `Couldn't take the repotted-config topic off ${previous.repository}, so a new browser may still offer it: ${failureMessage(error, this.#onSignedOut)}`,
         );
       }
     }
@@ -579,11 +570,8 @@ export class Profiles {
           await this.#syncPastMarker();
         }
       } catch (error) {
-        if (isSignedOut(error)) {
-          this.#onSignedOut();
-        }
         problems.push(
-          `Couldn't mark ${current.repository} with the repotted-config topic, so a new browser won't find it by itself: ${messageOf(error)}`,
+          `Couldn't mark ${current.repository} with the repotted-config topic, so a new browser won't find it by itself: ${failureMessage(error, this.#onSignedOut)}`,
         );
       }
     }
@@ -669,10 +657,7 @@ export class Profiles {
           };
         }
       } catch (error) {
-        if (isSignedOut(error)) {
-          this.#onSignedOut();
-        }
-        return messageOf(error);
+        return failureMessage(error, this.#onSignedOut);
       } finally {
         this.#capturing.delete(file.toLowerCase());
       }
@@ -1388,10 +1373,7 @@ export class Profiles {
       this.sync.value = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };
       this.conflicts.value = result.conflicts;
     } catch (error) {
-      if (isSignedOut(error)) {
-        this.#onSignedOut();
-      }
-      this.sync.value = { status: 'failed', message: messageOf(error) };
+      this.sync.value = { status: 'failed', message: failureMessage(error, this.#onSignedOut) };
     }
   }
 
