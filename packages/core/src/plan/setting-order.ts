@@ -1,11 +1,12 @@
+import { isEntryList } from '../profiles/schema.js';
 import { settingCondition } from '../profiles/setting-dependencies.js';
-import { type Change, isListSection } from './change.js';
+import type { Change } from './change.js';
 
 /** Keep adapter order except where a planned setting needs another planned write first. */
 export function orderSettingChanges(changes: readonly Change[]): Change[] {
   const prerequisites = new Map<Change, Set<Change>>(changes.map((change) => [change, new Set()]));
   for (const change of changes) {
-    if (isListSection(change.section)) {
+    if (isEntryList(change.section)) {
       continue;
     }
     const disablesSetup = change.fields.some(

@@ -1,4 +1,5 @@
 import type { Method } from '../github/client.js';
+import { type EntryList, entryListNames } from '../profiles/schema.js';
 import type { FieldChange } from './match.js';
 
 export interface Request {
@@ -15,29 +16,12 @@ export const sections = [
   'actions',
   'custom_properties',
   'pages',
-  'autolinks',
-  'actions_policies',
-  'rulesets',
-  'environments',
-  'labels',
+  ...entryListNames,
 ] as const;
 
 export type Section = (typeof sections)[number];
 
-export const listSections = [
-  'autolinks',
-  'actions_policies',
-  'rulesets',
-  'environments',
-  'labels',
-] as const satisfies readonly Section[];
-
-export type ListSection = (typeof listSections)[number];
-export type SettingsSection = Exclude<Section, ListSection>;
-
-export function isListSection(section: Section): section is ListSection {
-  return (listSections as readonly Section[]).includes(section);
-}
+export type SettingsSection = Exclude<Section, EntryList>;
 
 interface ChangeEntry {
   /** An autolink's key prefix; any other entry's name. */
@@ -53,12 +37,12 @@ interface Write {
 }
 
 export type Change =
-  | (Write & { readonly section: ListSection; readonly entry: ChangeEntry })
+  | (Write & { readonly section: EntryList; readonly entry: ChangeEntry })
   | (Write & { readonly section: SettingsSection; readonly entry?: never });
 
 /** A change to the list entry that `name` targets. */
 export function entryChange(
-  section: ListSection,
+  section: EntryList,
   action: Write['action'],
   name: string,
   fields: readonly FieldChange[],

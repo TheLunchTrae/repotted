@@ -85,11 +85,6 @@ export type { SettingCondition } from './profiles/setting-dependencies.js';
 
 export { captureDefinition, stringifyDefinition } from './profiles/definitions.js';
 
-export {
-  authoritativeSections,
-  authoritativeSchema,
-  type AuthoritativeSection,
-  type Ownership,
-} from './plan/ownership.js';
+export { authoritativeSchema, type AuthoritativeSection, type Ownership } from './plan/ownership.js';
 export { exportProfile, oneTimeSettings, readProfileImport, withBundledInside } from './profiles/profile-export.js';
 export type { BundledDefinition, OneTimeSettings, ProfileImport } from './profiles/profile-export.js';

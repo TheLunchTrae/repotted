@@ -10,9 +10,10 @@ import {
   repositoryFields,
   type RepositorySettings,
 } from '../../profiles/schema.js';
+import { isRecord } from '../../shared/records.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { activeSettingsForPlan, type Endpoint, type EndpointValue, planEndpoint, readEndpoints } from '../endpoints.js';
-import { fieldChanges, isRecord, matches } from '../match.js';
+import { fieldChanges, matches } from '../match.js';
 
 export const repositoryEndpoints: readonly Endpoint[] = [
   {

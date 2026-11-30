@@ -1,13 +1,13 @@
 import { z } from 'zod';
 
 import type { OwnerType } from '../profiles/owner.js';
-import { environmentKey, labelKey } from '../profiles/schema.js';
+import { type EntryList, entryListNames, entryLists, isEntryList } from '../profiles/schema.js';
 import type { Change, Section, Warning } from './change.js';
 
-export const authoritativeSections = ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const;
-export type AuthoritativeSection = (typeof authoritativeSections)[number];
+/** Any entry list can be owned in full. */
+export type AuthoritativeSection = EntryList;
 export const authoritativeSchema = z
-  .array(z.enum(authoritativeSections))
+  .array(z.enum(entryListNames))
   .refine(
     (sections) => new Set(sections).size === sections.length,
     'Each authoritative section can be named only once',
@@ -25,7 +25,7 @@ export function owns(ownership: Ownership, section: Section): boolean {
 }
 
 function key(section: Section, name: string): string {
-  return section === 'environments' ? environmentKey(name) : section === 'labels' ? labelKey(name) : name;
+  return isEntryList(section) ? entryLists[section].key(name) : name;
 }
 
 export function excludedEntry(ownership: Ownership, section: Section, name: string): boolean {

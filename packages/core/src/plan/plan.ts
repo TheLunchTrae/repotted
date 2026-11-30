@@ -1,7 +1,7 @@
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { describeOwnerType, type OwnerType } from '../profiles/owner.js';
 import type { Drafts } from '../profiles/profile.js';
-import { labelKey, type Profile } from '../profiles/schema.js';
+import { entryName, isEntryList, labelKey, type Profile } from '../profiles/schema.js';
 import { type Change, type Section, sections, type Warning } from './change.js';
 import { planEndpoint, readEndpoints } from './endpoints.js';
 import {
@@ -46,13 +46,9 @@ export interface Plan extends Ownership {
 }
 
 function draftTargets(drafts: Drafts, section: Section): string[] {
-  if (section === 'autolinks') {
-    return (drafts.autolinks ?? []).map((entry) => entry.key_prefix);
-  }
-  if (section === 'actions_policies' || section === 'rulesets' || section === 'environments' || section === 'labels') {
-    return (drafts[section] ?? []).map((entry) => entry.name);
-  }
-  return Object.keys(drafts[section] ?? {});
+  return isEntryList(section)
+    ? (drafts[section] ?? []).map((entry) => entryName(section, entry))
+    : Object.keys(drafts[section] ?? {});
 }
 
 /** A key of `drafts.unset` reads as `repository.has_wiki` or `rulesets/Legacy`. */

@@ -1,8 +1,5 @@
 import { isDeepEqual } from '../shared/equal.js';
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { isRecord } from '../shared/records.js';
 
 /**
  * Objects match on only the keys the profile sets, so defaults GitHub fills in

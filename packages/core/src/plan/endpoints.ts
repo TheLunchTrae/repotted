@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { type GitHub, GitHubError, repoPath, type RepoRef } from '../github/client.js';
 import { requiredPermission } from '../github/permissions.js';
 import { activeSettings } from '../profiles/setting-dependencies.js';
+import { isRecord } from '../shared/records.js';
 import type { Change, RefusalRemedy, Section, SectionPlan, SettingsSection, Warning } from './change.js';
-import { fieldChanges, isRecord } from './match.js';
+import { fieldChanges } from './match.js';
 
 interface EndpointBase {
   readonly key: string;

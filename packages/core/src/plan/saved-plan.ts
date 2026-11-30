@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import { repoPattern } from '../github/client.js';
-import { profile } from '../profiles/schema.js';
-import { listSections, sections, skipCauses, type Warning } from './change.js';
+import { entryListNames, profile } from '../profiles/schema.js';
+import { sections, skipCauses, type Warning } from './change.js';
 import { authoritativeSchema } from './ownership.js';
 import type { Plan } from './plan.js';
 
@@ -29,7 +29,7 @@ const savedWrite = {
 
 const savedChange = z.union([
   z.object({
-    section: z.enum(sections).extract(listSections),
+    section: z.enum(sections).extract(entryListNames),
     // Plans saved before changes named their entry have none. No entry has
     // an empty name, so such a plan never matches a new one and reads as stale.
     entry: z
@@ -40,7 +40,7 @@ const savedChange = z.union([
       .default({ name: '' }),
     ...savedWrite,
   }),
-  z.object({ section: z.enum(sections).exclude(listSections), ...savedWrite }),
+  z.object({ section: z.enum(sections).exclude(entryListNames), ...savedWrite }),
 ]);
 
 const savedPlan = z.object({
