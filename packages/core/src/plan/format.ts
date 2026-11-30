@@ -1,7 +1,7 @@
 import { GitHubError } from '../github/client.js';
 import { type Lock, requiredPermission } from '../github/permissions.js';
 import type { ApplyError } from './apply.js';
-import { isListSection, type Section, type Warning } from './change.js';
+import { isListSection, type ListSection, type Section, type Warning } from './change.js';
 import type { Plan, Skipped } from './plan.js';
 
 function show(value: unknown): string {
@@ -10,26 +10,20 @@ function show(value: unknown): string {
 
 const symbols = { create: '+', update: '~', delete: '-' } as const;
 
+const entryNouns: Readonly<Record<ListSection, string>> = {
+  autolinks: 'autolink',
+  actions_policies: 'Actions policy',
+  rulesets: 'ruleset',
+  environments: 'environment',
+  labels: 'label',
+};
+
 function describeTarget(section: Section, target: string): string {
-  switch (section) {
-    case 'actions_policies':
-      return `Actions policy "${target}"`;
-    case 'rulesets':
-      return `ruleset "${target}"`;
-    case 'environments':
-      return `environment ${target}`;
-    case 'autolinks':
-      return `autolink ${target}`;
-    case 'labels':
-      return `label "${target}"`;
-    case 'repository':
-    case 'merge':
-    case 'actions':
-    case 'security':
-    case 'custom_properties':
-    case 'pages':
-      return target;
+  if (!isListSection(section)) {
+    return target;
   }
+  const quoted = section !== 'environments' && section !== 'autolinks';
+  return `${entryNouns[section]} ${quoted ? `"${target}"` : target}`;
 }
 
 export function describeSkipped({ section, target, unset }: Skipped): string {
@@ -40,22 +34,13 @@ export function describeSkipped({ section, target, unset }: Skipped): string {
   return section === 'pages' && target === 'absent' ? 'pages.absent (turns the Pages site off)' : named;
 }
 
-const entryNouns: Partial<Record<Section, string>> = {
-  autolinks: 'autolink',
-  actions_policies: 'Actions policy',
-  rulesets: 'ruleset',
-  environments: 'environment',
-  labels: 'label',
-};
-
 export function describeWarning({ section, key, field, cause, message }: Warning): string {
   if (cause === undefined || section === undefined) {
     return message;
   }
-  const noun = entryNouns[section];
   const where =
-    noun !== undefined && key !== undefined
-      ? `${noun} "${key}"`
+    isListSection(section) && key !== undefined
+      ? `${entryNouns[section]} "${key}"`
       : [section, key, field].filter((part) => part !== undefined).join('.');
   return `Skipped ${where}: ${message}`;
 }
