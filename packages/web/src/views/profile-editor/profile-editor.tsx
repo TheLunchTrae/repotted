@@ -19,6 +19,7 @@ import { dirname } from '../../engine/path.js';
 import { BarActions } from '../layout/action-bar.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
+import { useModal } from '../layout/shell.js';
 import { SharedDefinition } from '../profiles/shared-definitions.js';
 import { ActionSearchBox } from './action-search.js';
 import {
@@ -327,10 +328,7 @@ interface DraftProps {
 }
 
 function DiscardDraft({ saving, onClose }: DraftProps & { readonly onClose: () => void }): JSX.Element {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+  const dialog = useModal();
   return (
     <dialog class="dialog" ref={dialog} aria-labelledby="discard-heading" onClose={onClose}>
       <form

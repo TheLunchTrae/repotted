@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
 
-import { useModal } from '../layout/shell.js';
+import { CancelButton, useModal } from '../layout/shell.js';
 
 interface ConfirmApplyProps {
   readonly headingId: string;
@@ -28,16 +28,7 @@ export function ConfirmApply({ headingId, heading, onApply, onClose, children }:
         {children}
         <div class="form-actions">
           {/* The dialog opens with the keyboard on Cancel, so Enter never applies by itself. */}
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            autofocus
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} autofocus />
           <button class="button button-primary" type="submit" value="apply">
             Apply now
           </button>

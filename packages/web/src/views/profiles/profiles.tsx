@@ -12,7 +12,7 @@ import { Loading, LoadingList } from '../layout/loading.js';
 import { useNotifications, useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { run } from '../layout/run.js';
-import { useDismissibleMenu, useModal } from '../layout/shell.js';
+import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
 import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
@@ -286,16 +286,7 @@ export function FolderNameDialog({ profiles, dialog: asked, onClose }: FolderNam
           )}
         </div>
         <div class="form-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            disabled={moving}
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} disabled={moving} />
           <PendingButton
             pending={moving}
             class="button button-primary"
@@ -402,17 +393,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
         )}
         <div class="form-actions">
           {/* The dialog opens with the keyboard on Cancel, so Enter never deletes by itself. */}
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            disabled={deleting}
-            autofocus
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} disabled={deleting} autofocus />
           <PendingButton
             pending={deleting}
             class="button button-danger"

@@ -6,6 +6,7 @@ import type { OwnerChoice, ProfileEditor } from '../../app/profile-editor/profil
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
+import { CancelButton } from '../layout/shell.js';
 import { Choice } from './choice.js';
 
 const choices: readonly { readonly type: OwnerChoice; readonly label: string; readonly help: string }[] = [
@@ -105,15 +106,7 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
           </p>
         )}
         <div class="form-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-          >
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} />
           <PendingButton
             pending={changing}
             class="button button-primary"
