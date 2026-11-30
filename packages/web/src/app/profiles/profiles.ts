@@ -257,7 +257,7 @@ export class Profiles {
    */
   async saveAll(): Promise<'saved' | 'unsaved' | 'unsynced'> {
     for (const editor of this.#editors.value.filter((item) => item.dirty.value && item.draftCount.value === 0)) {
-      await editor.save((write) => this.#write(write));
+      await editor.save((write) => this.write(write));
     }
     if (this.unsaved.value.size > 0) {
       return 'unsaved';
@@ -302,10 +302,7 @@ export class Profiles {
   }
 
   refresh(): Promise<void> {
-    return this.#work(async () => {
-      await this.#sync({});
-      await this.#list();
-    });
+    return this.#work(() => this.#syncAndList());
   }
 
   /**
@@ -333,11 +330,7 @@ export class Profiles {
     }
     const picked = folder;
     return this.#work(async () => {
-      if (this.unsaved.value.size > 0) {
-        this.connectError.value = unsavedFirst;
-        return unsavedFirst;
-      }
-      this.connectError.value = await this.#useFolder(picked, addLocal);
+      this.connectError.value = this.unsaved.value.size > 0 ? unsavedFirst : await this.#useFolder(picked, addLocal);
       return this.connectError.value;
     });
   }
@@ -407,11 +400,20 @@ export class Profiles {
     }
   }
 
-  /** Why profiles kept in a folder on this computer can't move elsewhere yet: the folder lacks changes made here. */
-  async #unsynced(): Promise<string | undefined> {
-    return this.source.value.kind === 'folder' && (await unsyncedFiles(this.folder.value)).size > 0
-      ? unsyncedFirst
-      : undefined;
+  /**
+   * Why profiles can't move elsewhere yet: unsaved changes, or a folder on
+   * this computer that lacks changes made here.
+   */
+  async #heldBack(): Promise<string | undefined> {
+    if (this.unsaved.value.size > 0) {
+      return unsavedFirst;
+    }
+    if (this.source.value.kind !== 'folder') {
+      return undefined;
+    }
+    // A last sync gives the folder on this computer what it lacks, when it can.
+    await this.#sync({});
+    return (await unsyncedFiles(this.folder.value)).size > 0 ? unsyncedFirst : undefined;
   }
 
   /** `local` keeps this browser's versions, `remote` takes GitHub's or the folder's. */
@@ -439,20 +441,7 @@ export class Profiles {
       if (options.onlyIntoEmptyUnchosenBrowser === true && (this.chosen.value || this.listings.value.length > 0)) {
         return undefined;
       }
-      if (this.unsaved.value.size > 0) {
-        this.connectError.value = unsavedFirst;
-        return unsavedFirst;
-      }
-      // A last sync gives the folder on this computer what it lacks, when it can.
-      if (this.source.value.kind === 'folder') {
-        await this.#sync({});
-      }
-      const unsynced = await this.#unsynced();
-      if (unsynced !== undefined) {
-        this.connectError.value = unsynced;
-        return unsynced;
-      }
-      this.connectError.value = await this.#connect(repository, path, addLocal);
+      this.connectError.value = (await this.#heldBack()) ?? (await this.#connect(repository, path, addLocal));
       return this.connectError.value;
     });
   }
@@ -514,17 +503,9 @@ export class Profiles {
         this.connectError.value = undefined;
         return;
       }
-      if (this.unsaved.value.size > 0) {
-        this.connectError.value = unsavedFirst;
-        return;
-      }
-      // A last sync gives the folder on this computer what it lacks, when it can.
-      if (this.source.value.kind === 'folder') {
-        await this.#sync({});
-      }
-      const unsynced = await this.#unsynced();
-      if (unsynced !== undefined) {
-        this.connectError.value = unsynced;
+      const heldBack = await this.#heldBack();
+      if (heldBack !== undefined) {
+        this.connectError.value = heldBack;
         return;
       }
       const previous = this.source.value;
@@ -689,8 +670,7 @@ export class Profiles {
       }
       // A file a tool put in the folder on this computer since the last sync counts too.
       if (this.source.value.kind === 'folder') {
-        await this.#sync({});
-        await this.#list();
+        await this.#syncAndList();
       }
       // The list is as the turns before this one left it, such as a sync that pulled a profile of that name.
       const taken = this.nameProblem(profile.name, profile.folder);
@@ -712,8 +692,7 @@ export class Profiles {
         const exists = error instanceof Error && 'code' in error && error.code === 'EEXIST';
         return exists ? `${basename(file)} is already there.` : messageOf(error);
       }
-      await this.#sync({});
-      await this.#list();
+      await this.#syncAndList();
       this.settingsCaptureCouldNotRead.value = uncaptured.count > 0 ? { file, uncaptured } : undefined;
       if (signal?.aborted !== true) {
         await this.select(this.listings.value.find((listing) => listing.file === file));
@@ -754,8 +733,7 @@ export class Profiles {
   remove(...listings: readonly ProfileListing[]): Promise<string | undefined> {
     return this.#work(async () => {
       if (listings.some((listing) => listing.kind !== undefined)) {
-        await this.#sync({});
-        await this.#list();
+        await this.#syncAndList();
         for (const listing of listings) {
           const current = this.listings.value.find((item) => item.file === listing.file);
           if (current !== undefined && current.kind !== listing.kind) {
@@ -789,8 +767,7 @@ export class Profiles {
         this.settingsCaptureCouldNotRead.value = undefined;
       }
       this.#deselect(going);
-      await this.#sync({});
-      await this.#list();
+      await this.#syncAndList();
       return undefined;
     });
   }
@@ -799,10 +776,7 @@ export class Profiles {
   async move(listings: readonly ProfileListing[], folder: string): Promise<string | undefined> {
     const named = folder.trim();
     const failure = await this.#moveFiles(
-      () => {
-        const inAnotherCase = this.#folderInAnotherCase(named, undefined);
-        return inAnotherCase === undefined ? folderProblem(named) : `There is already a folder named ${inAnotherCase}.`;
-      },
+      () => this.#folderProblem(named, undefined),
       () => new Map(listings.map((listing) => [listing.file, join(this.folder.value, named, basename(listing.file))])),
     );
     if (failure === undefined) {
@@ -834,10 +808,7 @@ export class Profiles {
         if (renamed !== path && this.folders.value.includes(renamed)) {
           return `There is already a folder named ${renamed}.`;
         }
-        const inAnotherCase = this.#folderInAnotherCase(renamed, path);
-        return inAnotherCase === undefined
-          ? folderProblem(renamed)
-          : `There is already a folder named ${inAnotherCase}.`;
+        return this.#folderProblem(renamed, path);
       },
       () =>
         new Map(
@@ -860,11 +831,12 @@ export class Profiles {
   }
 
   /**
-   * A folder there is already whose name matches `folder`, or a folder over
-   * it, in another case, leaving out `renaming` and the folders in it. Some
-   * computers take the two for one folder.
+   * Why profiles can't go in `folder`. A folder there is already whose name
+   * matches it, or a folder over it, in another case, is one reason, leaving
+   * out `renaming` and the folders in it: some computers take the two for
+   * one folder.
    */
-  #folderInAnotherCase(folder: string, renaming: string | undefined): string | undefined {
+  #folderProblem(folder: string, renaming: string | undefined): string | undefined {
     const parts = folder === '' ? [] : folder.split('/');
     for (let depth = 1; depth <= parts.length; depth += 1) {
       const over = parts.slice(0, depth).join('/');
@@ -875,10 +847,10 @@ export class Profiles {
           (renaming === undefined || (existing !== renaming && !existing.startsWith(`${renaming}/`))),
       );
       if (other !== undefined) {
-        return other;
+        return `There is already a folder named ${other}.`;
       }
     }
-    return undefined;
+    return folderProblem(folder);
   }
 
   /**
@@ -892,8 +864,7 @@ export class Profiles {
     return this.#work(async () => {
       // A file a tool put in the folder on this computer since the last sync counts too.
       if (this.source.value.kind === 'folder') {
-        await this.#sync({});
-        await this.#list();
+        await this.#syncAndList();
       }
       const refused = problem();
       if (refused !== undefined) {
@@ -984,8 +955,7 @@ export class Profiles {
           await rm(from, { force: true });
         }
       } catch (error) {
-        await this.#sync({});
-        await this.#list();
+        await this.#syncAndList();
         return `The profiles are at the new place, but ${relative(this.folder.value, writing)} couldn't be removed from the old one: ${messageOf(error)}`;
       }
       const rewritten = new Set([...moves.keys(), ...repointed.map((write) => write.file)]);
@@ -1000,8 +970,7 @@ export class Profiles {
       const open = this.#selectedFile.value;
       this.#selectedFile.value = open === undefined ? undefined : (moves.get(open) ?? open);
       this.#deselect(new Set(moves.keys()));
-      await this.#sync({});
-      await this.#list();
+      await this.#syncAndList();
       if (open !== undefined && rewritten.has(open)) {
         await this.select(this.selected.value);
       }
@@ -1153,7 +1122,7 @@ export class Profiles {
         : 'Fix the problems shown.';
     }
     let failed: string | undefined;
-    await this.#write(async () => {
+    await this.write(async () => {
       // After the sync, which may have brought in a profile of that name, or with the profiles kept elsewhere.
       failed =
         this.importing.peek() !== importing
@@ -1235,16 +1204,20 @@ export class Profiles {
    * commits it.
    */
   async save(mode: SaveMode = 'applies'): Promise<void> {
-    await this.editor.value?.save((write) => this.#write(write), mode);
+    await this.editor.value?.save((write) => this.write(write), mode);
   }
 
   /**
-   * Gives a write to a profile's file, made from outside its editor, its
-   * turn among syncs: what changed on GitHub comes in first, the write is
-   * committed after, and the list and the editors are read again.
+   * Gives a write to a profile's file, from its editor or from outside it,
+   * its turn among syncs: what changed on GitHub comes in first, the write
+   * is committed after, and the list and the editors are read again.
    */
   async write(work: () => Promise<void>): Promise<void> {
-    await this.#write(work);
+    await this.#work(async () => {
+      await this.#sync({});
+      await work();
+      await this.#syncAndList();
+    });
   }
 
   /** In a turn of the queue, so no sync or save changes the folder while it is read. */
@@ -1255,20 +1228,11 @@ export class Profiles {
   }
 
   async changeOwnerType(type: OwnerChoice): Promise<void> {
-    await this.editor.value?.changeOwnerType((write) => this.#write(write), type);
+    await this.editor.value?.changeOwnerType((write) => this.write(write), type);
   }
 
   async discardDraft(): Promise<void> {
-    await this.editor.value?.discardDraft((write) => this.#write(write));
-  }
-
-  async #write(write: () => Promise<void>): Promise<void> {
-    await this.#work(async () => {
-      await this.#sync({});
-      await write();
-      await this.#sync({});
-      await this.#list();
-    });
+    await this.editor.value?.discardDraft((write) => this.write(write));
   }
 
   /** A sign-in GitHub refuses on an editor's request goes to the sign-in page, as anywhere. */
@@ -1351,6 +1315,11 @@ export class Profiles {
     if (after.pulled > 0) {
       await this.#list();
     }
+  }
+
+  async #syncAndList(): Promise<void> {
+    await this.#sync({});
+    await this.#list();
   }
 
   async #sync(options: { readonly prefer?: 'local' | 'remote'; readonly only?: readonly string[] }): Promise<void> {
