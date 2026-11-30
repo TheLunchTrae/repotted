@@ -3,7 +3,7 @@ import { createPlan, type GitHub, type OwnerType, parseProfile, parseRepo } from
 
 import { mkdir, writeFile } from '../../engine/files.js';
 import type { ComparedProfile } from '../apply/comparison.js';
-import { failureMessage } from './failure.js';
+import { failureMessage } from '../failure.js';
 
 /** Where the browser keeps the built-in protection an apply starts from, apart from the profiles. */
 export const builtInFolder = '/built-in';

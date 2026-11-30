@@ -21,6 +21,7 @@ import * as z from 'zod/mini';
 
 import { mkdir, readdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { isSignedOut } from '../account/account.js';
+import { messageOf } from '../failure.js';
 import { assignmentKey, type ProfileAssignments } from '../repositories/assignment-review.js';
 import { applyQueueFolder } from '../storage/kept-files.js';
 
@@ -119,10 +120,6 @@ export interface ApplyQueueOptions {
   readonly assignmentsLoaded: Promise<void>;
   /** For applies no page is waiting on, once the queue has nothing left to write. */
   readonly onApplied: (repositories: number) => void;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function count(amount: number, noun: string): string {

@@ -25,6 +25,7 @@ import * as z from 'zod/mini';
 import { mkdir, readFile, rm, stat, writeFile } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
+import { failureMessage, messageOf } from '../failure.js';
 import type { Preferences } from '../preferences/preferences.js';
 import { ActionPatternChecks } from '../profile-editor/action-pattern-checks.js';
 import { ActionSearch } from '../profile-editor/action-search.js';
@@ -34,7 +35,6 @@ import { type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor
 import { SerialQueue } from '../storage/serial-queue.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
 import { definitionTypes } from './definition-types.js';
-import { failureMessage, messageOf } from './failure.js';
 import {
   type LocalFolder,
   type LocalFolders,

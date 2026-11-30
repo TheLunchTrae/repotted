@@ -12,8 +12,8 @@
 import { computed, type ReadonlySignal, signal } from '@preact/signals';
 
 import { mkdir, watchFiles, writeFile } from '../../engine/files.js';
+import { openStore, settled } from '../../engine/indexed-db.js';
 import { dirname } from '../../engine/path.js';
-import { openStore, settled } from './indexed-db.js';
 
 export interface FileKeeper {
   load(): Promise<ReadonlyMap<string, Uint8Array>>;

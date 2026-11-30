@@ -4,7 +4,7 @@
 // asks the user again before the page may use it then.
 
 import type { LocalFolder, LocalFolders } from '../app/profiles/local-folder.js';
-import { openStore, settled } from '../app/storage/indexed-db.js';
+import { openStore, settled } from './indexed-db.js';
 
 // The parts of the API the DOM library leaves out.
 interface Permissions {

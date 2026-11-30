@@ -1,4 +1,4 @@
-import { isSignedOut } from '../account/account.js';
+import { isSignedOut } from './account/account.js';
 
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

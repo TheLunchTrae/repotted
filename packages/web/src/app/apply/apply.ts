@@ -24,6 +24,7 @@ import {
 import { mkdir, rm, stat } from '../../engine/files.js';
 import { basename, dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
+import { messageOf } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder } from '../profiles/config-protection.js';
 import {
@@ -36,7 +37,7 @@ import {
   reviewedProfileVersions,
 } from '../repositories/assignment-review.js';
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
-import type { AppliedVersion } from '../repositories/saved-assignments.js';
+import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
 
@@ -107,14 +108,6 @@ function cleaned(message: string, file: string): string {
 
 function profileNameOfApply(profiles: readonly string[]): string {
   return profiles.map((profile) => basename(profile).replace(/\.ya?ml$/u, '')).join(', ');
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function isSameList(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
 /** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */

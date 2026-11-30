@@ -20,8 +20,8 @@ import {
   settingNames,
   sectionTitles,
 } from '../apply/comparison.js';
+import { failureMessage, messageOf } from '../failure.js';
 import { branchPreviewFolder } from '../storage/kept-files.js';
-import { failureMessage, messageOf } from './failure.js';
 import { profilePaths } from './profile-files.js';
 import type { ProfilesSource } from './profiles.js';
 

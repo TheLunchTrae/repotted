@@ -24,6 +24,7 @@ import {
 import { mkdir, rm } from '../../engine/files.js';
 import { basename, dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
+import { messageOf } from '../failure.js';
 import { ProfileEditor } from '../profile-editor/profile-editor.js';
 import {
   assignmentKey,
@@ -110,10 +111,6 @@ export interface BatchResult {
   /** Written, or already in line. */
   readonly finished: boolean;
   readonly said: string;
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function nameOf(profiles: readonly string[]): string {
