@@ -33,7 +33,8 @@ use Repotted, see the [user guide](../user/README.md).
     settings at endpoints of their own; and `sections/`, one adapter per
     section. [Plans](architecture.md#plans) describes the dependency direction.
   - `staging/`: staged applies and batches.
-  - `shared/`: hashing and base64, deep equality, and safe file writes.
+  - `shared/`: hashing and base64, deep equality, reading records of unknown
+    shape, and safe file writes.
 
   `tests/` mirrors `src/`, and `tests/support/` holds the in-memory GitHub and
   git the tests run on.
