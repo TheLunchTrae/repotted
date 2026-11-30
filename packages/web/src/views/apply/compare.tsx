@@ -4,32 +4,12 @@ import { Spinner } from '../layout/loading.js';
 import { PendingButton } from '../layout/pending-button.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
-import type { CompareRow, Comparison } from '../../app/apply/comparison.js';
+import type { Comparison } from '../../app/apply/comparison.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import { Link } from '../layout/link.js';
 import { run } from '../layout/run.js';
-
-const kinds: Readonly<Record<CompareRow['kind'], string>> = { changes: 'Changes', adds: 'Adds', removes: 'Removes' };
-
-function Row({ row }: { readonly row: CompareRow }): JSX.Element {
-  return (
-    <li class="compare-row">
-      <span class="compare-what">
-        <strong>{row.label}</strong>
-        <span class="mono small muted">{row.key}</span>
-      </span>
-      <span class="compare-values">
-        <span class="visually-hidden">{kinds[row.kind]}: on GitHub now, </span>
-        <span class={row.kind === 'adds' ? 'muted' : 'compare-now'}>{row.now}</span>
-        <span aria-hidden="true">→</span>
-        <span class="visually-hidden">; the profile wants </span>
-        <span class={row.kind === 'removes' ? 'compare-removed' : 'compare-wanted'}>{row.wanted}</span>
-      </span>
-      {row.lockReason !== undefined && <span class="pill pill-remove">{row.lockReason}</span>}
-    </li>
-  );
-}
+import { ChangeRow } from './change-row.js';
 
 interface CompareProps {
   readonly comparison: Comparison;
@@ -217,7 +197,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                   <h2>{section.title}</h2>
                   <ul class="rows" role="list">
                     {section.rows.map((row) => (
-                      <Row key={`${row.label} ${row.key}`} row={row} />
+                      <ChangeRow key={`${row.label} ${row.key}`} row={row} wantedIntro="; the profile wants " />
                     ))}
                     {section.matches.map((row) => (
                       <li key={`matches ${row.label} ${row.key}`} class="compare-row">
