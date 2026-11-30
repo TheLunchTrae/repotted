@@ -3,6 +3,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
+import { isRecord } from '../shared/records.js';
 import type { OwnerType } from './owner.js';
 import { profileFields } from './profile-fields.js';
 import {
@@ -40,10 +41,6 @@ export interface EditableProfile extends Omit<ResolvedProfile, 'profile'> {
   readonly unknownFields?: readonly string[];
   readonly entryPositions?: Partial<Record<EntryList, readonly (number | undefined)[]>>;
   readonly draftEntryPositions?: Partial<Record<EntryList, readonly (number | undefined)[]>>;
-}
-
-function isRecord(value: unknown): value is Entry {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function issues(schema: z.ZodType, value: unknown, file: string): ConfigurationProblem[] {

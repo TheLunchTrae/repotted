@@ -20,6 +20,7 @@ import { z } from 'zod';
 
 import { isDeepEqual } from '../shared/equal.js';
 import { replaceFile } from '../shared/files.js';
+import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
 import { moveLeadingCommentAndBlankLine, profileFields, tidyProfileDocument } from './profile-fields.js';
@@ -250,10 +251,6 @@ function unwrapObject(field: unknown): z.ZodObject | undefined {
   return inner instanceof z.ZodObject ? inner : undefined;
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isSettingsSection(name: string | undefined): name is SettingsSection {
   return settingsSections.some((section) => section === name);
 }
@@ -301,10 +298,6 @@ function parseUnset(key: string): Unset | undefined {
 /** Two spellings of one environment's or label's name are one unset. */
 function unsetKey(unset: Unset): string {
   return unset.kind === 'setting' ? unset.path.join('.') : `${unset.list}/${entryLists[unset.list].key(unset.name)}`;
-}
-
-function getIn(value: unknown, keys: readonly string[]): unknown {
-  return keys.reduce<unknown>((current, key) => (isRecord(current) ? current[key] : undefined), value);
 }
 
 function names(layer: Readonly<Record<string, unknown>>, unset: Unset): boolean {
@@ -1753,9 +1746,7 @@ function overrides(own: Link, { edit }: OwnerConflict): boolean {
     return (entries ?? []).some((entry) => key(entry.name) === key(edit.name));
   }
   const [section, ...rest] = edit.path;
-  const root: unknown = section === 'drafts' ? own.drafts : own.parsed;
-  const at = section === 'drafts' ? rest : edit.path;
-  return at.reduce<unknown>((value, key) => (isRecord(value) ? value[key] : undefined), root) !== undefined;
+  return (section === 'drafts' ? getIn(own.drafts, rest) : getIn(own.parsed, edit.path)) !== undefined;
 }
 
 /**

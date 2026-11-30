@@ -12,14 +12,11 @@ import {
 } from 'yaml';
 import { z } from 'zod';
 
+import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
 import { entryLists, isEntryList, profileFile } from './schema.js';
 
 type FieldPath = readonly (string | number)[];
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function acceptsDiscriminator(schema: z.core.$ZodType, key: string, value: unknown): boolean {
   if (schema instanceof z.ZodDiscriminatedUnion) {

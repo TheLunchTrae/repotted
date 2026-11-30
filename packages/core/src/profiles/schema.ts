@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { isRecord } from '../shared/records.js';
 import { ownerConflicts, ownerTypes, settingRules } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
 import { activeSettings } from './setting-dependencies.js';
@@ -840,18 +841,14 @@ export const profileFile = z.object({
   drafts: draftSettings.optional(),
 });
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** In the schema's own `properties` or in any branch of a union, as Pages' site is. */
 function propertySchemas(schema: Record<string, unknown>, key: string): Record<string, unknown>[] {
   const properties = schema['properties'];
-  const own = isObject(properties) ? properties[key] : undefined;
+  const own = isRecord(properties) ? properties[key] : undefined;
   const branches = [schema['anyOf'], schema['oneOf']].flatMap((list): unknown[] => (Array.isArray(list) ? list : []));
   return [
-    ...(isObject(own) ? [own] : []),
-    ...branches.flatMap((branch) => (isObject(branch) ? propertySchemas(branch, key) : [])),
+    ...(isRecord(own) ? [own] : []),
+    ...branches.flatMap((branch) => (isRecord(branch) ? propertySchemas(branch, key) : [])),
   ];
 }
 
@@ -863,7 +860,7 @@ function markOwners(schema: Record<string, unknown>): void {
         target['x-repotted-owner'] = rule.needs;
       } else {
         const values = target['x-repotted-owner-values'];
-        target['x-repotted-owner-values'] = { ...(isObject(values) ? values : {}), [rule.value]: rule.needs };
+        target['x-repotted-owner-values'] = { ...(isRecord(values) ? values : {}), [rule.value]: rule.needs };
       }
     }
   }

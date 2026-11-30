@@ -4,6 +4,7 @@ import path from 'node:path';
 import { type Document, isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLSeq } from 'yaml';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
+import { isRecord } from '../shared/records.js';
 import { declaredReferences, ProfileError } from './profile.js';
 import { definitionKind, definitionSections, type DefinitionKind, entryLists, isEntryList } from './schema.js';
 
@@ -32,10 +33,6 @@ export interface ProfileImport {
   /** The file as imported, without the definitions it carries. */
   readonly text: string;
   readonly bundled: readonly BundledDefinition[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function lineEndingsOf(source: string, text: string): string {

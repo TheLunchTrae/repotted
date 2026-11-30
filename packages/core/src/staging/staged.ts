@@ -37,10 +37,7 @@ import {
   type ProfileFile,
 } from '../profiles/schema.js';
 import { isDeepEqual } from '../shared/equal.js';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { getIn, isRecord } from '../shared/records.js';
 
 /**
  * An exclusion key names a whole section, as `pages`; a setting or a group of
@@ -81,10 +78,6 @@ function namesEntry(exclusion: Exclusion, list: string, name: string): boolean {
   }
   const { key } = entryLists[exclusion.list];
   return key(name) === key(exclusion.name);
-}
-
-function getIn(value: unknown, keys: readonly string[]): unknown {
-  return keys.reduce<unknown>((current, key) => (isRecord(current) ? current[key] : undefined), value);
 }
 
 function sets(layer: Readonly<Record<string, unknown>>, exclusion: Exclusion): boolean {
