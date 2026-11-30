@@ -32,9 +32,10 @@ export const listSections = [
   'labels',
 ] as const satisfies readonly Section[];
 
-export type SettingsSection = Exclude<Section, (typeof listSections)[number]>;
+export type ListSection = (typeof listSections)[number];
+export type SettingsSection = Exclude<Section, ListSection>;
 
-export function isListSection(section: Section): section is (typeof listSections)[number] {
+export function isListSection(section: Section): section is ListSection {
   return (listSections as readonly Section[]).includes(section);
 }
 
@@ -52,8 +53,19 @@ interface Write {
 }
 
 export type Change =
-  | (Write & { readonly section: (typeof listSections)[number]; readonly entry: ChangeEntry })
+  | (Write & { readonly section: ListSection; readonly entry: ChangeEntry })
   | (Write & { readonly section: SettingsSection; readonly entry?: never });
+
+/** A change to the list entry that `name` targets. */
+export function entryChange(
+  section: ListSection,
+  action: Write['action'],
+  name: string,
+  fields: readonly FieldChange[],
+  request: Request,
+): Change {
+  return { section, action, target: name, entry: { name }, fields, request };
+}
 
 /**
  * `refused`: GitHub would not show it, as for want of a permission, a role or a

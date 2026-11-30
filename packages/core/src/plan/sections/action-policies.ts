@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
 import type { ActionPolicy, ActionPolicyEntry } from '../../profiles/schema.js';
-import type { Change, SectionPlan } from '../change.js';
+import { type Change, entryChange, type SectionPlan } from '../change.js';
 import { readResource, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches, overlay } from '../match.js';
 
@@ -134,30 +134,17 @@ export function planActionPolicies(
     const current = byName.get(entry.name);
     if (entry.absent === true) {
       if (current !== undefined) {
-        deletes.push({
-          section: 'actions_policies',
-          action: 'delete',
-          target: entry.name,
-          entry: { name: entry.name },
-          fields: [],
-          request: { method: 'DELETE', path: `${base}/${current.id}` },
-        });
+        const request = { method: 'DELETE', path: `${base}/${current.id}` } as const;
+        deletes.push(entryChange('actions_policies', 'delete', entry.name, [], request));
       }
-    } else if (current === undefined || !matches(entry, current.policy)) {
-      const body = writePolicy(entry, current?.policy);
-      const change: Change = {
-        section: 'actions_policies',
-        action: current === undefined ? 'create' : 'update',
-        target: entry.name,
-        entry: { name: entry.name },
-        fields: bodyChanges(body, current?.policy),
-        request: {
-          method: current === undefined ? 'POST' : 'PUT',
-          path: current === undefined ? base : `${base}/${current.id}`,
-          body,
-        },
-      };
-      (current === undefined ? creates : updates).push(change);
+    } else if (current === undefined) {
+      const body = writePolicy(entry);
+      const request = { method: 'POST', path: base, body } as const;
+      creates.push(entryChange('actions_policies', 'create', entry.name, bodyChanges(body, undefined), request));
+    } else if (!matches(entry, current.policy)) {
+      const body = writePolicy(entry, current.policy);
+      const request = { method: 'PUT', path: `${base}/${current.id}`, body } as const;
+      updates.push(entryChange('actions_policies', 'update', entry.name, bodyChanges(body, current.policy), request));
     }
   }
   return { changes: [...creates, ...updates, ...deletes], warnings: [] };

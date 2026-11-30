@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
 import type { AutolinkEntry } from '../../profiles/schema.js';
-import type { Change, SectionPlan } from '../change.js';
+import { type Change, entryChange, type SectionPlan } from '../change.js';
 import { readResource, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { fieldChanges } from '../match.js';
 
@@ -23,10 +23,6 @@ export async function readAutolinks(github: GitHub, repo: RepoRef): Promise<Live
   return read.available ? { available: true, autolinks: z.array(liveAutolink).parse(read.value) } : read;
 }
 
-function isAbsent(entry: AutolinkEntry): entry is Extract<AutolinkEntry, { absent: true }> {
-  return entry.absent === true;
-}
-
 /**
  * GitHub cannot edit an autolink, so one that differs is deleted and made
  * again. Deletes come first, so a prefix is free before it is reused.
@@ -42,17 +38,11 @@ export function planAutolinks(desired: readonly AutolinkEntry[], live: LiveAutol
     const current = live.autolinks.find((item) => item.key_prefix === entry.key_prefix);
     const remove = (): void => {
       if (current !== undefined) {
-        deletes.push({
-          section: 'autolinks',
-          action: 'delete',
-          target: entry.key_prefix,
-          entry: { name: entry.key_prefix },
-          fields: [],
-          request: { method: 'DELETE', path: `${path}/${current.id}` },
-        });
+        const request = { method: 'DELETE', path: `${path}/${current.id}` } as const;
+        deletes.push(entryChange('autolinks', 'delete', entry.key_prefix, [], request));
       }
     };
-    if (isAbsent(entry)) {
+    if (entry.absent === true) {
       remove();
       continue;
     }
@@ -63,14 +53,8 @@ export function planAutolinks(desired: readonly AutolinkEntry[], live: LiveAutol
       continue;
     }
     remove();
-    creates.push({
-      section: 'autolinks',
-      action: 'create',
-      target: entry.key_prefix,
-      entry: { name: entry.key_prefix },
-      fields: current === undefined ? [] : fields,
-      request: { method: 'POST', path, body: wanted },
-    });
+    const request = { method: 'POST', path, body: wanted } as const;
+    creates.push(entryChange('autolinks', 'create', entry.key_prefix, current === undefined ? [] : fields, request));
   }
   return { changes: [...deletes, ...creates], warnings: [] };
 }

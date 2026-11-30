@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
 import { type Label, type LabelEntry, labelKey } from '../../profiles/schema.js';
-import type { Change, SectionPlan, Warning } from '../change.js';
+import { type Change, entryChange, type SectionPlan, type Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import type { FieldChange } from '../match.js';
 
@@ -36,10 +36,6 @@ export async function readLabels(github: GitHub, repo: RepoRef): Promise<LiveLab
 
 function normalColor(color: string): string {
   return color.replace(/^#/u, '').toLowerCase();
-}
-
-function isAbsent(entry: LabelEntry): entry is Extract<LabelEntry, { absent: true }> {
-  return entry.absent === true;
 }
 
 // A name that differs only in case counts, since GitHub keeps the case it is given.
@@ -86,16 +82,10 @@ export function planLabels(desired: readonly LabelEntry[], live: LiveLabels, rep
   const warnings: Warning[] = [];
   for (const entry of desired) {
     const current = find(entry.name);
-    if (isAbsent(entry)) {
+    if (entry.absent === true) {
       if (current !== undefined) {
-        deletes.push({
-          section: 'labels',
-          action: 'delete',
-          target: entry.name,
-          entry: { name: entry.name },
-          fields: [],
-          request: { method: 'DELETE', path: labelPath(current.name) },
-        });
+        const request = { method: 'DELETE', path: labelPath(current.name) } as const;
+        deletes.push(entryChange('labels', 'delete', entry.name, [], request));
       }
       continue;
     }
@@ -118,36 +108,20 @@ export function planLabels(desired: readonly LabelEntry[], live: LiveLabels, rep
     }
     const source = current ?? old[0];
     if (source === undefined) {
-      creates.push({
-        section: 'labels',
-        action: 'create',
-        target: entry.name,
-        entry: { name: entry.name },
-        fields: [],
-        request: {
-          method: 'POST',
-          path,
-          body: {
-            name: entry.name,
-            ...(entry.color === undefined ? {} : { color: normalColor(entry.color) }),
-            ...(entry.description === undefined ? {} : { description: entry.description }),
-          },
-        },
-      });
+      const body = {
+        name: entry.name,
+        ...(entry.color === undefined ? {} : { color: normalColor(entry.color) }),
+        ...(entry.description === undefined ? {} : { description: entry.description }),
+      };
+      creates.push(entryChange('labels', 'create', entry.name, [], { method: 'POST', path, body }));
       continue;
     }
     const fields = labelChanges(entry, source);
     if (fields.length === 0) {
       continue;
     }
-    (source === current ? updates : renames).push({
-      section: 'labels',
-      action: 'update',
-      target: entry.name,
-      entry: { name: entry.name },
-      fields,
-      request: { method: 'PATCH', path: labelPath(source.name), body: labelWriteBody(fields) },
-    });
+    const request = { method: 'PATCH', path: labelPath(source.name), body: labelWriteBody(fields) } as const;
+    (source === current ? updates : renames).push(entryChange('labels', 'update', entry.name, fields, request));
   }
   return { changes: [...deletes, ...renames, ...updates, ...creates], warnings };
 }
