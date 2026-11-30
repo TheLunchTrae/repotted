@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { Spinner } from '../layout/loading.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ImportedNotice } from './imported-notice.js';
@@ -14,6 +14,7 @@ import { run } from '../layout/run.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { waitingForEarlier } from './apply.js';
 import { ChangeRow } from './change-row.js';
+import { ConfirmApply } from './confirm-apply.js';
 import { ReviewNotes, SkippedSetting } from './review-notes.js';
 
 function count(amount: number, noun: string): string {
@@ -155,52 +156,22 @@ function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisab
   );
 }
 
-function Confirm({ batch, onClose }: { readonly batch: BatchApply; readonly onClose: () => void }): JSX.Element {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const ready = batch.ready.value;
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+/** The repositories an apply of the batch writes to. */
+function RepositoriesToChange({
+  repositories,
+  muted = false,
+}: {
+  readonly repositories: readonly string[];
+  readonly muted?: boolean;
+}): JSX.Element {
   return (
-    <dialog class="dialog" ref={dialog} aria-labelledby="batch-confirm" onClose={onClose}>
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'apply') {
-            run(batch.apply());
-          }
-        }}
-      >
-        <h2 id="batch-confirm">Apply to {ready.length === 1 ? '1 repository' : `${ready.length} repositories`}?</h2>
-        <p>
-          This writes the changes you reviewed, one repository at a time. Repotted checks each on GitHub first, and
-          writes nothing to one that changed since the review.
-        </p>
-        <ul class="batch-repositories" aria-label="Repositories to change">
-          {ready.map((member) => (
-            <li key={member.repository} class="mono">
-              {member.repository}
-            </li>
-          ))}
-        </ul>
-        <div class="form-actions">
-          {/* The dialog opens with the keyboard on Cancel, so Enter never applies by itself. */}
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('cancel');
-            }}
-            autofocus
-          >
-            Cancel
-          </button>
-          <button class="button button-primary" type="submit" value="apply">
-            Apply now
-          </button>
-        </div>
-      </form>
-    </dialog>
+    <ul class={muted ? 'batch-repositories muted' : 'batch-repositories'} aria-label="Repositories to change">
+      {repositories.map((repository) => (
+        <li key={repository} class="mono">
+          {repository}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -256,6 +227,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
     );
   }
   const ready = batch.ready.value;
+  const readyRepositories = ready.map((member) => member.repository);
   const reviewingOrApplying = state.kind === 'reviewing' || state.kind === 'applying';
   const members = batch.members.value;
   const refused = state.kind === 'reviewed' ? state.refused : [];
@@ -308,15 +280,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                           ? 'No repository has changes that can be written.'
                           : `${repositories(ready.length)} with changes to write. Nothing is written until you apply.`}
             </p>
-            {state.kind === 'editing' && (
-              <ul class="batch-repositories muted" aria-label="Repositories to change">
-                {state.repositories.map((repository) => (
-                  <li key={repository} class="mono">
-                    {repository}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {state.kind === 'editing' && <RepositoriesToChange repositories={state.repositories} muted />}
             {state.kind === 'applying' && (
               <progress
                 class="batch-progress"
@@ -325,15 +289,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                 aria-label="Repositories finished"
               />
             )}
-            {ready.length > 0 && (
-              <ul class="batch-repositories muted" aria-label="Repositories to change">
-                {ready.map((member) => (
-                  <li key={member.repository} class="mono">
-                    {member.repository}
-                  </li>
-                ))}
-              </ul>
-            )}
+            {ready.length > 0 && <RepositoriesToChange repositories={readyRepositories} muted />}
           </div>
         </div>
         {state.kind === 'failed' && (
@@ -509,12 +465,22 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
         )}
         {/* Before the action bar, so the bar stays the page's last child. */}
         {confirming && (
-          <Confirm
-            batch={batch}
+          <ConfirmApply
+            headingId="batch-confirm"
+            heading={`Apply to ${repositories(ready.length)}?`}
+            onApply={() => {
+              run(batch.apply());
+            }}
             onClose={() => {
               setConfirming(false);
             }}
-          />
+          >
+            <p>
+              This writes the changes you reviewed, one repository at a time. Repotted checks each on GitHub first, and
+              writes nothing to one that changed since the review.
+            </p>
+            <RepositoriesToChange repositories={readyRepositories} />
+          </ConfirmApply>
         )}
         {state.kind !== 'editing' && (
           <div class="save-bar">
