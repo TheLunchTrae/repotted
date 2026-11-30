@@ -2,7 +2,13 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import type { GitHubAppLookup } from '../../app/profile-editor/bypass-actors.js';
-import { canBePutBack, type EntryField, type EntryList, type EntryRow } from '../../app/profile-editor/entry-edits.js';
+import {
+  canBePutBack,
+  type EntryField,
+  type EntryList,
+  entryNouns,
+  type EntryRow,
+} from '../../app/profile-editor/entry-edits.js';
 import {
   branchPolicies,
   deploymentBranches,
@@ -41,13 +47,6 @@ import { type BatchAction, BatchActions, describeEntriesDone } from './batch-act
 import { BypassList } from './bypass-list.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { ReusableDefinitionOption } from './reusable-definition.js';
-
-const nouns: Readonly<Record<EntryList, { readonly one: string; readonly many: string; readonly title: string }>> = {
-  actions_policies: { one: 'Actions policy', many: 'Actions policies', title: 'Actions policy' },
-  rulesets: { one: 'ruleset', many: 'rulesets', title: 'Ruleset' },
-  environments: { one: 'environment', many: 'environments', title: 'Environment' },
-  labels: { one: 'label', many: 'labels', title: 'Label' },
-};
 
 /** GitHub's own label colors, as its color picker offers them. */
 const palette: readonly (readonly [string, string])[] = [
@@ -1052,7 +1051,7 @@ function EntryForm({
   goTo,
   single,
 }: EntryFormProps): JSX.Element {
-  const noun = nouns[row.list];
+  const noun = entryNouns[row.list];
   const back = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
   // The form takes the keyboard when it opens, since the row that opened it is gone, or the field it opened to go
@@ -1293,7 +1292,7 @@ export function Entries({ editor, list: kind, ownerTypeHasPushRulesets, goTo, si
     }
   }, [goTo]);
   const rows = editor.entries.value[kind];
-  const noun = nouns[kind];
+  const noun = entryNouns[kind];
   const batch = editor.entryListBatches.value[kind];
   const missingPermissions = editor.entryListMissingPermissions.value[kind];
   const turnedOff = missingPermissions.length > 0;

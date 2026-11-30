@@ -19,11 +19,31 @@ import { sameValue } from './same-value.js';
 export const entryLists = ['actions_policies', 'rulesets', 'environments', 'labels'] as const;
 export type EntryList = (typeof entryLists)[number];
 
+/** One value for each list, made in the order the editor shows the lists. */
+export function perEntryList<Value>(valueOf: (list: EntryList) => Value): Readonly<Record<EntryList, Value>> {
+  return {
+    actions_policies: valueOf('actions_policies'),
+    rulesets: valueOf('rulesets'),
+    environments: valueOf('environments'),
+    labels: valueOf('labels'),
+  };
+}
+
 export const entryListTitles: Readonly<Record<EntryList, string>> = {
   actions_policies: 'Actions policies',
   rulesets: 'Rulesets',
   environments: 'Environments',
   labels: 'Labels',
+};
+
+/** How the editor names a list's entries: one in a sentence, with its article, several, and one where a heading starts. */
+export const entryNouns: Readonly<
+  Record<EntryList, { readonly article: string; readonly one: string; readonly many: string; readonly title: string }>
+> = {
+  actions_policies: { article: 'an', one: 'Actions policy', many: 'Actions policies', title: 'Actions policy' },
+  rulesets: { article: 'a', one: 'ruleset', many: 'rulesets', title: 'Ruleset' },
+  environments: { article: 'an', one: 'environment', many: 'environments', title: 'Environment' },
+  labels: { article: 'a', one: 'label', many: 'labels', title: 'Label' },
 };
 
 export type SaveMode = 'applies' | 'draft';
@@ -132,13 +152,6 @@ interface Slot {
   readonly openFileDraft: Entry | undefined;
   readonly openFileDraftTakesOut: boolean;
 }
-
-const nouns: Readonly<Record<EntryList, string>> = {
-  actions_policies: 'an Actions policy',
-  rulesets: 'a ruleset',
-  environments: 'an environment',
-  labels: 'a label',
-};
 
 function nameOf(entry: Entry | undefined): string {
   return typeof entry?.['name'] === 'string' ? entry['name'].trim() : '';
@@ -269,19 +282,9 @@ export class EntryEdits {
   #changesSaveIsWriting: ReadonlyMap<string, EntryChange> = new Map();
   #lastNewEntryNumber = 0;
 
-  readonly #slots = computed<Readonly<Record<EntryList, readonly Slot[]>>>(() => ({
-    actions_policies: this.#slotsOf('actions_policies'),
-    rulesets: this.#slotsOf('rulesets'),
-    environments: this.#slotsOf('environments'),
-    labels: this.#slotsOf('labels'),
-  }));
+  readonly #slots = computed(() => perEntryList((list): readonly Slot[] => this.#slotsOf(list)));
 
-  readonly rows = computed<Readonly<Record<EntryList, readonly EntryRow[]>>>(() => ({
-    actions_policies: this.#rows('actions_policies'),
-    rulesets: this.#rows('rulesets'),
-    environments: this.#rows('environments'),
-    labels: this.#rows('labels'),
-  }));
+  readonly rows = computed(() => perEntryList((list): readonly EntryRow[] => this.#rows(list)));
 
   readonly count = computed(() => this.#changes.value.size);
 
@@ -752,7 +755,8 @@ export class EntryEdits {
     const id = identity(list, name);
     const others = all.filter((other) => other !== row);
     if (others.some((other) => other.entry !== undefined && identity(list, nameOf(other.entry)) === id)) {
-      return { field: 'name', message: `The profile already has ${nouns[list]} named ${name}.` };
+      const { article, one } = entryNouns[list];
+      return { field: 'name', message: `The profile already has ${article} ${one} named ${name}.` };
     }
     // An entry the draft takes out keeps its name in the file, and the draft can't both take it out and change it.
     if (others.some((other) => other.inDraft === 'taken-out' && identity(list, other.savedName ?? '') === id)) {

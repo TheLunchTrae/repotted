@@ -39,7 +39,9 @@ import {
   type EntryList,
   entryListTitles,
   entryLists,
+  entryNouns,
   type EntryRow,
+  perEntryList,
   type SaveMode,
 } from './entry-edits.js';
 import type { Entry } from './entry-forms.js';
@@ -351,25 +353,17 @@ function keyOf(path: readonly string[]): string {
 
 type SourceSection = keyof ResolvedProfile['sources'];
 
-const entryNouns: Readonly<Record<EntryList, string>> = {
-  actions_policies: 'Actions policy',
-  rulesets: 'ruleset',
-  environments: 'environment',
-  labels: 'label',
-};
-
 /** A place as a link to it reads: `Wiki in Repository`, `Label "bug"`, `Label 1`, a tab's name, or a path in the file. */
 export function nameOfPlace(place: EditorPlace): string {
   switch (place.kind) {
     case 'setting':
       return `${place.field.label} in ${settingSections.find((section) => section.section === place.tab)?.name ?? place.tab}`;
     case 'entry': {
-      const noun = entryNouns[place.tab];
+      const { title } = entryNouns[place.tab];
       const named = place.row.entry?.['name'] ?? place.row.savedName;
-      const capital = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
       return typeof named === 'string' && named.trim() !== ''
-        ? `${capital} "${named.trim()}"`
-        : `${capital} ${String((place.row.index ?? 0) + 1)}`;
+        ? `${title} "${named.trim()}"`
+        : `${title} ${String((place.row.index ?? 0) + 1)}`;
     }
     case 'configuration':
       return place.problem.path.length === 0 ? 'The profile' : place.problem.path.map(String).join('.');
@@ -745,7 +739,7 @@ export class ProfileEditor {
         return [
           {
             key: `entry ${row.key}`,
-            name: name ?? row.savedName ?? `A new ${entryNouns[list]}`,
+            name: name ?? row.savedName ?? `A new ${entryNouns[list].one}`,
             where: entryListTitles[list],
             tab: list,
             message: row.applyProblem,
@@ -952,8 +946,8 @@ export class ProfileEditor {
     return selected.length > 0 ? selected : rows;
   }
 
-  readonly entryListBatches = computed((): Readonly<Record<EntryList, EntryListBatch>> => {
-    const batch = (list: EntryList): EntryListBatch => {
+  readonly entryListBatches = computed(() =>
+    perEntryList((list): EntryListBatch => {
       const rows = this.#entriesBatchActionsChange(list);
       return {
         selected: this.#entryEdits.rows.value[list].filter((row) => this.selectedEntryKeys.value.has(row.key)).length,
@@ -961,28 +955,17 @@ export class ProfileEditor {
         canBeTakenOut: rows.filter(canBeTakenOut).length,
         canBePutBack: rows.filter(canBePutBack).length,
       };
-    };
-    return {
-      actions_policies: batch('actions_policies'),
-      rulesets: batch('rulesets'),
-      environments: batch('environments'),
-      labels: batch('labels'),
-    };
-  });
+    }),
+  );
 
   readonly batchDone = computed(() => this.#batchUndo.value?.done);
 
   /** What the installation lacks to change a list's entries, which turns the list off. */
-  readonly entryListMissingPermissions = computed((): Readonly<Record<EntryList, readonly string[]>> => {
+  readonly entryListMissingPermissions = computed(() => {
     const installation = this.#installation.value;
-    const lacks = (list: EntryList): readonly string[] =>
-      installation === undefined ? [] : permissionsMissingForProfilePart(installation, list);
-    return {
-      actions_policies: lacks('actions_policies'),
-      rulesets: lacks('rulesets'),
-      environments: lacks('environments'),
-      labels: lacks('labels'),
-    };
+    return perEntryList((list): readonly string[] =>
+      installation === undefined ? [] : permissionsMissingForProfilePart(installation, list),
+    );
   });
 
   useInstallation(installation: AppAccess): void {
