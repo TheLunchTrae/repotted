@@ -4,6 +4,7 @@
 // asks the user again before the page may use it then.
 
 import type { LocalFolder, LocalFolders } from '../app/profiles/local-folder.js';
+import { openStore, settled } from '../app/storage/indexed-db.js';
 
 // The parts of the API the DOM library leaves out.
 interface Permissions {
@@ -32,17 +33,6 @@ function isPicker(value: unknown): value is Picker {
 const database = 'repotted-folders';
 const store = 'handles';
 const key = 'profiles';
-
-function settled<Result>(request: IDBRequest<Result>): Promise<Result> {
-  return new Promise((resolve, reject) => {
-    request.addEventListener('success', () => {
-      resolve(request.result);
-    });
-    request.addEventListener('error', () => {
-      reject(request.error ?? new Error('The browser refused the request.'));
-    });
-  });
-}
 
 async function files(directory: Directory, prefix = ''): Promise<Map<string, string>> {
   const found = new Map<string, string>();
@@ -122,13 +112,7 @@ export function browserFolders(
     const found = showDirectoryPicker();
     return isPicker(found) ? (options) => Reflect.apply(found, scope, [options]) : undefined;
   };
-  const open = async (): Promise<IDBDatabase> => {
-    const request = indexedDB().open(database, 1);
-    request.addEventListener('upgradeneeded', () => {
-      request.result.createObjectStore(store);
-    });
-    return settled(request);
-  };
+  const open = async (): Promise<IDBDatabase> => openStore(indexedDB(), database, store);
   const kept = async (): Promise<Directory | undefined> => {
     const connection = await open();
     try {

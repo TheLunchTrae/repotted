@@ -13,6 +13,7 @@ import { computed, type ReadonlySignal, signal } from '@preact/signals';
 
 import { mkdir, watchFiles, writeFile } from '../../engine/files.js';
 import { dirname } from '../../engine/path.js';
+import { openStore, settled } from './indexed-db.js';
 
 export interface FileKeeper {
   load(): Promise<ReadonlyMap<string, Uint8Array>>;
@@ -22,17 +23,6 @@ export interface FileKeeper {
 
 const database = 'repotted';
 const store = 'files';
-
-function settled<Result>(request: IDBRequest<Result>): Promise<Result> {
-  return new Promise((resolve, reject) => {
-    request.addEventListener('success', () => {
-      resolve(request.result);
-    });
-    request.addEventListener('error', () => {
-      reject(request.error ?? new Error('The browser refused the request.'));
-    });
-  });
-}
 
 function finished(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -53,11 +43,7 @@ export function browserFiles(indexedDB: () => IDBFactory): FileKeeper {
   const open = (): Promise<IDBDatabase> => {
     if (opened === undefined) {
       opened = new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB().open(database, 1);
-        request.addEventListener('upgradeneeded', () => {
-          request.result.createObjectStore(store);
-        });
-        settled(request).then((connection) => {
+        openStore(indexedDB(), database, store).then((connection) => {
           // A later version of the app, in another tab, waits on this connection to change the store.
           connection.addEventListener('versionchange', () => {
             connection.close();
