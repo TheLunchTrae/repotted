@@ -1,6 +1,8 @@
 import { computed, signal } from '@preact/signals';
 import type { findActions } from '@repotted/core';
 
+import { messageOf } from '../failure.js';
+
 export type FoundAction = Awaited<ReturnType<typeof findActions>>[number];
 
 export type ActionSearchState =
@@ -19,7 +21,7 @@ function failureOf(error: unknown): string {
   if (error instanceof Error && 'rateLimited' in error && error.rateLimited === true) {
     return "GitHub's search limit is reached. Try again in a minute.";
   }
-  return error instanceof Error ? error.message : String(error);
+  return messageOf(error);
 }
 
 /**

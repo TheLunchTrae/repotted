@@ -7,7 +7,7 @@ import type { Profiles } from '../../app/profiles/profiles.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
 import { CancelButton } from '../layout/shell.js';
-import { Choice } from './choice.js';
+import { RadioChoice } from './radio-choice.js';
 
 const choices: readonly { readonly type: OwnerChoice; readonly label: string; readonly help: string }[] = [
   { type: 'user', label: 'Personal accounts', help: 'Settings only organizations have stay hidden.' },
@@ -76,7 +76,7 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
         <fieldset class="choices" disabled={from !== undefined}>
           <legend class="visually-hidden">Owner type</legend>
           {choices.map(({ type, label: title, help }) => (
-            <Choice
+            <RadioChoice
               key={type}
               name="owner-type"
               title={title}

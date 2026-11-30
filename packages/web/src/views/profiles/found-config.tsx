@@ -6,7 +6,7 @@ import { run } from '../layout/run.js';
 import type { ConfigDiscovery, FoundRepository } from '../../app/profiles/config-discovery.js';
 import { configTopic } from '../../app/profiles/config-marker.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
-import { Choice } from './choice.js';
+import { RadioChoice } from './radio-choice.js';
 
 interface FoundConfigProps {
   readonly discovery: ConfigDiscovery;
@@ -88,7 +88,7 @@ export function FoundConfig({ discovery, profiles }: FoundConfigProps): JSX.Elem
           <fieldset class="choices found-config-list" disabled={state.busy}>
             <legend class="visually-hidden">Config repository</legend>
             {state.found.map((found) => (
-              <Choice
+              <RadioChoice
                 key={found.repository}
                 name="found-config"
                 title={found.repository}

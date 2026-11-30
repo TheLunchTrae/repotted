@@ -2,6 +2,7 @@ import type { DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
@@ -17,7 +18,7 @@ import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
 import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
-import { Choice } from './choice.js';
+import { RadioChoice } from './radio-choice.js';
 
 const kindNames: Readonly<Record<DefinitionKind, string>> = {
   'actions-policy': 'an Actions policy',
@@ -87,7 +88,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
       },
       (error: unknown) => {
         if (current) {
-          setProblem(error instanceof Error ? error.message : String(error));
+          setProblem(messageOf(error));
         }
       },
     );
@@ -146,14 +147,14 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
         </ul>
         <fieldset class="choices" disabled={continuing}>
           <legend class="visually-hidden">Keep the reusable items</legend>
-          <Choice
+          <RadioChoice
             name="bundled"
             title="Save as reusable"
             help="Each one goes to its library, and the profile uses it from there, as other profiles can."
             checked={choice === 'reusable'}
             onPick={() => setChoice('reusable')}
           />
-          <Choice
+          <RadioChoice
             name="bundled"
             title="Keep in the profile"
             help="Their settings are written into this profile, and nothing is added to the libraries."

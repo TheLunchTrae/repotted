@@ -1,6 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
 
-interface ChoiceProps {
+interface RadioChoiceProps {
   /** The radio group the choice is one of. */
   readonly name: string;
   readonly title: string;
@@ -13,7 +13,7 @@ interface ChoiceProps {
   readonly children?: ComponentChildren;
 }
 
-export function Choice(props: ChoiceProps): JSX.Element {
+export function RadioChoice(props: RadioChoiceProps): JSX.Element {
   const { name, title, titleClass, help, checked, disabled, onPick, children } = props;
   return (
     <label class="choice">

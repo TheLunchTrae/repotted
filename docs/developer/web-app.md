@@ -42,8 +42,8 @@ browser. It signs in and lists the user's repositories.
   `src/app/` folder it draws.
 - `src/engine/`: what the engine needs to run in the page: its in-memory files
   and POSIX paths, the user's local folder through the File System Access API,
-  how the page opens its IndexedDB stores, and its GitHub client for the
-  session.
+  and its GitHub client for the session. It also holds the opener of the
+  page's IndexedDB stores, which the local folder and the kept files share.
 - `tests/`: the same folders as `src/app/`, with `engine/` for the engine's
   stand-ins, `support/` for the fake browser, and `layout/` for the layout
   check. `worker.test.ts` tests the Worker.

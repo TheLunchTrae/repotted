@@ -10,7 +10,7 @@ import type { Repositories } from '../../app/repositories/repositories.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
-import { Choice } from './choice.js';
+import { RadioChoice } from './radio-choice.js';
 
 type OwnerChoice = (typeof ownerTypes)[number] | 'any';
 
@@ -207,14 +207,14 @@ export function NewProfileForm({
 
       <fieldset class="choices" disabled={working}>
         <legend>Start from</legend>
-        <Choice
+        <RadioChoice
           name="start"
           title="Nothing"
           help="An empty profile, which manages nothing until you set something."
           checked={kind === 'empty'}
           onPick={() => setKind('empty')}
         />
-        <Choice
+        <RadioChoice
           name="start"
           title="A repository"
           help={
@@ -244,7 +244,7 @@ export function NewProfileForm({
               ))}
             </select>
           )}
-        </Choice>
+        </RadioChoice>
       </fieldset>
 
       <label class="form-field">

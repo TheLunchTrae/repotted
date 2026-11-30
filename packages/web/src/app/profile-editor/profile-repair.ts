@@ -3,10 +3,11 @@ import { readProfileForEditing, tidiedProfileText } from '@repotted/core';
 
 import { readFile, writeFile } from '../../engine/files.js';
 import { basename } from '../../engine/path.js';
+import { messageOf } from '../failure.js';
 
 /** The engine's reason without its marks, and with the file by its name, since the editor shows it beside that profile. */
 export function reasonOf(error: unknown, file: string): string {
-  return (error instanceof Error ? error.message : String(error))
+  return messageOf(error)
     .replaceAll(file, basename(file))
     .replaceAll('✖ ', '')
     .replaceAll(/\s*→ at /gu, ', at ');

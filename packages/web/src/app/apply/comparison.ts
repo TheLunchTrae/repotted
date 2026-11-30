@@ -14,6 +14,7 @@ import {
 
 import { dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
+import { messageOf } from '../failure.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
 import { searchWords } from '../profile-editor/setting-search.js';
 
@@ -816,7 +817,7 @@ export class Comparison {
           file: profile.file,
           profileName: profile.name,
           // The profile goes by its name, and a file it references by its path among the profiles, not by where the browser keeps them.
-          message: (error instanceof Error ? error.message : String(error))
+          message: messageOf(error)
             .replaceAll(profile.file, profile.name)
             .replaceAll(`${profile.folder ?? dirname(profile.file)}/`, ''),
           profileIsForOtherOwnerType: error instanceof OwnerMismatchError,

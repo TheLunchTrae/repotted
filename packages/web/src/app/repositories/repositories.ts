@@ -2,6 +2,7 @@ import { computed, signal } from '@preact/signals';
 import { type GitHub, GitHubError, listRepositories } from '@repotted/core';
 
 import { isSignedOut, type User } from '../account/account.js';
+import { messageOf } from '../failure.js';
 import {
   byFolderName,
   type Folder,
@@ -459,7 +460,7 @@ export class Repositories {
           const retryAt = error.retryAt?.getTime() ?? 0;
           this.#waitUntil(retryAt > Date.now() ? retryAt : Date.now() + rateLimitPause, true);
         }
-        this.error.value = error instanceof Error ? error.message : String(error);
+        this.error.value = messageOf(error);
       }
     } finally {
       this.loading.value = false;

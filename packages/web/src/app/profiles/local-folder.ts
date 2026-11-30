@@ -2,6 +2,7 @@ import * as z from 'zod/mini';
 
 import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { dirname, join } from '../../engine/path.js';
+import { messageOf } from '../failure.js';
 import { profilePaths } from './profile-files.js';
 
 export interface LocalFolder {
@@ -133,7 +134,7 @@ export async function syncLocalFolder(
           conflicts.push(path);
         }
       } catch (error) {
-        failures.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+        failures.push(`${path}: ${messageOf(error)}`);
       }
     }
   } finally {

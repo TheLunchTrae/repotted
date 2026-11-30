@@ -46,18 +46,18 @@ export function useDismissibleMenu(): RefObject<HTMLDetailsElement | null> {
 }
 
 /**
- * Crossing the phone width adds or removes some of a menu's items, which can
- * take the focused one with them, so an open menu closes and gives the focus
- * back to its button.
+ * A change of layout, such as crossing the phone width, adds or removes some
+ * of a menu's items, which can take the focused one with them, so an open menu
+ * closes and gives the focus back to its button.
  */
-export function useMenuClosedWhenLayoutChanges(menu: RefObject<HTMLDetailsElement | null>, onPhone: boolean): void {
-  const wasOnPhone = useRef(onPhone);
+export function useMenuClosedWhenLayoutChanges(menu: RefObject<HTMLDetailsElement | null>, layout: boolean): void {
+  const previousLayout = useRef(layout);
   useEffect(() => {
     const element = menu.current;
-    if (wasOnPhone.current === onPhone || element === null) {
+    if (previousLayout.current === layout || element === null) {
       return;
     }
-    wasOnPhone.current = onPhone;
+    previousLayout.current = layout;
     if (element.open) {
       // The focused item may already be unmounted by this render.
       const focusLost = document.activeElement === document.body || element.contains(document.activeElement);
@@ -66,7 +66,7 @@ export function useMenuClosedWhenLayoutChanges(menu: RefObject<HTMLDetailsElemen
         element.querySelector('summary')?.focus();
       }
     }
-  }, [onPhone, menu]);
+  }, [layout, menu]);
 }
 
 type CancelButtonProps = Pick<JSX.IntrinsicElements['button'], 'autofocus' | 'disabled'> & {

@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
@@ -619,7 +620,7 @@ export function Profile({ listing, profiles, router, standalone, onSaved }: Prof
                     } catch (error) {
                       notifications?.show({
                         message: `Couldn't export ${listing.name}.yaml.`,
-                        detail: error instanceof Error ? error.message : String(error),
+                        detail: messageOf(error),
                       });
                       return;
                     }

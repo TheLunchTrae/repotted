@@ -874,7 +874,7 @@ interface PanelProps {
   readonly repositories: Repositories;
   readonly onDialog: (dialog: FolderDialog) => void;
   readonly profiles: Profiles;
-  readonly handlers: StartHandlers;
+  readonly handlers: Pick<StartHandlers, 'onCapture' | 'onCompare' | 'onApply' | 'onApplyImport' | 'onApplyProfiles'>;
   readonly assignments: RepositoryProfiles;
   /** Goes back to the list, given when the panel is a screen of its own, as on a phone. */
   readonly onBack?: (() => void) | undefined;
@@ -1136,7 +1136,7 @@ interface SelectedProps {
   readonly repositories: Repositories;
   readonly onDialog: (dialog: FolderDialog) => void;
   readonly profiles: Profiles;
-  readonly handlers: StartHandlers;
+  readonly handlers: Pick<StartHandlers, 'onBatch' | 'onBatchImport'>;
   readonly onMoved: (folder: string | undefined) => void;
   readonly onDeselectAll: () => void;
 }
