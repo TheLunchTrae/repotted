@@ -6,9 +6,10 @@ import {
   type ProfileEdit,
 } from '@repotted/core';
 
-import { mkdir, readdir, rm, writeFile } from '../../engine/files.js';
+import { mkdir, rm, writeFile } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
 import { definitionTypes } from './definition-types.js';
+import { entriesIn } from './profile-files.js';
 import { profileNameProblem } from './profile-name.js';
 
 export type ReusableSection = 'actions_policies' | 'rulesets' | 'environments';
@@ -48,12 +49,7 @@ export async function saveReusableDefinitions(
     }
     const destination = join(folder, 'definitions', library.kind);
     const path = join(destination, `${definition.name.trim()}.yaml`);
-    const existing = await readdir(destination, { withFileTypes: true }).catch((error: unknown) => {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-        return [];
-      }
-      throw error;
-    });
+    const existing = await entriesIn(destination);
     if (
       existing.some(
         (item) => item.name.replace(/\.ya?ml$/iu, '').toLowerCase() === definition.name.trim().toLowerCase(),

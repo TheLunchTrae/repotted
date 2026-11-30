@@ -8,7 +8,7 @@ import {
   resolveProfile,
 } from '@repotted/core';
 
-import { mkdir, readdir, readFile, rm, writeFile } from '../../engine/files.js';
+import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import {
@@ -22,6 +22,7 @@ import {
   sectionTitles,
 } from '../apply/comparison.js';
 import { branchPreviewFolder } from '../storage/kept-files.js';
+import { profilePaths } from './profile-files.js';
 import type { ProfilesSource } from './profiles.js';
 
 type ResolvedProfile = Awaited<ReturnType<typeof resolveProfile>>;
@@ -111,18 +112,11 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function copyVisibleProfiles(from: string, to: string, prefix = ''): Promise<void> {
-  await mkdir(join(to, prefix), { recursive: true });
-  for (const entry of await readdir(join(from, prefix), { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) {
-      continue;
-    }
-    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.isDirectory()) {
-      await copyVisibleProfiles(from, to, path);
-    } else if (/\.ya?ml$/iu.test(entry.name)) {
-      await writeFile(join(to, path), await readFile(join(from, path)));
-    }
+async function copyVisibleProfiles(from: string, to: string): Promise<void> {
+  await mkdir(to, { recursive: true });
+  for (const path of await profilePaths(from)) {
+    await mkdir(dirname(join(to, path)), { recursive: true });
+    await writeFile(join(to, path), await readFile(join(from, path)));
   }
 }
 
@@ -152,28 +146,12 @@ async function gitBlobId(content: Uint8Array): Promise<string> {
   return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function visibleProfilePaths(folder: string, prefix = ''): Promise<string[]> {
-  const paths: string[] = [];
-  for (const entry of await readdir(join(folder, prefix), { withFileTypes: true })) {
-    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.name.startsWith('.')) {
-      continue;
-    }
-    if (entry.isDirectory()) {
-      paths.push(...(await visibleProfilePaths(folder, path)));
-    } else if (/\.ya?ml$/iu.test(entry.name)) {
-      paths.push(path);
-    }
-  }
-  return paths;
-}
-
 async function profilePathsChangedSinceLastSync(
   folder: string,
   synced: ReadonlyMap<string, string>,
 ): Promise<string[]> {
   const changed = new Set<string>();
-  const here = await visibleProfilePaths(folder);
+  const here = await profilePaths(folder);
   for (const path of here) {
     if (synced.get(path) !== (await gitBlobId(await readFile(join(folder, path))))) {
       changed.add(path);

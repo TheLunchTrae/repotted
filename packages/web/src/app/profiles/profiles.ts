@@ -22,7 +22,7 @@ import {
 } from '@repotted/core';
 import * as z from 'zod/mini';
 
-import { mkdir, readdir, readFile, rm, stat, writeFile } from '../../engine/files.js';
+import { mkdir, readFile, rm, stat, writeFile } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import type { Preferences } from '../preferences/preferences.js';
@@ -41,6 +41,7 @@ import {
   syncLocalFolder,
   unsyncedFiles,
 } from './local-folder.js';
+import { profilePaths } from './profile-files.js';
 import {
   type BundledChoice,
   type ImportedDefinition,
@@ -136,23 +137,6 @@ async function exists(file: string): Promise<boolean> {
     () => true,
     () => false,
   );
-}
-
-/** Hidden files and folders stay out, as in a sync. */
-async function profileFiles(folder: string, prefix = ''): Promise<string[]> {
-  const files: string[] = [];
-  for (const entry of await readdir(join(folder, prefix), { withFileTypes: true })) {
-    const path = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.name.startsWith('.')) {
-      continue;
-    }
-    if (entry.isDirectory()) {
-      files.push(...(await profileFiles(folder, path)));
-    } else if (/\.ya?ml$/iu.test(entry.name)) {
-      files.push(path);
-    }
-  }
-  return files;
 }
 
 /** Outside every profiles folder, so nothing staged is listed or synced. */
@@ -378,7 +362,7 @@ export class Profiles {
         await writeFile(join(nextComputerFolder, file), text);
       }
       if (addLocal) {
-        for (const file of await profileFiles(from)) {
+        for (const file of await profilePaths(from)) {
           // A name the folder has in any case is skipped, since some computers take the two for one file.
           if (!taken.has(file.toLowerCase()) && !carried.has(file)) {
             await mkdir(dirname(join(nextComputerFolder, file)), { recursive: true });
@@ -496,7 +480,7 @@ export class Profiles {
     try {
       await mkdir(target, { recursive: true });
       if (addLocal && from !== target) {
-        for (const file of await profileFiles(from)) {
+        for (const file of await profilePaths(from)) {
           if (!(await exists(join(target, file)))) {
             await mkdir(dirname(join(target, file)), { recursive: true });
             await writeFile(join(target, file), await readFile(join(from, file)));

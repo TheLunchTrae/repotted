@@ -7,9 +7,10 @@ import {
 } from '@repotted/core';
 import { parse } from 'yaml';
 
-import { mkdir, readdir, readFile, rm, writeFile } from '../../engine/files.js';
+import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { dirname, join, relative, resolve } from '../../engine/path.js';
 import { sameValue } from '../profile-editor/same-value.js';
+import { entriesIn } from './profile-files.js';
 import { profileNameProblem } from './profile-name.js';
 
 /** Whether an exported profile's definitions are saved to their libraries or written into the profile. */
@@ -58,25 +59,15 @@ function reRooted(text: string, from: string, to: string, move: (target: string)
     : withRewrittenReferences(text, (named) => relative(to, move(resolve(from, named))));
 }
 
-async function namesIn(folder: string): Promise<string[]> {
-  const entries = await readdir(folder, { withFileTypes: true }).catch((error: unknown) => {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  });
-  return entries.filter((entry) => !entry.isDirectory()).map((entry) => entry.name);
-}
-
 async function placed(folder: string, bundled: BundledDefinition, name: string): Promise<ImportedDefinition> {
   const library = join(folder, 'definitions', bundled.kind);
-  const existing = (await namesIn(library)).find(
-    (item) => item.replace(/\.ya?ml$/iu, '').toLowerCase() === name.trim().toLowerCase(),
+  const existing = (await entriesIn(library)).find(
+    (entry) => !entry.isDirectory() && entry.name.replace(/\.ya?ml$/iu, '').toLowerCase() === name.trim().toLowerCase(),
   );
   if (existing === undefined) {
     return { bundled, name: name.trim(), file: join(library, `${name.trim()}.yaml`), state: 'new' };
   }
-  const file = join(library, existing);
+  const file = join(library, existing.name);
   const same = sameValue(parse(await readFile(file, 'utf8')), parse(bundled.text));
   return { bundled, name: name.trim(), file, state: same ? 'same' : 'taken' };
 }
