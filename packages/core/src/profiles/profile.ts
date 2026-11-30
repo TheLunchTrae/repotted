@@ -604,11 +604,9 @@ function validate(data: unknown, source: string): Profile {
   return result.data;
 }
 
-function issueLines(error: z.ZodError): string[] {
-  return error.issues.map((issue) => {
-    const at = z.core.toDotPath(issue.path);
-    return at === '' ? issue.message : `${issue.message} at ${at}`;
-  });
+function problemLine({ path, message }: ValueProblem): string {
+  const at = z.core.toDotPath(path);
+  return at === '' ? message : `${message} at ${at}`;
 }
 
 function toDrafts(merged: SourcedDrafts, unset: ReadonlyMap<string, Sourced<string>>): Drafts {
@@ -632,12 +630,7 @@ function settingProblems(section: SettingsSection, key: string, value: unknown):
     return [`${section} has no setting ${key}`];
   }
   const result = field.safeParse(schema === undefined ? { [key]: value } : value);
-  return result.success ? [] : issueLines(result.error);
-}
-
-function entryProblems(schema: z.ZodType, { draft: _draft, ...entry }: Readonly<Record<string, unknown>>): string[] {
-  const result = schema.safeParse(entry);
-  return result.success ? [] : issueLines(result.error);
+  return (result.error?.issues ?? []).map(problemLine);
 }
 
 /** What the profile's schema refuses in one value, and where in that value: an empty path is the value itself. */
@@ -671,7 +664,7 @@ export function settingValueProblems(section: string, path: readonly string[], v
 
 /** A draft is checked as the entry it would be once finished. */
 export function entryValueProblems(
-  list: EntryEdit['list'],
+  list: EntryList,
   { draft: _draft, ...entry }: Readonly<Record<string, unknown>>,
 ): ValueProblem[] {
   const result = entryLists[list].schema.safeParse(entry);
@@ -706,11 +699,9 @@ function draftWarnings(drafts: Drafts): string[] {
     }
   }
   for (const list of entryListNames) {
-    const { noun, schema } = entryLists[list];
     for (const entry of drafts[list] ?? []) {
-      warnings.push(
-        ...entryProblems(schema, entry).map((line) => `Draft ${noun} "${entryName(list, entry)}": ${line}`),
-      );
+      const draft = `Draft ${entryLists[list].noun} "${entryName(list, entry)}"`;
+      warnings.push(...entryValueProblems(list, entry).map((problem) => `${draft}: ${problemLine(problem)}`));
     }
   }
   return warnings;
