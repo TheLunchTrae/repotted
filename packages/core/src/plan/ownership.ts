@@ -1,13 +1,13 @@
 import { z } from 'zod';
 
 import type { OwnerType } from '../profiles/owner.js';
-import { type EntryList, entryListNames, entryLists, isEntryList } from '../profiles/schema.js';
+import { type ListSection, listSections, listSectionEntries, isListSection } from '../profiles/schema.js';
 import type { Change, Section, Warning } from './change.js';
 
-/** Any entry list can be owned in full. */
-export type AuthoritativeSection = EntryList;
+/** Any list section can be owned in full. */
+export type AuthoritativeSection = ListSection;
 export const authoritativeSchema = z
-  .array(z.enum(entryListNames))
+  .array(z.enum(listSections))
   .refine(
     (sections) => new Set(sections).size === sections.length,
     'Each authoritative section can be named only once',
@@ -25,7 +25,7 @@ export function owns(ownership: Ownership, section: Section): boolean {
 }
 
 function key(section: Section, name: string): string {
-  return isEntryList(section) ? entryLists[section].key(name) : name;
+  return isListSection(section) ? listSectionEntries[section].key(name) : name;
 }
 
 export function excludedEntry(ownership: Ownership, section: Section, name: string): boolean {
@@ -40,7 +40,7 @@ export function excludedEntry(ownership: Ownership, section: Section, name: stri
 export function pruneEntries<Entry>(
   section: Section,
   ownership: Ownership,
-  desired: readonly Entry[] = [],
+  desired: readonly Entry[],
   liveNames: readonly string[],
   { nameOf, absent }: { nameOf: (entry: NoInfer<Entry>) => string; absent: (name: string) => NoInfer<Entry> },
   aliases: readonly string[] = [],

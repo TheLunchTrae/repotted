@@ -1,4 +1,4 @@
-import { isEntryList } from '../profiles/schema.js';
+import { isListSection } from '../profiles/schema.js';
 import { settingCondition } from '../profiles/setting-dependencies.js';
 import type { Change } from './change.js';
 
@@ -6,7 +6,7 @@ import type { Change } from './change.js';
 export function orderSettingChanges(changes: readonly Change[]): Change[] {
   const prerequisites = new Map<Change, Set<Change>>(changes.map((change) => [change, new Set()]));
   for (const change of changes) {
-    if (isEntryList(change.section)) {
+    if (isListSection(change.section)) {
       continue;
     }
     const disablesSetup = change.fields.some(

@@ -35,13 +35,13 @@ import {
   customProperties,
   type DraftAutolink,
   type DraftEntry,
-  type EntryList,
-  entryListNames,
-  entryLists,
+  type ListSection,
+  listSections,
+  listSectionEntries,
   entryName,
   environmentKey,
   type EnvironmentEntry,
-  isEntryList,
+  isListSection,
   type LabelEntry,
   labelKey,
   mergeSettings as mergeSettingsSchema,
@@ -128,12 +128,12 @@ type NamedEntry = Readonly<Record<string, unknown>>;
 
 /** `all` is the file's own list, which holds its entries and its drafts, so a problem points at the place in the file. */
 function duplicateEntries(
-  list: EntryList,
+  list: ListSection,
   entries: readonly NamedEntry[] | undefined,
   all: readonly NamedEntry[] | undefined,
   draft: boolean,
 ): ValueProblem[] {
-  const { key, nameField, noun } = entryLists[list];
+  const { key, nameField, noun } = listSectionEntries[list];
   const described = draft ? `Draft ${noun}` : `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
   const keys = new Set<string>();
   const problems: ValueProblem[] = [];
@@ -282,14 +282,14 @@ export function settingPath(path: readonly string[]): 'setting' | 'group' | unde
 
 type Unset =
   | { readonly kind: 'setting'; readonly path: readonly string[] }
-  | { readonly kind: 'entry'; readonly list: EntryList; readonly name: string };
+  | { readonly kind: 'entry'; readonly list: ListSection; readonly name: string };
 
 function parseUnset(key: string): Unset | undefined {
   const slash = key.indexOf('/');
   if (slash !== -1) {
     const list = key.slice(0, slash);
     const name = key.slice(slash + 1);
-    return isEntryList(list) && name !== '' ? { kind: 'entry', list, name } : undefined;
+    return isListSection(list) && name !== '' ? { kind: 'entry', list, name } : undefined;
   }
   const parts = key.split('.');
   return settingPath(parts) === 'setting' ? { kind: 'setting', path: parts } : undefined;
@@ -297,14 +297,16 @@ function parseUnset(key: string): Unset | undefined {
 
 /** Two spellings of one environment's or label's name are one unset. */
 function unsetKey(unset: Unset): string {
-  return unset.kind === 'setting' ? unset.path.join('.') : `${unset.list}/${entryLists[unset.list].key(unset.name)}`;
+  return unset.kind === 'setting'
+    ? unset.path.join('.')
+    : `${unset.list}/${listSectionEntries[unset.list].key(unset.name)}`;
 }
 
 function names(layer: Readonly<Record<string, unknown>>, unset: Unset): boolean {
   if (unset.kind === 'setting') {
     return getIn(layer, unset.path) !== undefined;
   }
-  const { key, nameField } = entryLists[unset.list];
+  const { key, nameField } = listSectionEntries[unset.list];
   const entries: unknown = layer[unset.list];
   return (
     Array.isArray(entries) &&
@@ -381,8 +383,8 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
         `${source}: ${layer.kind} definitions may only set that section (${section}), its drafts, and owner_type`,
       );
     }
-    if (isEntryList(section)) {
-      const targets = new Set(layer[section]?.map((entry) => entryLists[section].key(entry.name)));
+    if (isListSection(section)) {
+      const targets = new Set(layer[section]?.map((entry) => listSectionEntries[section].key(entry.name)));
       if (targets.size !== 1) {
         throw new ProfileError(`${source}: ${layer.kind} definitions must describe exactly one target name`);
       }
@@ -411,8 +413,8 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
   };
   // Checked in each file, since a merge pairs entries by name and would keep only the last of two.
   const problems = [
-    ...entryListNames.flatMap((list) => duplicateEntries(list, own[list], layer[list], false)),
-    ...entryListNames.flatMap((list) => duplicateEntries(list, ownDrafts[list], layer[list], true)),
+    ...listSections.flatMap((list) => duplicateEntries(list, own[list], layer[list], false)),
+    ...listSections.flatMap((list) => duplicateEntries(list, ownDrafts[list], layer[list], true)),
     ...unsetProblems(drafts?.unset, ownDrafts).map((message) => ({ path: ['drafts', 'unset'], message })),
   ];
   if (problems.length > 0) {
@@ -591,7 +593,7 @@ function entryFiles<Entry>(list: Sourced<Entry>[] | undefined, key: (entry: Entr
 function toProfile(merged: SourcedProfile): unknown {
   const data: Record<string, unknown> = {
     ...Object.fromEntries(settingsSections.map((section) => [section, values(merged.settings[section])])),
-    ...Object.fromEntries(entryListNames.map((list) => [list, merged[list]?.map((item) => item.entry)])),
+    ...Object.fromEntries(listSections.map((list) => [list, merged[list]?.map((item) => item.entry)])),
   };
   return Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
 }
@@ -612,7 +614,7 @@ function problemLine({ path, message }: ValueProblem): string {
 function toDrafts(merged: SourcedDrafts, unset: ReadonlyMap<string, Sourced<string>>): Drafts {
   const drafts: Drafts = {
     ...Object.fromEntries(settingsSections.map((section) => [section, values(merged.settings[section])])),
-    ...Object.fromEntries(entryListNames.map((list) => [list, merged[list]?.map((item) => item.entry)])),
+    ...Object.fromEntries(listSections.map((list) => [list, merged[list]?.map((item) => item.entry)])),
     unset: [...unset.values()].map((item) => item.entry),
   };
   // A section or list with no drafts is left out.
@@ -664,10 +666,10 @@ export function settingValueProblems(section: string, path: readonly string[], v
 
 /** A draft is checked as the entry it would be once finished. */
 export function entryValueProblems(
-  list: EntryList,
+  list: ListSection,
   { draft: _draft, ...entry }: Readonly<Record<string, unknown>>,
 ): ValueProblem[] {
-  const result = entryLists[list].schema.safeParse(entry);
+  const result = listSectionEntries[list].schema.safeParse(entry);
   return (result.error?.issues ?? []).map((issue) => ({ path: issue.path, message: issue.message }));
 }
 
@@ -698,9 +700,9 @@ function draftWarnings(drafts: Drafts): string[] {
       warnings.push(...settingProblems(section, key, value).map((line) => `Draft ${section}.${key}: ${line}`));
     }
   }
-  for (const list of entryListNames) {
+  for (const list of listSections) {
     for (const entry of drafts[list] ?? []) {
-      const draft = `Draft ${entryLists[list].noun} "${entryName(list, entry)}"`;
+      const draft = `Draft ${listSectionEntries[list].noun} "${entryName(list, entry)}"`;
       warnings.push(...entryValueProblems(list, entry).map((problem) => `${draft}: ${problemLine(problem)}`));
     }
   }
@@ -713,12 +715,12 @@ function draftWarnings(drafts: Drafts): string[] {
  * and rulesets, environments and labels by name.
  */
 export type ProfileSources = Readonly<
-  Record<SettingsSection | EntryList, Record<string, string>> & {
+  Record<SettingsSection | ListSection, Record<string, string>> & {
     /**
      * The same for drafts, by section and then key, prefix or name, and
      * under `unset`, by each key of `drafts.unset`.
      */
-    drafts: Readonly<Record<SettingsSection | EntryList | 'unset', Record<string, string>>>;
+    drafts: Readonly<Record<SettingsSection | ListSection | 'unset', Record<string, string>>>;
   }
 >;
 
@@ -800,14 +802,14 @@ async function referencedLinks(link: Link, directory = path.dirname(link.file)):
         if (links.some((existing) => existing.file === read.file)) {
           throw new ProfileError(`${file} is referenced more than once`);
         }
-        if (isEntryList(section)) {
+        if (isListSection(section)) {
           const entries = [...(parsed.own[section] ?? []), ...(parsed.drafts[section] ?? [])];
           for (const entry of entries) {
             const name = entry.name;
             if (typeof name !== 'string') {
               continue;
             }
-            const key = entryLists[section].key(name);
+            const key = listSectionEntries[section].key(name);
             const previous = targets.get(key);
             if (previous !== undefined && previous !== read.file) {
               throw new ProfileError(`${section} target "${name}" is supplied by both ${previous} and ${read.file}`);
@@ -896,7 +898,7 @@ async function readChain<Read extends LayerRead>(
 /** The file each setting and entry of the merge comes from; a merge of no files has none. */
 export function sourcesOf(
   merged: SourcedProfile | SourcedDrafts,
-): Record<SettingsSection | EntryList, Record<string, string>> {
+): Record<SettingsSection | ListSection, Record<string, string>> {
   return {
     repository: files(merged.settings.repository),
     merge: files(merged.settings.merge),
@@ -1017,7 +1019,7 @@ function ownerChanges(head: Link | undefined): Record<OwnerType, string[]> {
 }
 
 interface RemovableEntry {
-  readonly section: EntryList;
+  readonly section: ListSection;
   readonly name: string;
   readonly key: string;
   readonly described: string;
@@ -1025,14 +1027,14 @@ interface RemovableEntry {
 }
 
 function removableEntries(parsed: OwnProfile): RemovableEntry[] {
-  return entryListNames.flatMap((section) =>
+  return listSections.flatMap((section) =>
     (parsed[section] ?? []).map((entry) => {
       const name = entryName(section, entry);
       return {
         section,
         name,
-        key: `${section}/${entryLists[section].key(name)}`,
-        described: `${entryLists[section].noun} "${name}"`,
+        key: `${section}/${listSectionEntries[section].key(name)}`,
+        described: `${listSectionEntries[section].noun} "${name}"`,
         absent: entry.absent === true,
       };
     }),
@@ -1040,7 +1042,7 @@ function removableEntries(parsed: OwnProfile): RemovableEntry[] {
 }
 
 export interface OverrideWarning {
-  readonly section: EntryList | 'pages';
+  readonly section: ListSection | 'pages';
   /** The entry's name; none for the Pages site. */
   readonly key?: string;
   readonly message: string;
@@ -1337,7 +1339,7 @@ function isEditable(path: readonly string[]): boolean {
       'owner_type',
       'drafts',
       ...settingsSections,
-      ...entryListNames,
+      ...listSections,
     ].includes(path[0] ?? '')
   ) {
     return true;
@@ -1429,7 +1431,7 @@ function holdsYamlAnchorOrAlias(node: YAMLSeq): boolean {
 
 /** A written entry takes the place of the one it replaces, and a new name goes at the end. */
 function editEntry(document: Document, edit: EntryEdit, seen: Set<string>): void {
-  const { key, noun: kind } = entryLists[edit.list];
+  const { key, noun: kind } = listSectionEntries[edit.list];
   const from = edit.draft === true;
   const to = edit.entry === undefined ? from : edit.entry['draft'] === true;
   const noun = (draft: boolean): string => (draft ? `draft ${kind}` : kind);
@@ -1530,7 +1532,7 @@ function removeOwnerType(document: Document): void {
 /** The place in its list of an item a path names by position, as `['rulesets', '2']`. */
 function listItemIndex(path: readonly string[]): number | undefined {
   const [list = '', index = ''] = path;
-  return path.length === 2 && isEntryList(list) && /^\d+$/u.test(index) ? Number(index) : undefined;
+  return path.length === 2 && isListSection(list) && /^\d+$/u.test(index) ? Number(index) : undefined;
 }
 
 /** A section left empty goes too, so removing a setting leaves no trace. */
@@ -1714,7 +1716,7 @@ export async function previewProfile(file: string, edits: readonly ProfileEdit[]
 function overrides(own: Link, { edit }: OwnerConflict): boolean {
   if ('list' in edit) {
     const entries = edit.draft === true ? own.drafts[edit.list] : own.parsed[edit.list];
-    const { key } = entryLists[edit.list];
+    const { key } = listSectionEntries[edit.list];
     return (entries ?? []).some((entry) => key(entry.name) === key(edit.name));
   }
   const [section, ...rest] = edit.path;

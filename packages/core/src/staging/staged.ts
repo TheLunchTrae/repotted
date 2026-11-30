@@ -26,11 +26,11 @@ import {
   settingsSections,
 } from '../profiles/profile.js';
 import {
-  type EntryList,
-  entryListNames,
-  entryLists,
+  type ListSection,
+  listSections,
+  listSectionEntries,
   entryName,
-  isEntryList,
+  isListSection,
   labelKey,
   type Profile,
   profileFile,
@@ -47,14 +47,14 @@ import { getIn, isRecord } from '../shared/records.js';
 type Exclusion =
   | { readonly kind: 'section'; readonly section: string }
   | { readonly kind: 'setting'; readonly path: readonly string[] }
-  | { readonly kind: 'entry'; readonly list: EntryList; readonly name: string };
+  | { readonly kind: 'entry'; readonly list: ListSection; readonly name: string };
 
 function parseExclusion(key: string): Exclusion | undefined {
   const slash = key.indexOf('/');
   if (slash !== -1) {
     const list = key.slice(0, slash);
     const name = key.slice(slash + 1);
-    return isEntryList(list) && name !== '' ? { kind: 'entry', list, name } : undefined;
+    return isListSection(list) && name !== '' ? { kind: 'entry', list, name } : undefined;
   }
   if (
     Object.hasOwn(profileFile.shape, key) &&
@@ -69,14 +69,16 @@ function parseExclusion(key: string): Exclusion | undefined {
 /** Two spellings of one environment's or label's name are one exclusion. */
 function exclusionKey(key: string): string {
   const exclusion = parseExclusion(key);
-  return exclusion?.kind === 'entry' ? `${exclusion.list}/${entryLists[exclusion.list].key(exclusion.name)}` : key;
+  return exclusion?.kind === 'entry'
+    ? `${exclusion.list}/${listSectionEntries[exclusion.list].key(exclusion.name)}`
+    : key;
 }
 
 function namesEntry(exclusion: Exclusion, list: string, name: string): boolean {
   if (exclusion.kind !== 'entry' || exclusion.list !== list) {
     return false;
   }
-  const { key } = entryLists[exclusion.list];
+  const { key } = listSectionEntries[exclusion.list];
   return key(name) === key(exclusion.name);
 }
 
@@ -110,7 +112,7 @@ const stagedFile = profileFile
     if (value.drafts !== undefined) {
       context.addIssue({ code: 'custom', message: 'A staged apply cannot hold drafts', path: ['drafts'] });
     }
-    for (const list of entryListNames) {
+    for (const list of listSections) {
       for (const [index, entry] of (value[list] ?? []).entries()) {
         if ('draft' in entry) {
           context.addIssue({ code: 'custom', message: 'A staged apply cannot hold drafts', path: [list, index] });
@@ -264,6 +266,7 @@ function sourcesWithoutExclusions(sources: Sources, exclusions: readonly Exclusi
       Object.entries(files).filter(([name]) => !exclusions.some((exclusion) => namesSource(exclusion, section, name))),
     ),
   ]);
+  // Every section is replaced; the spread only gives the result its sections' type.
   return { ...sources, ...Object.fromEntries(kept) };
 }
 
@@ -453,7 +456,7 @@ export async function editStagedApply(file: string, edits: readonly StagedEdit[]
   );
 }
 
-const copiedEditKeys = ['owner_type', ...settingsSections, ...entryListNames] as const;
+const copiedEditKeys = ['owner_type', ...settingsSections, ...listSections] as const;
 
 /**
  * `to` takes the one-off edits of `from` in place of its own. What it applies

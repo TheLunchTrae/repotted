@@ -1,6 +1,6 @@
 import { GitHubError } from '../github/client.js';
 import { type Lock, requiredPermission } from '../github/permissions.js';
-import { entryLists, isEntryList } from '../profiles/schema.js';
+import { listSectionEntries, isListSection } from '../profiles/schema.js';
 import type { ApplyError } from './apply.js';
 import type { Section, Warning } from './change.js';
 import type { Plan, Skipped } from './plan.js';
@@ -12,15 +12,15 @@ function show(value: unknown): string {
 const symbols = { create: '+', update: '~', delete: '-' } as const;
 
 function describeTarget(section: Section, target: string): string {
-  if (!isEntryList(section)) {
+  if (!isListSection(section)) {
     return target;
   }
   const quoted = section !== 'environments' && section !== 'autolinks';
-  return `${entryLists[section].noun} ${quoted ? `"${target}"` : target}`;
+  return `${listSectionEntries[section].noun} ${quoted ? `"${target}"` : target}`;
 }
 
 export function describeSkipped({ section, target, unset }: Skipped): string {
-  const named = isEntryList(section) ? describeTarget(section, target) : `${section}.${target}`;
+  const named = isListSection(section) ? describeTarget(section, target) : `${section}.${target}`;
   if (unset === true) {
     return `${named} (stops managing it)`;
   }
@@ -32,8 +32,8 @@ export function describeWarning({ section, key, field, cause, message }: Warning
     return message;
   }
   const where =
-    isEntryList(section) && key !== undefined
-      ? `${entryLists[section].noun} "${key}"`
+    isListSection(section) && key !== undefined
+      ? `${listSectionEntries[section].noun} "${key}"`
       : [section, key, field].filter((part) => part !== undefined).join('.');
   return `Skipped ${where}: ${message}`;
 }

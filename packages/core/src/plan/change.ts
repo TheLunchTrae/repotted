@@ -1,5 +1,5 @@
 import type { Method } from '../github/client.js';
-import { type EntryList, entryListNames } from '../profiles/schema.js';
+import { type ListSection, listSections } from '../profiles/schema.js';
 import type { FieldChange } from './match.js';
 
 export interface Request {
@@ -16,12 +16,12 @@ export const sections = [
   'actions',
   'custom_properties',
   'pages',
-  ...entryListNames,
+  ...listSections,
 ] as const;
 
 export type Section = (typeof sections)[number];
 
-export type SettingsSection = Exclude<Section, EntryList>;
+export type SettingsSection = Exclude<Section, ListSection>;
 
 interface ChangeEntry {
   /** An autolink's key prefix; any other entry's name. */
@@ -37,12 +37,12 @@ interface Write {
 }
 
 export type Change =
-  | (Write & { readonly section: EntryList; readonly entry: ChangeEntry })
+  | (Write & { readonly section: ListSection; readonly entry: ChangeEntry })
   | (Write & { readonly section: SettingsSection; readonly entry?: never });
 
 /** A change to the list entry that `name` targets. */
 export function entryChange(
-  section: EntryList,
+  section: ListSection,
   action: Write['action'],
   name: string,
   fields: readonly FieldChange[],

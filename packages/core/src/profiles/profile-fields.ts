@@ -14,7 +14,7 @@ import { z } from 'zod';
 
 import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
-import { entryLists, isEntryList, profileFile } from './schema.js';
+import { listSectionEntries, isListSection, profileFile } from './schema.js';
 
 type FieldPath = readonly (string | number)[];
 
@@ -33,8 +33,8 @@ function schemaAt(schema: z.core.$ZodType, path: FieldPath): z.core.$ZodType {
     const field: unknown = Reflect.get(profileFile.shape, key);
     return field instanceof z.ZodType ? field : schema;
   }
-  if (path.length === 2 && typeof section === 'string' && typeof key === 'number' && isEntryList(section)) {
-    return entryLists[section].schema;
+  if (path.length === 2 && typeof section === 'string' && typeof key === 'number' && isListSection(section)) {
+    return listSectionEntries[section].schema;
   }
   return schema;
 }

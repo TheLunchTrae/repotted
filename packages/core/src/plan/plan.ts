@@ -1,7 +1,7 @@
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { describeOwnerType, type OwnerType } from '../profiles/owner.js';
 import type { Drafts } from '../profiles/profile.js';
-import { entryName, isEntryList, labelKey, type Profile } from '../profiles/schema.js';
+import { entryName, isListSection, labelKey, type Profile } from '../profiles/schema.js';
 import { type Change, type Section, sections, type Warning } from './change.js';
 import { planEndpoint, readEndpoints } from './endpoints.js';
 import {
@@ -46,7 +46,7 @@ export interface Plan extends Ownership {
 }
 
 function draftTargets(drafts: Drafts, section: Section): string[] {
-  return isEntryList(section)
+  return isListSection(section)
     ? (drafts[section] ?? []).map((entry) => entryName(section, entry))
     : Object.keys(drafts[section] ?? {});
 }
@@ -172,7 +172,7 @@ export async function createPlan(
   if (desired.autolinks !== undefined || owns(ownership, 'autolinks')) {
     const live = await readAutolinks(github, repo);
     const liveNames = live.available ? live.autolinks.map((entry) => entry.key_prefix) : [];
-    const entries = pruneEntries('autolinks', ownership, desired.autolinks, liveNames, {
+    const entries = pruneEntries('autolinks', ownership, desired.autolinks ?? [], liveNames, {
       nameOf: (entry) => entry.key_prefix,
       absent: (key_prefix) => ({ key_prefix, absent: true as const }),
     });
@@ -181,19 +181,19 @@ export async function createPlan(
   if (desired.actions_policies !== undefined || owns(ownership, 'actions_policies')) {
     const live = await readActionPolicies(github, repo);
     const liveNames = live.available ? live.policies.map((entry) => entry.policy.name) : [];
-    const entries = pruneEntries('actions_policies', ownership, desired.actions_policies, liveNames, byName);
+    const entries = pruneEntries('actions_policies', ownership, desired.actions_policies ?? [], liveNames, byName);
     add(planActionPolicies(entries, live, repo));
   }
   if (desired.rulesets !== undefined || owns(ownership, 'rulesets')) {
     const live = await readRulesets(github, repo);
     const liveNames = live.available ? live.rulesets.map((entry) => entry.ruleset.name) : [];
-    const entries = pruneEntries('rulesets', ownership, desired.rulesets, liveNames, byName);
+    const entries = pruneEntries('rulesets', ownership, desired.rulesets ?? [], liveNames, byName);
     add(planRulesets(entries, live, repo));
   }
   if (desired.environments !== undefined || owns(ownership, 'environments')) {
     const live = await readEnvironments(github, repo);
     const liveNames = live.available ? live.environments.map((entry) => entry.name) : [];
-    const entries = pruneEntries('environments', ownership, desired.environments, liveNames, byName);
+    const entries = pruneEntries('environments', ownership, desired.environments ?? [], liveNames, byName);
     add(planEnvironments(entries, live, repo));
   }
   if (desired.labels !== undefined || owns(ownership, 'labels')) {
@@ -202,7 +202,7 @@ export async function createPlan(
     const renamedFrom = (desired.labels ?? []).flatMap((entry) =>
       entry.absent === true ? [] : (entry.renamed_from ?? []),
     );
-    const entries = pruneEntries('labels', ownership, desired.labels, liveNames, byName, renamedFrom);
+    const entries = pruneEntries('labels', ownership, desired.labels ?? [], liveNames, byName, renamedFrom);
     const kept = entries.filter(
       (entry) =>
         entry.absent === true || entry.renamed_from?.some((name) => excludedEntry(ownership, 'labels', name)) !== true,

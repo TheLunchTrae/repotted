@@ -594,11 +594,15 @@ export function labelKey(name: string): string {
   return name.toLowerCase();
 }
 
-export const entryListNames = ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const;
+/**
+ * The sections that are lists of named entries. Their order shows: a plan's
+ * sections end with them, and problems and warnings list entries in it.
+ */
+export const listSections = ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const;
 
-export type EntryList = (typeof entryListNames)[number];
+export type ListSection = (typeof listSections)[number];
 
-interface EntryListFacts {
+interface ListSectionEntries {
   /** One entry in a message, as in `ruleset "Main"`. */
   readonly noun: string;
   readonly nameField: 'key_prefix' | 'name';
@@ -607,7 +611,7 @@ interface EntryListFacts {
   readonly schema: z.ZodType;
 }
 
-export const entryLists: Readonly<Record<EntryList, EntryListFacts>> = {
+export const listSectionEntries: Readonly<Record<ListSection, ListSectionEntries>> = {
   autolinks: { noun: 'autolink', nameField: 'key_prefix', key: (name) => name, schema: autolinkEntry },
   actions_policies: { noun: 'Actions policy', nameField: 'name', key: (name) => name, schema: actionPolicyEntry },
   rulesets: { noun: 'ruleset', nameField: 'name', key: (name) => name, schema: rulesetEntry },
@@ -615,12 +619,12 @@ export const entryLists: Readonly<Record<EntryList, EntryListFacts>> = {
   labels: { noun: 'label', nameField: 'name', key: labelKey, schema: labelEntry },
 };
 
-export function isEntryList(name: string): name is EntryList {
-  return Object.hasOwn(entryLists, name);
+export function isListSection(name: string): name is ListSection {
+  return Object.hasOwn(listSectionEntries, name);
 }
 
-export function entryName(list: EntryList, entry: Readonly<Record<string, unknown>>): string {
-  return String(entry[entryLists[list].nameField]);
+export function entryName(list: ListSection, entry: Readonly<Record<string, unknown>>): string {
+  return String(entry[listSectionEntries[list].nameField]);
 }
 
 /**
@@ -659,22 +663,22 @@ function addRenameIssues(entries: readonly z.infer<typeof labelEntry>[], context
 }
 
 function addDuplicateNameIssues(
-  entries: readonly { name: string }[],
-  kind: string,
-  path: string,
+  list: ListSection,
+  entries: readonly Readonly<Record<string, unknown>>[],
   context: z.RefinementCtx,
-  key: (name: string) => string = (name) => name,
 ): void {
+  const { key, noun } = listSectionEntries[list];
   const names = new Set<string>();
   for (const [index, entry] of entries.entries()) {
-    if (names.has(key(entry.name))) {
+    const name = entryName(list, entry);
+    if (names.has(key(name))) {
       context.addIssue({
         code: 'custom',
-        message: `${kind} "${entry.name}" appears more than once`,
-        path: [path, index, 'name'],
+        message: `${noun.charAt(0).toUpperCase()}${noun.slice(1)} "${name}" appears more than once`,
+        path: [list, index, 'name'],
       });
     }
-    names.add(key(entry.name));
+    names.add(key(name));
   }
 }
 
@@ -714,16 +718,9 @@ export const profile = z
         }
       }
     }
-    addDuplicateNameIssues(
-      (value.autolinks ?? []).map((entry) => ({ name: entry.key_prefix })),
-      'Autolink',
-      'autolinks',
-      context,
-    );
-    addDuplicateNameIssues(value.actions_policies ?? [], 'Actions policy', 'actions_policies', context);
-    addDuplicateNameIssues(value.rulesets ?? [], 'Ruleset', 'rulesets', context);
-    addDuplicateNameIssues(value.environments ?? [], 'Environment', 'environments', context, environmentKey);
-    addDuplicateNameIssues(value.labels ?? [], 'Label', 'labels', context, labelKey);
+    for (const list of listSections) {
+      addDuplicateNameIssues(list, value[list] ?? [], context);
+    }
     addRenameIssues(value.labels ?? [], context);
     for (const conflict of ownerConflicts(value, value.owner_type)) {
       context.addIssue({ code: 'custom', message: conflict.message, path: [...conflict.path] });

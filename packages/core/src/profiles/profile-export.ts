@@ -7,7 +7,13 @@ import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
 import { isRecord } from '../shared/records.js';
 import { documentText } from './profile-fields.js';
 import { declaredReferences, ProfileError } from './profile.js';
-import { definitionKind, definitionSections, type DefinitionKind, entryLists, isEntryList } from './schema.js';
+import {
+  definitionKind,
+  definitionSections,
+  type DefinitionKind,
+  listSectionEntries,
+  isListSection,
+} from './schema.js';
 
 /**
  * An exported profile carries each reusable definition it references under
@@ -165,7 +171,7 @@ function entryKey(section: DefinitionSection, entry: unknown): string | undefine
   if (!isRecord(entry) || typeof entry['name'] !== 'string') {
     return undefined;
   }
-  const name = entryLists[section].key(entry['name']);
+  const name = listSectionEntries[section].key(entry['name']);
   // A draft and an applying entry of one name stand side by side, so they replace only their own kind.
   return `${entry['draft'] === true ? 'draft' : 'entry'}:${name}`;
 }
@@ -318,7 +324,7 @@ export function oneTimeSettings(imported: ProfileImport): OneTimeSettings {
   for (const [key, entry] of Object.entries(read)) {
     if (key === 'drafts') {
       leftOutDrafts = true;
-    } else if (isEntryList(key) && Array.isArray(entry)) {
+    } else if (isListSection(key) && Array.isArray(entry)) {
       const kept = entry.filter((item: unknown) => !isRecord(item) || item['draft'] !== true);
       leftOutDrafts ||= kept.length < entry.length;
       if (kept.length > 0) {

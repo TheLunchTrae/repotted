@@ -17,9 +17,9 @@ import {
 } from './profile.js';
 import {
   draftSettings,
-  type EntryList,
-  entryListNames,
-  entryLists,
+  type ListSection,
+  listSections,
+  listSectionEntries,
   profile,
   profileFile,
   profileReferences,
@@ -39,8 +39,8 @@ export interface EditableProfile extends Omit<ResolvedProfile, 'profile'> {
   readonly problems?: readonly ConfigurationProblem[];
   readonly rawText?: string;
   readonly unknownFields?: readonly string[];
-  readonly entryPositions?: Partial<Record<EntryList, readonly (number | undefined)[]>>;
-  readonly draftEntryPositions?: Partial<Record<EntryList, readonly (number | undefined)[]>>;
+  readonly entryPositions?: Partial<Record<ListSection, readonly (number | undefined)[]>>;
+  readonly draftEntryPositions?: Partial<Record<ListSection, readonly (number | undefined)[]>>;
 }
 
 function issues(schema: z.ZodType, value: unknown, file: string): ConfigurationProblem[] {
@@ -57,8 +57,8 @@ function emptySources(): EditingSources {
   return { ...sourcesOf({ settings: {} }), drafts: { ...sourcesOf({ settings: {} }), unset: {} } };
 }
 
-function nameOf(list: EntryList, entry: Entry): string {
-  const { key, nameField } = entryLists[list];
+function nameOf(list: ListSection, entry: Entry): string {
+  const { key, nameField } = listSectionEntries[list];
   const name = entry[nameField];
   return key(typeof name === 'string' ? name : '');
 }
@@ -153,7 +153,7 @@ export async function readProfileForEditing(file: string, replacementText?: stri
       }
     }
   }
-  for (const list of entryListNames) {
+  for (const list of listSections) {
     const raw = data[list];
     const own = Array.isArray(raw) ? raw : [];
     const applying = own.flatMap((entry, index) =>
