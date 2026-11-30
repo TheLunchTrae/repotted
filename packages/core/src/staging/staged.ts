@@ -258,25 +258,13 @@ function namesSource(exclusion: Exclusion, section: string, name: string): boole
 type Sources = Omit<ProfileSources, 'drafts'>;
 
 function sourcesWithoutExclusions(sources: Sources, exclusions: readonly Exclusion[]): Sources {
-  const keep = (section: keyof Sources): Record<string, string> =>
+  const kept = Object.entries(sources).map(([section, files]): [string, Record<string, string>] => [
+    section,
     Object.fromEntries(
-      Object.entries(sources[section]).filter(
-        ([name]) => !exclusions.some((exclusion) => namesSource(exclusion, section, name)),
-      ),
-    );
-  return {
-    repository: keep('repository'),
-    merge: keep('merge'),
-    actions: keep('actions'),
-    security: keep('security'),
-    custom_properties: keep('custom_properties'),
-    pages: keep('pages'),
-    autolinks: keep('autolinks'),
-    actions_policies: keep('actions_policies'),
-    rulesets: keep('rulesets'),
-    environments: keep('environments'),
-    labels: keep('labels'),
-  };
+      Object.entries(files).filter(([name]) => !exclusions.some((exclusion) => namesSource(exclusion, section, name))),
+    ),
+  ]);
+  return { ...sources, ...Object.fromEntries(kept) };
 }
 
 export interface StagedApply {

@@ -584,10 +584,6 @@ function files(settings: SourcedSettings | undefined): Record<string, string> {
   return Object.fromEntries([...(settings ?? [])].map(([key, item]) => [key, item.file]));
 }
 
-function entries<Entry>(list: Sourced<Entry>[] | undefined): Entry[] | undefined {
-  return list?.map((item) => item.entry);
-}
-
 function entryFiles<Entry>(list: Sourced<Entry>[] | undefined, key: (entry: Entry) => string): Record<string, string> {
   return Object.fromEntries((list ?? []).map((item) => [key(item.entry), item.file]));
 }
@@ -595,11 +591,7 @@ function entryFiles<Entry>(list: Sourced<Entry>[] | undefined, key: (entry: Entr
 function toProfile(merged: SourcedProfile): unknown {
   const data: Record<string, unknown> = {
     ...Object.fromEntries(settingsSections.map((section) => [section, values(merged.settings[section])])),
-    autolinks: entries(merged.autolinks),
-    actions_policies: entries(merged.actions_policies),
-    rulesets: entries(merged.rulesets),
-    environments: entries(merged.environments),
-    labels: entries(merged.labels),
+    ...Object.fromEntries(entryListNames.map((list) => [list, merged[list]?.map((item) => item.entry)])),
   };
   return Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
 }
@@ -622,11 +614,7 @@ function issueLines(error: z.ZodError): string[] {
 function toDrafts(merged: SourcedDrafts, unset: ReadonlyMap<string, Sourced<string>>): Drafts {
   const drafts: Drafts = {
     ...Object.fromEntries(settingsSections.map((section) => [section, values(merged.settings[section])])),
-    autolinks: entries(merged.autolinks),
-    actions_policies: entries(merged.actions_policies),
-    rulesets: entries(merged.rulesets),
-    environments: entries(merged.environments),
-    labels: entries(merged.labels),
+    ...Object.fromEntries(entryListNames.map((list) => [list, merged[list]?.map((item) => item.entry)])),
     unset: [...unset.values()].map((item) => item.entry),
   };
   // A section or list with no drafts is left out.
