@@ -377,10 +377,7 @@ export class Repositories {
 
   readonly countLabel = computed(() => {
     const total = this.list.value?.repositories.length ?? 0;
-    const shown = this.#ownersRepositories.value.filter(
-      (repository) =>
-        (this.showHidden.value || !this.isHidden(repository)) && passesFilters(repository, this.filters.value),
-    ).length;
+    const shown = this.#filteredRepositories.value.length;
     return shown === total ? `All ${total}` : `${shown} of ${total}`;
   });
 

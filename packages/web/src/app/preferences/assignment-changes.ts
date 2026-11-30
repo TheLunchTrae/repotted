@@ -1,6 +1,6 @@
 import { type ConfigChange, configCommitMessage, profileDisplayName } from '@repotted/core';
 
-import { type AppliedVersion, type Assignment, assignmentsIn } from '../repositories/saved-assignments.js';
+import { type AppliedVersion, type Assignment, assignmentsIn, isSameList } from '../repositories/saved-assignments.js';
 
 export interface ProfileTarget {
   readonly kind: 'repository' | 'folder';
@@ -82,10 +82,6 @@ export function addProfileSettingChange(
 
 function commonOrder(list: readonly string[], other: readonly string[]): string[] {
   return list.filter((item) => other.includes(item));
-}
-
-function isSameList(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
 function isSameSet(left: readonly string[], right: readonly string[]): boolean {
