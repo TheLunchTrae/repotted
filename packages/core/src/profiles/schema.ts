@@ -284,23 +284,28 @@ function markingKeyError(key: 'absent' | 'draft'): { error: z.core.$ZodErrorMap 
   return { error: (issue) => (issue.code === 'invalid_union' ? `${key} is true or left out` : undefined) };
 }
 
+/** `described` with `absent` left out, or only `identity` with `absent: true`, which removes the entry. */
+function entryOf<Identity extends z.core.$ZodShape, Described extends z.core.$ZodShape>(
+  identity: Identity,
+  described: z.ZodObject<Described>,
+) {
+  return z.discriminatedUnion(
+    'absent',
+    [
+      z.object({ ...identity, absent: z.literal(true), draft: unmarked }),
+      described.extend({ absent: unmarked, draft: unmarked }),
+    ],
+    markingKeyError('absent'),
+  );
+}
+
 export const autolink = z.object({
   key_prefix: z.string().min(1),
   url_template: z.string().includes('<num>', { message: 'url_template needs <num>' }),
   is_alphanumeric: z.boolean().optional(),
 });
 
-const absentAutolink = z.object({
-  key_prefix: z.string().min(1),
-  absent: z.literal(true),
-  draft: unmarked,
-});
-
-export const autolinkEntry = z.discriminatedUnion(
-  'absent',
-  [absentAutolink, autolink.extend({ absent: unmarked, draft: unmarked })],
-  markingKeyError('absent'),
-);
+export const autolinkEntry = entryOf({ key_prefix: z.string().min(1) }, autolink);
 
 export const pagesSite = z
   .object({
@@ -483,14 +488,7 @@ export const actionPolicy = z.object({
   rules: z.array(rule).optional(),
 });
 
-export const actionPolicyEntry = z.discriminatedUnion(
-  'absent',
-  [
-    z.object({ name: z.string().min(1), absent: z.literal(true), draft: unmarked }),
-    actionPolicy.extend({ absent: unmarked, draft: unmarked }),
-  ],
-  markingKeyError('absent'),
-);
+export const actionPolicyEntry = entryOf({ name: z.string().min(1) }, actionPolicy);
 
 export const ruleset = z.object({
   name: z.string().min(1),
@@ -501,17 +499,7 @@ export const ruleset = z.object({
   rules: z.array(rule).optional(),
 });
 
-const absentRuleset = z.object({
-  name: z.string().min(1),
-  absent: z.literal(true),
-  draft: unmarked,
-});
-
-export const rulesetEntry = z.discriminatedUnion(
-  'absent',
-  [absentRuleset, ruleset.extend({ absent: unmarked, draft: unmarked })],
-  markingKeyError('absent'),
-);
+export const rulesetEntry = entryOf({ name: z.string().min(1) }, ruleset);
 
 export const environmentReviewer = z.object({
   type: z.enum(['User', 'Team']),
@@ -573,17 +561,7 @@ export const environment = z
     }
   });
 
-const absentEnvironment = z.object({
-  name: z.string().min(1),
-  absent: z.literal(true),
-  draft: unmarked,
-});
-
-export const environmentEntry = z.discriminatedUnion(
-  'absent',
-  [absentEnvironment, environment.extend({ absent: unmarked, draft: unmarked })],
-  markingKeyError('absent'),
-);
+export const environmentEntry = entryOf({ name: z.string().min(1) }, environment);
 
 /** GitHub treats environment names as case-insensitive, so entries pair by this key. */
 export function environmentKey(name: string): string {
@@ -609,17 +587,7 @@ export const label = z.object({
   renamed_from: z.array(z.string().min(1).max(50)).min(1).optional(),
 });
 
-const absentLabel = z.object({
-  name: z.string().min(1).max(50),
-  absent: z.literal(true),
-  draft: unmarked,
-});
-
-export const labelEntry = z.discriminatedUnion(
-  'absent',
-  [absentLabel, label.extend({ absent: unmarked, draft: unmarked })],
-  markingKeyError('absent'),
-);
+export const labelEntry = entryOf({ name: z.string().min(1).max(50) }, label);
 
 /** GitHub treats label names as case-insensitive, so entries pair by this key. */
 export function labelKey(name: string): string {
