@@ -31,7 +31,7 @@ import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
 import { run } from '../layout/run.js';
-import { useDismissibleMenu, useModal } from '../layout/shell.js';
+import { useDismissibleMenu, useMenuClosedWhenLayoutChanges, useModal } from '../layout/shell.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
 
@@ -589,22 +589,7 @@ function FolderMenu({
   readonly everySelected: boolean;
 }): JSX.Element {
   const menu = useDismissibleMenu();
-  const previousPhone = useRef(phone);
-  useEffect(() => {
-    const element = menu.current;
-    if (previousPhone.current === phone || element === null) {
-      return;
-    }
-    previousPhone.current = phone;
-    if (element.open) {
-      // The focused phone-only action may already be unmounted by this render.
-      const focusLost = document.activeElement === document.body || element.contains(document.activeElement);
-      element.open = false;
-      if (focusLost) {
-        element.querySelector('summary')?.focus();
-      }
-    }
-  }, [phone, menu]);
+  useMenuClosedWhenLayoutChanges(menu, phone);
   const pick = (dialog: FolderDialog): void => {
     if (menu.current !== null) {
       menu.current.open = false;
