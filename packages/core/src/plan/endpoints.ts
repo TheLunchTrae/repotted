@@ -329,9 +329,9 @@ export function captureEndpoints(
   section: Section,
   endpoints: readonly Endpoint[],
   values: ReadonlyMap<string, EndpointValue>,
-): { settings: Record<string, unknown>; warnings: Warning[] } {
+  warnings: Warning[],
+): Record<string, unknown> {
   const settings: Record<string, unknown> = {};
-  const warnings: Warning[] = [];
   for (const endpoint of endpoints) {
     const value = values.get(endpoint.key);
     if (value === undefined) {
@@ -360,5 +360,5 @@ export function captureEndpoints(
       warnings.push({ section, key: endpoint.key, ...warningForUnavailable(value) });
     }
   }
-  return { settings, warnings };
+  return settings;
 }

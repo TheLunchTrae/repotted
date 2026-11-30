@@ -76,13 +76,12 @@ export async function captureProfile(
 ): Promise<{ profile: Profile; warnings: Warning[] }> {
   const warnings: Warning[] = [];
   const live = await readRepository(github, repo);
-  const repositoryEndpointSettings = captureEndpoints('repository', repositoryEndpoints, live.endpoints);
-  warnings.push(...repositoryEndpointSettings.warnings);
+  const repositoryEndpointSettings = captureEndpoints('repository', repositoryEndpoints, live.endpoints, warnings);
   const repository = loadable(
     { section: 'repository' },
     repositorySettings,
     Object.fromEntries(
-      Object.entries({ ...live.repository, ...repositoryEndpointSettings.settings }).filter(
+      Object.entries({ ...live.repository, ...repositoryEndpointSettings }).filter(
         ([key]) => !identifyingRepositoryFields.has(key),
       ),
     ),
@@ -111,8 +110,8 @@ export async function captureProfile(
     'security',
     securityEndpoints,
     await readEndpoints(github, repo, securityEndpoints),
+    warnings,
   );
-  warnings.push(...securityEndpointSettings.warnings);
   const reported = liveSecurityAndAnalysis(live.securityAndAnalysis);
   const securityAndAnalysisSettings =
     reported === undefined
@@ -125,7 +124,7 @@ export async function captureProfile(
       ...(Object.keys(securityAndAnalysisSettings).length === 0
         ? {}
         : { security_and_analysis: securityAndAnalysisSettings }),
-      ...securityEndpointSettings.settings,
+      ...securityEndpointSettings,
     },
     warnings,
   );
@@ -134,12 +133,12 @@ export async function captureProfile(
     'actions',
     actionsEndpoints,
     await readEndpoints(github, repo, actionsEndpoints),
+    warnings,
   );
-  warnings.push(...actionsEndpointSettings.warnings);
   const actions = loadable(
     { section: 'actions' },
     actionsSettings,
-    { ...(await readActions(github, repo)), ...actionsEndpointSettings.settings },
+    { ...(await readActions(github, repo)), ...actionsEndpointSettings },
     warnings,
   );
 
