@@ -575,6 +575,12 @@ function FolderPicker({ repositories, id, value, onChange }: FolderPickerProps):
   );
 }
 
+const folderMenuDialogs = [
+  { kind: 'profiles', label: 'Profiles' },
+  { kind: 'rename', label: 'Rename' },
+  { kind: 'delete', label: 'Delete folder' },
+] as const;
+
 function FolderMenu({
   name,
   onDialog,
@@ -618,33 +624,18 @@ function FolderMenu({
             {everySelected ? 'Deselect all in folder' : 'Select all in folder'}
           </button>
         )}
-        <button
-          class="menu-item"
-          type="button"
-          onClick={() => {
-            pick({ kind: 'profiles', name });
-          }}
-        >
-          Profiles
-        </button>
-        <button
-          class="menu-item"
-          type="button"
-          onClick={() => {
-            pick({ kind: 'rename', name });
-          }}
-        >
-          Rename
-        </button>
-        <button
-          class="menu-item"
-          type="button"
-          onClick={() => {
-            pick({ kind: 'delete', name });
-          }}
-        >
-          Delete folder
-        </button>
+        {folderMenuDialogs.map(({ kind, label }) => (
+          <button
+            key={kind}
+            class="menu-item"
+            type="button"
+            onClick={() => {
+              pick({ kind, name });
+            }}
+          >
+            {label}
+          </button>
+        ))}
       </div>
     </details>
   );
