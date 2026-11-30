@@ -625,6 +625,35 @@ export function labelKey(name: string): string {
   return name.toLowerCase();
 }
 
+export const entryListNames = ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const;
+
+export type EntryList = (typeof entryListNames)[number];
+
+interface EntryListFacts {
+  /** One entry in a message, as in `ruleset "Main"`. */
+  readonly noun: string;
+  readonly nameField: 'key_prefix' | 'name';
+  /** Entries whose names give the same key are one entry. */
+  readonly key: (name: string) => string;
+  readonly schema: z.ZodType;
+}
+
+export const entryLists: Readonly<Record<EntryList, EntryListFacts>> = {
+  autolinks: { noun: 'autolink', nameField: 'key_prefix', key: (name) => name, schema: autolinkEntry },
+  actions_policies: { noun: 'Actions policy', nameField: 'name', key: (name) => name, schema: actionPolicyEntry },
+  rulesets: { noun: 'ruleset', nameField: 'name', key: (name) => name, schema: rulesetEntry },
+  environments: { noun: 'environment', nameField: 'name', key: environmentKey, schema: environmentEntry },
+  labels: { noun: 'label', nameField: 'name', key: labelKey, schema: labelEntry },
+};
+
+export function isEntryList(name: string): name is EntryList {
+  return Object.hasOwn(entryLists, name);
+}
+
+export function entryName(list: EntryList, entry: Readonly<Record<string, unknown>>): string {
+  return String(entry[entryLists[list].nameField]);
+}
+
 /**
  * Old names that cannot rename: one that is a label the profile also lists,
  * which would rename one label into another, or one that two labels claim.

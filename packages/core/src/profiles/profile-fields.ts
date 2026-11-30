@@ -13,16 +13,9 @@ import {
 import { z } from 'zod';
 
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
-import { actionPolicyEntry, autolinkEntry, environmentEntry, labelEntry, profileFile, rulesetEntry } from './schema.js';
+import { entryLists, isEntryList, profileFile } from './schema.js';
 
 type FieldPath = readonly (string | number)[];
-const entries = {
-  autolinks: autolinkEntry,
-  actions_policies: actionPolicyEntry,
-  rulesets: rulesetEntry,
-  environments: environmentEntry,
-  labels: labelEntry,
-};
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -43,9 +36,8 @@ function schemaAt(schema: z.core.$ZodType, path: FieldPath): z.core.$ZodType {
     const field: unknown = Reflect.get(profileFile.shape, key);
     return field instanceof z.ZodType ? field : schema;
   }
-  if (path.length === 2 && typeof section === 'string' && typeof key === 'number') {
-    const entry: unknown = Reflect.get(entries, section);
-    return entry instanceof z.ZodType ? entry : schema;
+  if (path.length === 2 && typeof section === 'string' && typeof key === 'number' && isEntryList(section)) {
+    return entryLists[section].schema;
   }
   return schema;
 }

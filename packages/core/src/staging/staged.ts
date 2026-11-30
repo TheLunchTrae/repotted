@@ -25,22 +25,18 @@ import {
   settingPath,
   settingsSections,
 } from '../profiles/profile.js';
-import { environmentKey, labelKey, type Profile, profileFile, type ProfileFile } from '../profiles/schema.js';
+import {
+  type EntryList,
+  entryListNames,
+  entryLists,
+  entryName,
+  isEntryList,
+  labelKey,
+  type Profile,
+  profileFile,
+  type ProfileFile,
+} from '../profiles/schema.js';
 import { isDeepEqual } from '../shared/equal.js';
-
-const entryKeyByExcludableList = {
-  autolinks: (entry: Record<string, unknown>) => String(entry['key_prefix']),
-  actions_policies: (entry: Record<string, unknown>) => String(entry['name']),
-  rulesets: (entry: Record<string, unknown>) => String(entry['name']),
-  environments: (entry: Record<string, unknown>) => environmentKey(String(entry['name'])),
-  labels: (entry: Record<string, unknown>) => labelKey(String(entry['name'])),
-} as const;
-
-type List = keyof typeof entryKeyByExcludableList;
-
-function isList(name: string): name is List {
-  return Object.hasOwn(entryKeyByExcludableList, name);
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -54,14 +50,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 type Exclusion =
   | { readonly kind: 'section'; readonly section: string }
   | { readonly kind: 'setting'; readonly path: readonly string[] }
-  | { readonly kind: 'entry'; readonly list: List; readonly name: string };
+  | { readonly kind: 'entry'; readonly list: EntryList; readonly name: string };
 
 function parseExclusion(key: string): Exclusion | undefined {
   const slash = key.indexOf('/');
   if (slash !== -1) {
     const list = key.slice(0, slash);
     const name = key.slice(slash + 1);
-    return isList(list) && name !== '' ? { kind: 'entry', list, name } : undefined;
+    return isEntryList(list) && name !== '' ? { kind: 'entry', list, name } : undefined;
   }
   if (
     Object.hasOwn(profileFile.shape, key) &&
@@ -76,10 +72,15 @@ function parseExclusion(key: string): Exclusion | undefined {
 /** Two spellings of one environment's or label's name are one exclusion. */
 function exclusionKey(key: string): string {
   const exclusion = parseExclusion(key);
-  if (exclusion?.kind !== 'entry') {
-    return key;
+  return exclusion?.kind === 'entry' ? `${exclusion.list}/${entryLists[exclusion.list].key(exclusion.name)}` : key;
+}
+
+function namesEntry(exclusion: Exclusion, list: string, name: string): boolean {
+  if (exclusion.kind !== 'entry' || exclusion.list !== list) {
+    return false;
   }
-  return `${exclusion.list}/${entryKeyByExcludableList[exclusion.list]({ name: exclusion.name, key_prefix: exclusion.name })}`;
+  const { key } = entryLists[exclusion.list];
+  return key(name) === key(exclusion.name);
 }
 
 function getIn(value: unknown, keys: readonly string[]): unknown {
@@ -93,10 +94,11 @@ function sets(layer: Readonly<Record<string, unknown>>, exclusion: Exclusion): b
   if (exclusion.kind === 'setting') {
     return getIn(layer, exclusion.path) !== undefined;
   }
-  const key = entryKeyByExcludableList[exclusion.list];
-  const wanted = key({ name: exclusion.name, key_prefix: exclusion.name });
   const entries: unknown = layer[exclusion.list];
-  return Array.isArray(entries) && entries.some((entry) => isRecord(entry) && key(entry) === wanted);
+  return (
+    Array.isArray(entries) &&
+    entries.some((entry) => isRecord(entry) && namesEntry(exclusion, exclusion.list, entryName(exclusion.list, entry)))
+  );
 }
 
 const stagedFields = {
@@ -115,7 +117,7 @@ const stagedFile = profileFile
     if (value.drafts !== undefined) {
       context.addIssue({ code: 'custom', message: 'A staged apply cannot hold drafts', path: ['drafts'] });
     }
-    for (const list of ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const) {
+    for (const list of entryListNames) {
       for (const [index, entry] of (value[list] ?? []).entries()) {
         if ('draft' in entry) {
           context.addIssue({ code: 'custom', message: 'A staged apply cannot hold drafts', path: [list, index] });
@@ -168,14 +170,6 @@ function withoutKeyPruningEmptyRecords(value: unknown, keys: readonly string[]):
   );
 }
 
-function namesEntry(exclusion: Exclusion, list: string, entry: Record<string, unknown>): boolean {
-  if (exclusion.kind !== 'entry' || exclusion.list !== list) {
-    return false;
-  }
-  const key = entryKeyByExcludableList[exclusion.list];
-  return key(entry) === key({ name: exclusion.name, key_prefix: exclusion.name });
-}
-
 function withoutExclusion(data: unknown, exclusion: Exclusion): unknown {
   if (exclusion.kind === 'section') {
     return withoutKeyPruningEmptyRecords(data, [exclusion.section]);
@@ -191,7 +185,8 @@ function withoutExclusion(data: unknown, exclusion: Exclusion): unknown {
     ? {
         ...data,
         [exclusion.list]: entries.filter(
-          (entry: unknown) => !isRecord(entry) || !namesEntry(exclusion, exclusion.list, entry),
+          (entry: unknown) =>
+            !isRecord(entry) || !namesEntry(exclusion, exclusion.list, entryName(exclusion.list, entry)),
         ),
       }
     : data;
@@ -260,7 +255,7 @@ function namesSource(exclusion: Exclusion, section: string, name: string): boole
     return exclusion.section === section;
   }
   if (exclusion.kind === 'entry') {
-    return namesEntry(exclusion, section, { name, key_prefix: name });
+    return namesEntry(exclusion, section, name);
   }
   const [owner, ...rest] = exclusion.path;
   const named = rest.join('.');
@@ -477,15 +472,7 @@ export async function editStagedApply(file: string, edits: readonly StagedEdit[]
   );
 }
 
-const copiedEditKeys = [
-  'owner_type',
-  ...settingsSections,
-  'autolinks',
-  'actions_policies',
-  'rulesets',
-  'environments',
-  'labels',
-] as const;
+const copiedEditKeys = ['owner_type', ...settingsSections, ...entryListNames] as const;
 
 /**
  * `to` takes the one-off edits of `from` in place of its own. What it applies

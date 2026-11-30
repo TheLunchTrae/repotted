@@ -25,21 +25,22 @@ import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConfli
 import { moveLeadingCommentAndBlankLine, profileFields, tidyProfileDocument } from './profile-fields.js';
 import {
   actionsSettings,
-  actionPolicyEntry,
   type ActionPolicyEntry,
   definitionKind,
   definitionSections,
   type DefinitionKind,
   profileReferences,
   type AutolinkEntry,
-  autolinkEntry,
   customProperties,
   type DraftAutolink,
   type DraftEntry,
-  environmentEntry,
+  type EntryList,
+  entryListNames,
+  entryLists,
+  entryName,
   environmentKey,
   type EnvironmentEntry,
-  labelEntry,
+  isEntryList,
   type LabelEntry,
   labelKey,
   mergeSettings as mergeSettingsSchema,
@@ -49,7 +50,6 @@ import {
   profileFile,
   type ProfileFile,
   repositorySettings,
-  rulesetEntry,
   type RulesetEntry,
   securitySettings,
 } from './schema.js';
@@ -65,8 +65,10 @@ export class ProfileError extends Error {
   }
 }
 
-function describe(error: z.ZodError): string {
-  return z.prettifyError(error);
+function schemaError(source: string, noun: string, error: z.ZodError): ProfileError {
+  return new ProfileError(`${source} is not a valid ${noun}:\n${z.prettifyError(error)}`, {
+    problems: error.issues.map((issue) => ({ file: source, path: issue.path, message: issue.message })),
+  });
 }
 
 type OwnProfile = Omit<
@@ -121,19 +123,28 @@ function partition<Entry extends object, Draft extends object>(
   ];
 }
 
-function duplicateKeys<Entry>(
-  list: readonly Entry[] | undefined,
-  label: (entry: Entry) => string,
-  key: (entry: Entry) => string,
-  at: (entry: Entry) => readonly PropertyKey[],
+type NamedEntry = Readonly<Record<string, unknown>>;
+
+/** `all` is the file's own list, which holds its entries and its drafts, so a problem points at the place in the file. */
+function duplicateEntries(
+  list: EntryList,
+  entries: readonly NamedEntry[] | undefined,
+  all: readonly NamedEntry[] | undefined,
+  draft: boolean,
 ): ValueProblem[] {
+  const { key, nameField, noun } = entryLists[list];
+  const described = draft ? `Draft ${noun}` : `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
   const keys = new Set<string>();
   const problems: ValueProblem[] = [];
-  for (const entry of list ?? []) {
-    if (keys.has(key(entry))) {
-      problems.push({ path: at(entry), message: `${label(entry)} appears more than once` });
+  for (const entry of entries ?? []) {
+    const name = entryName(list, entry);
+    if (keys.has(key(name))) {
+      problems.push({
+        path: [list, all?.indexOf(entry) ?? 0, nameField],
+        message: `${described} "${name}" appears more than once`,
+      });
     }
-    keys.add(key(entry));
+    keys.add(key(name));
   }
   return problems;
 }
@@ -197,8 +208,6 @@ function mergeByKey<Entry>(
 }
 
 type Settings = Record<string, unknown>;
-
-type EntryList = 'autolinks' | 'actions_policies' | 'rulesets' | 'environments' | 'labels';
 
 export const settingsSections = ['repository', 'merge', 'actions', 'security', 'custom_properties', 'pages'] as const;
 
@@ -278,18 +287,6 @@ type Unset =
   | { readonly kind: 'setting'; readonly path: readonly string[] }
   | { readonly kind: 'entry'; readonly list: EntryList; readonly name: string };
 
-const entryKeys: Readonly<Record<EntryList, (name: string) => string>> = {
-  autolinks: (name) => name,
-  actions_policies: (name) => name,
-  rulesets: (name) => name,
-  environments: environmentKey,
-  labels: labelKey,
-};
-
-function isEntryList(name: string): name is EntryList {
-  return Object.hasOwn(entryKeys, name);
-}
-
 function parseUnset(key: string): Unset | undefined {
   const slash = key.indexOf('/');
   if (slash !== -1) {
@@ -303,7 +300,7 @@ function parseUnset(key: string): Unset | undefined {
 
 /** Two spellings of one environment's or label's name are one unset. */
 function unsetKey(unset: Unset): string {
-  return unset.kind === 'setting' ? unset.path.join('.') : `${unset.list}/${entryKeys[unset.list](unset.name)}`;
+  return unset.kind === 'setting' ? unset.path.join('.') : `${unset.list}/${entryLists[unset.list].key(unset.name)}`;
 }
 
 function getIn(value: unknown, keys: readonly string[]): unknown {
@@ -314,16 +311,12 @@ function names(layer: Readonly<Record<string, unknown>>, unset: Unset): boolean 
   if (unset.kind === 'setting') {
     return getIn(layer, unset.path) !== undefined;
   }
-  const key = entryKeys[unset.list];
+  const { key, nameField } = entryLists[unset.list];
   const entries: unknown = layer[unset.list];
   return (
     Array.isArray(entries) &&
     entries.some((entry) => {
-      const name: unknown = isRecord(entry)
-        ? unset.list === 'autolinks'
-          ? entry['key_prefix']
-          : entry['name']
-        : undefined;
+      const name: unknown = isRecord(entry) ? entry[nameField] : undefined;
       return typeof name === 'string' && key(name) === key(unset.name);
     })
   );
@@ -379,9 +372,7 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
   }
   const result = kind.schema.safeParse(data);
   if (!result.success) {
-    throw new ProfileError(`${source} is not a valid ${kind.noun}:\n${describe(result.error)}`, {
-      problems: result.error.issues.map((issue) => ({ file: source, path: issue.path, message: issue.message })),
-    });
+    throw schemaError(source, kind.noun, result.error);
   }
   const layer = result.data.layer;
   if (layer.kind !== undefined) {
@@ -398,7 +389,7 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
       );
     }
     if (isEntryList(section)) {
-      const targets = new Set(layer[section]?.map((entry) => entryKeys[section](entry.name)));
+      const targets = new Set(layer[section]?.map((entry) => entryLists[section].key(entry.name)));
       if (targets.size !== 1) {
         throw new ProfileError(`${source}: ${layer.kind} definitions must describe exactly one target name`);
       }
@@ -410,76 +401,26 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
   const [ownRulesets, draftRulesets] = partition<RulesetEntry, DraftEntry>(rulesets, isDraftEntry);
   const [ownEnvironments, draftEnvironments] = partition<EnvironmentEntry, DraftEntry>(environments, isDraftEntry);
   const [ownLabels, draftLabels] = partition<LabelEntry, DraftEntry>(labels, isDraftEntry);
+  const own = {
+    autolinks: ownAutolinks,
+    actions_policies: ownPolicies,
+    rulesets: ownRulesets,
+    environments: ownEnvironments,
+    labels: ownLabels,
+  };
+  const ownDrafts = {
+    ...drafts,
+    autolinks: draftAutolinks,
+    actions_policies: draftPolicies,
+    rulesets: draftRulesets,
+    environments: draftEnvironments,
+    labels: draftLabels,
+  };
   // Checked in each file, since a merge pairs entries by name and would keep only the last of two.
   const problems = [
-    ...duplicateKeys(
-      ownAutolinks,
-      (entry) => `Autolink "${entry.key_prefix}"`,
-      (entry) => entry.key_prefix,
-      (entry) => ['autolinks', autolinks?.indexOf(entry) ?? 0, 'key_prefix'],
-    ),
-    ...duplicateKeys(
-      ownPolicies,
-      (entry) => `Actions policy "${entry.name}"`,
-      (entry) => entry.name,
-      (entry) => ['actions_policies', actions_policies?.indexOf(entry) ?? 0, 'name'],
-    ),
-    ...duplicateKeys(
-      ownRulesets,
-      (entry) => `Ruleset "${entry.name}"`,
-      (entry) => entry.name,
-      (entry) => ['rulesets', rulesets?.indexOf(entry) ?? 0, 'name'],
-    ),
-    ...duplicateKeys(
-      ownEnvironments,
-      (entry) => `Environment "${entry.name}"`,
-      (entry) => environmentKey(entry.name),
-      (entry) => ['environments', environments?.indexOf(entry) ?? 0, 'name'],
-    ),
-    ...duplicateKeys(
-      ownLabels,
-      (entry) => `Label "${entry.name}"`,
-      (entry) => labelKey(entry.name),
-      (entry) => ['labels', labels?.indexOf(entry) ?? 0, 'name'],
-    ),
-    ...duplicateKeys(
-      draftAutolinks,
-      (entry) => `Draft autolink "${entry.key_prefix}"`,
-      (entry) => entry.key_prefix,
-      (entry) => ['autolinks', autolinks?.indexOf(entry) ?? 0, 'key_prefix'],
-    ),
-    ...duplicateKeys(
-      draftPolicies,
-      (entry) => `Draft Actions policy "${entry.name}"`,
-      (entry) => entry.name,
-      (entry) => ['actions_policies', actions_policies?.indexOf(entry) ?? 0, 'name'],
-    ),
-    ...duplicateKeys(
-      draftRulesets,
-      (entry) => `Draft ruleset "${entry.name}"`,
-      (entry) => entry.name,
-      (entry) => ['rulesets', rulesets?.indexOf(entry) ?? 0, 'name'],
-    ),
-    ...duplicateKeys(
-      draftEnvironments,
-      (entry) => `Draft environment "${entry.name}"`,
-      (entry) => environmentKey(entry.name),
-      (entry) => ['environments', environments?.indexOf(entry) ?? 0, 'name'],
-    ),
-    ...duplicateKeys(
-      draftLabels,
-      (entry) => `Draft label "${entry.name}"`,
-      (entry) => labelKey(entry.name),
-      (entry) => ['labels', labels?.indexOf(entry) ?? 0, 'name'],
-    ),
-    ...unsetProblems(drafts?.unset, {
-      ...drafts,
-      autolinks: draftAutolinks,
-      actions_policies: draftPolicies,
-      rulesets: draftRulesets,
-      environments: draftEnvironments,
-      labels: draftLabels,
-    }).map((message) => ({ path: ['drafts', 'unset'], message })),
+    ...entryListNames.flatMap((list) => duplicateEntries(list, own[list], layer[list], false)),
+    ...entryListNames.flatMap((list) => duplicateEntries(list, ownDrafts[list], layer[list], true)),
+    ...unsetProblems(drafts?.unset, ownDrafts).map((message) => ({ path: ['drafts', 'unset'], message })),
   ];
   if (problems.length > 0) {
     throw new ProfileError(
@@ -489,22 +430,8 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
   }
   return {
     read: result.data,
-    own: {
-      ...settings,
-      autolinks: ownAutolinks,
-      actions_policies: ownPolicies,
-      rulesets: ownRulesets,
-      environments: ownEnvironments,
-      labels: ownLabels,
-    },
-    drafts: {
-      ...drafts,
-      autolinks: draftAutolinks,
-      actions_policies: draftPolicies,
-      rulesets: draftRulesets,
-      environments: draftEnvironments,
-      labels: draftLabels,
-    },
+    own: { ...settings, ...own },
+    drafts: ownDrafts,
     listedProfiles: result.data.listedProfiles ?? [],
   };
 }
@@ -687,9 +614,7 @@ function toProfile(merged: SourcedProfile): unknown {
 function validate(data: unknown, source: string): Profile {
   const result = profile.safeParse(data);
   if (!result.success) {
-    throw new ProfileError(`${source} is not a valid profile:\n${describe(result.error)}`, {
-      problems: result.error.issues.map((issue) => ({ file: source, path: issue.path, message: issue.message })),
-    });
+    throw schemaError(source, 'profile', result.error);
   }
   return result.data;
 }
@@ -763,19 +688,12 @@ export function settingValueProblems(section: string, path: readonly string[], v
   }));
 }
 
-const entrySchemas = {
-  actions_policies: actionPolicyEntry,
-  rulesets: rulesetEntry,
-  environments: environmentEntry,
-  labels: labelEntry,
-} as const;
-
 /** A draft is checked as the entry it would be once finished. */
 export function entryValueProblems(
-  list: keyof typeof entrySchemas,
+  list: EntryEdit['list'],
   { draft: _draft, ...entry }: Readonly<Record<string, unknown>>,
 ): ValueProblem[] {
-  const result = entrySchemas[list].safeParse(entry);
+  const result = entryLists[list].schema.safeParse(entry);
   return (result.error?.issues ?? []).map((issue) => ({ path: issue.path, message: issue.message }));
 }
 
@@ -806,26 +724,13 @@ function draftWarnings(drafts: Drafts): string[] {
       warnings.push(...settingProblems(section, key, value).map((line) => `Draft ${section}.${key}: ${line}`));
     }
   }
-  for (const entry of drafts.autolinks ?? []) {
-    warnings.push(
-      ...entryProblems(autolinkEntry, entry).map((line) => `Draft autolink "${entry.key_prefix}": ${line}`),
-    );
-  }
-  for (const entry of drafts.actions_policies ?? []) {
-    warnings.push(
-      ...entryProblems(actionPolicyEntry, entry).map((line) => `Draft Actions policy "${entry.name}": ${line}`),
-    );
-  }
-  for (const entry of drafts.rulesets ?? []) {
-    warnings.push(...entryProblems(rulesetEntry, entry).map((line) => `Draft ruleset "${entry.name}": ${line}`));
-  }
-  for (const entry of drafts.environments ?? []) {
-    warnings.push(
-      ...entryProblems(environmentEntry, entry).map((line) => `Draft environment "${entry.name}": ${line}`),
-    );
-  }
-  for (const entry of drafts.labels ?? []) {
-    warnings.push(...entryProblems(labelEntry, entry).map((line) => `Draft label "${entry.name}": ${line}`));
+  for (const list of entryListNames) {
+    const { noun, schema } = entryLists[list];
+    for (const entry of drafts[list] ?? []) {
+      warnings.push(
+        ...entryProblems(schema, entry).map((line) => `Draft ${noun} "${entryName(list, entry)}": ${line}`),
+      );
+    }
   }
   return warnings;
 }
@@ -930,7 +835,7 @@ async function referencedLinks(link: Link, directory = path.dirname(link.file)):
             if (typeof name !== 'string') {
               continue;
             }
-            const key = entryKeys[section](name);
+            const key = entryLists[section].key(name);
             const previous = targets.get(key);
             if (previous !== undefined && previous !== read.file) {
               throw new ProfileError(`${section} target "${name}" is supplied by both ${previous} and ${read.file}`);
@@ -1007,21 +912,17 @@ async function readChain<Read extends LayerRead>(
       problems: [{ file: first.file, path: ['extends'], message }],
     });
   });
+  const own: Link = { file: first.file, parsed: head.own, drafts: head.drafts, listedAt: undefined };
   return {
     head: head.read,
     text,
-    links: [
-      { file: first.file, parsed: head.own, drafts: head.drafts, listedAt: undefined },
-      ...(
-        await referencedLinks({ file: first.file, parsed: head.own, drafts: head.drafts, listedAt: undefined })
-      ).toReversed(),
-      ...appliedFirst.toReversed(),
-    ],
+    links: [own, ...(await referencedLinks(own)).toReversed(), ...appliedFirst.toReversed()],
     listedProfiles,
   };
 }
 
-function sourcesOf(
+/** The file each setting and entry of the merge comes from; a merge of no files has none. */
+export function sourcesOf(
   merged: SourcedProfile | SourcedDrafts,
 ): Record<SettingsSection | EntryList, Record<string, string>> {
   return {
@@ -1152,43 +1053,18 @@ interface RemovableEntry {
 }
 
 function removableEntries(parsed: OwnProfile): RemovableEntry[] {
-  return [
-    ...(parsed.autolinks ?? []).map((entry) => ({
-      section: 'autolinks' as const,
-      name: entry.key_prefix,
-      key: `autolinks/${entry.key_prefix}`,
-      described: `autolink "${entry.key_prefix}"`,
-      absent: entry.absent === true,
-    })),
-    ...(parsed.actions_policies ?? []).map((entry) => ({
-      section: 'actions_policies' as const,
-      name: entry.name,
-      key: `actions_policies/${entry.name}`,
-      described: `Actions policy "${entry.name}"`,
-      absent: entry.absent === true,
-    })),
-    ...(parsed.rulesets ?? []).map((entry) => ({
-      section: 'rulesets' as const,
-      name: entry.name,
-      key: `rulesets/${entry.name}`,
-      described: `ruleset "${entry.name}"`,
-      absent: entry.absent === true,
-    })),
-    ...(parsed.environments ?? []).map((entry) => ({
-      section: 'environments' as const,
-      name: entry.name,
-      key: `environments/${environmentKey(entry.name)}`,
-      described: `environment "${entry.name}"`,
-      absent: entry.absent === true,
-    })),
-    ...(parsed.labels ?? []).map((entry) => ({
-      section: 'labels' as const,
-      name: entry.name,
-      key: `labels/${labelKey(entry.name)}`,
-      described: `label "${entry.name}"`,
-      absent: entry.absent === true,
-    })),
-  ];
+  return entryListNames.flatMap((section) =>
+    (parsed[section] ?? []).map((entry) => {
+      const name = entryName(section, entry);
+      return {
+        section,
+        name,
+        key: `${section}/${entryLists[section].key(name)}`,
+        described: `${entryLists[section].noun} "${name}"`,
+        absent: entry.absent === true,
+      };
+    }),
+  );
 }
 
 export interface OverrideWarning {
@@ -1489,19 +1365,12 @@ function isEditable(path: readonly string[]): boolean {
       'owner_type',
       'drafts',
       ...settingsSections,
-      'autolinks',
-      'actions_policies',
-      'rulesets',
-      'environments',
-      'labels',
+      ...entryListNames,
     ].includes(path[0] ?? '')
   ) {
     return true;
   }
   if (settingPath(path) === 'group') {
-    return true;
-  }
-  if (path.length === 1 && path[0] === 'owner_type') {
     return true;
   }
   if (path[0] !== 'drafts') {
@@ -1588,20 +1457,9 @@ function holdsYamlAnchorOrAlias(node: YAMLSeq): boolean {
 
 /** A written entry takes the place of the one it replaces, and a new name goes at the end. */
 function editEntry(document: Document, edit: EntryEdit, seen: Set<string>): void {
-  const key = {
-    actions_policies: (name: string) => name,
-    rulesets: (name: string) => name,
-    environments: environmentKey,
-    labels: labelKey,
-  }[edit.list];
+  const { key, noun: kind } = entryLists[edit.list];
   const from = edit.draft === true;
   const to = edit.entry === undefined ? from : edit.entry['draft'] === true;
-  const kind = {
-    actions_policies: 'Actions policy',
-    rulesets: 'ruleset',
-    environments: 'environment',
-    labels: 'label',
-  }[edit.list];
   const noun = (draft: boolean): string => (draft ? `draft ${kind}` : kind);
   const name = edit.entry === undefined ? edit.name : edit.entry['name'];
   if (typeof name !== 'string') {
@@ -1697,6 +1555,23 @@ function removeOwnerType(document: Document): void {
   document.delete('owner_type');
 }
 
+/** The place in its list of an item a path names by position, as `['rulesets', '2']`. */
+function listItemIndex(path: readonly string[]): number | undefined {
+  const [list = '', index = ''] = path;
+  return path.length === 2 && isEntryList(list) && /^\d+$/u.test(index) ? Number(index) : undefined;
+}
+
+/** A section left empty goes too, so removing a setting leaves no trace. */
+function deleteLeavingNoEmptySection(document: Document, path: readonly string[]): void {
+  document.deleteIn(path);
+  for (let depth = path.length - 1; depth > 0; depth -= 1) {
+    const parent = document.getIn(path.slice(0, depth));
+    if (isMap(parent) && parent.items.length === 0) {
+      document.deleteIn(path.slice(0, depth));
+    }
+  }
+}
+
 interface EditedLayer<Read extends LayerRead> {
   /**
    * Resolves the chain as it was read. Only a preview needs it, and an edit
@@ -1725,14 +1600,7 @@ async function editChain<Read extends LayerRead>(
     document.contents = document.createNode({});
   }
   const seen = new Set<string>();
-  const position = (edit: ProfileEdit): number =>
-    'list' in edit
-      ? (edit.index ?? -1)
-      : edit.path.length === 2 &&
-          ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'].includes(edit.path[0] ?? '') &&
-          /^\d+$/u.test(edit.path[1] ?? '')
-        ? Number(edit.path[1])
-        : -1;
+  const position = (edit: ProfileEdit): number => ('list' in edit ? edit.index : listItemIndex(edit.path)) ?? -1;
   // Positions refer to the original list, so removals must run from the end.
   for (const edit of [...changes].sort((a, b) => position(b) - position(a))) {
     if ('list' in edit) {
@@ -1740,11 +1608,7 @@ async function editChain<Read extends LayerRead>(
       continue;
     }
     const key = edit.path.join('.');
-    const removesListItem =
-      edit.value === undefined &&
-      edit.path.length === 2 &&
-      ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'].includes(edit.path[0] ?? '') &&
-      /^\d+$/u.test(edit.path[1] ?? '');
+    const removesListItem = edit.value === undefined && listItemIndex(edit.path) !== undefined;
     const removesDraftSection =
       edit.value === undefined &&
       edit.path.length === 2 &&
@@ -1781,14 +1645,7 @@ async function editChain<Read extends LayerRead>(
       removeOwnerType(document);
       continue;
     }
-    document.deleteIn(edit.path);
-    // A section left empty goes too, so removing a setting leaves no trace.
-    for (let depth = edit.path.length - 1; depth > 0; depth -= 1) {
-      const parent = document.getIn(edit.path.slice(0, depth));
-      if (isMap(parent) && parent.items.length === 0) {
-        document.deleteIn(edit.path.slice(0, depth));
-      }
-    }
+    deleteLeavingNoEmptySection(document, edit.path);
   }
   layer.tidyBeforeSave?.(document);
   const { links, listedProfiles } = await readChain(own.file, layer, document.toString({ lineWidth: 0 }));
@@ -1816,13 +1673,7 @@ async function editChain<Read extends LayerRead>(
       if (!document.hasIn(at)) {
         continue;
       }
-      document.deleteIn(at);
-      for (let depth = at.length - 1; depth > 0; depth -= 1) {
-        const parent = document.getIn(at.slice(0, depth));
-        if (isMap(parent) && parent.items.length === 0) {
-          document.deleteIn(at.slice(0, depth));
-        }
-      }
+      deleteLeavingNoEmptySection(document, at);
       removed = true;
     }
   }
@@ -1898,7 +1749,7 @@ export async function previewProfile(file: string, edits: readonly ProfileEdit[]
 function overrides(own: Link, { edit }: OwnerConflict): boolean {
   if ('list' in edit) {
     const entries = edit.draft === true ? own.drafts[edit.list] : own.parsed[edit.list];
-    const key = edit.list === 'rulesets' ? (name: string) => name : environmentKey;
+    const { key } = entryLists[edit.list];
     return (entries ?? []).some((entry) => key(entry.name) === key(edit.name));
   }
   const [section, ...rest] = edit.path;

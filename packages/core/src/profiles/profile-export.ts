@@ -5,7 +5,7 @@ import { type Document, isMap, isNode, isSeq, parse, parseDocument, stringify, Y
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
 import { declaredReferences, ProfileError } from './profile.js';
-import { definitionKind, definitionSections, type DefinitionKind, environmentKey } from './schema.js';
+import { definitionKind, definitionSections, type DefinitionKind, entryLists, isEntryList } from './schema.js';
 
 /**
  * An exported profile carries each reusable definition it references under
@@ -171,7 +171,7 @@ function entryKey(section: DefinitionSection, entry: unknown): string | undefine
   if (!isRecord(entry) || typeof entry['name'] !== 'string') {
     return undefined;
   }
-  const name = section === 'environments' ? environmentKey(entry['name']) : entry['name'];
+  const name = entryLists[section].key(entry['name']);
   // A draft and an applying entry of one name stand side by side, so they replace only their own kind.
   return `${entry['draft'] === true ? 'draft' : 'entry'}:${name}`;
 }
@@ -319,13 +319,12 @@ export function oneTimeSettings(imported: ProfileImport): OneTimeSettings {
       `${imported.kind ?? ''} definitions may only set that section (${section ?? ''}), its drafts, and owner_type`,
     );
   }
-  const lists = new Set(['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels']);
   const settings: Record<string, unknown> = {};
   let leftOutDrafts = false;
   for (const [key, entry] of Object.entries(read)) {
     if (key === 'drafts') {
       leftOutDrafts = true;
-    } else if (lists.has(key) && Array.isArray(entry)) {
+    } else if (isEntryList(key) && Array.isArray(entry)) {
       const kept = entry.filter((item: unknown) => !isRecord(item) || item['draft'] !== true);
       leftOutDrafts ||= kept.length < entry.length;
       if (kept.length > 0) {
