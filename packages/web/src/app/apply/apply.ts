@@ -130,6 +130,30 @@ function isSameList(left: readonly string[], right: readonly string[]): boolean 
   return left.length === right.length && left.every((item, index) => item === right[index]);
 }
 
+/** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */
+export function holdsOneOffEdits(kind: ApplyState['kind'], editor: ProfileEditor | undefined): boolean {
+  return (
+    kind !== 'idle' &&
+    kind !== 'applying' &&
+    kind !== 'applied' &&
+    editor !== undefined &&
+    (editor.dirty.value || editor.setsAnything.value)
+  );
+}
+
+/** Saves one-off edits that aren't saved to their apply, and says whether nothing is left unsaved. */
+export async function saveOneOffEdits(editor: ProfileEditor | undefined): Promise<boolean> {
+  if (editor === undefined || !editor.dirty.value) {
+    return true;
+  }
+  if (!editor.canSave.value) {
+    return false;
+  }
+  await editor.save((work) => work());
+  // Read afresh: the save has changed them since they were looked at above.
+  return !editor.dirty.peek() && editor.saveError.peek() === undefined;
+}
+
 /**
  * The engine's staged apply holds this page's one-off edits and exclusions
  * in temporary files. Leaving the page discards them. Nothing is written to GitHub
@@ -139,18 +163,7 @@ function isSameList(left: readonly string[], right: readonly string[]): boolean 
 export class Apply {
   readonly state = signal<ApplyState>({ kind: 'idle' });
   readonly editor = signal<ProfileEditor | undefined>(undefined);
-  /** One-off edits that leaving the page would discard with the apply, saved to it or not. */
-  readonly holdsOneOffEdits = computed(() => {
-    const kind = this.state.value.kind;
-    const editor = this.editor.value;
-    return (
-      kind !== 'idle' &&
-      kind !== 'applying' &&
-      kind !== 'applied' &&
-      editor !== undefined &&
-      (editor.dirty.value || editor.setsAnything.value)
-    );
-  });
+  readonly holdsOneOffEdits = computed(() => holdsOneOffEdits(this.state.value.kind, this.editor.value));
   readonly editError = signal<string | undefined>(undefined);
   /** For an apply of a profile the repository doesn't use: whether applying adds it to the repository's profiles. */
   readonly addToRepositoryProfiles = signal(true);
@@ -324,7 +337,7 @@ export class Apply {
   async review(): Promise<void> {
     const state = this.state.value;
     // The page may have moved on while the edits were saved, and then there is nothing here to review.
-    if (state.kind !== 'editing' || !(await this.#saveEdits()) || this.state.value !== state) {
+    if (state.kind !== 'editing' || !(await saveOneOffEdits(this.editor.value)) || this.state.value !== state) {
       return;
     }
     await this.#work(state.repository, state.profileName, 'reviewing', (_current, file) =>
@@ -334,7 +347,7 @@ export class Apply {
 
   async setAuthoritative(authoritative: readonly AuthoritativeSection[]): Promise<void> {
     const state = this.state.value;
-    if (state.kind !== 'editing' || !(await this.#saveEdits()) || this.state.value !== state) {
+    if (state.kind !== 'editing' || !(await saveOneOffEdits(this.editor.value)) || this.state.value !== state) {
       return;
     }
     await this.#work(state.repository, state.profileName, 'reviewing', async (current, file) => {
@@ -362,7 +375,7 @@ export class Apply {
       file === undefined ||
       !state.fromProfile ||
       state.builtIn ||
-      !(await this.#saveEdits()) ||
+      !(await saveOneOffEdits(this.editor.value)) ||
       this.state.value !== state
     ) {
       return;
@@ -383,20 +396,6 @@ export class Apply {
     if (this.state.value === state) {
       await this.editor.value?.load();
     }
-  }
-
-  /** Says whether nothing is left unsaved. */
-  async #saveEdits(): Promise<boolean> {
-    const editor = this.editor.value;
-    if (editor === undefined || !editor.dirty.value) {
-      return true;
-    }
-    if (!editor.canSave.value) {
-      return false;
-    }
-    await editor.save((work) => work());
-    // Read afresh: the save has changed them since they were looked at above.
-    return !editor.dirty.peek() && editor.saveError.peek() === undefined;
   }
 
   async #edit(repository: string, file: string, current: () => boolean): Promise<ApplyState> {
@@ -450,7 +449,7 @@ export class Apply {
     const state = this.state.value;
     if (state.kind === 'editing' && !out) {
       // Put back from the edits, where what is left out can't be edited: the edits stay open, with the value back.
-      if ((await this.#saveEdits()) && this.state.value === state) {
+      if ((await saveOneOffEdits(this.editor.value)) && this.state.value === state) {
         await this.#work(state.repository, state.profileName, 'reviewing', async (current, file) => {
           await editStagedApply(file, [{ exclude: key, excluded: false }]);
           return this.#edit(state.repository, file, current);
@@ -608,26 +607,27 @@ export class Apply {
    * this page so.
    */
   async #moveOn(): Promise<void> {
-    const state = this.state.value;
-    if (state.kind !== 'applying') {
+    if (this.state.value.kind !== 'applying') {
       await this.close();
       return;
     }
-    this.#turn += 1;
-    this.#file = undefined;
-    this.editor.value = undefined;
-    this.editError.value = undefined;
-    this.imported.value = undefined;
-    this.#lastAppAccessRead = undefined;
-    this.state.value = { kind: 'idle' };
+    this.#forget();
     this.#queue.letGo(this);
   }
 
   /** Leaving discards the pending apply, but a write already under way finishes. */
   async close(): Promise<void> {
-    if (this.#writing()) {
+    if (this.state.value.kind === 'applying') {
       return;
     }
+    const file = this.#forget();
+    if (file !== undefined) {
+      await rm(dirname(file), { recursive: true, force: true });
+    }
+  }
+
+  /** Ends the work under way and empties the page. Says which file held the apply, for whoever discards it. */
+  #forget(): string | undefined {
     this.#turn += 1;
     const file = this.#file;
     this.#file = undefined;
@@ -636,13 +636,7 @@ export class Apply {
     this.imported.value = undefined;
     this.#lastAppAccessRead = undefined;
     this.state.value = { kind: 'idle' };
-    if (file !== undefined) {
-      await rm(dirname(file), { recursive: true, force: true });
-    }
-  }
-
-  #writing(): boolean {
-    return this.state.value.kind === 'applying';
+    return file;
   }
 
   async #review(repository: string, file: string, notice: string | undefined): Promise<ApplyState> {

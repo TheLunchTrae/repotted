@@ -36,7 +36,7 @@ import {
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
 import type { AppliedVersion } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, pageQueue, partlyWritten } from './apply-queue.js';
-import { type ImportedEdits, type ImportStart, stagedStore } from './apply.js';
+import { holdsOneOffEdits, type ImportedEdits, type ImportStart, saveOneOffEdits, stagedStore } from './apply.js';
 import {
   type ComparedProfile,
   type CompareSection,
@@ -216,18 +216,7 @@ export class BatchApply {
   readonly state = signal<BatchState>({ kind: 'idle' });
   /** Only for a batch that changes settings once, without a profile: the edits each repository gets. */
   readonly editor = signal<ProfileEditor | undefined>(undefined);
-  /** One-off edits that leaving the page would discard with the apply, saved to it or not. */
-  readonly holdsOneOffEdits = computed(() => {
-    const kind = this.state.value.kind;
-    const editor = this.editor.value;
-    return (
-      kind !== 'idle' &&
-      kind !== 'applying' &&
-      kind !== 'applied' &&
-      editor !== undefined &&
-      (editor.dirty.value || editor.setsAnything.value)
-    );
-  });
+  readonly holdsOneOffEdits = computed(() => holdsOneOffEdits(this.state.value.kind, this.editor.value));
 
   /** The file a one-time batch's edits came from, while the batch lasts. */
   readonly imported = signal<ImportedEdits | undefined>(undefined);
@@ -400,7 +389,12 @@ export class BatchApply {
     const state = this.state.value;
     const edits = this.#edits;
     // The page may have moved on while the edits were saved, and then there is nothing here to review.
-    if (state.kind !== 'editing' || edits === undefined || !(await this.#saveEdits()) || this.state.value !== state) {
+    if (
+      state.kind !== 'editing' ||
+      edits === undefined ||
+      !(await saveOneOffEdits(this.editor.value)) ||
+      this.state.value !== state
+    ) {
       return;
     }
     await this.#work(state.profileName, [], async (folder) => {
@@ -440,20 +434,6 @@ export class BatchApply {
         repositories: (await readBatch(folder)).members.map((member) => member.repository),
       }));
     }
-  }
-
-  /** Says whether nothing is left unsaved. */
-  async #saveEdits(): Promise<boolean> {
-    const editor = this.editor.value;
-    if (editor === undefined || !editor.dirty.value) {
-      return true;
-    }
-    if (!editor.canSave.value) {
-      return false;
-    }
-    await editor.save((work) => work());
-    // Read afresh: the save has changed them since they were looked at above.
-    return !editor.dirty.peek() && editor.saveError.peek() === undefined;
   }
 
   async #start(
@@ -705,13 +685,7 @@ export class BatchApply {
       await this.close();
       return;
     }
-    this.#turn += 1;
-    this.#folder = undefined;
-    this.#edits = undefined;
-    this.editor.value = undefined;
-    this.imported.value = undefined;
-    this.#assigned = new Map();
-    this.state.value = { kind: 'idle' };
+    this.#forget();
     this.#queue.letGo(this);
   }
 
@@ -720,6 +694,14 @@ export class BatchApply {
     if (this.#writing()) {
       return;
     }
+    const folder = this.#forget();
+    if (folder !== undefined) {
+      await rm(dirname(folder), { recursive: true, force: true });
+    }
+  }
+
+  /** Ends the work under way and empties the page. Says which folder held the batch, for whoever discards it. */
+  #forget(): string | undefined {
     this.#turn += 1;
     const folder = this.#folder;
     this.#folder = undefined;
@@ -728,9 +710,7 @@ export class BatchApply {
     this.imported.value = undefined;
     this.#assigned = new Map();
     this.state.value = { kind: 'idle' };
-    if (folder !== undefined) {
-      await rm(dirname(folder), { recursive: true, force: true });
-    }
+    return folder;
   }
 
   #writing(): boolean {
