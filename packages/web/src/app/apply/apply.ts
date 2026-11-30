@@ -38,27 +38,14 @@ import {
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
 import type { AppliedVersion } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
-import {
-  type ComparedProfile,
-  type CompareSection,
-  compareSections,
-  draftNote,
-  type LinkedReviewNote,
-  type SkippedSettingRow,
-  reviewOfWarnings,
-} from './comparison.js';
+import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
 
-export interface Reviewed {
+export interface Reviewed extends PlanReview {
   /** Travels with the review, so no other plan can be applied in its place. */
   readonly plan: Plan;
   readonly lockedChangeCount: number;
-  readonly sections: readonly CompareSection[];
   /** By the keys that put each back. */
   readonly leftOut: readonly string[];
-  readonly skippedDrafts: readonly string[];
-  readonly warnings: readonly LinkedReviewNote[];
-  /** The settings the plan skips because another setting turns them off, which the review shows in their sections. */
-  readonly skippedSettings: readonly SkippedSettingRow[];
   readonly appAccess: { readonly settings: string } | 'install' | undefined;
   /** Why the last try to apply wrote nothing, or stopped partway, with what this review then shows. */
   readonly notice: string | undefined;
@@ -671,8 +658,6 @@ export class Apply {
         ? []
         : await reviewedProfileVersions(this.#assignments, staged.staged.profiles, sourceVersions);
     checkAssignment(this.#assignments, repository, reviewedAssignment);
-    const sections = compareSections(staged.plan, locks, staged.exclusions);
-    const { skipped, notes } = reviewOfWarnings(staged.plan, sections);
     return {
       assignment,
       appliedVersions,
@@ -682,12 +667,9 @@ export class Apply {
       profileName: profile,
       plan: staged.plan,
       lockedChangeCount: locks.size,
-      sections,
+      ...reviewOfPlan(staged.plan, locks, staged.exclusions),
       fromProfile: staged.staged.profiles.length > 0,
       leftOut: staged.staged.exclude,
-      skippedDrafts: staged.plan.skipped.map(draftNote),
-      warnings: notes,
-      skippedSettings: skipped,
       appAccess:
         access.app.status === 'not_installed'
           ? 'install'

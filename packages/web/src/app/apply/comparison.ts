@@ -600,6 +600,25 @@ export function reviewOfWarnings(
   return { skipped: skipped.toSorted((one, other) => shownAt(one) - shownAt(other)), notes };
 }
 
+/** What a review shows of one repository's plan, besides what the apply leaves out of it. */
+export interface PlanReview {
+  readonly sections: readonly CompareSection[];
+  readonly skippedDrafts: readonly string[];
+  readonly warnings: readonly LinkedReviewNote[];
+  /** The settings the plan skips because another setting turns them off, which the review shows in their sections. */
+  readonly skippedSettings: readonly SkippedSettingRow[];
+}
+
+export function reviewOfPlan(
+  plan: Plan,
+  locks: ReadonlyMap<number, string>,
+  exclusions: readonly RowExclusion[],
+): PlanReview {
+  const sections = compareSections(plan, locks, exclusions);
+  const { skipped, notes } = reviewOfWarnings(plan, sections);
+  return { sections, skippedDrafts: plan.skipped.map(draftNote), warnings: notes, skippedSettings: skipped };
+}
+
 export interface ReviewSection {
   readonly section: string;
   readonly title: string;

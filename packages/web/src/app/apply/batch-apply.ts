@@ -37,30 +37,16 @@ import { profileName, profileVersion } from '../repositories/repository-profiles
 import type { AppliedVersion } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, pageQueue, partlyWritten } from './apply-queue.js';
 import { holdsOneOffEdits, type ImportedEdits, type ImportStart, saveOneOffEdits, stagedStore } from './apply.js';
-import {
-  type ComparedProfile,
-  type CompareSection,
-  compareSections,
-  draftNote,
-  exclusionLabel,
-  type LinkedReviewNote,
-  type SkippedSettingRow,
-  reviewOfWarnings,
-} from './comparison.js';
+import { type ComparedProfile, exclusionLabel, type PlanReview, reviewOfPlan } from './comparison.js';
 
-export interface BatchMemberView {
+export interface BatchMemberView extends PlanReview {
   readonly repository: string;
   readonly profiles: readonly string[];
   readonly authoritative: readonly AuthoritativeSection[];
   readonly status: 'changes' | 'in-line' | 'needs-access' | 'failed' | 'left-out';
   readonly changes: number;
   readonly comparisonFailureMessage: string | undefined;
-  readonly sections: readonly CompareSection[];
   readonly leftOut: readonly string[];
-  readonly skippedDrafts: readonly string[];
-  readonly warnings: readonly LinkedReviewNote[];
-  /** The settings the plan skips because another setting turns them off, which the review shows in their sections. */
-  readonly skippedSettings: readonly SkippedSettingRow[];
 }
 
 /** `key` leaves the change out everywhere; `repositories` names those whose plans include it. */
@@ -157,26 +143,18 @@ function failureOf(repository: string, error: unknown): BatchResult {
 }
 
 function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined): BatchMemberView[] {
-  const planned = plan.plans.map((member): BatchMemberView => {
-    const locks = new Map(member.locks.map((lock) => [lock.change, lock.reason]));
-    const sections = compareSections(member, locks, member.exclusions);
-    const { skipped, notes } = reviewOfWarnings(member, sections);
-    return {
-      repository: member.repository,
-      profiles: member.staged.profiles.map((file) =>
-        (assignments?.pathOf(file) ?? basename(file)).replace(/\.ya?ml$/iu, ''),
-      ),
-      authoritative: member.authoritative ?? [],
-      status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
-      changes: member.changes.length,
-      comparisonFailureMessage: undefined,
-      sections,
-      leftOut: member.staged.exclude,
-      skippedDrafts: member.skipped.map(draftNote),
-      warnings: notes,
-      skippedSettings: skipped,
-    };
-  });
+  const planned = plan.plans.map((member): BatchMemberView => ({
+    repository: member.repository,
+    profiles: member.staged.profiles.map((file) =>
+      (assignments?.pathOf(file) ?? basename(file)).replace(/\.ya?ml$/iu, ''),
+    ),
+    authoritative: member.authoritative ?? [],
+    status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
+    changes: member.changes.length,
+    comparisonFailureMessage: undefined,
+    ...reviewOfPlan(member, new Map(member.locks.map((lock) => [lock.change, lock.reason])), member.exclusions),
+    leftOut: member.staged.exclude,
+  }));
   const rest = (repository: string, status: 'failed' | 'left-out', message: string | undefined): BatchMemberView => ({
     repository,
     profiles: [],
