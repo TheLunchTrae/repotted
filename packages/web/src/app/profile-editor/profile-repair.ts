@@ -4,6 +4,14 @@ import { readProfileForEditing, tidiedProfileText } from '@repotted/core';
 import { readFile, writeFile } from '../../engine/files.js';
 import { basename } from '../../engine/path.js';
 
+/** The engine's reason without its marks, and with the file by its name, since the editor shows it beside that profile. */
+export function reasonOf(error: unknown, file: string): string {
+  return (error instanceof Error ? error.message : String(error))
+    .replaceAll(file, basename(file))
+    .replaceAll('✖ ', '')
+    .replaceAll(/\s*→ at /gu, ', at ');
+}
+
 export class ProfileRepair {
   readonly file: string;
   readonly text;
@@ -42,7 +50,7 @@ export class ProfileRepair {
       }
     } catch (error) {
       if (turn === this.#check) {
-        this.problem.value = this.#reason(error);
+        this.problem.value = reasonOf(error, this.file);
       }
     } finally {
       if (turn === this.#check) {
@@ -72,17 +80,10 @@ export class ProfileRepair {
         }
       });
     } catch (error) {
-      this.saveError.value = this.#reason(error);
+      this.saveError.value = reasonOf(error, this.file);
     } finally {
       this.saving.value = false;
     }
     await this.check();
-  }
-
-  #reason(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error))
-      .replaceAll(this.file, basename(this.file))
-      .replaceAll('✖ ', '')
-      .replaceAll(/\s*→ at /gu, ', at ');
   }
 }

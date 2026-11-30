@@ -52,7 +52,7 @@ import {
   type ResolvedProfile,
   settingsSections as draftSections,
 } from './own-drafts.js';
-import { ProfileRepair } from './profile-repair.js';
+import { ProfileRepair, reasonOf } from './profile-repair.js';
 import { sameValue } from './same-value.js';
 import {
   type SettingField,
@@ -321,18 +321,6 @@ function getIn(value: unknown, keys: readonly string[]): unknown {
     (current, key) => (typeof current === 'object' && current !== null ? Reflect.get(current, key) : undefined),
     value,
   );
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** The engine's reason without its marks, and with the file by its name, since the editor shows it beside that profile. */
-function reasonOf(error: unknown, file: string): string {
-  return messageOf(error)
-    .replaceAll(file, basename(file))
-    .replaceAll('✖ ', '')
-    .replaceAll(/\s*→ at /gu, ', at ');
 }
 
 function yamlLines(resolved: ResolvedProfile): string[] {
