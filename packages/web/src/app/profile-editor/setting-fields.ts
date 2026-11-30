@@ -31,8 +31,10 @@ export class SettingField implements FieldDetails {
   readonly emptyIsNull: boolean;
   readonly dependsOn: SettingCondition | undefined;
   readonly excludesOtherSettingsInSection: boolean;
+  readonly #details: FieldDetails;
 
   constructor(details: FieldDetails) {
+    this.#details = details;
     this.section = details.section;
     this.key = details.key;
     this.label = details.label;
@@ -51,31 +53,15 @@ export class SettingField implements FieldDetails {
   }
 
   under(): SettingField {
-    return new SettingField({ ...this.#details(), indentedUnderPreviousSetting: true });
+    return new SettingField({ ...this.#details, indentedUnderPreviousSetting: true });
   }
 
   noted(note: string): SettingField {
-    return new SettingField({ ...this.#details(), note });
+    return new SettingField({ ...this.#details, note });
   }
 
   standsAlone(): SettingField {
-    return new SettingField({ ...this.#details(), excludesOtherSettingsInSection: true });
-  }
-
-  #details(): FieldDetails {
-    return {
-      section: this.section,
-      key: this.key,
-      label: this.label,
-      kind: this.kind,
-      options: this.options,
-      indentedUnderPreviousSetting: this.indentedUnderPreviousSetting,
-      note: this.note,
-      allowsEmpty: this.allowsEmpty,
-      emptyIsNull: this.emptyIsNull,
-      dependsOn: this.dependsOn,
-      excludesOtherSettingsInSection: this.excludesOtherSettingsInSection,
-    };
+    return new SettingField({ ...this.#details, excludesOtherSettingsInSection: true });
   }
 }
 
@@ -165,6 +151,10 @@ function text(
   options: { readonly allowsEmpty?: boolean; readonly emptyIsNull?: boolean } = {},
 ): SettingField {
   return field(section, key, label, 'text', [], options);
+}
+
+function runnerType(setup: string, label: string): SettingField {
+  return choice('security', `${setup}.runner_type`, label, ['Standard', 'standard'], ['Labeled', 'labeled']);
 }
 
 function runnerLabel(setup: string): SettingField {
@@ -370,13 +360,9 @@ export const settingSections: readonly SettingSection[] = [
       onOff('security', 'automated_security_fixes', 'Dependabot security updates')
         .under()
         .noted('Grouping security updates has no API; groups in dependabot.yml do it instead.'),
-      choice(
-        'security',
-        'dependabot_runner_settings.runner_type',
-        'Dependabot runners',
-        ['Standard', 'standard'],
-        ['Labeled', 'labeled'],
-      ).noted('Runner labels are set in the profile file, not here.'),
+      runnerType('dependabot_runner_settings', 'Dependabot runners').noted(
+        'Runner labels are set in the profile file, not here.',
+      ),
       text('security', 'dependabot_runner_settings.runner_group', 'Runner group', { allowsEmpty: true })
         .under()
         .noted('Used only with labeled runners. Leave it empty for no group.'),
@@ -405,13 +391,7 @@ export const settingSections: readonly SettingSection[] = [
         ['Remote', 'remote'],
         ['Remote and local', 'remote_and_local'],
       ).under(),
-      choice(
-        'security',
-        'code_scanning_default_setup.runner_type',
-        'Runner type',
-        ['Standard', 'standard'],
-        ['Labeled', 'labeled'],
-      ).under(),
+      runnerType('code_scanning_default_setup', 'Runner type').under(),
       runnerLabel('code_scanning_default_setup'),
       choice(
         'security',
@@ -439,13 +419,7 @@ export const settingSections: readonly SettingSection[] = [
           ['Off', 'disabled'],
           ['On push', 'on_push'],
         ).under(),
-        choice(
-          'security',
-          'code_quality_setup.runner_type',
-          'Runner type',
-          ['Standard', 'standard'],
-          ['Labeled', 'labeled'],
-        ).under(),
+        runnerType('code_quality_setup', 'Runner type').under(),
         runnerLabel('code_quality_setup'),
       ],
     ),
