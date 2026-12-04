@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { exit, stderr } from 'node:process';
 
 import ts from 'typescript';
@@ -9,7 +9,8 @@ import ts from 'typescript';
 // ruleset stay lowercase however central they are.
 
 // Product, brand, platform, and key names, and GitHub's own names for its
-// features and permissions. "the App" is the Repotted App.
+// features and permissions. "the App" is the Repotted App, and "the Worker"
+// is its Cloudflare Worker.
 const properNames = new Set([
   'Actions',
   'Administration',
@@ -21,6 +22,7 @@ const properNames = new Set([
   'Chromium',
   'Cloudflare',
   'Cmd',
+  'CodeQL',
   'Codespaces',
   'Contents',
   'Copilot',
@@ -43,23 +45,53 @@ const properNames = new Set([
   'Shift',
   'Tab',
   'Windows',
+  'Worker',
   'Workflows',
 ]);
-const textAttributes = new Set([
-  'alt',
-  'aria-description',
-  'aria-label',
-  'aria-placeholder',
-  'aria-roledescription',
-  'aria-valuetext',
-  'description',
-  'help',
-  'label',
-  'legend',
-  'none',
-  'note',
-  'placeholder',
-  'title',
+// Names whose words aren't names on their own, such as Advanced Security.
+const properPhrases = [
+  'Advanced Security',
+  'Agentic Autofix',
+  'AI Scan',
+  'Code Security',
+  'Copilot Autofix',
+  'Enterprise Cloud',
+  'OpenID Connect',
+  'Secret Protection',
+].map((phrase) => phrase.split(' '));
+// Props that hold names, paths, or markup rather than words a person reads.
+const codeAttributes = new Set(['class', 'className', 'd', 'href', 'id', 'key', 'pattern', 'src', 'style', 'viewBox']);
+// Calls whose string arguments are keys, selectors, or patterns, not text.
+const codeCalls = new Set([
+  'addEventListener',
+  'closest',
+  'endsWith',
+  'get',
+  'getAttribute',
+  'getItem',
+  'has',
+  'includes',
+  'indexOf',
+  'match',
+  'querySelector',
+  'querySelectorAll',
+  'RegExp',
+  'removeEventListener',
+  'removeItem',
+  'replace',
+  'replaceAll',
+  'setAttribute',
+  'setItem',
+  'split',
+  'startsWith',
+  'test',
+]);
+const comparisons = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.InKeyword,
 ]);
 
 const sources = execFileSync(
@@ -70,7 +102,7 @@ const sources = execFileSync(
   },
 )
   .split('\0')
-  .filter((file) => file.startsWith('packages/web/src/'));
+  .filter((file) => file.startsWith('packages/web/src/') && existsSync(file));
 
 // `{' '}` between two pieces of text, or whitespace between elements.
 function isSpacer(node) {
@@ -108,43 +140,109 @@ function endsSentence(expression) {
   return false;
 }
 
-// Each piece of text a view shows. `start` is false for text that continues a
-// sentence after an inserted value, as in `{count} profiles`, and `end` is
-// false for text that an inserted value completes, as in `New ${kind}`.
+// Text that an inserted value of unknown text comes before and that reads
+// as a sentence of its own, as in `{failure} Reload the page.`, rather than
+// words the value begins, as in `{count} profiles`.
+const startsASentence = (text) => /^\p{Lu}\p{Ll}*(?: \p{Ll}\S*){2}/u.test(text.replaceAll(/\s+/gu, ' ').trim());
+
+// Whether text that follows an inserted value begins a sentence.
+function startsAfter(previous, text) {
+  return previous !== undefined && (endsSentence(previous) || (!isStringValue(previous) && startsASentence(text)));
+}
+
+// Cookie and header syntax, and YAML the app writes, are code.
+const isCode = (text) => /\p{L}=/u.test(text) || (/\n/u.test(text) && /^\s*(?:- )?[\w-]+:(?: |$)/mu.test(text));
+
+function isStringValue(expression) {
+  return (
+    ts.isStringLiteral(expression) ||
+    ts.isNoSubstitutionTemplateLiteral(expression) ||
+    ts.isTemplateExpression(expression) ||
+    (ts.isParenthesizedExpression(expression) && isStringValue(expression.expression)) ||
+    (ts.isConditionalExpression(expression) &&
+      isStringValue(expression.whenTrue) &&
+      isStringValue(expression.whenFalse))
+  );
+}
+
+// The expression a string literal is the value of, past the parentheses,
+// branches, and joins that only pass it along.
+function valueOf(node) {
+  let current = ts.isTemplateLiteralToken(node) && !ts.isNoSubstitutionTemplateLiteral(node) ? node.parent : node;
+  for (;;) {
+    const { parent } = current;
+    if (ts.isTemplateSpan(parent)) {
+      current = parent.parent;
+    } else if (
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isSatisfiesExpression(parent) ||
+      (ts.isConditionalExpression(parent) && parent.condition !== current) ||
+      (ts.isBinaryExpression(parent) &&
+        !comparisons.has(parent.operatorToken.kind) &&
+        !(parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && parent.left === current))
+    ) {
+      current = parent;
+    } else {
+      return current;
+    }
+  }
+}
+
+// Whether a string literal is text a person reads, not a key, a type, a
+// module, or a value compared or searched for.
+function isShownText(node, source) {
+  const value = valueOf(node);
+  const { parent } = value;
+  if (ts.isBinaryExpression(parent) || ts.isConditionalExpression(parent)) {
+    return false;
+  }
+  if (
+    ts.isImportDeclaration(parent) ||
+    ts.isExportDeclaration(parent) ||
+    ts.isExternalModuleReference(parent) ||
+    ts.isLiteralTypeNode(parent) ||
+    ts.isModuleDeclaration(parent) ||
+    ts.isElementAccessExpression(parent) ||
+    ts.isCaseClause(parent) ||
+    ts.isComputedPropertyName(parent)
+  ) {
+    return false;
+  }
+  if (
+    (ts.isPropertyAssignment(parent) || ts.isPropertyDeclaration(parent) || ts.isPropertySignature(parent)) &&
+    parent.name === value
+  ) {
+    return false;
+  }
+  if (ts.isJsxAttribute(parent) || (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent))) {
+    const attribute = ts.isJsxAttribute(parent) ? parent : parent.parent;
+    return !codeAttributes.has(attribute.name.getText(source));
+  }
+  if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression !== value) {
+    const callee = parent.expression;
+    if (callee.kind === ts.SyntaxKind.ImportKeyword) {
+      return false;
+    }
+    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : callee.getText(source);
+    return !codeCalls.has(name);
+  }
+  return true;
+}
+
+// Each piece of text the app shows. `start` is false for text that continues
+// a sentence after an inserted value, as in `{count} profiles`, and `end` is
+// false for text that an inserted value completes, as in `New ${kind}` or
+// `'Delete ' + name`.
 function textsIn(file) {
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, kind);
   const texts = [];
   const add = (node, text, start, end) => {
     const normalized = text.replaceAll(/\s+/gu, ' ').trim();
     if (/\p{L}/u.test(normalized)) {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
       texts.push({ file, line: line + 1, text: normalized, start, end });
-    }
-  };
-  const addExpression = (expression) => {
-    if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
-      add(expression, expression.text, true, true);
-    } else if (ts.isParenthesizedExpression(expression)) {
-      addExpression(expression.expression);
-    } else if (ts.isConditionalExpression(expression)) {
-      addExpression(expression.whenTrue);
-      addExpression(expression.whenFalse);
-    } else if (ts.isBinaryExpression(expression)) {
-      const operator = expression.operatorToken.kind;
-      if (operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken) {
-        addExpression(expression.left);
-      }
-      if (
-        operator !== ts.SyntaxKind.EqualsEqualsEqualsToken &&
-        operator !== ts.SyntaxKind.ExclamationEqualsEqualsToken
-      ) {
-        addExpression(expression.right);
-      }
-    } else if (ts.isTemplateExpression(expression)) {
-      add(expression.head, expression.head.text, true, false);
-      expression.templateSpans.forEach((span, index) => {
-        add(span.literal, span.literal.text, false, index === expression.templateSpans.length - 1);
-      });
     }
   };
   const visit = (node) => {
@@ -158,19 +256,25 @@ function textsIn(file) {
       const position = siblings.indexOf(node);
       const previous = siblings[position - 1];
       const next = siblings[position + 1];
-      const continues = previous !== undefined && ts.isJsxExpression(previous) && !endsSentence(previous.expression);
+      const continues =
+        previous !== undefined && ts.isJsxExpression(previous) && !startsAfter(previous.expression, node.text);
       add(node, node.text, !continues, next === undefined || !ts.isJsxExpression(next));
-    } else if (ts.isJsxExpression(node) && node.expression !== undefined && !ts.isJsxAttribute(node.parent)) {
-      addExpression(node.expression);
     } else if (
-      ts.isJsxAttribute(node) &&
-      textAttributes.has(node.name.getText(source)) &&
-      node.initializer !== undefined
+      (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) &&
+      !isCode(node.text) &&
+      isShownText(node, source)
     ) {
-      const { initializer } = node;
-      addExpression(
-        ts.isJsxExpression(initializer) && initializer.expression !== undefined ? initializer.expression : initializer,
-      );
+      const { parent } = node;
+      const joined = ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.PlusToken;
+      let previous;
+      if (ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+        previous = parent.expression;
+      } else if (joined && parent.right === node) {
+        previous = parent.left;
+      }
+      const start = previous === undefined || startsAfter(previous, node.text);
+      const end = !(ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || (joined && parent.left === node));
+      add(node, node.text, start, end);
     }
     ts.forEachChild(node, visit);
   };
@@ -201,7 +305,7 @@ function labelsIn(file) {
   return labels;
 }
 
-const texts = sources.filter((file) => file.endsWith('.tsx')).flatMap(textsIn);
+const texts = sources.flatMap(textsIn);
 // Text that names another control quotes that control's label as written.
 const labels = new Set([
   ...sources.flatMap(labelsIn),
@@ -222,7 +326,13 @@ for (const { file, line, text, start, end } of texts) {
       .filter(({ word }) => /\p{L}/u.test(word));
     const first = index > 0 || start ? checked.shift() : undefined;
     const capitalized = checked.filter(({ word }) => isCapitalized(word) && !keepsItsForm(word));
-    const unnamed = capitalized.filter(({ word }) => !properNames.has(word));
+    const inPhrase = (position) =>
+      properPhrases.some((phrase) =>
+        phrase.some((_, offset) =>
+          phrase.every((part, index) => bare(words[position - offset + index] ?? '') === part),
+        ),
+      );
+    const unnamed = capitalized.filter(({ word, position }) => !properNames.has(word) && !inPhrase(position));
     // A whole label of two or more words, every one after the first
     // capitalized: Title Case, whatever other labels say.
     const whole = first !== undefined && (end || index < sentences.length - 1);
@@ -230,9 +340,12 @@ for (const { file, line, text, start, end } of texts) {
     // Sentences name other controls; a short label is a control itself.
     const shortLabel = whole && sentences.length === 1 && words.length <= 5;
     for (const { word, position } of unnamed) {
+      // "Choose Compare" names a control; "pick a Ruleset" names a concept.
+      const afterArticle = /^an?$/iu.test(words[position - 1] ?? '');
       if (
         titleCase ||
         shortLabel ||
+        afterArticle ||
         !namesAControl(
           words
             .slice(position)

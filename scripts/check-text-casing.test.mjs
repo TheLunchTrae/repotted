@@ -29,11 +29,30 @@ async function check(files) {
 }
 
 test('reports capitalized words in labels and messages unless they name something', async () => {
+  // Committed, then deleted from the working tree.
+  await mkdir(path.join(directory, 'packages/web/src/views'), { recursive: true });
+  await writeFile(path.join(directory, 'packages/web/src/views/old.tsx'), 'export const Old = () => <p>Old</p>;\n');
+  await run('git', ['add', 'packages/web/src/views/old.tsx'], { cwd: directory });
+  await rm(path.join(directory, 'packages/web/src/views/old.tsx'));
+
   const violations = await check({
     'packages/web/src/app/bypass.ts':
       "export const modes = [['always', 'Always'], ['pull_request', 'Pull requests only']] as const;\nexport const kinds = ['Branch', 'Tag'] as const;\n",
+    'packages/web/src/app/messages.ts': [
+      "import type { Mode } from 'Shared Mode Types';",
+      "export type Kind = 'Pull Request' | 'Branch';",
+      "export const signedOut = 'Signed Out Now.';",
+      "export const missing = (text: string) => text === 'Not Found' || text.includes('Bad Gateway');",
+      "export const headers = { 'Content-Type': 'text/plain', Accept: 'Any Type' };",
+      'export const cookie = (name: string) => `${name}=1; Path=/; Secure; HttpOnly; SameSite=Lax`;',
+      'export const partly = (done: string) => `${done} This is what is left.`;',
+      'export const plans = (count: number) => `${count} Plans left`;',
+      "export const security = 'GitHub Advanced Security is on. More Security follows.';",
+      "export const yaml = `rulesets:\n  - name: 'Main: Block Deletion'\n`;",
+      "export const reached = 'The Worker answered; CodeQL ran.';",
+    ].join('\n'),
     'packages/web/src/views/view.tsx': [
-      'export const View = ({ count, busy, name, first }: { count: number; busy: boolean; name: string; first: string }) => (',
+      'export const View = ({ count, busy, name, first, failure }: { count: number; busy: boolean; name: string; first: string; failure: string }) => (',
       '  <section>',
       '    <h2>Profile</h2>',
       '    <button>Keep Mine</button>',
@@ -51,18 +70,36 @@ test('reports capitalized words in labels and messages unless they name somethin
       "    <p>{`${first} has unsaved changes.`}{' '}Signing out discards them.</p>",
       '    <button>New {name}</button>',
       '    <h2>Preview a Branch</h2>',
+      '    <Menu items={[{ label: \'Pull Requests Only\' }]} heading="Save Changes" className="Wide Card" />',
+      "    <button>{'Delete Forever ' + name}</button>",
+      '    <p>{failure} Reload the page to try once more.</p>',
+      "    <p>{'Then choose Compare for ' + name}</p>",
+      '    <p>Pick a Branch or a Tag, then choose Compare.</p>',
       '  </section>',
       ');',
     ].join('\n'),
   });
 
+  const message =
+    'is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs';
   expect(violations).toEqual([
-    'packages/web/src/views/view.tsx:4: "Mine" in "Keep Mine" is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs',
-    'packages/web/src/views/view.tsx:5: "Profile" in "New Profile" is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs',
-    'packages/web/src/views/view.tsx:6: "Rulesets" in "Back to Rulesets" is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs',
-    'packages/web/src/views/view.tsx:7: "Changes" in "Saving Changes" is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs',
-    'packages/web/src/views/view.tsx:8: "Profiles" in "Profiles" is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs',
-    'packages/web/src/views/view.tsx:9: "Forever" in "Forever" is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs',
-    'packages/web/src/views/view.tsx:18: "Branch" in "Preview a Branch" is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs',
+    `packages/web/src/app/messages.ts:3: "Out" in "Signed Out Now." ${message}`,
+    `packages/web/src/app/messages.ts:3: "Now" in "Signed Out Now." ${message}`,
+    `packages/web/src/app/messages.ts:5: "Type" in "Any Type" ${message}`,
+    `packages/web/src/app/messages.ts:8: "Plans" in "Plans left" ${message}`,
+    `packages/web/src/app/messages.ts:9: "Security" in "GitHub Advanced Security is on. More Security follows." ${message}`,
+    `packages/web/src/views/view.tsx:4: "Mine" in "Keep Mine" ${message}`,
+    `packages/web/src/views/view.tsx:5: "Profile" in "New Profile" ${message}`,
+    `packages/web/src/views/view.tsx:6: "Rulesets" in "Back to Rulesets" ${message}`,
+    `packages/web/src/views/view.tsx:7: "Changes" in "Saving Changes" ${message}`,
+    `packages/web/src/views/view.tsx:8: "Profiles" in "Profiles" ${message}`,
+    `packages/web/src/views/view.tsx:9: "Forever" in "Forever" ${message}`,
+    `packages/web/src/views/view.tsx:18: "Branch" in "Preview a Branch" ${message}`,
+    `packages/web/src/views/view.tsx:19: "Requests" in "Pull Requests Only" ${message}`,
+    `packages/web/src/views/view.tsx:19: "Only" in "Pull Requests Only" ${message}`,
+    `packages/web/src/views/view.tsx:19: "Changes" in "Save Changes" ${message}`,
+    `packages/web/src/views/view.tsx:20: "Forever" in "Delete Forever" ${message}`,
+    `packages/web/src/views/view.tsx:23: "Branch" in "Pick a Branch or a Tag, then choose Compare." ${message}`,
+    `packages/web/src/views/view.tsx:23: "Tag" in "Pick a Branch or a Tag, then choose Compare." ${message}`,
   ]);
 });
