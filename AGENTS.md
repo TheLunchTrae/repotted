@@ -24,17 +24,18 @@ the other sections CONTEXT.md lists.
   [state machines](docs/developer/state-machines.md). A change that affects
   both updates both.
 
-Apply writes only what a reviewed plan lists. It plans again, also to finish
-an apply that was cut off, and refuses when the result differs; it never
-executes requests read from a saved plan. Keep that property when you change
-the plan format or the engine, as [Plans](docs/developer/architecture.md#plans)
-explains. Tests run on the in-memory GitHub in
-`packages/core/tests/support/fake-github.ts`.
+Apply writes only what a reviewed plan lists. It plans again and refuses when
+the new plan differs from the reviewed one; finishing an apply that was cut
+off refuses a new plan that holds a change the reviewed one doesn't list. It
+never executes requests read from a saved plan. Keep that property when you
+change the plan format or the engine, as
+[Plans](docs/developer/architecture.md#plans) explains. Tests run on the
+in-memory GitHub in `packages/core/tests/support/fake-github.ts`.
 
 ## Safety
 
-Each of these needs the owner's explicit yes, for that repository and that
-plan or release:
+Each of these needs the owner's explicit yes for that repository, plan,
+release, or package:
 
 - Running `apply` against a real repository, or changing a real repository's
   settings, rulesets, or branch protection.
@@ -42,6 +43,8 @@ plan or release:
   release.
 - Running Deploy Web or `wrangler deploy`, or changing the Worker's secrets
   or domain.
+- Letting a package run install scripts through `allowBuilds` in
+  `pnpm-workspace.yaml`, or exempting one from its `minimumReleaseAge` hold.
 
 ## Checks
 
