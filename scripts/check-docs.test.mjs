@@ -29,9 +29,16 @@ async function check(files) {
 }
 
 test('reports links, code names, and failure notes that no longer match the repository', async () => {
+  // Committed, then deleted from the working tree.
+  await mkdir(path.join(directory, 'docs/developer'), { recursive: true });
+  await writeFile(path.join(directory, 'docs/developer/old.md'), '# Old\n');
+  await run('git', ['add', 'docs/developer/old.md'], { cwd: directory });
+  await rm(path.join(directory, 'docs/developer/old.md'));
+
   const violations = await check({
     '.gitignore': 'dist/\n',
     'packages/cli/src/auth/sign-in.ts': 'export function resolveToken() {}\nexport class FakeGitHub {}\n',
+    'scripts/check-docs.mjs': '',
     'docs/developer/guide.md': [
       '# Guide',
       '',
@@ -51,26 +58,58 @@ test('reports links, code names, and failure notes that no longer match the repo
       '```sh',
       'node `packages/none.mjs` [x](nowhere.md)',
       '```',
+      '',
+      '~~~sh',
+      '`notInCode` [x](nowhere.md)',
+      '~~~',
+      '',
+      'See [old](old.md), [odd](100%.md), [rooted](/docs/user/use.md#fish--chips), and [ref][r].',
+      '',
+      '[r]: missing-ref.md',
+      '',
+      "Pages read [`ReadableStream`](https://developer.mozilla.org/docs/Web/API/ReadableStream); `branchProtectionRules` is GitHub's.",
+      '',
+      '**Failure:** a sign-in in two tabs races (#14).',
+      '',
+      '**Failure:** a reload loses the draft, as',
+      '[#15](https://github.com/o/r/issues/15) tracks.',
+      '',
+      '- **Failure:** the list loops.',
+      '- **Failure:** the list stalls (#16).',
     ].join('\n'),
     'docs/user/use.md': [
       '# Use',
       '',
       '## Apply',
       '',
+      '## Plans _and_ apply',
+      '',
+      '## See [plans](use.md)',
+      '',
+      '## Fish &amp; chips',
+      '',
       'Profiles such as `examples/base.yaml` and `settings.has_wiki` read as written.',
       'The planner in `packages/core/src/plan/plan.ts` and [its source](../../packages/cli/src/auth/sign-in.ts).',
+      'Run your own `scripts/report.mjs` with `node report.mjs`, not `scripts/check-docs.mjs`.',
+      'See [plans](#plans-and-apply) and [more plans](#see-plans).',
     ].join('\n'),
   });
 
   expect(violations).toEqual([
     'docs/developer/guide.md:8: link to missing.md: no such file',
     'docs/developer/guide.md:8: link to ../user/use.md#no-such-heading: no such heading',
-    'docs/developer/guide.md:11: `resolveTokens`: not found in the code or config',
+    'docs/developer/guide.md:11: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/developer/guide.md:11: `auth.ts`: no tracked file has this name',
-    'docs/developer/guide.md:11: `Account.refused`: not found in the code or config',
+    'docs/developer/guide.md:11: `Account.refused`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/developer/guide.md:12: `packages/cli/src/auth/token.ts`: no such file or folder',
     'docs/developer/guide.md:13: a **Failure:** note links the issue that tracks it',
-    'docs/user/use.md:6: link to ../../packages/cli/src/auth/sign-in.ts: the user guide describes behavior, not source',
-    'docs/user/use.md:6: `packages/core/src/plan/plan.ts`: the user guide describes behavior, not source',
+    'docs/developer/guide.md:24: link to old.md: no such file',
+    'docs/developer/guide.md:24: link to 100%.md: no such file',
+    'docs/developer/guide.md:26: link to missing-ref.md: no such file',
+    'docs/developer/guide.md:28: `branchProtectionRules`: not found in the code or config; link it to its documentation if it names an outside API',
+    'docs/developer/guide.md:35: a **Failure:** note links the issue that tracks it',
+    'docs/user/use.md:12: link to ../../packages/cli/src/auth/sign-in.ts: the user guide describes behavior, not source',
+    'docs/user/use.md:12: `packages/core/src/plan/plan.ts`: the user guide describes behavior, not source',
+    'docs/user/use.md:13: `scripts/check-docs.mjs`: the user guide describes behavior, not source',
   ]);
 });
