@@ -71,7 +71,7 @@ function anchors(file) {
     const slug = heading[1]
       .replace(/ #+$/u, '')
       .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
-      .replaceAll(/<[^>]*>|&(?:#\d+|#x[\da-f]+|[a-z]+);/giu, '')
+      .replaceAll(/&(?:#\d+|#x[\da-f]+|[a-z]+);/giu, '')
       .replaceAll(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
       .trim()
       .toLowerCase()
