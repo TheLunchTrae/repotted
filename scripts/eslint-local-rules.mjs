@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 function exportedName(node) {
   return node.type === 'Identifier' ? node.name : String(node.value);
 }
@@ -123,6 +125,8 @@ function propertyName(node) {
   return node.property.name;
 }
 
+// Reports the variable by name wherever it is read, so `env.VITEST` after
+// `const env = process.env` and `const { VITEST } = process.env` count too.
 const noTestRunnerBranch = {
   meta: {
     type: 'problem',
@@ -133,26 +137,63 @@ const noTestRunnerBranch = {
     },
   },
   create(context) {
+    const report = (node, name) => context.report({ node, messageId: 'testRunner', data: { name } });
     return {
       MemberExpression(node) {
         const { object } = node;
+        const name = propertyName(node);
         if (object.type === 'MetaProperty' && object.meta.name === 'import' && object.property.name === 'meta') {
-          const name = propertyName(node);
           if (name === 'vitest' || name === 'env') {
-            context.report({ node, messageId: 'testRunner', data: { name: `import.meta.${name}` } });
+            report(node, `import.meta.${name}`);
           }
-          return;
-        }
-        const isProcessEnvironment =
-          object.type === 'MemberExpression' &&
-          object.object.type === 'Identifier' &&
-          object.object.name === 'process' &&
-          propertyName(object) === 'env';
-        const name = isProcessEnvironment ? propertyName(node) : undefined;
-        if (name !== undefined && testRunnerVariables.has(name)) {
-          context.report({ node, messageId: 'testRunner', data: { name: `process.env.${name}` } });
+        } else if (name !== undefined && testRunnerVariables.has(name)) {
+          report(node, name);
         }
       },
+      Property(node) {
+        const key = node.key.type === 'Identifier' ? node.key.name : String(node.key.value);
+        if (node.parent.type === 'ObjectPattern' && testRunnerVariables.has(key)) {
+          report(node, key);
+        }
+      },
+    };
+  },
+};
+
+const typeScriptExtension = /\.[cm]?tsx?$/u;
+
+const sourceImports = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      extension:
+        'Name {{specifier}} by its .js name, as the rest of the bundled source does. Only files that Node runs directly, such as build.ts, use .ts.',
+      otherPackage:
+        'Import another package by its package name, so its index decides what it offers, instead of {{specifier}}.',
+    },
+  },
+  create(context) {
+    const file = context.filename.replaceAll('\\', '/');
+    const ownPackage = /^(.*\/packages\/[^/]+\/)/u.exec(file)?.[1];
+    const check = (source) => {
+      if (source?.type !== 'Literal' || typeof source.value !== 'string' || !source.value.startsWith('.')) {
+        return;
+      }
+      const specifier = source.value;
+      if (typeScriptExtension.test(specifier)) {
+        context.report({ node: source, messageId: 'extension', data: { specifier } });
+      }
+      const target = path.posix.join(path.posix.dirname(file), specifier);
+      if (ownPackage !== undefined && !target.startsWith(ownPackage)) {
+        context.report({ node: source, messageId: 'otherPackage', data: { specifier } });
+      }
+    };
+    return {
+      ExportAllDeclaration: (node) => check(node.source),
+      ExportNamedDeclaration: (node) => check(node.source),
+      ImportDeclaration: (node) => check(node.source),
+      ImportExpression: (node) => check(node.source),
     };
   },
 };
@@ -165,6 +206,7 @@ const standardsPlugin = {
     'no-module-declaration': noModuleDeclaration,
     'no-module-mutable-binding': noModuleMutableBinding,
     'no-test-runner-branch': noTestRunnerBranch,
+    'source-imports': sourceImports,
     'typescript-source-only': typeScriptSourceOnly,
   },
 };

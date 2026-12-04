@@ -384,7 +384,8 @@
     {
       "files": ["packages/*/src/**/*.{cts,mts,ts,tsx}"],
       "rules": {
-        "standards/no-test-runner-branch": "error"
+        "standards/no-test-runner-branch": "error",
+        "standards/source-imports": "error"
       }
     },
     {
@@ -427,7 +428,7 @@
       }
     },
     {
-      "files": ["packages/web/src/app/**/*.ts"],
+      "files": ["packages/web/src/app/**/*.{ts,tsx}"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -438,7 +439,7 @@
                 "message": "The web app runs in browsers and on Cloudflare Workers; use web platform APIs."
               },
               {
-                "group": ["preact", "preact/*", "**/views", "**/views/*"],
+                "group": ["preact", "preact/*", "**/views", "**/views/**"],
                 "message": "State classes in src/app hold no DOM, so tests can drive them; src/views draws them."
               }
             ]
