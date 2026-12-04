@@ -87,7 +87,8 @@ const codeCalls = new Set([
   'test',
 ]);
 const determiners = /^(?:an?|each|every|its|our|that|the|their|these|this|those|your)$/iu;
-const controlNouns = /^(?:button|dialog|field|link|list|menu|page|section|tab)$/iu;
+const controlNouns =
+  /^(?:button|card|checkbox|column|dialog|editor|field|filter|link|list|menu|option|page|panel|section|switch|tab|toggle)$/iu;
 const comparisons = new Set([
   ts.SyntaxKind.EqualsEqualsEqualsToken,
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
@@ -119,49 +120,77 @@ function isSpacer(node) {
   );
 }
 
-// The initializer of the const an identifier names in the same file.
-function constValue(identifier) {
-  let found;
-  const visit = (node) => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      (node.parent.flags & ts.NodeFlags.Const) !== 0 &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === identifier.text
-    ) {
-      found ??= node.initializer;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(identifier.getSourceFile());
-  return found;
+function binds(binding, name) {
+  if (ts.isIdentifier(binding)) {
+    return binding.text === name;
+  }
+  return binding.elements.some((element) => !ts.isOmittedExpression(element) && binds(element.name, name));
 }
 
-// Whether every text an inserted value can be ends a sentence. A value whose
-// text the file doesn't show, such as a prop, doesn't: `{count} Profiles` and
-// `{failure} Reload the page.` look alike, so a sentence that follows one is
-// checked as if it continued.
-function endsSentence(expression) {
+// The initializer of the const an identifier names, found through the scopes
+// around it. A parameter or prop of that name comes first and shows no text.
+function constValue(identifier) {
+  for (let scope = identifier.parent; scope !== undefined; scope = scope.parent) {
+    if (ts.isFunctionLike(scope) && scope.parameters.some((parameter) => binds(parameter.name, identifier.text))) {
+      return undefined;
+    }
+    if (ts.isBlock(scope) || ts.isSourceFile(scope)) {
+      for (const statement of scope.statements) {
+        if (ts.isVariableStatement(statement) && (statement.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+          const declaration = statement.declarationList.declarations.find((candidate) =>
+            binds(candidate.name, identifier.text),
+          );
+          if (declaration !== undefined) {
+            return ts.isIdentifier(declaration.name) ? declaration.initializer : undefined;
+          }
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+// Whether every text an inserted value can be ends a sentence, or it shows
+// only elements. A value whose text the file doesn't show, such as a prop,
+// doesn't: `{count} Profiles` and `{failure} Reload the page.` look alike, so
+// a sentence that follows one is checked as if it continued. `followed` holds
+// the consts already read, so consts that name each other end the search.
+function endsSentence(expression, followed = new Set()) {
   if (expression === undefined) {
     return false;
   }
   if (ts.isIdentifier(expression)) {
-    return endsSentence(constValue(expression));
+    if (followed.has(expression.text)) {
+      return false;
+    }
+    followed.add(expression.text);
+    return endsSentence(constValue(expression), followed);
+  }
+  if (
+    ts.isJsxElement(expression) ||
+    ts.isJsxSelfClosingElement(expression) ||
+    ts.isJsxFragment(expression) ||
+    expression.kind === ts.SyntaxKind.NullKeyword
+  ) {
+    return true;
+  }
+  if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+    return endsSentence(expression.right, followed);
   }
   if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
     return /[.!?:…]\s*$/u.test(expression.text);
   }
   if (ts.isTemplateExpression(expression)) {
-    return endsSentence(expression.templateSpans.at(-1)?.literal);
+    return endsSentence(expression.templateSpans.at(-1)?.literal, followed);
   }
   if (ts.isTemplateTail(expression)) {
     return /[.!?:…]\s*$/u.test(expression.text);
   }
   if (ts.isParenthesizedExpression(expression)) {
-    return endsSentence(expression.expression);
+    return endsSentence(expression.expression, followed);
   }
   if (ts.isConditionalExpression(expression)) {
-    return endsSentence(expression.whenTrue) && endsSentence(expression.whenFalse);
+    return endsSentence(expression.whenTrue, new Set(followed)) && endsSentence(expression.whenFalse, followed);
   }
   return false;
 }
@@ -319,10 +348,11 @@ const labels = new Set([
   ...sources.flatMap(labelsIn),
   ...texts.filter(({ start, text }) => start && text.split(' ').length <= 6).map(({ text }) => text),
 ]);
-const namesAControl = (rest) =>
-  [...labels].some(
-    (label) => rest === label || (rest.startsWith(label) && /^[^\p{L}\p{N}]/u.test(rest.slice(label.length))),
-  );
+// The longest label that text starts with, as whole words.
+const controlLabel = (rest) =>
+  [...labels]
+    .filter((label) => rest === label || (rest.startsWith(label) && /^[^\p{L}\p{N}]/u.test(rest.slice(label.length))))
+    .toSorted((left, right) => right.length - left.length)[0];
 
 const violations = [];
 for (const { file, line, text, start, end } of texts) {
@@ -348,21 +378,18 @@ for (const { file, line, text, start, end } of texts) {
     // Sentences name other controls; a short label is a control itself.
     const shortLabel = whole && sentences.length === 1 && words.length <= 5;
     for (const { word, position } of unnamed) {
-      // "Choose Compare" and "open the Repositories page" name controls;
+      const label = controlLabel(
+        words
+          .slice(position)
+          .join(' ')
+          .replace(/^[^\p{L}\p{N}]+/u, ''),
+      );
+      // "Choose Compare" and "use the Reset all option" name controls;
       // "pick a Ruleset" and "copy your Ruleset" name concepts.
       const afterDeterminer =
-        determiners.test(words[position - 1] ?? '') && !controlNouns.test(bare(words[position + 1] ?? ''));
-      if (
-        titleCase ||
-        shortLabel ||
-        afterDeterminer ||
-        !namesAControl(
-          words
-            .slice(position)
-            .join(' ')
-            .replace(/^[^\p{L}\p{N}]+/u, ''),
-        )
-      ) {
+        determiners.test(words[position - 1] ?? '') &&
+        !controlNouns.test(bare(words[position + (label?.split(' ').length ?? 1)] ?? ''));
+      if (titleCase || shortLabel || afterDeterminer || label === undefined) {
         violations.push(
           `${file}:${String(line)}: "${word}" in "${text}" is capitalized; use sentence case, or add a proper name to properNames in scripts/check-text-casing.mjs`,
         );
