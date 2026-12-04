@@ -30,9 +30,9 @@ caches mise's tools; a release builds from the locked, checksummed downloads
 alone.
 `mise tasks` lists the narrower checks and what each covers.
 
-Pull requests merge by squash, and the squash commit takes the pull request's
-title as its subject on `main`. PR Title checks that title with
-`scripts/check-pr-title.mjs`.
+Pull requests merge by squash, and the squash commit's subject on `main` is
+the pull request's title followed by its number. PR Title checks the title
+with `scripts/check-pr-title.mjs`.
 
 The audit includes development dependencies and keeps its low severity
 threshold. `pnpm-workspace.yaml` lists the temporary exception for

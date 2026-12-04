@@ -50,5 +50,6 @@ use Repotted, see the [user guide](../user/README.md).
 - `examples/`: example profiles that the tests also load.
 - `.config/mise/`: the pinned tools, the tasks, and the lockfile.
 - `.github/workflows/`: Quality, the gate on every pull request; Release
-  CLI, which publishes the CLI; and Deploy Web, which deploys the web app.
-  All three run the gate, or a task of it, through `.github/actions/gate`.
+  CLI, which publishes the CLI; Deploy Web, which deploys the web app; and
+  PR Title, which checks a pull request's title. All but PR Title run the
+  gate, or a task of it, through `.github/actions/gate`.
