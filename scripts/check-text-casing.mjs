@@ -86,6 +86,8 @@ const codeCalls = new Set([
   'startsWith',
   'test',
 ]);
+const determiners = /^(?:an?|each|every|its|our|that|the|their|these|this|those|your)$/iu;
+const controlNouns = /^(?:button|dialog|field|link|list|menu|page|section|tab)$/iu;
 const comparisons = new Set([
   ts.SyntaxKind.EqualsEqualsEqualsToken,
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
@@ -117,10 +119,34 @@ function isSpacer(node) {
   );
 }
 
-// Whether every text an inserted value can be ends a sentence.
+// The initializer of the const an identifier names in the same file.
+function constValue(identifier) {
+  let found;
+  const visit = (node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      (node.parent.flags & ts.NodeFlags.Const) !== 0 &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === identifier.text
+    ) {
+      found ??= node.initializer;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(identifier.getSourceFile());
+  return found;
+}
+
+// Whether every text an inserted value can be ends a sentence. A value whose
+// text the file doesn't show, such as a prop, doesn't: `{count} Profiles` and
+// `{failure} Reload the page.` look alike, so a sentence that follows one is
+// checked as if it continued.
 function endsSentence(expression) {
   if (expression === undefined) {
     return false;
+  }
+  if (ts.isIdentifier(expression)) {
+    return endsSentence(constValue(expression));
   }
   if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
     return /[.!?:…]\s*$/u.test(expression.text);
@@ -140,35 +166,18 @@ function endsSentence(expression) {
   return false;
 }
 
-// Text that an inserted value of unknown text comes before and that reads
-// as a sentence of its own, as in `{failure} Reload the page.`, rather than
-// words the value begins, as in `{count} profiles`.
-const startsASentence = (text) => /^\p{Lu}\p{Ll}*(?: \p{Ll}\S*){2}/u.test(text.replaceAll(/\s+/gu, ' ').trim());
-
-// Whether text that follows an inserted value begins a sentence.
-function startsAfter(previous, text) {
-  return previous !== undefined && (endsSentence(previous) || (!isStringValue(previous) && startsASentence(text)));
-}
-
 // Cookie and header syntax, and YAML the app writes, are code.
 const isCode = (text) => /\p{L}=/u.test(text) || (/\n/u.test(text) && /^\s*(?:- )?[\w-]+:(?: |$)/mu.test(text));
-
-function isStringValue(expression) {
-  return (
-    ts.isStringLiteral(expression) ||
-    ts.isNoSubstitutionTemplateLiteral(expression) ||
-    ts.isTemplateExpression(expression) ||
-    (ts.isParenthesizedExpression(expression) && isStringValue(expression.expression)) ||
-    (ts.isConditionalExpression(expression) &&
-      isStringValue(expression.whenTrue) &&
-      isStringValue(expression.whenFalse))
-  );
-}
 
 // The expression a string literal is the value of, past the parentheses,
 // branches, and joins that only pass it along.
 function valueOf(node) {
-  let current = ts.isTemplateLiteralToken(node) && !ts.isNoSubstitutionTemplateLiteral(node) ? node.parent : node;
+  let current = node;
+  if (ts.isTemplateHead(node)) {
+    current = node.parent;
+  } else if (ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+    current = node.parent.parent;
+  }
   for (;;) {
     const { parent } = current;
     if (ts.isTemplateSpan(parent)) {
@@ -256,8 +265,7 @@ function textsIn(file) {
       const position = siblings.indexOf(node);
       const previous = siblings[position - 1];
       const next = siblings[position + 1];
-      const continues =
-        previous !== undefined && ts.isJsxExpression(previous) && !startsAfter(previous.expression, node.text);
+      const continues = previous !== undefined && ts.isJsxExpression(previous) && !endsSentence(previous.expression);
       add(node, node.text, !continues, next === undefined || !ts.isJsxExpression(next));
     } else if (
       (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) &&
@@ -272,7 +280,7 @@ function textsIn(file) {
       } else if (joined && parent.right === node) {
         previous = parent.left;
       }
-      const start = previous === undefined || startsAfter(previous, node.text);
+      const start = previous === undefined || endsSentence(previous);
       const end = !(ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || (joined && parent.left === node));
       add(node, node.text, start, end);
     }
@@ -340,12 +348,14 @@ for (const { file, line, text, start, end } of texts) {
     // Sentences name other controls; a short label is a control itself.
     const shortLabel = whole && sentences.length === 1 && words.length <= 5;
     for (const { word, position } of unnamed) {
-      // "Choose Compare" names a control; "pick a Ruleset" names a concept.
-      const afterArticle = /^an?$/iu.test(words[position - 1] ?? '');
+      // "Choose Compare" and "open the Repositories page" name controls;
+      // "pick a Ruleset" and "copy your Ruleset" name concepts.
+      const afterDeterminer =
+        determiners.test(words[position - 1] ?? '') && !controlNouns.test(bare(words[position + 1] ?? ''));
       if (
         titleCase ||
         shortLabel ||
-        afterArticle ||
+        afterDeterminer ||
         !namesAControl(
           words
             .slice(position)
