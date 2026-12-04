@@ -30,7 +30,7 @@ ID.
 
 ## Where the token comes from
 
-`resolveToken` in `auth.ts` takes the first token it finds, in the order
+`resolveToken` in `auth/sign-in.ts` takes the first token it finds, in the order
 [Sign in](../user/sign-in.md#use-a-token-instead) lists. The environment
 variables come first so CI and scripts can override a sign-in. The GitHub CLI's
 token is read with `gh auth token --hostname github.com`, since requests go to

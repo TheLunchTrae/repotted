@@ -34,7 +34,7 @@ sign-in that is gone from a problem that may pass.
 ## Device flow
 
 `repotted login` runs the GitHub App device flow (`packages/cli/src/auth/device-flow.ts`, `startSignIn` in
-`auth.ts`).
+`auth/sign-in.ts`).
 
 | State                | Event                                    | Next                                                                                                   |
 | -------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -50,7 +50,7 @@ sign-in that is gone from a problem that may pass.
 
 ## MCP sign-in
 
-The MCP server can't prompt, so `tokenOrSignIn` in `auth.ts` turns a missing
+The MCP server can't prompt, so `tokenOrSignIn` in `auth/sign-in.ts` turns a missing
 token into a sign-in that finishes between tool calls.
 
 | State           | Event                                              | Next                                                                                                                |

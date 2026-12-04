@@ -13,13 +13,15 @@
     "audit": "pnpm audit --audit-level low",
     "build": "pnpm --filter repotted run build",
     "directives:check": "node scripts/check-directives.mjs",
+    "docs:check": "node scripts/check-docs.mjs",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "knip": "knip",
-    "lint": "pnpm run directives:check && oxlint .",
-    "lint:fix": "pnpm run directives:check && oxlint --fix .",
+    "lint": "pnpm run directives:check && pnpm run docs:check && pnpm run text:check && oxlint .",
+    "lint:fix": "pnpm run directives:check && pnpm run docs:check && pnpm run text:check && oxlint --fix .",
     "standards": "pnpm run lint:fix && pnpm run format",
     "test": "vitest run",
+    "text:check": "node scripts/check-text-casing.mjs",
     "typecheck": "tsc --pretty -p tsconfig.json && tsc --pretty -p packages/web/tsconfig.json && tsc --pretty -p packages/web/tests/layout/tsconfig.json"
   },
   "devDependencies": {
