@@ -114,6 +114,49 @@ const typeScriptSourceOnly = {
   },
 };
 
+const testRunnerVariables = new Set(['NODE_ENV', 'VITEST', 'VITEST_POOL_ID', 'VITEST_WORKER_ID']);
+
+function propertyName(node) {
+  if (node.computed) {
+    return node.property.type === 'Literal' ? String(node.property.value) : undefined;
+  }
+  return node.property.name;
+}
+
+const noTestRunnerBranch = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      testRunner:
+        'Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading {{name}}.',
+    },
+  },
+  create(context) {
+    return {
+      MemberExpression(node) {
+        const { object } = node;
+        if (object.type === 'MetaProperty' && object.meta.name === 'import' && object.property.name === 'meta') {
+          const name = propertyName(node);
+          if (name === 'vitest' || name === 'env') {
+            context.report({ node, messageId: 'testRunner', data: { name: `import.meta.${name}` } });
+          }
+          return;
+        }
+        const isProcessEnvironment =
+          object.type === 'MemberExpression' &&
+          object.object.type === 'Identifier' &&
+          object.object.name === 'process' &&
+          propertyName(object) === 'env';
+        const name = isProcessEnvironment ? propertyName(node) : undefined;
+        if (name !== undefined && testRunnerVariables.has(name)) {
+          context.report({ node, messageId: 'testRunner', data: { name: `process.env.${name}` } });
+        }
+      },
+    };
+  },
+};
+
 const standardsPlugin = {
   meta: { name: 'standards-local', version: '1.0.0' },
   rules: {
@@ -121,6 +164,7 @@ const standardsPlugin = {
     'no-enum': noEnum,
     'no-module-declaration': noModuleDeclaration,
     'no-module-mutable-binding': noModuleMutableBinding,
+    'no-test-runner-branch': noTestRunnerBranch,
     'typescript-source-only': typeScriptSourceOnly,
   },
 };
