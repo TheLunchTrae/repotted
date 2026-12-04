@@ -2,10 +2,13 @@ import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { execPath } from 'node:process';
 import { promisify } from 'node:util';
 import { afterAll, expect, test } from 'vitest';
 
-const oxlint = path.join(import.meta.dirname, '../node_modules/.bin/oxlint');
+// Oxlint's own launcher, run by this Node, so the test doesn't depend on the
+// shell shim in node_modules/.bin, which Windows can't spawn directly.
+const oxlint = path.join(import.meta.dirname, '../node_modules/oxlint/bin/oxlint');
 const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-rules-')));
 
 afterAll(async () => {
@@ -22,9 +25,15 @@ async function lint(rules, files) {
     await mkdir(path.join(directory, path.dirname(name)), { recursive: true });
     await writeFile(path.join(directory, name), text);
   }
-  const { stdout } = await promisify(execFile)(oxlint, ['--format', 'unix', ...Object.keys(files)], {
+  // Oxlint exits 1 when it reports a problem; its output is still the result.
+  const { stdout } = await promisify(execFile)(execPath, [oxlint, '--format', 'unix', ...Object.keys(files)], {
     cwd: directory,
-  }).catch((error) => error);
+  }).catch((error) => {
+    if (error.code !== 1) {
+      throw error;
+    }
+    return error;
+  });
   return stdout
     .split('\n')
     .filter((line) => line.includes('[Error/standards('))
@@ -40,6 +49,7 @@ test('reports test runner variables however shipped code reads them', async () =
         'const { VITEST } = process.env;',
         "export const reads = [process.env.NODE_ENV, process.env['VITEST_POOL_ID'], environment.VITEST_WORKER_ID, VITEST];",
         'export const meta = [import.meta.vitest, import.meta.env, import.meta.url, process.env.GITHUB_TOKEN];',
+        "export const has = ['VITEST' in process.env, Object.hasOwn(process.env, 'NODE_ENV')];",
       ].join('\n'),
     },
   );
@@ -51,6 +61,8 @@ test('reports test runner variables however shipped code reads them', async () =
     'packages/core/src/runner.ts:3 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading VITEST_WORKER_ID.',
     'packages/core/src/runner.ts:4 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading import.meta.vitest.',
     'packages/core/src/runner.ts:4 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading import.meta.env.',
+    'packages/core/src/runner.ts:5 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading VITEST.',
+    'packages/core/src/runner.ts:5 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading NODE_ENV.',
   ]);
 });
 
@@ -67,6 +79,7 @@ test('reports source imports by a .ts name or into another package', async () =>
         "export const later = () => import('../../../cli/src/main.js');",
         'export const all = [plan, local, shared, core];',
       ].join('\n'),
+      'packages/web/src/views/packages/row/row.tsx': "export { probe } from '../../probe/probe.js';\n",
     },
   );
 

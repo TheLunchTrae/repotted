@@ -126,7 +126,8 @@ function propertyName(node) {
 }
 
 // Reports the variable by name wherever it is read, so `env.VITEST` after
-// `const env = process.env` and `const { VITEST } = process.env` count too.
+// `const env = process.env`, `const { VITEST } = process.env`, and
+// `'VITEST' in process.env` count too.
 const noTestRunnerBranch = {
   meta: {
     type: 'problem',
@@ -146,8 +147,13 @@ const noTestRunnerBranch = {
           if (name === 'vitest' || name === 'env') {
             report(node, `import.meta.${name}`);
           }
-        } else if (name !== undefined && testRunnerVariables.has(name)) {
+        } else if (!node.computed && testRunnerVariables.has(name)) {
           report(node, name);
+        }
+      },
+      Literal(node) {
+        if (typeof node.value === 'string' && testRunnerVariables.has(node.value)) {
+          report(node, node.value);
         }
       },
       Property(node) {
@@ -175,7 +181,9 @@ const sourceImports = {
   },
   create(context) {
     const file = context.filename.replaceAll('\\', '/');
-    const ownPackage = /^(.*\/packages\/[^/]+\/)/u.exec(file)?.[1];
+    // The package whose src holds the file, even if a folder inside it is
+    // also named packages.
+    const ownPackage = /^(.*?\/packages\/[^/]+\/)src\//u.exec(file)?.[1];
     const check = (source) => {
       if (source?.type !== 'Literal' || typeof source.value !== 'string' || !source.value.startsWith('.')) {
         return;
