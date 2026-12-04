@@ -28,8 +28,7 @@ installs the locked dependencies where a task first needs them. Deploy Web
 runs `ts:web:check` alone through the same action. Only Quality
 caches mise's tools; a release builds from the locked, checksummed downloads
 alone.
-[AGENTS.md](../../AGENTS.md) lists the narrower checks to run for each kind of
-change.
+`mise tasks` lists the narrower checks and what each covers.
 
 The audit includes development dependencies and keeps its low severity
 threshold. `pnpm-workspace.yaml` lists the temporary exception for
