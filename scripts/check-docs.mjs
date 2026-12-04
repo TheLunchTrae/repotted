@@ -72,7 +72,8 @@ function anchors(file) {
       .replace(/ #+$/u, '')
       .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/gu, '$1')
       .replaceAll(/&(?:#\d+|#x[\da-f]+|[a-z]+);/giu, '')
-      .replaceAll(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
+      // Underscores that mark emphasis go; those in code spans stay.
+      .replaceAll(/(`[^`]*`)|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, (_, code = '') => code)
       .trim()
       .toLowerCase()
       .replaceAll(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')
@@ -115,14 +116,15 @@ const sourceWords = new Set(
   files.filter((file) => !file.endsWith('.md')).flatMap((file) => readText(file).match(/[A-Za-z_$][\w$]*/gu) ?? []),
 );
 
-// The user guide may name a reader's own files, but not this repository's.
+// The user guide may name a reader's own files, such as their `main.ts`,
+// but not this repository's, which it names with a folder.
 const namesThisRepository = (code) => {
   const target = code.replace(/[:#].*$/u, '').replace(/\/$/u, '');
   return (
     target.startsWith('packages/') ||
     fileSet.has(target) ||
     directories.has(target) ||
-    files.some((file) => file.endsWith(`/${target}`))
+    (target.includes('/') && files.some((file) => file.endsWith(`/${target}`)))
   );
 };
 
@@ -172,7 +174,8 @@ for (const file of markdown) {
     for (const [, target] of text.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu)) {
       checkLink(file, lineNumber, target);
     }
-    const definition = /^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?/u.exec(text);
+    // A reference definition, not a footnote such as [^1]: text.
+    const definition = /^ {0,3}\[(?!\^)[^\]]+\]:\s*<?([^\s>]+)>?/u.exec(text);
     if (definition?.[1] !== undefined) {
       checkLink(file, lineNumber, definition[1]);
     }
@@ -183,9 +186,10 @@ for (const file of markdown) {
 
     for (const match of line.matchAll(/`([^`\n]+)`/gu)) {
       const [span, code = ''] = match;
-      // A code span that is a link's text names something outside, such as
-      // a web platform or GitHub API, with its documentation.
-      const linked = line[match.index - 1] === '[' && line.startsWith('](', match.index + span.length);
+      // A code span that links to a web page names something outside, such
+      // as a web platform or GitHub API, with its documentation.
+      const linked =
+        line[match.index - 1] === '[' && /^\]\([a-z][\w+.-]*:/iu.test(line.slice(match.index + span.length));
       if (userDocs.test(file) && sourcePath.test(code) && namesThisRepository(code)) {
         report(file, lineNumber, `\`${code}\`: the user guide describes behavior, not source`);
         continue;

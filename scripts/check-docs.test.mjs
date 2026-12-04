@@ -76,6 +76,9 @@ test('reports links, code names, and failure notes that no longer match the repo
       '',
       '- **Failure:** the list loops.',
       '- **Failure:** the list stalls (#16).',
+      '',
+      '[^1]: GitHub serves the file as written.',
+      'See [`resolveTokens`](../../packages/cli/src/auth/sign-in.ts).',
     ].join('\n'),
     'docs/user/use.md': [
       '# Use',
@@ -92,6 +95,10 @@ test('reports links, code names, and failure notes that no longer match the repo
       'The planner in `packages/core/src/plan/plan.ts` and [its source](../../packages/cli/src/auth/sign-in.ts).',
       'Run your own `scripts/report.mjs` with `node report.mjs`, not `scripts/check-docs.mjs`.',
       'See [plans](#plans-and-apply) and [more plans](#see-plans).',
+      '',
+      '## `_headers`',
+      '',
+      'See [headers](#_headers). Bundle your own `sign-in.ts`.',
     ].join('\n'),
   });
 
@@ -108,6 +115,7 @@ test('reports links, code names, and failure notes that no longer match the repo
     'docs/developer/guide.md:26: link to missing-ref.md: no such file',
     'docs/developer/guide.md:28: `branchProtectionRules`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/developer/guide.md:35: a **Failure:** note links the issue that tracks it',
+    'docs/developer/guide.md:39: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/user/use.md:12: link to ../../packages/cli/src/auth/sign-in.ts: the user guide describes behavior, not source',
     'docs/user/use.md:12: `packages/core/src/plan/plan.ts`: the user guide describes behavior, not source',
     'docs/user/use.md:13: `scripts/check-docs.mjs`: the user guide describes behavior, not source',
