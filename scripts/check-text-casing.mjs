@@ -150,11 +150,12 @@ function constValue(identifier) {
   return undefined;
 }
 
-// Whether every text an inserted value can be ends a sentence, or it shows
-// only elements or nothing. A value whose text the file doesn't show, such as a prop,
-// doesn't: `{count} Profiles` and `{failure} Reload the page.` look alike, so
-// a sentence that follows one is checked as if it continued. `followed` holds
-// the consts already read, so consts that name each other end the search.
+// Whether every text an inserted value can be ends a sentence, or in JSX it
+// shows only elements or nothing. A value whose text the file doesn't show,
+// such as a prop, doesn't: `{count} Profiles` and `{failure} Reload the page.`
+// look alike, so a sentence that follows one is checked as if it continued.
+// `followed` holds the consts already read, so consts that name each other end
+// the search.
 function endsSentence(expression, followed = new Set()) {
   if (expression === undefined) {
     return false;

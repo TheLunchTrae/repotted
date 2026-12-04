@@ -85,6 +85,7 @@ test('reports capitalized words in labels and messages unless they name somethin
       '    <p>{busy && <span className="spinner" />} Waiting for GitHub.</p>',
       '    <p>{busy ? <span className="spinner" /> : undefined} Loading the plan.</p>',
       '    <p>{busy ? <span className="spinner" /> : false} Reading the rulesets.</p>',
+      '    <p>{busy ? <span className="spinner" /> : null} Saving the profile.</p>',
       '  </section>',
       ');',
     ].join('\n'),
