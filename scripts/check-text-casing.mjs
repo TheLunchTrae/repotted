@@ -151,13 +151,20 @@ function constValue(identifier) {
 }
 
 // Whether every text an inserted value can be ends a sentence, or it shows
-// only elements. A value whose text the file doesn't show, such as a prop,
+// only elements or nothing. A value whose text the file doesn't show, such as a prop,
 // doesn't: `{count} Profiles` and `{failure} Reload the page.` look alike, so
 // a sentence that follows one is checked as if it continued. `followed` holds
 // the consts already read, so consts that name each other end the search.
 function endsSentence(expression, followed = new Set()) {
   if (expression === undefined) {
     return false;
+  }
+  if (
+    expression.kind === ts.SyntaxKind.FalseKeyword ||
+    expression.kind === ts.SyntaxKind.NullKeyword ||
+    (ts.isIdentifier(expression) && expression.text === 'undefined')
+  ) {
+    return true;
   }
   if (ts.isIdentifier(expression)) {
     if (followed.has(expression.text)) {
@@ -166,12 +173,7 @@ function endsSentence(expression, followed = new Set()) {
     followed.add(expression.text);
     return endsSentence(constValue(expression), followed);
   }
-  if (
-    ts.isJsxElement(expression) ||
-    ts.isJsxSelfClosingElement(expression) ||
-    ts.isJsxFragment(expression) ||
-    expression.kind === ts.SyntaxKind.NullKeyword
-  ) {
+  if (ts.isJsxElement(expression) || ts.isJsxSelfClosingElement(expression) || ts.isJsxFragment(expression)) {
     return true;
   }
   if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
