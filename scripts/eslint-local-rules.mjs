@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 function exportedName(node) {
   return node.type === 'Identifier' ? node.name : String(node.value);
 }
@@ -114,6 +116,96 @@ const typeScriptSourceOnly = {
   },
 };
 
+const testRunnerVariables = new Set(['NODE_ENV', 'VITEST', 'VITEST_POOL_ID', 'VITEST_WORKER_ID']);
+
+function propertyName(node) {
+  if (node.computed) {
+    return node.property.type === 'Literal' ? String(node.property.value) : undefined;
+  }
+  return node.property.name;
+}
+
+// Reports the variable by name wherever it is read, so `env.VITEST` after
+// `const env = process.env`, `const { VITEST } = process.env`, and
+// `'VITEST' in process.env` count too.
+const noTestRunnerBranch = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      testRunner:
+        'Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading {{name}}.',
+    },
+  },
+  create(context) {
+    const report = (node, name) => context.report({ node, messageId: 'testRunner', data: { name } });
+    return {
+      MemberExpression(node) {
+        const { object } = node;
+        const name = propertyName(node);
+        if (object.type === 'MetaProperty' && object.meta.name === 'import' && object.property.name === 'meta') {
+          if (name === 'vitest' || name === 'env') {
+            report(node, `import.meta.${name}`);
+          }
+        } else if (!node.computed && testRunnerVariables.has(name)) {
+          report(node, name);
+        }
+      },
+      Literal(node) {
+        if (typeof node.value === 'string' && testRunnerVariables.has(node.value)) {
+          report(node, node.value);
+        }
+      },
+      Property(node) {
+        const key = node.key.type === 'Identifier' ? node.key.name : String(node.key.value);
+        if (node.parent.type === 'ObjectPattern' && testRunnerVariables.has(key)) {
+          report(node, key);
+        }
+      },
+    };
+  },
+};
+
+const typeScriptExtension = /\.[cm]?tsx?$/u;
+
+const sourceImports = {
+  meta: {
+    type: 'problem',
+    schema: [],
+    messages: {
+      extension:
+        'Name {{specifier}} by its .js name, as the rest of the bundled source does. Only files that Node runs directly, such as build.ts, use .ts.',
+      otherPackage:
+        'Import another package by its package name, so its index decides what it offers, instead of {{specifier}}.',
+    },
+  },
+  create(context) {
+    const file = context.filename.replaceAll('\\', '/');
+    // The package whose src holds the file, even if a folder inside it is
+    // also named packages.
+    const ownPackage = /^(.*?\/packages\/[^/]+\/)src\//u.exec(file)?.[1];
+    const check = (source) => {
+      if (source?.type !== 'Literal' || typeof source.value !== 'string' || !source.value.startsWith('.')) {
+        return;
+      }
+      const specifier = source.value;
+      if (typeScriptExtension.test(specifier)) {
+        context.report({ node: source, messageId: 'extension', data: { specifier } });
+      }
+      const target = path.posix.join(path.posix.dirname(file), specifier);
+      if (ownPackage !== undefined && !target.startsWith(ownPackage)) {
+        context.report({ node: source, messageId: 'otherPackage', data: { specifier } });
+      }
+    };
+    return {
+      ExportAllDeclaration: (node) => check(node.source),
+      ExportNamedDeclaration: (node) => check(node.source),
+      ImportDeclaration: (node) => check(node.source),
+      ImportExpression: (node) => check(node.source),
+    };
+  },
+};
+
 const standardsPlugin = {
   meta: { name: 'standards-local', version: '1.0.0' },
   rules: {
@@ -121,6 +213,8 @@ const standardsPlugin = {
     'no-enum': noEnum,
     'no-module-declaration': noModuleDeclaration,
     'no-module-mutable-binding': noModuleMutableBinding,
+    'no-test-runner-branch': noTestRunnerBranch,
+    'source-imports': sourceImports,
     'typescript-source-only': typeScriptSourceOnly,
   },
 };

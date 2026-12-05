@@ -214,7 +214,7 @@ pages as Primer builds them: options that open under a checkbox or a choice
 are hidden, and options that stay listed beside a parent that is off are
 greyed. The fork pull request options and secret scanning's features are
 the least certain; if GitHub's page treats one differently, change its
-`HiddenWhile` or `OffWhile` and this table.
+`hiddenRatherThanGreyedOut` in `setting-dependencies.ts` and this table.
 
 With Actions turned off, only the options on the same card of GitHub's page
 are hidden. Workflow permissions, access, fork pull requests, artifacts and

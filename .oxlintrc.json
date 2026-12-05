@@ -151,8 +151,20 @@
       "plugins": ["import"],
       "rules": {
         "no-duplicate-imports": "error",
-        "import/no-commonjs": ["error", { "allowConditionalRequire": false }],
-        "standards/no-default-export": "error"
+        "import/no-commonjs": [
+          "error",
+          {
+            "allowConditionalRequire": false
+          }
+        ],
+        "standards/no-default-export": "error",
+        "import/extensions": [
+          "error",
+          "always",
+          {
+            "ignorePackages": true
+          }
+        ]
       }
     },
     {
@@ -367,6 +379,91 @@
         "standards/no-enum": "error",
         "standards/no-module-declaration": "error",
         "standards/no-module-mutable-binding": "error"
+      }
+    },
+    {
+      "files": ["packages/*/src/**/*.{cts,mts,ts,tsx}"],
+      "rules": {
+        "standards/no-test-runner-branch": "error",
+        "standards/source-imports": "error"
+      }
+    },
+    {
+      "files": ["packages/core/src/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:fs",
+                "allowTypeImports": true,
+                "message": "The engine also runs in the web app's page, which maps only node:fs/promises and node:path (packages/web/aliases.ts). Import types alone from node:fs."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["node:*", "!node:fs", "!node:fs/promises", "!node:path"],
+                "message": "The engine also runs in the web app's page, which maps only node:fs/promises and node:path (packages/web/aliases.ts)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/web/src/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*"],
+                "message": "The web app runs in browsers and on Cloudflare Workers; use web platform APIs."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/web/src/app/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["node:*"],
+                "message": "The web app runs in browsers and on Cloudflare Workers; use web platform APIs."
+              },
+              {
+                "group": ["preact", "preact/*", "**/views", "**/views/**"],
+                "message": "State classes in src/app hold no DOM, so tests can drive them; src/views draws them."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "globalThis",
+            "message": "The global object is ambient state. Use the needed global API directly, or pass the value through a service."
+          },
+          {
+            "name": "global",
+            "message": "The global object is ambient state. Use the needed global API directly, or pass the value through a service."
+          },
+          {
+            "name": "document",
+            "message": "State classes in src/app hold no DOM, so tests can drive them; src/views draws them."
+          },
+          {
+            "name": "window",
+            "message": "State classes in src/app hold no DOM. Take the window API they need as a parameter, as the router does."
+          }
+        ]
       }
     },
     {

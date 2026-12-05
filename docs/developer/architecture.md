@@ -422,8 +422,7 @@ nothing a review didn't list. A caller uses it only for a plan that may have
 begun to apply; a plan known not to have begun keeps `applyPlan`'s exact
 comparison.
 
-Keep these properties when you change the plan format or the engine; see the
-Safety section of [AGENTS.md](../../AGENTS.md).
+Keep these properties when you change the plan format or the engine.
 
 ## Staged applies
 
@@ -550,7 +549,8 @@ GitHub fails to list counts as one without, and only a rate limit or a
 rejected sign-in fails the search.
 
 The CLI ships to npm as one file bundled for Node, so shipped code uses only
-`node:` APIs. AGENTS.md lists the checks that enforce this. `repotted mcp`
+`node:` APIs, and `ts:node:check` runs the bundle under the oldest Node that
+`engines` allows. `repotted mcp`
 imports the server and the MCP SDK when it runs, so the other commands, each
 a short process, start without loading the SDK and its JSON Schema validator.
 
