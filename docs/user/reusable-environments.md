@@ -51,7 +51,7 @@ entry. Later profiles in an ordered combination and staged one-off edits use
 the same replacement rule. Two references in one profile must not supply the
 same target name.
 
-Editing a consumer keeps its references intact. The resolved environment shows
+Editing a profile that uses a definition keeps its references intact. The resolved environment shows
 the file that supplies it. A missing file, a file of the wrong kind, invalid
 protection settings, or incompatible owner types blocks resolution. For example,
 a personal-account profile cannot use a referenced environment with team
@@ -74,9 +74,10 @@ controls.
 
 Use the definition wherever you choose a profile for a one-time staged apply or
 a saved repository assignment. Compare, review changes, and apply as usual.
-Editing a shared definition changes every profile that uses it and marks the
-repositories those profiles are assigned to as changed. Saving the file does
-not write to GitHub, and a plan it changes must be reviewed again.
+Editing a shared definition changes every profile that uses it, and marks
+every repository that it, or one of those profiles, is assigned to as changed.
+Saving the file does not write to GitHub, and a plan it changes must be
+reviewed again.
 
 Partial management is the default. Omitted wait timers, reviewers, self-review
 prevention, administrator bypass, and deployment policies keep their live

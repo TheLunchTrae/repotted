@@ -384,8 +384,8 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
         <ProfileLayers profiles={profiles} assignments={assignments} list={list} onChange={setList} />
         <OwnershipChoices value={authoritative} onChange={setAuthoritative} />
         <p class="muted small">
-          Ownership covers the folder's profiles and the repository's own together. Turning it off stops further
-          deletions, but doesn't bring back what was already deleted.
+          Ownership covers all of this repository's profiles together, including any from its folder. Turning it off
+          stops further deletions, but doesn't bring back what was already deleted.
         </p>
         <p class="muted small">
           Saving changes this repository's profiles and ownership. Nothing is applied until you review an apply.

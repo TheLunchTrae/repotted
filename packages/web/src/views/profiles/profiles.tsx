@@ -725,8 +725,8 @@ export function Profile({ listing, profiles, router, standalone, onSaved }: Prof
       {listing.kind !== undefined && standalone !== true && (
         <p class="notice">
           {profiles.consumerNames(listing).length === 0
-            ? 'Not used yet.'
-            : `Used by: ${profiles.consumerNames(listing).join(', ')}. Saving changes it for each of them.`}{' '}
+            ? 'Not used by anything.'
+            : `Used by: ${profiles.consumerNames(listing).join(', ')}. Saving it changes each of them.`}{' '}
           Nothing changes on GitHub until you review and apply.
         </p>
       )}

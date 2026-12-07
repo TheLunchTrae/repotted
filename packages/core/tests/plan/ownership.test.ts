@@ -151,7 +151,9 @@ test('drafts do not silently shield unexpected live entries from explicit owners
   });
   expect(plan.changes.map((change) => [change.action, change.target])).toEqual([['delete', 'Draft']]);
   expect(
-    plan.warnings.some((warning) => warning.message.includes('full ownership deletes it from the repository')),
+    plan.warnings.some((warning) =>
+      warning.message.includes('so full ownership deletes the Draft already on the repository'),
+    ),
   ).toBe(true);
 });
 
