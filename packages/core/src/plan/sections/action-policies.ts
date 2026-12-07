@@ -42,9 +42,7 @@ export async function readActionPolicies(github: GitHub, repo: RepoRef): Promise
     const data = policyList.parse(read.value);
     listed.push(...data.policies);
     if (data.policies.length < policyPageSize && listed.length < data.total_count) {
-      throw new Error(
-        `Incomplete enumeration of Actions policies: received ${listed.length} of ${data.total_count} policies`,
-      );
+      throw new Error(`GitHub listed only ${listed.length} of ${data.total_count} Actions policies`);
     }
     if (listed.length >= data.total_count) {
       break;

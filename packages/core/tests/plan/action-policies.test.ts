@@ -116,7 +116,7 @@ test.each([
     createPlan(incomplete, repo, { actions_policies: [{ name: 'Quality', enforcement: 'disabled' }] }, [], {
       authoritative: ['actions_policies'],
     }),
-  ).rejects.toThrow('Incomplete enumeration of Actions policies');
+  ).rejects.toThrow('of 2 Actions policies');
 });
 
 test('changed live policies invalidate saved plans before writes', async () => {

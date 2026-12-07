@@ -684,7 +684,7 @@ export class Profiles {
       try {
         const parsed = await parseProfile(text, dirname(file));
         if (profile.definitionKind !== undefined && parsed.kind !== profile.definitionKind) {
-          throw new Error(`Choose a ${profile.definitionKind} definition for this library.`);
+          throw new Error(`Choose a file from ${definition?.title ?? 'this library'}.`);
         }
         await mkdir(dirname(file), { recursive: true });
         await writeFile(file, text, { flag: 'wx' });

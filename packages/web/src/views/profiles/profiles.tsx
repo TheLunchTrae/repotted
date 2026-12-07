@@ -724,9 +724,10 @@ export function Profile({ listing, profiles, router, standalone, onSaved }: Prof
       {editor?.repair.value !== undefined && <RepairProfile editor={editor} save={save} />}
       {listing.kind !== undefined && standalone !== true && (
         <p class="notice">
-          Used by:{' '}
-          {profiles.consumerNames(listing).length === 0 ? 'No consumers' : profiles.consumerNames(listing).join(', ')}.
-          Saving changes every consumer on its next resolution. GitHub changes only after reviewed apply.
+          {profiles.consumerNames(listing).length === 0
+            ? 'Not used yet.'
+            : `Used by: ${profiles.consumerNames(listing).join(', ')}. Saving changes it for each of them.`}{' '}
+          Nothing changes on GitHub until you review and apply.
         </p>
       )}
       {editor?.loaded.value === false && editor.loadError.value === undefined && editor.repair.value === undefined && (

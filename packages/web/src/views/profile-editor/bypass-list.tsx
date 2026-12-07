@@ -309,7 +309,7 @@ function AddById({ form, isListed, onAdd, onClose }: AddByIdProps): JSX.Element 
       </label>
       <span id={`${id}-note`} class="muted small">
         {form === 'team'
-          ? 'Repotted can’t list your teams, since that needs the Members permission the Repotted App doesn’t ask for. GitHub gives a team’s ID at /orgs/ORGANIZATION/teams/TEAM in its API.'
+          ? 'GitHub gives a team’s ID at /orgs/ORGANIZATION/teams/TEAM in its API.'
           : 'GitHub gives each custom role’s ID at /orgs/ORGANIZATION/custom-repository-roles in its API.'}
       </span>
       <div class="bypass-add-row">

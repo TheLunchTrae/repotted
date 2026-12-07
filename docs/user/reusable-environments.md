@@ -74,9 +74,9 @@ controls.
 
 Use the definition wherever you choose a profile for a one-time staged apply or
 a saved repository assignment. Compare, review changes, and apply as usual.
-Editing a shared definition affects each consumer on its next resolution and
-marks its dependent assignments as changed. Saving the file does not write to
-GitHub, and a changed effective plan must be reviewed again.
+Editing a shared definition changes every profile that uses it and marks the
+repositories those profiles are assigned to as changed. Saving the file does
+not write to GitHub, and a plan it changes must be reviewed again.
 
 Partial management is the default. Omitted wait timers, reviewers, self-review
 prevention, administrator bypass, and deployment policies keep their live

@@ -106,7 +106,7 @@ function failedSignInMessage(query: URLSearchParams): string {
     return "GitHub didn't complete the sign-in. Try again.";
   }
   return cloudflareConnectionFailureStatuses.has(status)
-    ? `Cloudflare couldn't connect to GitHub to finish the sign-in (status ${status}). Try again.`
+    ? `Repotted couldn't connect to GitHub to finish the sign-in (status ${status}). Try again.`
     : `GitHub didn't complete the sign-in (GitHub sent status ${status}). Try again.`;
 }
 
