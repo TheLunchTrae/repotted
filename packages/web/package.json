@@ -20,6 +20,6 @@
   "devDependencies": {
     "@playwright/test": "^1.65.0",
     "fake-indexeddb": "^6.2.8",
-    "wrangler": "^4.160.0"
+    "wrangler": "^4.171.0"
   }
 }
