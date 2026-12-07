@@ -188,7 +188,7 @@ export async function readAllPages<Item>(
     const { items: pageItems, total } = await fetchPage(`${path}${separator}per_page=${pageSize}&page=${page}`);
     items.push(...pageItems);
     if (total !== undefined && pageItems.length < pageSize && items.length < total) {
-      throw new Error(`Incomplete enumeration of ${path}: received ${items.length} of ${total} entries`);
+      throw new Error(`GitHub listed only ${items.length} of ${total} entries for ${path}`);
     }
     if (pageItems.length < pageSize || (total !== undefined && items.length >= total)) {
       return items;

@@ -43,7 +43,7 @@ test.each([
     "GitHub didn't complete the sign-in (GitHub sent redirect_uri_mismatch). Try again.",
   ],
   ['github-status=502', "GitHub didn't complete the sign-in (GitHub sent status 502). Try again."],
-  ['github-status=525', "Cloudflare couldn't connect to GitHub to finish the sign-in (status 525). Try again."],
+  ['github-status=525', "Repotted couldn't connect to GitHub to finish the sign-in (status 525). Try again."],
 ])('a failed sign-in says what came back: %s', (query, message) => {
   expect(signInFailure(new URLSearchParams(`sign-in=failed&${query}`))).toBe(message);
 });

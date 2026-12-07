@@ -112,7 +112,7 @@ test('refused and truncated reads block ownership instead of implying empty stat
   );
   const incomplete: GitHub = { request: () => Promise.resolve({ total_count: 2, environments: [] }) };
   await expect(createPlan(incomplete, repo, {}, [], { authoritative: ['environments'] })).rejects.toThrow(
-    'Incomplete enumeration',
+    'GitHub listed only 0 of 2 entries',
   );
   expect(github.writes).toEqual([]);
 });
@@ -150,7 +150,11 @@ test('drafts do not silently shield unexpected live entries from explicit owners
     authoritative: ['rulesets'],
   });
   expect(plan.changes.map((change) => [change.action, change.target])).toEqual([['delete', 'Draft']]);
-  expect(plan.warnings.some((warning) => warning.message.includes('Full ownership deletes its live entry'))).toBe(true);
+  expect(
+    plan.warnings.some((warning) =>
+      warning.message.includes('so full ownership deletes the Draft already on the repository'),
+    ),
+  ).toBe(true);
 });
 
 test('apply re-resolves staged ownership and exclusions, including choices with the same writes', async () => {

@@ -226,9 +226,9 @@ the same target name. A missing definition or a reference to another kind of
 definition blocks resolution.
 
 The editor shows the definition that supplies each ruleset. Editing an inline
-setting keeps references intact. A saved shared edit is resolved by every
-consumer on its next comparison; it changes no repository until a fresh
-reviewed apply. Removing a reference or deleting a saved definition does not
+setting keeps references intact. A saved shared edit reaches every profile
+that uses the definition at its next comparison; it changes no repository
+until a fresh reviewed apply. Removing a reference or deleting a saved definition does not
 delete the live ruleset. Unrelated live rulesets and omitted fields remain
 unmanaged.
 
@@ -525,15 +525,15 @@ apply each profile's references at that profile's position. The source display
 identifies the definition supplying each value. Editing an inline value or
 saving the profile preserves its references.
 
-Saving a shared definition changes what consumers resolve on their next read;
-it does not write to GitHub. Assigned profiles report changes to their effective
+Saving a shared definition changes every profile that uses it the next time
+that profile is read; it does not write to GitHub. Assigned profiles report changes to their effective
 settings, including changes through shared definitions. A missing or invalid
 reference blocks resolution. Apply reads the sources again and refuses changed
 writes until you review a fresh plan.
 
 Definitions sync, duplicate, and move with profiles. Moves update
 relative references, and deletion refuses definitions still referenced by a
-profile. Update consumers deliberately before deleting a shared definition.
+profile. Update the profiles that use a shared definition before deleting it.
 
 ### Manage reusable definitions in the web app
 
@@ -554,7 +554,7 @@ for selecting, creating, and saving these links.
 
 **Edit shared definition** opens its library editor. **Used by** lists the
 profiles using it, and assigned repositories are shown too. Saving a
-definition refreshes its consumers without discarding their unsaved edits;
+definition updates the profiles that use it without discarding their unsaved edits;
 repository changes still need reviewed apply. Remove references and
 assignments before deleting a definition. Moving it updates its references.
 Select definitions in a library to move them to an existing folder or a

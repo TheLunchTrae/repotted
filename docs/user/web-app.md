@@ -71,7 +71,7 @@ app returns to this page and says so. If the sign-in can't be checked, the
 page says what failed, such as Repotted's sign-in service, GitHub's rate
 limit, or GitHub itself, and **Try again** checks again. If the sign-in
 itself fails, the page says what came back from GitHub where it can, or that
-Cloudflare couldn't connect to GitHub.
+Repotted couldn't connect to GitHub.
 
 To sign out, click your account at the top right, or the menu on a phone,
 and choose **Sign out**.
@@ -409,8 +409,8 @@ repositories aren't counted. A profile that was deleted or can't be read
 shows as **Missing profile**; remove it or put it back before applying.
 
 In **Edit**, choose **Full section ownership** to keep ownership for this
-repository. It applies to the complete combination of folder profiles,
-repository profiles, and reusable definitions. Folders supply profiles but
+repository. It covers the folder's profiles, the repository's own profiles,
+and the reusable definitions they use, all together. Folders supply profiles but
 never ownership defaults. Two repositories using the same profiles can own
 different sections. An owned empty section deliberately removes every
 repository-owned entry in that section; leaving ownership off preserves
@@ -425,8 +425,8 @@ for what ownership keeps and removes.
 repository's own choices. Changes made in the apply's ownership controls are
 for that apply only. Use **Edit**, then **Save** on the repository to keep a
 choice. Saving, disabling ownership, or removing an assignment writes no
-repository settings. Disabling ownership stops future enforcement; it does
-not restore resources deleted by an earlier apply.
+repository settings. Disabling ownership stops further deletions; it does
+not bring back what an earlier apply deleted.
 
 A changed ownership choice appears as **Assignment changed**. Source status
 records the configuration last applied, including referenced definitions;
@@ -585,10 +585,10 @@ definitions require **Save**, rather than **Save as draft**. If a name is
 already used or saving fails, the choices stay available to correct and
 retry.
 
-Saving a definition updates linked profiles on their next resolution and
-refreshes cached editors while preserving unsaved changes. It does not
-apply changes to GitHub repositories. Known consumers must remove their
-references and assignments before a definition can be deleted. See
+Saving a definition updates the profiles linked to it, and a linked profile
+that is open for editing keeps its unsaved changes. Saving changes nothing
+on GitHub. Before a definition can be deleted, remove the references and
+assignments that use it. See
 [Manage reusable definitions](profiles.md#manage-reusable-definitions-in-the-web-app)
 for creation, capture, duplication, and storage, and
 [Import and export](#import-and-export) for moving them between places.

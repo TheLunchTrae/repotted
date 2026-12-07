@@ -149,7 +149,7 @@ export class Session {
       if (!answer.success) {
         throw new SessionUnavailableError(
           { kind: 'sign-in-service-answer-unreadable', status: response.status },
-          "The Worker's answer had no access token.",
+          "Repotted's sign-in service sent no access token.",
         );
       }
       this.#current = {

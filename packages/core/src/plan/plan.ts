@@ -236,7 +236,7 @@ export async function createPlan(
       warnings.push({
         section: change.section,
         key: change.entry.name,
-        message: `The draft for ${change.entry.name} is not part of the desired state. Full ownership deletes its live entry; exclude it to keep it.`,
+        message: `${change.entry.name} is only a draft in the profile, so full ownership deletes the ${change.entry.name} already on the repository. Exclude it to keep it.`,
       });
     }
   }

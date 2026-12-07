@@ -189,12 +189,10 @@ export const settingSections: readonly SettingSection[] = [
     ),
     group('Features', 'What the repository shows on GitHub.', [
       onOff('repository', 'has_issues', 'Issues').noted(
-        'Limiting issues to collaborators and closing issues when a linked pull request merges have no API, so they are set on GitHub only.',
+        'Limiting issues to collaborators and closing issues when a linked pull request merges can be set on GitHub only.',
       ),
       onOff('repository', 'has_projects', 'Projects'),
-      onOff('repository', 'has_wiki', 'Wiki').noted(
-        'Restricting editing to collaborators has no API, so it is set on GitHub only.',
-      ),
+      onOff('repository', 'has_wiki', 'Wiki').noted('Restricting editing to collaborators can be set on GitHub only.'),
       onOff('repository', 'has_discussions', 'Discussions'),
       onOff('repository', 'has_pull_requests', 'Pull requests'),
       choice(
@@ -206,7 +204,7 @@ export const settingSections: readonly SettingSection[] = [
       ).under(),
       onOff('repository', 'pull_request_creation_cap.enabled', 'Limit open pull requests per user')
         .under()
-        .noted('Exemptions by account age or merged pull requests have no API, so they are set on GitHub only.'),
+        .noted('Exemptions by account age or merged pull requests can be set on GitHub only.'),
       number('repository', 'pull_request_creation_cap.max_open_pull_requests', 'Open pull requests allowed').under(),
       onOff('repository', 'pull_request_creation_cap.include_drafts', 'Count draft pull requests').under(),
     ]),
@@ -355,11 +353,11 @@ export const settingSections: readonly SettingSection[] = [
     ]),
     group('Dependabot', 'Alerts and pull requests for vulnerable dependencies.', [
       onOff('security', 'vulnerability_alerts', 'Dependabot alerts').noted(
-        'Malware alerts, Dependabot rules, and preventing direct dismissals have no API here, so they are set on GitHub or in a security configuration.',
+        'Malware alerts, Dependabot rules, and preventing direct dismissals are set on GitHub or in a security configuration.',
       ),
       onOff('security', 'automated_security_fixes', 'Dependabot security updates')
         .under()
-        .noted('Grouping security updates has no API; groups in dependabot.yml do it instead.'),
+        .noted('To group security updates, use groups in dependabot.yml.'),
       runnerType('dependabot_runner_settings', 'Dependabot runners').noted(
         'Runner labels are set in the profile file, not here.',
       ),
@@ -375,7 +373,7 @@ export const settingSections: readonly SettingSection[] = [
         ['Configured', 'configured'],
         ['Not configured', 'not-configured'],
       ).noted(
-        'Copilot Autofix, Agentic Autofix, and preventing direct dismissals have no API here, so they are set on GitHub or in a security configuration.',
+        'Copilot Autofix, Agentic Autofix, and preventing direct dismissals are set on GitHub or in a security configuration.',
       ),
       choice(
         'security',
