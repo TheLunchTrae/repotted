@@ -149,7 +149,7 @@ const screens: Readonly<Record<string, Screen>> = {
         .waitFor();
       await page.getByRole('button', { name: 'Refresh' }).click();
     },
-    visibleOnceDrawn: (page) => page.getByText(/^\s*in \d+s$/u).filter({ visible: true }),
+    visibleOnceDrawn: (page) => page.getByText(/^\d+s$/u),
   },
   'selected panel': {
     path: '/',
@@ -682,12 +682,12 @@ test('retrying a failed first sync keeps an empty cache in the loading state', a
   await expect(page.locator('.empty')).toBeVisible();
 });
 
-test('a refresh keeps its label and size and centres idle text', async ({ page }) => {
-  await page.goto('/');
-  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
-  await page.getByRole('checkbox', { name: 'Select lunch/app', exact: true }).waitFor();
-  const before = await refresh.boundingBox();
-  const labelOffset = await refresh.evaluate((button) => {
+test('an idle button that can wait for work centres its text', async ({ page }) => {
+  await page.goto('/settings');
+  const signOut = page.locator('.setting-row').getByRole('button', { name: 'Sign out', exact: true });
+  await expect(signOut).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const labelOffset = await signOut.evaluate((button) => {
     const bounds = button.getBoundingClientRect();
     const label = document.createRange();
     label.selectNodeContents(button.querySelector('.pending-label > span')!);
@@ -695,19 +695,83 @@ test('a refresh keeps its label and size and centres idle text', async ({ page }
     return Math.abs(text.x + text.width / 2 - (bounds.x + bounds.width / 2));
   });
   expect(labelOffset).toBeLessThan(1);
+});
+
+test("the header's refresh keeps its name, size, and focus while it works and counts down", async ({ page }) => {
+  await page.goto('/');
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+  await page.getByRole('checkbox', { name: 'Select lunch/app', exact: true }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(refresh).toBeEnabled();
+  const before = await refresh.boundingBox();
   await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
   await refresh.focus();
   await refresh.press('Enter');
   await expect(refresh).toHaveAttribute('aria-busy', 'true');
   await expect(refresh).toHaveAccessibleName('Refresh');
-  await expect(refresh.locator('.pending-spinner')).toBeVisible();
+  await expect(refresh.locator('.sync-icon')).toHaveCSS('animation-name', 'pending-turn');
   await expect(refresh).toBeFocused();
-  expect(await refresh.boundingBox()).toMatchObject({ width: before?.width, height: before?.height });
+  expect(await refresh.boundingBox()).toEqual(before);
   await refresh.press('Enter');
   await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
   await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await expect(refresh.getByText(/^\d+s$/u)).toBeVisible();
+  await expect(refresh).toBeDisabled();
+  await expect(refresh).toHaveAccessibleName('Refresh');
+  await expect(refresh).toHaveAccessibleDescription('This waits 15 seconds between reads.');
   await expect(refresh).toBeFocused();
-  await expect(refresh.locator('.pending-spinner')).toBeHidden();
+  expect(await refresh.boundingBox()).toEqual(before);
+});
+
+async function keepProfilesOnGitHub(page: Page): Promise<void> {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'repotted:profiles-source',
+      JSON.stringify({ kind: 'repository', repository: 'trae/repotted-config', path: '' }),
+    ),
+  );
+}
+
+test("the header's sync brings in a reusable ruleset pushed from elsewhere", async ({ page }) => {
+  await keepProfilesOnGitHub(page);
+  await page.goto('/rulesets');
+  const sync = page.getByRole('button', { name: 'Sync', exact: true });
+  await expect(sync).toBeEnabled();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('push-config-file', {
+        detail: {
+          path: 'definitions/ruleset/Release.yaml',
+          text: 'kind: ruleset\nrulesets: [{ name: Release, enforcement: active }]\n',
+        },
+      }),
+    ),
+  );
+  await sync.click();
+  await expect(page.getByRole('link', { name: /^Release Used by 0 profiles/u })).toBeVisible();
+  await expect(page.locator('.toasts [role="status"]')).toHaveText(
+    'Profiles and repositories refreshed.Synced with trae/repotted-config.',
+  );
+});
+
+test("the header's sync says once why it failed, on a page that doesn't say it itself", async ({ page }) => {
+  await keepProfilesOnGitHub(page);
+  await page.goto('/');
+  const sync = page.getByRole('button', { name: 'Sync', exact: true });
+  await page.getByRole('checkbox', { name: 'Select lunch/app', exact: true }).waitFor();
+  await expect(sync).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('fail-next-sync')));
+  await sync.click();
+  const problem = page.getByRole('alert').filter({ hasText: 'Config unavailable' });
+  await expect(problem).toHaveCount(1);
+  await expect(problem).toBeVisible();
+  await expect(page.locator('.toast-copy')).toHaveCount(0);
+  await openPage(page, 'Profiles');
+  await expect(page.getByRole('heading', { name: 'Profiles', exact: true })).toBeVisible();
+  await expect(problem).toHaveCount(1);
+  await openPage(page, 'Repositories');
+  await expect(page.getByRole('heading', { name: 'Repositories', exact: true })).toBeVisible();
+  await expect(problem).toHaveCount(0);
 });
 
 test('an ordinary save does not mark an untouched owner-type action busy', async ({ page }) => {
@@ -1382,21 +1446,29 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('the header keeps to one row', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Repotted' })).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
-  const middles = await page.evaluate(() =>
-    [...document.querySelectorAll('.shell-bar > *')].map((part) => {
-      const box = part.getBoundingClientRect();
-      return Math.round(box.top + box.height / 2);
-    }),
-  );
-  expect(middles.length, 'parts of the bar').toBeGreaterThan(1);
-  for (const middle of middles) {
-    expect(Math.abs(middle - (middles[0] ?? 0)), "distance from the first part's line").toBeLessThanOrEqual(2);
-  }
-});
+for (const [state, path] of [
+  ['', '/'],
+  [' beside queued applies', '/?queued-applies'],
+] as const) {
+  test(`the header keeps to one row${state}`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByRole('link', { name: 'Repotted' })).toBeVisible();
+    await expect(page.locator('.queue-menu')).toHaveCount(state === '' ? 0 : 1);
+    await page.evaluate(() => document.fonts.ready);
+    const middles = await page.evaluate(() =>
+      [...document.querySelectorAll('.shell-bar > :not(.shell-bar-end), .shell-bar-end > :not(.visually-hidden)')].map(
+        (part) => {
+          const box = part.getBoundingClientRect();
+          return Math.round(box.top + box.height / 2);
+        },
+      ),
+    );
+    expect(middles.length, 'parts of the bar').toBeGreaterThan(1);
+    for (const middle of middles) {
+      expect(Math.abs(middle - (middles[0] ?? 0)), "distance from the first part's line").toBeLessThanOrEqual(2);
+    }
+  });
+}
 
 test("a repository's checkbox takes taps across a 44px target", async ({ page }) => {
   await page.goto('/');
@@ -1652,7 +1724,7 @@ test('a carried name a sync takes while the choice is open asks for another name
   await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
-  await page.getByRole('button', { name: 'Sync now', exact: true }).click();
+  await page.getByRole('button', { name: 'Sync', exact: true }).click();
   if (!(await page.getByRole('link', { name: 'Profiles', exact: true }).isVisible())) {
     await page.locator('.account-menu > summary').click();
   }

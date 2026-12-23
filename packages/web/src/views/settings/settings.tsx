@@ -266,7 +266,6 @@ export function SettingsPage({
   onSignOut,
 }: SettingsProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
-  const [refreshing, refresh] = usePendingAction();
   const [choosingFolder, chooseFolder] = usePendingAction();
   const [movingToBrowser, moveToBrowser] = usePendingAction();
   const [connecting, setConnecting] = useState(false);
@@ -411,17 +410,6 @@ export function SettingsPage({
                       Open on GitHub
                     </a>
                   )}
-                  <PendingButton
-                    pending={refreshing}
-                    class="button button-quiet"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      run(refresh(() => profiles.refresh().then(() => confirm('Profiles refreshed.'))));
-                    }}
-                  >
-                    {onGitHub || inFolder ? 'Sync now' : 'Refresh'}
-                  </PendingButton>
                 </div>
                 {kept !== undefined && (
                   <ProtectionRow protection={protection} repository={kept} onReview={onReviewProtection} />

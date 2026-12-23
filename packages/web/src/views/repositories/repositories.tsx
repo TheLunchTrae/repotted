@@ -1,20 +1,14 @@
 import { type InstallationMissingPermissions, permissionsInProse } from '@repotted/core';
 import type { ComponentChildren, JSX, RefObject } from 'preact';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ChangeOnce } from '../apply/change-once.js';
-import { PendingButton } from '../layout/pending-button.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { ComparedProfile } from '../../app/apply/comparison.js';
 import type { AddressedRepository } from '../../app/navigation/addressed-repository.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { changedInView } from '../../app/repositories/profile-reviews.js';
-import {
-  type FolderGroup,
-  refreshPause,
-  type Repositories,
-  type Repository,
-} from '../../app/repositories/repositories.js';
+import type { FolderGroup, Repositories, Repository } from '../../app/repositories/repositories.js';
 import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import {
   archivedFilters,
@@ -28,9 +22,7 @@ import {
 } from '../../app/repositories/sort-and-filters.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
-import { useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
-import { run } from '../layout/run.js';
 import { CancelButton, useDismissibleMenu, useMenuClosedWhenLayoutChanges, useModal } from '../layout/shell.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
@@ -314,53 +306,20 @@ type FolderDialog =
 const newFolderChoice = '\u0000new';
 const noFolderChoice = '';
 
-function countdown(seconds: number): string {
-  return seconds < 60 ? `${seconds}s` : `${Math.ceil(seconds / 60)} min`;
-}
-
-/**
- * It stays focusable while off, so the focus a press gave it isn't lost. The
- * countdown isn't part of its name, so a screen reader isn't told each second;
- * its description says why it waits, once.
- */
-function RefreshButton({ repositories }: { readonly repositories: Repositories }): JSX.Element {
-  const notifications = useNotifications();
-  const wait = repositories.refreshWait.value;
-  const off = repositories.loading.value || wait !== undefined;
-  const why = useId();
+export function RepositoriesProblems({ repositories }: { readonly repositories: Repositories }): JSX.Element {
+  const error = repositories.error.value;
+  const preferencesError = repositories.preferences.error.value;
   return (
     <>
-      <PendingButton
-        pending={repositories.loading.value}
-        class="button refresh"
-        type="button"
-        aria-disabled={off ? 'true' : undefined}
-        aria-describedby={wait === undefined ? undefined : why}
-        onClick={() => {
-          if (!off) {
-            run(
-              repositories.refresh().then(() => {
-                if (repositories.error.value === undefined) {
-                  notifications?.show({ message: 'Repositories refreshed.' });
-                }
-              }),
-            );
-          }
-        }}
-      >
-        Refresh
-        {wait !== undefined && (
-          <span class="refresh-countdown" aria-hidden="true">
-            &nbsp;in {countdown(repositories.secondsUntilRefreshCanRun.value)}
-          </span>
-        )}
-      </PendingButton>
-      {wait !== undefined && (
-        <span id={why} class="visually-hidden">
-          {wait.rateLimited
-            ? `GitHub's rate limit holds the next refresh until ${wait.until.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
-            : `Refresh waits ${refreshPause / 1000} seconds between reads.`}
-        </span>
+      {error !== undefined && (
+        <p class="notice notice-problem" role="alert">
+          Couldn't read your repositories: {error}
+        </p>
+      )}
+      {preferencesError !== undefined && (
+        <p class="notice notice-problem" role="alert">
+          {preferencesError}
+        </p>
       )}
     </>
   );
@@ -1279,13 +1238,11 @@ export function RepositoriesPage({
   const search = useSlashKeyToFocusSearch();
   const list = repositories.list.value;
   const loading = repositories.loading.value;
-  const error = repositories.error.value;
   const groups = repositories.groups.value;
   const folders = repositories.folders.value;
   const opened = repositories.opened.value;
   const justHidden = repositories.justHidden.value;
   const hiddenMatches = repositories.hiddenMatches.value;
-  const preferencesError = repositories.preferences.error.value;
   // A hide takes away the button that did it, unless hidden ones show, so focus moves to Undo, which also
   // brings it into view on a phone.
   const undo = useRef<HTMLButtonElement>(null);
@@ -1374,14 +1331,13 @@ export function RepositoriesPage({
               </p>
             )}
           </div>
-          <div class="page-actions">
-            {fromApp && total > 0 && (
+          {fromApp && total > 0 && (
+            <div class="page-actions">
               <a class="button" href={repottedAppInstallUrl} target="_blank" rel="noreferrer">
                 Add repositories
               </a>
-            )}
-            <RefreshButton repositories={repositories} />
-          </div>
+            </div>
+          )}
         </div>
 
         {list !== undefined && (
@@ -1393,16 +1349,7 @@ export function RepositoriesPage({
         {repositories.installationsMissingPermissions.value.map((installation) => (
           <MissingPermissionsNotice key={installation.owner} installation={installation} />
         ))}
-        {error !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            Couldn't read your repositories: {error}
-          </p>
-        )}
-        {preferencesError !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            {preferencesError}
-          </p>
-        )}
+        <RepositoriesProblems repositories={repositories} />
         {list === undefined && loading && <LoadingList>Reading your repositories…</LoadingList>}
 
         {list !== undefined && loading && <Loading>Refreshing your repositories…</Loading>}

@@ -303,6 +303,12 @@ for shared profile operations; it starts work from the user gesture, releases
 the lock on fulfillment or rejection, and ignores state updates after unmount.
 Reduced motion stops spinner rotation.
 
+`views/layout/sync-button.tsx` is the header's one control for reading again. It
+runs `Profiles.refresh` and `Repositories.refresh`, and draws its own pending
+state by turning its icon. Pages have no sync button of their own, except the
+branch preview, whose **Refresh** reads the branch. `sync-problems.tsx` shows
+what a press ran into on a page with no notice for it.
+
 A button or menu item that is off looks the same whether it uses `disabled` or
 `aria-disabled`, which a pending button uses to stay focusable. `static/app.css`
 gives it the `--disabled` and `--disabled-bg` colors in place of its variant's,
