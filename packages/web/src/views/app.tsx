@@ -37,6 +37,8 @@ import { Link } from './layout/link.js';
 import { NotificationContext, Toasts } from './layout/notifications.js';
 import { run } from './layout/run.js';
 import { Shell } from './layout/shell.js';
+import { SyncButton } from './layout/sync-button.js';
+import { SyncProblems } from './layout/sync-problems.js';
 import { ApplyAfterSaveDialog } from './profiles/apply-after-save.js';
 import { BranchPreviewPage } from './profiles/branch-preview.js';
 import { DefinitionsPage } from './profiles/definitions.js';
@@ -288,6 +290,10 @@ function SignedIn({
       setRepositoryToCapture(undefined);
     }
   }, [path]);
+  const [showsSyncProblems, setShowsSyncProblems] = useState(false);
+  useEffect(() => {
+    setShowsSyncProblems(false);
+  }, [path]);
   const title = library?.title ?? titles[path];
   useEffect(() => {
     document.title = title === undefined ? 'Repotted' : `${title} - Repotted`;
@@ -327,7 +333,18 @@ function SignedIn({
   return (
     <NotificationContext.Provider value={notifications}>
       <Shell
-        status={waitingOnItsPage ? undefined : <QueueStatus queue={queue} router={router} />}
+        status={
+          <>
+            {!waitingOnItsPage && <QueueStatus queue={queue} router={router} />}
+            <SyncButton
+              profiles={profiles}
+              repositories={repositories}
+              onFinished={() => {
+                setShowsSyncProblems(true);
+              }}
+            />
+          </>
+        }
         account={account}
         user={user}
         router={router}
@@ -337,6 +354,19 @@ function SignedIn({
           <p class="notice notice-problem shell-notice" role="alert">
             {signOutProblem}
           </p>
+        )}
+        {showsSyncProblems && (
+          <SyncProblems
+            profiles={profiles}
+            repositories={repositories}
+            pageShowsProfileProblems={
+              path === '/settings' ||
+              path === '/profiles/new' ||
+              library !== undefined ||
+              (path === '/profiles' && previewedBranch === '')
+            }
+            pageShowsRepositoryProblems={path === '/'}
+          />
         )}
         <LeaveQuestionDialog router={router} />
         <FoundConfig discovery={discovery} profiles={profiles} />

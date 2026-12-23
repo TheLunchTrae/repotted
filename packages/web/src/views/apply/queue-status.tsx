@@ -166,7 +166,7 @@ export function QueueStatus({ queue, router }: QueueStatusProps): JSX.Element | 
             }`}
           >
             {progress !== undefined && <Spinner />}
-            <span>
+            <span class="queue-summary-text">
               {summary.map(([text, hiddenWhenNarrow]) => (
                 <span key={text} class={narrow && hiddenWhenNarrow ? 'visually-hidden' : undefined}>
                   {text}

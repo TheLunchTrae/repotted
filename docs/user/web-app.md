@@ -42,14 +42,42 @@ how many repositories have finished.
 Buttons that wait for work keep their label and show a spinner beside it.
 They keep their width and keyboard focus while waiting, block another
 submission, and become available again when their other requirements allow
-it. Refresh cooldowns remain separate from an active request.
+it.
+
+## Sync and refresh
+
+The button beside your account, at the top of every page, brings in what
+changed elsewhere. It says **Sync** when your profiles are kept in a GitHub
+repository or a folder on this computer, and **Refresh** when they're kept in
+this browser. Where the header has little room, such as on a phone, it is an
+icon alone. One press does all of this:
+
+- Syncs your profiles, rulesets, environments, and Actions policies with where
+  they're kept, both ways: changes made elsewhere come in, and saved changes
+  that haven't been synced go out. Changes you haven't saved stay in the
+  editor, unless the profile was deleted elsewhere, which closes it and drops
+  them. Nothing is applied to a repository.
+- Reads the list of repositories again, with your folders and hidden
+  repositories. A change to those that couldn't be saved earlier is saved too.
+
+The icon turns while a sync or a read of the list is under way, including one
+a save started. After a press, the button waits 15 seconds before it can be
+used again, and counts down while it waits, so that pressing it repeatedly
+doesn't use up your GitHub requests. When GitHub answers with its rate limit,
+the button waits until GitHub says the next request can go through, or a
+minute when GitHub doesn't say. A folder on this computer can still be synced
+meanwhile.
+
+If something fails, or a profile changed in both places, a notice says so on
+the page you're on.
 
 ## On a phone
 
 In a window 760 pixels wide or less, such as a phone's, the app lays itself
 out for the narrow screen:
 
-- The header is one row: **Repotted**, then your avatar with a menu icon.
+- The header is one row: **Repotted**, the
+  [sync button](#sync-and-refresh), then your avatar with a menu icon.
   That menu holds **Repositories**, **Profiles**, **Actions policies**,
   **Rulesets**, **Environments**, and **Settings**, then your
   account, **Add repositories** and **Sign out**.
@@ -83,21 +111,15 @@ repositories the Repotted App reaches.
 The **Repositories** page lists the repositories that the Repotted App is
 installed on and that you administer. To add repositories to the list, click
 **Add repositories**, which opens the Repotted App's install page on GitHub,
-then **Refresh**.
+then the [sync button](#sync-and-refresh) at the top.
 
 When the Repotted App's installation on an account or organization hasn't
 been given every permission the App asks for, the page names that owner and
 the missing permissions. **Review on GitHub** opens the installation's
-settings, where an owner of that account accepts them; then click
-**Refresh**. Until then, Repotted can't read or change what needs them on
-that owner's repositories, and turns those settings off when you edit an
-apply. An owner you hide shows no such notice.
-
-After a refresh, **Refresh** waits 15 seconds before it can read the list
-again, and counts down on the button while it waits, so that pressing it
-repeatedly doesn't use up your GitHub requests. When GitHub answers with its
-rate limit, the button waits until GitHub says the next request can go
-through, or a minute when GitHub doesn't say.
+settings, where an owner of that account accepts them; then click the
+[sync button](#sync-and-refresh). Until then, Repotted can't read or change
+what needs them on that owner's repositories, and turns those settings off
+when you edit an apply. An owner you hide shows no such notice.
 
 To find a repository, type in **Find a repository**, or press <kbd>/</kbd> to
 go to it. Escape clears it.
@@ -212,12 +234,12 @@ repositories you hid, and your folders, are kept there too, in
 browser you sign in on. Each change is committed straight to the repository,
 with a message that says what changed, such as `Hide repository: octo/app`,
 `Move repositories to folder Work: octo/app, octo/api` or
-`Apply profile base to repositories: octo/app, octo/api`, and **Refresh**
-picks up changes made in another browser. When your profiles are kept in
-this browser or a folder on this computer, this browser remembers them
-instead. Choices made in one place don't move to the other. Which
-folders are closed, the sort order and the filters are always remembered by
-this browser alone, so changing them commits nothing.
+`Apply profile base to repositories: octo/app, octo/api`, and
+[**Sync**](#sync-and-refresh) picks up changes made in another browser. When
+your profiles are kept in this browser or a folder on this computer, this
+browser remembers them instead. Choices made in one place don't move to the
+other. Which folders are closed, the sort order and the filters are always
+remembered by this browser alone, so changing them commits nothing.
 
 Click a repository to open its panel. **Open on GitHub** opens it there, and
 **Capture as a new profile** starts [a profile](#make-a-profile) that
@@ -1018,14 +1040,14 @@ repository, and optionally a folder in it. An empty repository works: select
 the box that adds the profiles from this browser to start it with them. The Repotted
 App must be installed on the repository with the Contents permission.
 
-From then on, **Sync now** in Settings, or **Sync** above the profile list,
-brings in changes made elsewhere and commits yours to the repository's
-default branch. If a profile changed both in the browser and on GitHub since
-the last sync, a banner asks which version to keep: **Keep mine** commits
-yours, and **Use GitHub's** takes the repository's. If a sync fails, a banner
-on the **Profiles** page says why, and Settings says so too. A ruleset that
-requires pull requests on that branch, for example, refuses the commit unless
-you or the Repotted App can bypass it.
+From then on, [**Sync**](#sync-and-refresh), at the top of every page, brings
+in changes made elsewhere and commits yours to the repository's default branch.
+If a profile changed both in the browser and on GitHub since the last sync, a
+banner asks which version to keep: **Keep mine** commits yours, and **Use
+GitHub's** takes the repository's. If a sync fails, a banner on the
+**Profiles** page says why, and Settings says so too. A ruleset that requires
+pull requests on that branch, for example, refuses the commit unless you or the
+Repotted App can bypass it.
 
 The browser keeps a copy of the repository's profiles, so they are there when
 you come back. Profiles belong to the browser, so anyone who signs in to
@@ -1113,16 +1135,17 @@ the branch's version of a profile with a repository, as
 does.
 
 Previewing only reads from GitHub: nothing is saved, synced, or kept in the
-browser. **Refresh** reads the branch again, and **Exit preview** goes back
-to your profiles. Only what the branch itself changes counts, as in a pull
+browser. **Refresh** reads the branch again, and **Exit preview** goes back to
+your profiles. Only what the branch itself changes counts, as in a pull
 request, and it is laid over the profiles in your browser. So a banner says
 when those differ from the default branch: when profiles have changes that
-aren't synced, which the preview would show as undone by the branch, and
-when the profiles are older than the default branch. Sync, then refresh, to
-leave both out. A banner also says when the branch is behind the default
-branch, where a profile both changed shows as the branch has it. A profile on
-the branch that references a file outside the profiles folder doesn't load.
-Changes the branch makes to hidden repositories and folders aren't shown.
+aren't synced, which the preview would show as undone by the branch, and when
+the profiles are older than the default branch. Click **Sync** at the top, then
+**Refresh** in the preview, to leave both out. A banner also says when the
+branch is behind the default branch, where a profile both changed shows as the
+branch has it. A profile on the branch that references a file outside the
+profiles folder doesn't load. Changes the branch makes to hidden repositories
+and folders aren't shown.
 
 ### Keep profiles in a folder on this computer
 
@@ -1172,10 +1195,9 @@ and says so. If the changes are saved but a sync didn't finish, it asks once
 more before signing out. While the [queue](#queued-applies) is writing to
 GitHub, **Sign out** does nothing but say so; press it again once it has
 finished. **Profiles** shows where your profiles are kept and how the
-last sync went, with **Sync now** (or **Refresh** for profiles in the
-browser), and the buttons that move them to a GitHub repository or back to
-the browser. When they're kept in a GitHub repository, **Open on GitHub**
-opens that repository in a new tab. While they are kept in a personal repository, it also says
+last sync went, with the buttons that move them to a GitHub repository or
+back to the browser. When they're kept in a GitHub repository, **Open on
+GitHub** opens that repository in a new tab. While they are kept in a personal repository, it also says
 whether that repository has the
 [built-in protection](#protect-the-config-repository).
 

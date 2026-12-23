@@ -166,6 +166,7 @@ export function DefinitionsPage({
           <Link router={router} to={library.path}>
             ← All {library.title.toLowerCase()}
           </Link>
+          <Banners profiles={profiles} />
           <p role={profiles.profileWorkUnderWay.value ? 'status' : 'alert'}>
             {profiles.profileWorkUnderWay.value
               ? 'Loading definitions…'
