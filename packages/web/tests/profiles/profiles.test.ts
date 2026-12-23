@@ -364,7 +364,7 @@ test('a new profile starts empty, in the folder asked for, and opens', async () 
     ['mine', null, 'user'],
     ['web', null, null],
   ]);
-  expect(profiles.folders.value).toEqual(['', 'teams']);
+  expect(profiles.foldersIn(undefined)).toEqual(['teams']);
 });
 
 test('a new file is offered only the folders of its own kind', async () => {
@@ -380,8 +380,8 @@ test('a new file is offered only the folders of its own kind', async () => {
   });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
-  expect(profiles.foldersFor(undefined)).toEqual([]);
-  expect(profiles.foldersFor('ruleset')).toEqual([]);
+  expect(profiles.foldersIn(undefined)).toEqual([]);
+  expect(profiles.foldersIn('ruleset')).toEqual([]);
 
   const start = { kind: 'empty' } as const;
   await profiles.create({ name: 'web', folder: 'apps/public', start, ownerType: undefined });
@@ -393,9 +393,9 @@ test('a new file is offered only the folders of its own kind', async () => {
     definitionKind: 'ruleset',
     targetName: 'Tags',
   });
-  expect(profiles.foldersFor(undefined)).toEqual(['apps', 'apps/public']);
-  expect(profiles.foldersFor('ruleset')).toEqual(['definitions/ruleset/release', 'definitions/ruleset/release/tags']);
-  expect(profiles.foldersFor('environment')).toEqual([]);
+  expect(profiles.foldersIn(undefined)).toEqual(['apps', 'apps/public']);
+  expect(profiles.foldersIn('ruleset')).toEqual(['definitions/ruleset/release', 'definitions/ruleset/release/tags']);
+  expect(profiles.foldersIn('environment')).toEqual([]);
 });
 
 test('a new profile never takes a name that is there, whatever its case, or one no file can have', async () => {

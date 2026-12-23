@@ -20,10 +20,14 @@ import {
   visibilityFilters,
   visibilityLabels,
 } from '../../app/repositories/sort-and-filters.js';
+import { FolderMenu, FolderToggle } from '../layout/folder-parts.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
+import { useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
-import { CancelButton, useDismissibleMenu, useMenuClosedWhenLayoutChanges, useModal } from '../layout/shell.js';
+import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
+import { run } from '../layout/run.js';
+import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
 
@@ -300,6 +304,7 @@ type FolderDialog =
       readonly isTheSelection: boolean;
     }
   | { readonly kind: 'rename'; readonly name: string }
+  | { readonly kind: 'reorder'; readonly name: string }
   | { readonly kind: 'profiles'; readonly name: string }
   | { readonly kind: 'delete'; readonly name: string };
 
@@ -482,6 +487,52 @@ function DeleteFolderDialog({
   );
 }
 
+function ReorderFolderDialog({
+  repositories,
+  name,
+  onClose,
+}: {
+  readonly repositories: Repositories;
+  readonly name: string;
+  readonly onClose: (folderToFocus: string | undefined) => void;
+}): JSX.Element {
+  const notifications = useNotifications();
+  const { byName, chosen } = repositories.orderIn(name);
+  const itemOf = ({ full_name: fullName }: Repository): ReorderItem => ({ key: fullName, name: fullName });
+  return (
+    <ReorderDialog
+      folderName={name}
+      byName={byName.map(itemOf)}
+      chosen={chosen?.map(itemOf)}
+      note="This order shows while the list is sorted by name from A to Z. The order that profiles apply in stays as it is."
+      onSave={(names) => {
+        const saving = repositories.reorderFolder(
+          name,
+          names
+            ?.map((fullName) => byName.find((repository) => repository.full_name === fullName))
+            .filter((repository) => repository !== undefined),
+        );
+        run(
+          saving.then((saved) => {
+            if (saved) {
+              notifications?.show({
+                message: 'Order saved.',
+                ...(repositories.sortOrder.value === 'name-ascending'
+                  ? {}
+                  : { detail: 'It shows once the list is sorted by name from A to Z.' }),
+              });
+            }
+          }),
+        );
+        return undefined;
+      }}
+      onClose={() => {
+        onClose(name);
+      }}
+    />
+  );
+}
+
 interface FolderPickerProps {
   readonly repositories: Repositories;
   readonly id: string;
@@ -520,68 +571,9 @@ function FolderPicker({ repositories, id, value, onChange }: FolderPickerProps):
 const folderMenuDialogs = [
   { kind: 'profiles', label: 'Profiles' },
   { kind: 'rename', label: 'Rename' },
+  { kind: 'reorder', label: 'Reorder' },
   { kind: 'delete', label: 'Delete folder' },
 ] as const;
-
-function FolderMenu({
-  name,
-  onDialog,
-  phone,
-  onSelect,
-  everySelected,
-}: {
-  readonly name: string;
-  readonly onDialog: (dialog: FolderDialog) => void;
-  readonly phone: boolean;
-  readonly onSelect: (() => void) | undefined;
-  readonly everySelected: boolean;
-}): JSX.Element {
-  const menu = useDismissibleMenu();
-  useMenuClosedWhenLayoutChanges(menu, phone);
-  const pick = (dialog: FolderDialog): void => {
-    if (menu.current !== null) {
-      menu.current.open = false;
-    }
-    onDialog(dialog);
-  };
-  return (
-    <details class="menu folder-menu" ref={menu}>
-      <summary class="button button-quiet button-small" aria-label={`Edit ${name}`}>
-        {phone ? '⋯' : 'Edit'}
-      </summary>
-      <div class="menu-panel menu-panel-end">
-        {phone && onSelect !== undefined && (
-          <button
-            class="menu-item"
-            type="button"
-            aria-label={`${everySelected ? 'Deselect all in' : 'Select all in'} ${name}`}
-            onClick={() => {
-              if (menu.current !== null) {
-                menu.current.open = false;
-                menu.current.querySelector('summary')?.focus();
-              }
-              onSelect();
-            }}
-          >
-            {everySelected ? 'Deselect all in folder' : 'Select all in folder'}
-          </button>
-        )}
-        {folderMenuDialogs.map(({ kind, label }) => (
-          <button
-            key={kind}
-            class="menu-item"
-            type="button"
-            onClick={() => {
-              pick({ kind, name });
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </details>
-  );
-}
 
 interface RowProps {
   readonly repository: Repository;
@@ -673,22 +665,15 @@ function FolderSection({
     <section class="folder" aria-label={folder.name} ref={section}>
       <div class="folder-heading">
         <h2 class="folder-title">
-          <button
-            class="folder-toggle"
-            type="button"
-            title={folder.name}
-            aria-expanded={folder.open}
+          <FolderToggle
+            name={folder.name}
+            count={count}
+            open={folder.open}
             disabled={searching}
-            onClick={() => {
+            onToggle={() => {
               repositories.setFolderOpen(folder.name, !folder.open);
             }}
-          >
-            <svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" />
-            </svg>
-            <span class="folder-name">{folder.name}</span>
-            <span class="muted count">{count}</span>
-          </button>
+          />
         </h2>
         <FolderProfileTags
           name={folder.name}
@@ -715,8 +700,15 @@ function FolderSection({
         )}
         <FolderMenu
           name={folder.name}
-          onDialog={onDialog}
           phone={phone}
+          actions={folderMenuDialogs
+            .filter(({ kind }) => kind !== 'reorder' || repositories.orderIn(folder.name).byName.length > 1)
+            .map(({ kind, label }) => ({
+              label,
+              onPick: () => {
+                onDialog({ kind, name: folder.name });
+              },
+            }))}
           everySelected={everyShownRepositorySelected}
           onSelect={
             folder.open && count > 0
@@ -1628,6 +1620,8 @@ export function RepositoriesPage({
         />
       ) : dialog?.kind === 'delete' ? (
         <DeleteFolderDialog repositories={repositories} name={dialog.name} onClose={closeDialog} />
+      ) : dialog?.kind === 'reorder' ? (
+        <ReorderFolderDialog repositories={repositories} name={dialog.name} onClose={closeDialog} />
       ) : (
         dialog !== undefined && <FolderNameDialog repositories={repositories} dialog={dialog} onClose={closeDialog} />
       )}

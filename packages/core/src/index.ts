@@ -63,8 +63,14 @@ export type { BranchChanges, BranchProfileChange } from './profiles/branch-chang
 export { ownSettingsPath, repositoryOfOwnSettingsPath } from './profiles/own-settings-path.js';
 export { configCommitMessage, profileDisplayName } from './profiles/commit-messages.js';
 export type { ConfigChange } from './profiles/commit-messages.js';
-export { commitProfileDeletes, keepOnNextSync, profilesChangedSinceSync, syncFolder } from './profiles/sync.js';
-export type { CompanionFile, SyncOptions, UnsyncedProfile } from './profiles/sync.js';
+export {
+  commitProfileChanges,
+  commitProfileDeletes,
+  keepOnNextSync,
+  profilesChangedSinceSync,
+  syncFolder,
+} from './profiles/sync.js';
+export type { CompanionFile, ProfileCommit, SyncOptions, UnsyncedProfile } from './profiles/sync.js';
 export {
   createStagedApply,
   discardStagedApply,

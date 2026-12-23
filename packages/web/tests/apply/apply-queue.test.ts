@@ -47,6 +47,7 @@ function queueFor(github: GitHub, options: Partial<ApplyQueueOptions> = {}) {
     now: () => queuedAt,
     filesKept: () => Promise.resolve(),
     assignmentsLoaded: Promise.resolve(),
+    profilesMoved: () => Promise.resolve(),
     onApplied: (repositories) => applied.push(repositories),
     ...options,
   });
@@ -588,4 +589,46 @@ test('a failure its page had yet to show is kept when the sign-in is lost', asyn
   await queue.shownBy(page);
 
   expect(statuses(queue)).toEqual(['lunch/app failed', 'lunch/api held']);
+});
+
+test('an entry waits for a move of profiles, and one still to finish tells which profiles it uses', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  const moved = Promise.withResolvers<undefined>();
+  const { queue } = queueFor(app, {
+    profilesMoved: () => moved.promise,
+    assignments: { ...noAssignments, profilesOf: () => ['base.yaml'] },
+  });
+  const request = await requestFor(app, {
+    record: { kind: 'added', profile: 'web.yaml', version: 'one', notify: false },
+  });
+  const readsToPlan = app.calls.length;
+
+  const outcome = queue.add(request);
+  await vi.waitFor(() => {
+    expect(queue.running.value).toBe(true);
+  });
+  expect(app.calls).toHaveLength(readsToPlan);
+  expect(queue.unfinishedWith(['base.yaml'])).toEqual(['lunch/app']);
+  expect(queue.unfinishedWith(['web.yaml'])).toEqual(['lunch/app']);
+  expect(queue.unfinishedWith(['other.yaml'])).toEqual([]);
+
+  moved.resolve(undefined);
+  await outcome;
+  expect(queue.unfinishedWith(['base.yaml', 'web.yaml'])).toEqual([]);
+});
+
+test('a failed apply that adds a profile still uses it, until it is dismissed', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  const { queue } = queueFor(app);
+  const added = await requestFor(app, {
+    record: { kind: 'added', profile: 'web.yaml', version: 'one', notify: false },
+  });
+  app.fail(/^GET /u, new Error('Failed to fetch'), 1);
+
+  await expect(queue.add(added)).rejects.toThrow('Failed to fetch');
+  expect(queue.unfinishedWith(['web.yaml'])).toEqual(['lunch/app']);
+
+  queue.letGo(added);
+  await queue.dismiss(queue.applies.value[0]?.id ?? '');
+  expect(queue.unfinishedWith(['web.yaml'])).toEqual([]);
 });

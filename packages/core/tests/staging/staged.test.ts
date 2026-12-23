@@ -129,7 +129,7 @@ describe('staged apply', () => {
     expect(staged.profiles).toEqual([files.profile]);
     expect(staged.chain).toEqual([files.staged, files.profile]);
     expect(staged.profile.repository).toEqual({ has_wiki: false, delete_branch_on_merge: true });
-    expect(staged.sources['repository']).toEqual({ has_wiki: files.profile, delete_branch_on_merge: files.profile });
+    expect(staged.sources.repository).toEqual({ has_wiki: files.profile, delete_branch_on_merge: files.profile });
   });
 
   test('never replaces a staged apply that already exists', async () => {
@@ -193,7 +193,7 @@ describe('staged apply', () => {
     const github = new FakeGitHub();
     const { staged, plan } = await planStagedApply(github, files.staged);
 
-    expect(staged.sources['rulesets']).toEqual({ Main: files.staged });
+    expect(staged.sources.rulesets).toEqual({ Main: files.staged });
     expect(plan.desired.rulesets).toEqual([
       { name: 'Main', target: 'branch', enforcement: 'disabled', bypass_actors: [], rules: [{ type: 'deletion' }] },
     ]);
@@ -229,8 +229,8 @@ describe('staged apply', () => {
 
     expect(excluded.exclude).toEqual(['repository.has_wiki', 'rulesets/Main']);
     expect(excluded.profile).toEqual({ repository: { delete_branch_on_merge: true }, rulesets: [] });
-    expect(excluded.sources['repository']).toEqual({ delete_branch_on_merge: files.profile });
-    expect(excluded.sources['rulesets']).toEqual({});
+    expect(excluded.sources.repository).toEqual({ delete_branch_on_merge: files.profile });
+    expect(excluded.sources.rulesets).toEqual({});
     expect(targets((await planStagedApply(new FakeGitHub(), files.staged)).plan.changes)).toEqual([
       'update repository settings',
     ]);
@@ -255,7 +255,7 @@ merge: { allow_rebase_merge: false }
     ]);
 
     expect(staged.profile).toEqual({ actions: { allowed_actions: 'selected' }, environments: [] });
-    expect(staged.sources['actions']).toEqual({ allowed_actions: files.profile });
+    expect(staged.sources.actions).toEqual({ allowed_actions: files.profile });
   });
 
   test('refuses an exclusion that names nothing, or that clashes with an edit, and keeps the file', async () => {
@@ -334,7 +334,7 @@ merge: { allow_rebase_merge: false }
 
     const saved = await saveStagedEdits(files.staged);
     expect(saved.profile).toEqual(edited.profile);
-    expect(saved.sources['repository']).toEqual({ has_wiki: files.profile });
+    expect(saved.sources.repository).toEqual({ has_wiki: files.profile });
     expect(saved.exclude).toEqual(['repository.delete_branch_on_merge']);
     const profile = await readFile(files.profile, 'utf8');
     expect(profile).toContain('has_wiki: true');
@@ -381,8 +381,8 @@ merge: { allow_rebase_merge: false }
 
     const saved = await saveStagedEdits(files.staged);
     expect(saved.profile).toEqual(edited.profile);
-    expect(saved.sources['rulesets']).toEqual({ Main: files.profile, Release: files.profile });
-    expect(saved.sources['actions']).toMatchObject({ 'selected_actions.verified_allowed': files.profile });
+    expect(saved.sources.rulesets).toEqual({ Main: files.profile, Release: files.profile });
+    expect(saved.sources.actions).toMatchObject({ 'selected_actions.verified_allowed': files.profile });
     expect(await readFile(files.staged, 'utf8')).not.toContain('Release');
   });
 
@@ -584,7 +584,7 @@ drafts:
       repository: { has_projects: false },
       rulesets: [{ name: 'Release', target: 'tag', draft: true }],
     });
-    expect(staged.sources.drafts['rulesets']).toEqual({ Release: files.profile });
+    expect(staged.sources.drafts.rulesets).toEqual({ Release: files.profile });
     const { plan } = await planStagedApply(new FakeGitHub(), files.staged);
     expect(plan.skipped).toEqual([
       { section: 'repository', target: 'has_projects' },
@@ -663,7 +663,7 @@ describe('staged apply from several profiles', () => {
     expect(staged.profiles).toEqual([node, npmPackage]);
     expect(staged.chain).toEqual([file, npmPackage, node]);
     expect(staged.profile.repository).toEqual({ has_wiki: false, has_issues: false, delete_branch_on_merge: true });
-    expect(staged.sources['repository']).toEqual({
+    expect(staged.sources.repository).toEqual({
       has_wiki: node,
       has_issues: npmPackage,
       delete_branch_on_merge: npmPackage,

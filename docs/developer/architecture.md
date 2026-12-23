@@ -220,7 +220,10 @@ its noun would count the wrong thing. When the subject leaves any change out,
 the body lists every one, up to `mostCommitBodyLines` lines. Changes that
 only follow from others, such as the assignments that go with a deleted
 profile, are passed apart: the subject names them when everything fits and
-counts them otherwise, as in `Delete profile: base and 5 more changes`. Sync describes
+counts them otherwise, as in `Delete profile: base and 5 more changes`. A
+move in the web app is named after what was asked for, such as
+`Move profiles to folder Apps: base, web`, and not the assignments it points at
+the new paths, since nothing about them changes. Sync describes
 its files with `profileFileChanges`, which reads a delete and a create of the
 same blob as a rename, or a move into another folder. The web app's
 preferences and marker commits use the same function.

@@ -208,7 +208,7 @@ keeps them in `.repotted-preferences.json` beside the profiles and commits
 each change there through the contents API; otherwise it passes them to the
 browser's `Preferences`. The file is a JSON object keyed by preference key,
 such as `hidden-repositories`, `hidden-repository-owners`,
-`repository-folders`, `repository-profiles` and `profile-tags`, with keys in order so a commit changes only the values
+`repository-folders`, `repository-profiles`, `profile-tags` and `profile-folders`, with keys in order so a commit changes only the values
 that did. It is a hidden file, so a profile sync and the profile list leave
 it alone. Another list setting that should follow the user takes its own key
 in the same file, and changes it through `update`, as folders do. A choice
@@ -220,6 +220,7 @@ Each commit's message comes from comparing the file as read with the file
 about to be written, in `src/app/preferences/preference-changes.ts`, which
 owns the shared keys and how their values are read, except
 `repository-profiles`, which `src/app/repositories/saved-assignments.ts`
+owns, and `profile-folders`, which `src/app/profiles/profile-folders.ts`
 owns. `src/app/preferences/assignment-changes.ts` names what changed in
 repositories' and folders' profiles: a profile assigned, taken off or put in
 another order, a change of full section ownership or of applying profiles on
@@ -358,19 +359,32 @@ can't hold, what the repository doesn't offer, and a value a profile can't
 parse go unmentioned there.
 
 `AssignedProfiles` (`src/app/repositories/assigned-profiles.ts`) tells
-`Profiles` which repositories and folders use a profile, and takes it off
-them when it is deleted. In a config repository, core's `commitProfileDeletes`
-puts the deletes and the changed `.repotted-preferences.json` in one commit
+`Profiles` which repositories and folders use a profile, takes it off
+them when it is deleted, and points them, the profile's tag and the saved
+folders at its new path when it moves. In a config repository, core's
+`commitProfileDeletes` and `commitProfileChanges`
+put the files and the changed `.repotted-preferences.json` in one commit
 through the git data API, since the contents API writes one file a commit.
 
-A profile folder is a real subfolder of the profiles folder, which the list
-shows only while a profile is in it, and a reference is a path from the
-profile's own folder. `Profiles.move` and `Profiles.renameFolder` move files,
-and in the same turn rewrite the references in every listed profile whose
-path to a definition changes, with core's `withRewrittenReferences`. A write that fails takes back the writes before it, so a move is made
-whole or not at all. The batch selection, `Profiles.batch`, and which folders
-are closed are kept for the visit only, never in shared preferences, so
-opening a folder or selecting a profile commits nothing.
+A profile folder is a real subfolder of the profiles folder, and a reference
+is a path from the profile's own folder. A library's folders are those in
+`definitions/<kind>`, which `libraryFolder` names and `shownFolder` leaves out
+of what the page shows. Neither the listing nor Git has an empty folder, so
+the shared preference `profile-folders`, a list of `{ path, order? }`, keeps each
+folder made in the app, each one that a move or a delete emptied, and the order
+chosen for one with `Profiles.reorder`.
+`Profiles.foldersIn` joins it with the folders that have files, for a library
+or for profiles. `Profiles.createFolder`, `Profiles.move`,
+`Profiles.renameFolder` and `Profiles.deleteFolder` make one plan of file
+moves each, and in the same turn rewrite the references in every listed
+profile whose path to a definition changes, with core's
+`withRewrittenReferences`. A move is made whole or not at all: in a config
+repository its commit comes before any file changes here, and elsewhere a
+write that fails takes back the writes before it. `views/profiles/folders.tsx`
+draws the folders and their dialogs for every one of these pages. The batch
+selection, `Profiles.batch`, and which folders are closed are kept for the
+visit only, never in shared preferences, so opening a folder or selecting a
+profile commits nothing.
 
 A config repository is marked so a new browser can find it
 (`src/app/profiles/config-marker.ts`): the `repotted-config` topic, set

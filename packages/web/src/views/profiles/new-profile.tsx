@@ -5,6 +5,7 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import type { Router } from '../../app/navigation/router.js';
 import { definitionTypes, libraryFolder } from '../../app/profiles/definition-types.js';
+import { shownFolder } from '../../app/profiles/profile-folders.js';
 import type { NewProfileStart, Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
@@ -45,7 +46,7 @@ export function NewProfileForm({
   const [targetName, setTargetName] = useState('');
   const [name, setName] = useState('');
   const [pickedFolder, setPickedFolder] = useState<string | undefined>(undefined);
-  const folders = profiles.foldersFor(definitionKind);
+  const folders = profiles.foldersIn(definitionKind);
   const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(definitionKind);
   const [kind, setKind] = useState<NewProfileStart['kind']>(repositoryToCapture === undefined ? 'empty' : 'repository');
   const [pickedSource, setSourceFile] = useState<string | undefined>(undefined);
@@ -184,7 +185,8 @@ export function NewProfileForm({
           class={problem === undefined ? 'muted small mono' : 'problem small'}
           aria-live="polite"
         >
-          {problem ?? `${folder === '' ? '' : `${folder}/`}${name.trim() === '' ? 'name' : name.trim()}.yaml`}
+          {problem ??
+            `${shownFolder(folder) === '' ? '' : `${shownFolder(folder)}/`}${name.trim() === '' ? 'name' : name.trim()}.yaml`}
         </span>
       </div>
 
@@ -254,7 +256,7 @@ export function NewProfileForm({
           </option>
           {listings.map((item) => (
             <option key={item.file} value={item.file}>
-              {profiles.pathOf(item)}
+              {profiles.shownPathOf(item)}
             </option>
           ))}
         </select>

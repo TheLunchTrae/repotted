@@ -39,10 +39,20 @@ async function moveProfilesToGitHub(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
 }
 
-async function newRepositoryFolder(page: Page, name = 'Work'): Promise<void> {
+async function newFolder(page: Page, name = 'Work'): Promise<void> {
   await page.getByRole('button', { name: 'New folder', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
   await page.getByRole('button', { name: 'Create folder', exact: true }).click();
+}
+
+/** Two folders on the page of a library or of profiles, one of them empty and named at length. */
+async function putInNewFolder(page: Page, name: string): Promise<void> {
+  await newFolder(page, 'A folder for what nobody has got around to sorting yet');
+  await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  await newFolder(page, 'Shared');
+  await expect(
+    page.getByRole('region', { name: 'Shared', exact: true }).getByText(name, { exact: true }),
+  ).toBeVisible();
 }
 
 async function importFile(page: Page, name: string, text: string): Promise<void> {
@@ -91,7 +101,7 @@ async function assignBaseProfileWidely(page: Page): Promise<void> {
       JSON.stringify(Object.fromEntries(names.map((name) => [name, { profiles: ['base.yaml'] }]))),
     );
   });
-  await newRepositoryFolder(page);
+  await newFolder(page);
   await openFolderProfiles(page);
   await page.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -128,9 +138,8 @@ const screens: Readonly<Record<string, Screen>> = {
   },
   'selected shared rulesets': {
     path: '/rulesets',
-    reachFromPath: (page) =>
-      page.getByRole('checkbox', { name: 'Select definitions/ruleset/Main', exact: true }).check(),
-    visibleOnceDrawn: (page) => page.getByRole('heading', { name: '1 definition selected', exact: true }),
+    reachFromPath: (page) => page.getByRole('checkbox', { name: 'Select Main', exact: true }).check(),
+    visibleOnceDrawn: (page) => page.getByRole('heading', { name: '1 ruleset selected', exact: true }),
   },
   'shared ruleset editor': {
     path: '/rulesets?definition=definitions%2Fruleset%2FMain.yaml',
@@ -292,7 +301,7 @@ const screens: Readonly<Record<string, Screen>> = {
   'folder profiles': {
     path: '/',
     reachFromPath: async (page) => {
-      await newRepositoryFolder(page);
+      await newFolder(page);
       await openFolderProfiles(page);
       await page.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
       await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -353,6 +362,35 @@ const screens: Readonly<Record<string, Screen>> = {
         .getByRole('button', { name: 'Review protection…' }),
   },
   profiles: { path: '/profiles', visibleOnceDrawn: (page) => page.getByText('website', { exact: true }) },
+  'profiles in folders': {
+    path: '/profiles',
+    reachFromPath: async (page) => {
+      await putInNewFolder(page, 'base');
+      await page.getByRole('checkbox', { name: 'Select Shared/base', exact: true }).check();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('heading', { name: '1 profile selected', exact: true }),
+  },
+  'rulesets in folders': {
+    path: '/rulesets',
+    reachFromPath: (page) => putInNewFolder(page, 'Main'),
+    visibleOnceDrawn: (page) => page.getByText('Nothing in this folder yet.'),
+  },
+  'new folder for the selected profiles': {
+    path: '/profiles',
+    reachFromPath: async (page) => {
+      await page.getByRole('checkbox', { name: 'Select base', exact: true }).check();
+      await page.locator('.toolbar').getByRole('button', { name: 'New folder', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('checkbox', { name: 'Put base in it', exact: true }),
+  },
+  'deleting a folder of profiles': {
+    path: '/profiles',
+    reachFromPath: async (page) => {
+      await page.getByLabel('Edit teams', { exact: true }).click();
+      await page.getByRole('button', { name: 'Delete folder', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Delete teams?', exact: true }),
+  },
   'deleting a profile many repositories use': {
     path: '/',
     reachFromPath: async (page) => {
@@ -1104,22 +1142,114 @@ test('moving a library definition updates consumers without moving selected prof
   await page.getByRole('checkbox', { name: 'Select base', exact: true }).check();
   await page.locator('.account-menu > summary').click();
   await page.getByRole('link', { name: 'Rulesets', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'Select definitions/ruleset/Main', exact: true }).check();
-  await expect(page.getByRole('heading', { name: '1 definition selected', exact: true })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Move to a folder', exact: true }).selectOption('teams');
-  await page.getByRole('button', { name: 'Move', exact: true }).click();
-  await expect(page.getByRole('link', { name: /Main Used by 2 profiles/u })).toHaveAttribute(
-    'href',
-    '/rulesets?definition=teams%2FMain.yaml',
-  );
+  await page.getByRole('checkbox', { name: 'Select Main', exact: true }).check();
+  await expect(page.getByRole('heading', { name: '1 ruleset selected', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Move to a folder', exact: true }).selectOption('New folder…');
+  await page.locator('.move-row').getByRole('button', { name: 'New folder', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('branches');
+  await page.getByRole('button', { name: 'Create folder', exact: true }).click();
+  await expect(
+    page.getByRole('region', { name: 'branches', exact: true }).getByRole('link', { name: /Main Used by 2 profiles/u }),
+  ).toHaveAttribute('href', '/rulesets?definition=definitions%2Fruleset%2Fbranches%2FMain.yaml');
   await page.locator('.account-menu > summary').click();
   await page.getByRole('link', { name: 'Profiles', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Select base', exact: true })).toBeChecked();
   await page.getByText('shared-api', { exact: true }).click();
   await page.getByRole('button', { name: 'Show YAML', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'shared-api as YAML', exact: true })).toContainText('teams/Main.yaml');
+  await expect(page.getByRole('region', { name: 'shared-api as YAML', exact: true })).toContainText(
+    'definitions/ruleset/branches/Main.yaml',
+  );
   await page.getByRole('tab', { name: 'Rulesets', exact: true }).click();
   await expect(page.getByRole('tabpanel').getByRole('button', { name: /^Main /u })).toBeEnabled();
+});
+
+test('a profile in use can be put in a folder, and the folder renamed and deleted, without losing its repository', async ({
+  page,
+}) => {
+  const baseOfApp = (): Promise<string | undefined> =>
+    page.evaluate(
+      () =>
+        /"lunch\/app":\{"profiles":\["(?<path>[^"]+)"/u.exec(localStorage.getItem('repotted:repository-profiles') ?? '')
+          ?.groups?.['path'],
+    );
+  await page.goto('/profiles');
+  await putInNewFolder(page, 'base');
+  expect(await baseOfApp()).toBe('Shared/base.yaml');
+
+  await page.getByLabel('Edit Shared', { exact: true }).click();
+  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Common');
+  await page.getByRole('button', { name: 'Rename folder', exact: true }).click();
+  const renamed = page.getByRole('region', { name: 'Common', exact: true });
+  const menu = page.getByLabel('Edit Common', { exact: true });
+  await expect(menu).toBeFocused();
+  expect(await baseOfApp()).toBe('Common/base.yaml');
+
+  for (const action of ['Rename', 'Delete folder']) {
+    await menu.click();
+    await renamed.getByRole('button', { name: action, exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(menu).toBeFocused();
+  }
+  await menu.click();
+  await page.getByRole('button', { name: 'Delete folder', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete folder', exact: true }).click();
+  await expect(renamed).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Profiles', level: 1 })).toBeFocused();
+  expect(await baseOfApp()).toBe('base.yaml');
+});
+
+test('a folder is put in an order of its own from the keyboard, for profiles and for repositories, without changing what applies', async ({
+  page,
+}) => {
+  const applies = (): Promise<string | null> =>
+    page.evaluate(() => localStorage.getItem('repotted:repository-profiles'));
+  await page.goto('/profiles');
+  for (const name of ['base', 'shared-api', 'shared-web']) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  await newFolder(page, 'Shared');
+  const before = await applies();
+  const folder = page.getByRole('region', { name: 'Shared', exact: true });
+  const rows = folder.getByRole('listitem');
+  await expect(rows).toContainText(['base', 'shared-api', 'shared-web']);
+
+  const menu = page.getByLabel('Edit Shared', { exact: true });
+  await menu.click();
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Reorder Shared', exact: true });
+  await expect(dialog.getByRole('button', { name: 'Save order', exact: true })).toBeDisabled();
+  const up = dialog.getByRole('button', { name: 'Move shared-web up', exact: true });
+  await up.focus();
+  await page.keyboard.press('Enter');
+  await expect(up).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Move shared-web down', exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(menu).toBeFocused();
+  await expect(rows).toContainText(['shared-web', 'base', 'shared-api']);
+  expect(await applies()).toBe(before);
+
+  await menu.click();
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Sort A to Z', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(rows).toContainText(['base', 'shared-api', 'shared-web']);
+
+  await page.goto('/');
+  for (const name of ['lunch/api', 'lunch/app']) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  await newFolder(page);
+  const repositories = page.getByRole('region', { name: 'Work', exact: true }).getByRole('listitem');
+  await expect(repositories).toContainText([/^api/u, /^app/u]);
+  await page.getByLabel('Edit Work', { exact: true }).click();
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+  await page.getByRole('button', { name: 'Move lunch/app up', exact: true }).click();
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(repositories).toContainText([/^app/u, /^api/u]);
+  await expect(page.getByLabel('Edit Work', { exact: true })).toBeFocused();
 });
 
 test('unsaved reference changes preview their entries before saving', async ({ page }) => {
@@ -1271,7 +1401,7 @@ test('folder settings offer Save, Apply without edits, and Save and apply for al
   for (const name of ['lunch/api', 'lunch/docs']) {
     await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
   }
-  await newRepositoryFolder(page);
+  await newFolder(page);
   await openFolderProfiles(page);
   const dialog = page.getByRole('dialog', { name: 'Profiles for Work', exact: true });
   const save = dialog.getByRole('button', { name: 'Save', exact: true });
@@ -1323,7 +1453,7 @@ test('folder settings offer Save, Apply without edits, and Save and apply for al
 
 test('folder profiles only open move reviews when enabled', async ({ page }) => {
   await page.goto('/');
-  await newRepositoryFolder(page);
+  await newFolder(page);
   await openFolderProfiles(page);
   const onMove = page.getByRole('checkbox', { name: 'Apply profiles to repositories moved here' });
   await expect(onMove).not.toBeChecked();
@@ -1360,7 +1490,7 @@ test('folder profiles only open move reviews when enabled', async ({ page }) => 
 
 test('folder tags add profiles immediately and reopen their ordered list', async ({ page }) => {
   await page.goto('/');
-  await newRepositoryFolder(page);
+  await newFolder(page);
   const folder = page.getByRole('region', { name: 'Work', exact: true });
   const add = folder.getByLabel('Add a profile to Work', { exact: true });
   await add.click();
@@ -1407,7 +1537,7 @@ test('folder profiles collapse and expand on resize while keeping one header row
   for (const name of ['lunch/docs', 'lunch/mobile']) {
     await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
   }
-  await newRepositoryFolder(page, 'Personal Configs');
+  await newFolder(page, 'Personal Configs');
   const folder = page.getByRole('region', { name: 'Personal Configs', exact: true });
   const add = folder.getByLabel('Add a profile to Personal Configs', { exact: true });
   for (const name of ['base', 'teams/website']) {
@@ -1531,7 +1661,7 @@ for (const members of [['lunch/infra'], ['lunch/docs', 'lunch/a_repository_name_
     for (const name of members) {
       await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
     }
-    await newRepositoryFolder(page);
+    await newFolder(page);
     await openFolderProfiles(page);
     const review = page.getByRole('button', { name: 'Save and apply', exact: true });
     await expect(review).toBeDisabled();

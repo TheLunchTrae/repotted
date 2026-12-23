@@ -12,6 +12,7 @@ import {
   shownProfileName as shownName,
 } from '../../app/repositories/repository-profiles.js';
 import { OwnershipChoices } from '../apply/ownership.js';
+import { OrderedList } from '../layout/ordered-list.js';
 import { CancelButton, useModal } from '../layout/shell.js';
 
 function inProse(names: readonly string[]): string {
@@ -286,65 +287,32 @@ export function ProfileLayers({
     .filter((profilePath) => !list.includes(profilePath));
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const adding = choices.find((profilePath) => profilePath === picked) ?? choices[0];
-  const moved = (from: number, to: number): void => {
-    const next = [...list];
-    const [item] = next.splice(from, 1);
-    if (item !== undefined) {
-      next.splice(to, 0, item);
-      onChange(next);
-    }
-  };
   return (
     <>
       {list.length === 0 ? (
         <p class="muted">No profiles. Add one below.</p>
       ) : (
-        <ol class="layers">
-          {list.map((profilePath, index) => {
+        <OrderedList
+          items={list.map((profilePath) => {
             const name = shownName(profilePath);
-            const listed = assignments.isListed(profilePath);
-            return (
-              <li key={profilePath} class={listed ? undefined : 'layer-missing'}>
-                <span class="layer-name">
+            const missing = !assignments.isListed(profilePath);
+            return {
+              key: profilePath,
+              name,
+              missing,
+              shown: (
+                <>
                   <span class="mono">{name}</span>
-                  {!listed && <span class="muted small"> Missing</span>}
-                </span>
-                <button
-                  class="button button-quiet button-small"
-                  type="button"
-                  aria-label={`Move ${name} up`}
-                  disabled={index === 0}
-                  onClick={() => {
-                    moved(index, index - 1);
-                  }}
-                >
-                  ↑
-                </button>
-                <button
-                  class="button button-quiet button-small"
-                  type="button"
-                  aria-label={`Move ${name} down`}
-                  disabled={index === list.length - 1}
-                  onClick={() => {
-                    moved(index, index + 1);
-                  }}
-                >
-                  ↓
-                </button>
-                <button
-                  class="button button-quiet button-small"
-                  type="button"
-                  aria-label={`Remove ${name}`}
-                  onClick={() => {
-                    onChange(list.filter((other) => other !== profilePath));
-                  }}
-                >
-                  Remove
-                </button>
-              </li>
-            );
+                  {missing && <span class="muted small"> Missing</span>}
+                </>
+              ),
+            };
           })}
-        </ol>
+          onChange={onChange}
+          onRemove={(profilePath) => {
+            onChange(list.filter((other) => other !== profilePath));
+          }}
+        />
       )}
       {choices.length > 0 && (
         <div class="panel-form">

@@ -56,7 +56,7 @@ export function SharedDefinition({
         return (
           <div class="shared-definition-row" key={name}>
             <span>
-              <strong>{definition?.name ?? name}</strong>
+              <strong>{definition === undefined ? name : profiles.shownPathOf(definition)}</strong>
               <span class="pill">Linked</span>
             </span>
             {router !== undefined && definition !== undefined && (
@@ -114,7 +114,7 @@ export function SharedDefinition({
             )
             .map((definition) => (
               <option key={definition.file} value={relative(folder, definition.file)}>
-                {definition.name}
+                {profiles.shownPathOf(definition)}
               </option>
             ))}
         </select>

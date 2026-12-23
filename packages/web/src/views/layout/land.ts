@@ -8,7 +8,7 @@ export function land(target: HTMLElement, marked: HTMLElement = target): void {
   target.focus({ preventScroll: true });
   marked.classList.remove('landed');
   // Reading the layout ends the removed animation, so the one added next starts over.
-  void marked.offsetWidth;
+  marked.getBoundingClientRect();
   marked.classList.add('landed');
   const ended = (event: AnimationEvent): void => {
     // An animation inside the marked place, such as a spinner's, ends there too.
