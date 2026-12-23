@@ -66,8 +66,10 @@ export function missingProfileNotes(
   files: readonly string[],
 ): LinkedReviewNote[] {
   const assigned = assignments.profilesOf(repository);
-  return files.length > 0 && files.every((file) => assigned.some((path) => assignments.fileOf(path) === file))
+  const places = files.map((file) => assigned.findIndex((path) => assignments.fileOf(path) === file));
+  return places.length > 0 && !places.includes(-1)
     ? assigned
+        .slice(Math.min(...places) + 1)
         .filter((path) => assignments.isMissing(path))
         .map((path) => ({
           text: `${profileName(path)} isn't in your profiles, so this apply can't leave out what it would override.`,
@@ -76,8 +78,9 @@ export function missingProfileNotes(
     : [];
 }
 
-export function assignmentKey(assignments: ProfileAssignments, repository: string, without?: string): string {
-  const profiles = assignments.profilesOf(repository).filter((profilePath) => profilePath !== without);
+export function assignmentKey(assignments: ProfileAssignments, repository: string, withoutLast?: string): string {
+  const all = assignments.profilesOf(repository);
+  const profiles = withoutLast !== undefined && all.at(-1) === withoutLast ? all.slice(0, -1) : all;
   return JSON.stringify([profiles, [...assignments.authoritativeOf(repository)].toSorted()]);
 }
 
