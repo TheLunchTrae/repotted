@@ -100,7 +100,7 @@ export function moveLeadingCommentAndBlankLine(from: Node, to: Node): void {
   }
 }
 
-/** The comment over the key goes to the key after it. */
+/** The comment over the key goes to the key after it, and a file whose first key goes doesn't start with a blank line. */
 export function removeTopLevelKey(document: Document, name: string): void {
   const contents = document.contents;
   if (isMap(contents)) {
@@ -111,6 +111,9 @@ export function removeTopLevelKey(document: Document, name: string): void {
       const nextKey = isNode(next.key) ? next.key : document.createNode(next.key);
       next.key = nextKey;
       moveLeadingCommentAndBlankLine(key, nextKey);
+      if (at === 0) {
+        nextKey.spaceBefore = false;
+      }
     }
   }
   document.delete(name);

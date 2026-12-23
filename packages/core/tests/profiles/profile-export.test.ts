@@ -174,6 +174,7 @@ describe('an imported file', () => {
     const text = [
       '# Shared by every app',
       'keep_bundled: inside',
+      '',
       'bundled:',
       '  ./prod.yaml: { kind: environment, environments: [{ name: prod }] }',
       'references:',
