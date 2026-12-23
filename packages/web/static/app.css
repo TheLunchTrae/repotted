@@ -944,8 +944,20 @@ input[type='checkbox']:disabled {
   display: none;
 }
 
+.shell-bar-end,
+.queue-menu {
+  min-width: 0;
+}
+
 .queue-menu > summary {
+  max-width: 100%;
+  overflow: hidden;
   white-space: nowrap;
+}
+
+.queue-summary-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .queue-menu > summary.button::after {
@@ -3307,8 +3319,8 @@ select.field {
   }
 }
 
-/* The narrowest phones, where the queue's card and the sync button leave the header little room. */
-@media (max-width: 380px) {
+/* Phones, where the queue's card and the sync button leave the header little room. */
+@media (max-width: 480px) {
   .shell-bar,
   .shell-bar-end {
     gap: 8px;
@@ -3316,21 +3328,6 @@ select.field {
 
   .shell-bar {
     padding-inline: 12px;
-  }
-
-  .shell-bar-end,
-  .queue-menu {
-    min-width: 0;
-  }
-
-  .queue-menu > summary {
-    max-width: 100%;
-    overflow: hidden;
-  }
-
-  .queue-summary-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .account-menu > summary {
@@ -3341,7 +3338,9 @@ select.field {
   .account-menu .menu-icon {
     margin-inline: 0;
   }
+}
 
+@media (max-width: 380px) {
   .sync-button {
     width: 40px;
   }

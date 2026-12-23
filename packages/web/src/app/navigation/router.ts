@@ -43,6 +43,8 @@ interface GoOptions {
   readonly landOnTop?: boolean;
   /** The page itself is done with its work, as after it was created or cancelled. */
   readonly withoutAsking?: boolean;
+  /** Fills the page gone to with something else, so what is held is asked about even at the address shown. */
+  readonly onLeave?: () => void;
 }
 
 interface Leaving {
@@ -108,15 +110,14 @@ export class Router {
     const at = address.indexOf('?');
     const path = at === -1 ? address : address.slice(0, at);
     const search = at === -1 ? '' : address.slice(at);
-    const question =
-      options.withoutAsking === true || (path === this.path.value && search === this.search.value)
-        ? undefined
-        : this.#question();
+    const staysAsItIs = options.onLeave === undefined && path === this.path.value && search === this.search.value;
+    const question = options.withoutAsking === true || staysAsItIs ? undefined : this.#question();
     if (question !== undefined) {
       this.leaving.value = { question, to: { address, options } };
       return;
     }
     this.leaving.value = undefined;
+    options.onLeave?.();
     this.#go(path, search, address);
     if (options.landOnTop === true) {
       for (const listener of this.#topOfPageListeners) {

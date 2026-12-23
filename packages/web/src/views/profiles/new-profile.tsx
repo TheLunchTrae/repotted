@@ -325,7 +325,7 @@ function EmptyOrAskedForm({
 }
 
 export function NewProfileForm(props: NewProfileProps): JSX.Element {
-  const { captures, captureToChange } = props.profiles;
+  const { captureToChange } = props.profiles;
   const asked =
     captureToChange.value?.profile.definitionKind === props.definitionKind ? captureToChange.value : undefined;
   const shown = useRef(asked);
@@ -334,7 +334,6 @@ export function NewProfileForm(props: NewProfileProps): JSX.Element {
   }
   useEffect(() => {
     if (asked !== undefined) {
-      captures.dismiss(asked.id);
       captureToChange.value = undefined;
     }
   }, [asked]);

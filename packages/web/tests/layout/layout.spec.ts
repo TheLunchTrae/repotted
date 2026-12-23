@@ -674,9 +674,18 @@ test('a capture that failed opens its form again with what was entered', async (
 
   const card = page.locator('.queue-menu > summary');
   await expect(card).toHaveAccessibleName('1 capture not finished');
+  await page.getByRole('button', { name: 'New ruleset', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('half filled');
+  const change = page.getByRole('button', { name: 'Change: trae/dotfiles as mine', exact: true });
   await card.click();
   expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
-  await page.getByRole('button', { name: 'Change: trae/dotfiles as mine', exact: true }).click();
+  await change.click();
+  await page.getByRole('button', { name: 'Stay', exact: true }).click();
+  await expect(name).toHaveValue('half filled');
+  await card.click();
+  await change.click();
+  await page.getByRole('button', { name: 'Leave', exact: true }).click();
 
   await expect(page.getByRole('textbox', { name: /^Target name/u })).toHaveValue('Not there');
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('mine');

@@ -464,8 +464,8 @@ repository until the profile is there, and so does the card in the header.
 A capture that fails makes nothing either, as when its folder was renamed or
 your profiles are kept somewhere else by the time it ends. The card says why:
 **Try again** makes the same one, **Change** opens the form again with what you
-entered, and **Dismiss** drops it. Closing or reloading the tab stops captures, so it asks first,
-and signing out stops them.
+entered, and **Dismiss** drops it. Closing or reloading the tab stops captures,
+so it asks first, and signing out stops them.
 
 ### Moves and deletes on GitHub
 

@@ -459,7 +459,7 @@ export class Profiles {
   readonly #editors = signal<readonly ProfileEditor[]>([]);
   readonly #firstListing = Promise.withResolvers<undefined>();
   /** The files that captures under way will make, each with its capture, so no other new profile takes their names. */
-  readonly #namesHeld = new Map<string, AskedCreate>();
+  readonly #namesHeld = signal<ReadonlyMap<string, AskedCreate>>(new Map());
   readonly #folders: LocalFolders | undefined;
   readonly #profileUse = signal<ProfileUse | undefined>(undefined);
   #moveUnderWay: Promise<unknown> | undefined;
@@ -1032,7 +1032,7 @@ export class Profiles {
     if (taken !== undefined) {
       return `${basename(taken.file)} is already in ${placeInWords(folder)}.`;
     }
-    const heldBy = this.#namesHeld.get(this.#fileOf(trimmed, folder).toLowerCase());
+    const heldBy = this.#namesHeld.value.get(this.#fileOf(trimmed, folder).toLowerCase());
     return heldBy !== undefined && heldBy !== holder ? `Another capture is making ${trimmed}.yaml.` : undefined;
   }
 
@@ -1078,6 +1078,14 @@ export class Profiles {
   /** A capture that failed, for the new-profile form to take over with what was entered. */
   readonly captureToChange = signal<BackgroundWorkItem<Capture> | undefined>(undefined);
 
+  changeCapture({ id }: BackgroundWorkItem<Capture>): void {
+    const capture = this.captures.list.value.find((item) => item.id === id);
+    if (capture?.progress.status === 'failed') {
+      this.captures.dismiss(id);
+      this.captureToChange.value = capture;
+    }
+  }
+
   /**
    * Never replaces a file that is there. A capture reads GitHub first,
    * outside the queue, and holds its name until it is made; a `signal`
@@ -1097,12 +1105,12 @@ export class Profiles {
     const asked: AskedCreate = { profile, signal, onWritten };
     const heldName = file.toLowerCase();
     const release = (): void => {
-      if (this.#namesHeld.get(heldName) === asked) {
-        this.#namesHeld.delete(heldName);
+      if (this.#namesHeld.value.get(heldName) === asked) {
+        this.#namesHeld.value = new Map([...this.#namesHeld.value].filter(([held]) => held !== heldName));
       }
     };
     if (profile.start.kind === 'repository') {
-      this.#namesHeld.set(heldName, asked);
+      this.#namesHeld.value = new Map(this.#namesHeld.value).set(heldName, asked);
       signal?.addEventListener('abort', release, { once: true });
     }
     try {

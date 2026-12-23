@@ -22,6 +22,21 @@ interface SectionProps<Details> extends Actions<Details> {
   readonly children: ComponentChildren;
 }
 
+/** Goes when its work moves on by itself, and then leaves the keyboard on the card it was in. */
+function RowButton(props: JSX.IntrinsicElements['button']): JSX.Element {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const element = button.current;
+    const summary = element?.closest('details')?.querySelector('summary');
+    return () => {
+      if (element !== null && element === document.activeElement) {
+        summary?.focus();
+      }
+    };
+  }, []);
+  return <button {...props} type="button" ref={button} />;
+}
+
 function WorkRow<Details>({
   item,
   work,
@@ -35,21 +50,9 @@ function WorkRow<Details>({
   readonly work: BackgroundWork<Details>;
 }): JSX.Element {
   const name = nameOf(item);
-  const row = useRef<HTMLLIElement>(null);
-  // The row goes when its work ends, which would take the keyboard's place on the page with it.
-  useLayoutEffect(() => {
-    const element = row.current;
-    const summary = element?.closest('details')?.querySelector('summary');
-    return () => {
-      if (element?.contains(document.activeElement) === true) {
-        summary?.focus();
-      }
-    };
-  }, []);
   const button = (label: string, look: string, act: () => void): JSX.Element => (
-    <button
+    <RowButton
       class={`button ${look}button-small`}
-      type="button"
       aria-label={`${label}: ${name}`}
       onClick={() => {
         onAct();
@@ -57,13 +60,13 @@ function WorkRow<Details>({
       }}
     >
       {label}
-    </button>
+    </RowButton>
   );
   const dismiss = (): void => {
     work.dismiss(item.id);
   };
   return (
-    <li class="queue-row" ref={row}>
+    <li class="queue-row">
       <strong>{name}</strong>
       {item.progress.status === 'failed' ? (
         <>

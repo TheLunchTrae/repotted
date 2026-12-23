@@ -326,9 +326,12 @@ export function QueueStatus({
                 doing="Reading from GitHub"
                 canStop={({ isMade }) => !isMade}
                 onChange={(capture) => {
-                  profiles.captureToChange.value = capture;
                   const library = definitionTypes.find((item) => item.kind === capture.profile.definitionKind);
-                  router.go(library === undefined ? '/profiles/new' : `${library.path}?new`);
+                  router.go(library === undefined ? '/profiles/new' : `${library.path}?new`, {
+                    onLeave: () => {
+                      profiles.changeCapture(capture);
+                    },
+                  });
                 }}
                 onAct={closePanel}
               >
