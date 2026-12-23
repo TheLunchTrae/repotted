@@ -176,8 +176,7 @@ A refused refresh leaves the cookies alone, since clearing them could replace
 newer tokens that another tab stored meanwhile. Sign-out ends the sign-in in
 this browser; other open tabs keep the access token they hold until it
 expires, and the authorization stays on the user's GitHub account until they
-revoke it there. [State machines](state-machines.md#web-sign-in) lists each
-transition.
+revoke it there.
 
 ## The app
 
@@ -185,7 +184,6 @@ transition.
 shell with its pages after. A 401 from GitHub anywhere in the app means the
 sign-in no longer works, so the part that met it calls `Account.refused`, and
 the app returns to the sign-in page with why.
-[State machines](state-machines.md#web-account) lists the transitions.
 
 The look follows the approved mock-ups: `static/app.css` holds their colors,
 with a light and a dark value where the two differ, which the system's
@@ -245,8 +243,6 @@ browser that never changed it keeps nothing. Sorting and filtering live in
 `src/app/repositories/sort-and-filters.ts`; `Repositories` applies them to
 its folders, owner groups and count. Nothing moves between the
 browser and the file when the profiles move.
-[State machines](state-machines.md#web-shared-preferences) lists the
-transitions.
 
 `Router` holds the page's address, and `Link` changes it without loading the
 page again. The Worker's asset config answers every path with `index.html`,
@@ -282,8 +278,7 @@ successful batch once with its repository count; failures keep their durable
 results without a success toast. Other saves keep their own confirmations,
 even when they share a commit with a batch record.
 `views/layout/notifications.tsx` draws one confirmation
-and pauses it while hovered, focused, obscured by a dialog, or in a hidden
-tab. [State machines](state-machines.md#web-confirmations) owns the transitions.
+and pauses it while hovered, focused, obscured by a dialog, or in a hidden tab.
 
 Empty states offer a next action and search resets return focus to the field
 without changing other filters. `Profiles.listed` distinguishes a successful
@@ -333,7 +328,7 @@ engine's in-memory files, in one of three folders:
   a config repository, with the engine's sync record in it. `syncFolder`
   brings it and the repository in line through GitHub's API, as it does a
   folder on disk for the CLI, so first syncs follow
-  [the same rules](state-machines.md#config-repository-sync).
+  [the CLI's rules](../user/cli.md#sync-profiles-with-a-github-repository).
 
 Changes to the folder take turns in one queue (`#folderTurns`), so nothing
 reads it while it is being changed. Syncs run one at a time in a second queue
@@ -368,8 +363,6 @@ is named by the ones that depend on none of the others, leaving out those the
 profile's owner type can't hold. What a profile of its owner type
 can't hold, what the repository doesn't offer, and a value a profile can't
 parse go unmentioned there.
-[State machines](state-machines.md#web-profiles-source) lists the
-transitions.
 
 `AssignedProfiles` (`src/app/repositories/assigned-profiles.ts`) tells
 `Profiles` which repositories and folders use a profile, takes it off
@@ -378,8 +371,6 @@ folders at its new path when it moves. In a config repository, core's
 `commitProfileDeletes` and `commitProfileChanges`
 put the files and the changed `.repotted-preferences.json` in one commit
 through the git data API, since the contents API writes one file a commit.
-[State machines](state-machines.md#web-deleting-a-profile) lists the
-transitions.
 
 A profile folder is a real subfolder of the profiles folder, and a reference
 is a path from the profile's own folder. A library's folders are those in
@@ -400,8 +391,6 @@ draws the folders and their dialogs for every one of these pages. The batch
 selection, `Profiles.batch`, and which folders are closed are kept for the
 visit only, never in shared preferences, so opening a folder or selecting a
 profile commits nothing.
-[State machines](state-machines.md#web-profile-batch-actions) lists the
-transitions.
 
 A config repository is marked so a new browser can find it
 (`src/app/profiles/config-marker.ts`): the `repotted-config` topic, set
@@ -418,8 +407,6 @@ repository list first loads, since each listed repository carries its
 marker, as one chosen before marks existed, and in a
 browser that has never chosen (`Profiles.chosen`), offers the marked
 repositories through `views/profiles/found-config.tsx`, above every page.
-[State machines](state-machines.md#web-config-repository-discovery) lists
-the transitions.
 
 `ProfileEditor` (`src/app/profile-editor/profile-editor.ts`) is the open profile's settings
 and its unsaved changes. `setting-fields.ts` lists the settings it offers,
@@ -463,7 +450,7 @@ sync can't change the libraries while the definitions are placed, and
 refuses a name another definition has. `Profiles.saveImport` then writes the import and its new definitions
 in the profiles' queue, never over a file, and removes what it wrote when a
 write fails. The editor's `canSaveNewFile` lets Save add the file without a
-change first. [Imports](state-machines.md#imports) has its states.
+change first.
 
 An import into a one-time apply skips the staging folder, since nothing is
 saved. `oneTimeSettings` reads the file as `withBundledInside` writes it,
@@ -575,7 +562,7 @@ opens with entries left, it carries on by itself if the oldest was queued
 within 60 minutes, and otherwise waits for **Continue with N changes**, so
 that changes someone asked for long ago aren't written the moment they come
 back. The queue needs no lock of its own, since one tab at a time keeps the
-files. [State machines](state-machines.md#web-apply-queue) lists the states.
+files.
 
 Pending applies belong to their pages, in the client's in-memory filesystem.
 Leaving discards their files and edits; a write already under way finishes. Each start has its own folder, so
@@ -589,8 +576,6 @@ repository the profiles are kept in against it. Its apply is an ordinary
 apply whose staged file lists `/built-in/<name>.yaml` in `extends`, which `Apply` marks
 `builtIn` so the edits can't be saved back to it. A new built-in, such as one
 for organizations, is another entry there.
-[State machines](state-machines.md#web-config-repository-protection) lists
-the states.
 
 `batch-apply.ts` reviews several repositories through the engine's batch in
 `/apply/<id>/batch`. Each member starts from the selected profile or its
@@ -704,8 +689,6 @@ notice. It reads every repository, not only those in view, so
 `recordNothingToApply` keeps a hidden one's status right too, and asks only
 about those in view. The question names repositories once and is not kept:
 repositories own their profiles, so a profile's page has no list of them.
-[State machines](state-machines.md#web-applying-a-saved-change) lists the
-transitions.
 
 `Apply` uses saved ownership when its source list matches the assignment;
 an explicit ownership argument overrides it for that apply. `BatchApply`
@@ -746,7 +729,8 @@ word of the setting's label, key, note, choices, group, tab, or the other
 names it lists, and a sub-option is also found by the setting it sits under.
 
 The editor opens on the file's own [draft](architecture.md#drafts) and saves
-two ways, as [the draft's table](state-machines.md#the-draft) lists. Each
+two ways: **Save** makes every row apply and takes out the draft, and
+**Save as draft** keeps as a draft each row that differs from what applies. Each
 row has what applies, the draft, and the change over them, and one function
 for settings and one for entries turn how a row ends into the engine's
 edits for each kind of save, so a preview, a save, and a save as a draft
@@ -772,7 +756,6 @@ after it is made in memory, the page asks the browser to hold the tab open
 change is gone. A save doesn't wait for its write: the prompt covers a
 closed tab either way, and a crash loses a pending write whether or not the
 save has reported back.
-[State machines](state-machines.md#web-kept-files) lists the states.
 
 The profiles belong to the browser, not to the signed-in account, as a
 folder on disk does for the CLI.

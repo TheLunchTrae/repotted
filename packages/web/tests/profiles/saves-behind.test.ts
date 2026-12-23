@@ -688,6 +688,22 @@ test.each([
   );
 });
 
+test("GitHub's version, chosen for a whole file, is no longer asked about when another change is refused", async () => {
+  const { github, profiles } = await opened();
+  github.write({ 'profiles/service.yaml': noWiki });
+  await importAs(profiles, 'service');
+  await vi.waitFor(() => {
+    expect(profiles.conflicts.value).toEqual(['service.yaml']);
+  });
+  github.refuse(new Error("GitHub can't be reached."), 'PATCH');
+  await importAs(profiles, 'site');
+  await profiles.keep('remote');
+
+  expect(profiles.conflicts.value).toEqual([]);
+  expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'site.yaml', kind: 'create' }]);
+  expect(await files.readFile(`${profiles.folder.value}/service.yaml`, 'utf8')).toBe(noWiki);
+});
+
 test("a repository's first own settings, saved here and on GitHub, are joined", async () => {
   const { github, profiles } = await opened();
   await profiles.openOwnSettings('lunch/app', `${profiles.folder.value}/repositories/lunch/app.yaml`, () => []);

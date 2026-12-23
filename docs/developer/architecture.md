@@ -606,8 +606,7 @@ a short process, start without loading the SDK and its JSON Schema validator.
 
 The web app bundles the engine into its page and calls it directly, with its
 state in classes the tests drive against the same in-memory GitHub. It runs
-no CLI and reads no JSON output. [The web app](web-app.md) describes it, and
-[State machines](state-machines.md) lists the flows it moves through.
+no CLI and reads no JSON output. [The web app](web-app.md) describes it.
 
 ## Reusable definitions
 

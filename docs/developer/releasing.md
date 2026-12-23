@@ -76,5 +76,9 @@ Re-running a failed job retries the same commit. The release job finishes at
 once when its tag already holds the release at that commit, and otherwise
 deletes any draft an earlier attempt left for the tag, so each attempt creates
 the release afresh at its own run's commit.
-[State machines](state-machines.md#releases) lists each failure and what
-re-running does.
+
+When npm has the CLI but its release is missing, a new run refuses the
+version, so re-run the failed jobs of the run that published it. GitHub allows
+that for 30 days, but a failed publish job also needs the run's tarball, which
+expires after 3; past either limit, release the next version. When npm doesn't
+have the CLI and the tarball has expired, re-run all jobs instead.

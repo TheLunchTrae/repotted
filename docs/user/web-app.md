@@ -444,7 +444,8 @@ both changes are kept: your changes go into the version that is there. When
 both changed the same setting, ruleset, environment or label, neither replaces
 the other, and your choice settles only what both changed, unless the rest
 doesn't make a valid profile together. When both made a profile of the same
-name, you keep one of the two. The card says **Changed both here and on GitHub**, and
+name, or one side deleted or moved a profile that the other changed, you keep
+one of the two as it is. The card says **Changed both here and on GitHub**, and
 **Choose a version** goes to the **Profiles** page to pick one. To keep both,
 duplicate yours under another name first.
 

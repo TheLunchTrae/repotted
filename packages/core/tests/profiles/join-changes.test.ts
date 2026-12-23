@@ -191,7 +191,7 @@ test('an entry given another name on one side and changed on the other does not 
   expect(keepingTheirs).toBe(theirs(before));
   const keepingOurs = join(ours, theirs, before, 'ours');
   expect(keepingOurs).toContain('has_wiki: true');
-  expect(keepingOurs?.match(/^ {2}- name: Release.*$/gmu)).toEqual(['  - name: Release tags']);
+  expect(keepingOurs?.match(/^ {2}- name: [A-Z].*$/gmu)).toEqual(['  - name: Main', '  - name: Release tags']);
 });
 
 test('settings that a draft takes out on each side are all kept', () => {
