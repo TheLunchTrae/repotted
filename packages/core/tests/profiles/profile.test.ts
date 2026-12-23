@@ -1059,9 +1059,12 @@ drafts:
   });
 
   test('cover every settings section', () => {
-    // Every section of a profile holds settings, except its owner type and its lists of entries.
+    // Every section of a profile holds settings, except who it is for and its lists of entries.
     const sections = Object.keys(profile.shape).filter(
-      (key) => !['owner_type', 'autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'].includes(key),
+      (key) =>
+        !['apply_to', 'owner_type', 'autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'].includes(
+          key,
+        ),
     );
     expect(
       Object.keys(draftSettings.shape)

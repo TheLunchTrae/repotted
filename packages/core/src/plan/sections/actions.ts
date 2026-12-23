@@ -127,6 +127,20 @@ function only<T extends object, K extends keyof T>(source: T, keys: readonly K[]
   return result;
 }
 
+/** Repotted's own key goes into the list GitHub holds: the one the profiles set, or the live one when none does. */
+function withAdditionalPatterns(
+  desired: NonNullable<ActionsSettings['selected_actions']>,
+  live: ActionsSettings['selected_actions'],
+): NonNullable<ActionsSettings['selected_actions']> {
+  const { additional_patterns_allowed: additional, ...selected } = desired;
+  return additional === undefined
+    ? selected
+    : {
+        ...selected,
+        patterns_allowed: [...new Set([...(selected.patterns_allowed ?? live?.patterns_allowed ?? []), ...additional])],
+      };
+}
+
 /**
  * The endpoints must run in this order: the policy, then its selected-actions
  * list, then workflow token permissions. Each write is a PUT, so its body
@@ -182,7 +196,8 @@ export function planActions(input: ActionsSettings, live: ActionsSettings, repo:
         message: 'it only applies while Actions is enabled and allows only selected actions',
       });
     } else {
-      const fields = fieldChanges(desired.selected_actions, live.selected_actions);
+      const selected = withAdditionalPatterns(desired.selected_actions, live.selected_actions);
+      const fields = fieldChanges(selected, live.selected_actions);
       if (fields.length > 0) {
         changes.push({
           section: 'actions',
@@ -192,7 +207,7 @@ export function planActions(input: ActionsSettings, live: ActionsSettings, repo:
           request: {
             method: 'PUT',
             path: `${base}/selected-actions`,
-            body: { ...live.selected_actions, ...desired.selected_actions },
+            body: { ...live.selected_actions, ...selected },
           },
         });
       }

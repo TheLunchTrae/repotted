@@ -58,7 +58,7 @@ function parseExclusion(key: string): Exclusion | undefined {
   }
   if (
     Object.hasOwn(profileFile.shape, key) &&
-    !['extends', 'drafts', 'owner_type', 'kind', 'references'].includes(key)
+    !['extends', 'drafts', 'owner_type', 'kind', 'apply_to', 'references'].includes(key)
   ) {
     return { kind: 'section', section: key };
   }
