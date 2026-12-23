@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import type { Router } from '../../app/navigation/router.js';
-import { definitionTypes } from '../../app/profiles/definition-types.js';
+import { definitionTypes, libraryFolder } from '../../app/profiles/definition-types.js';
 import type { NewProfileStart, Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
+import { FolderField } from './folder-field.js';
 import { RadioChoice } from './radio-choice.js';
 
 type OwnerChoice = (typeof ownerTypes)[number] | 'any';
@@ -43,7 +44,9 @@ export function NewProfileForm({
   const library = definitionTypes.find((item) => item.kind === definitionKind);
   const [targetName, setTargetName] = useState('');
   const [name, setName] = useState('');
-  const [folder, setFolder] = useState(profiles.selected.value?.folder ?? '');
+  const [pickedFolder, setPickedFolder] = useState(profiles.selected.value?.folder);
+  const folders = profiles.foldersFor(definitionKind);
+  const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(definitionKind);
   const [kind, setKind] = useState<NewProfileStart['kind']>(repositoryToCapture === undefined ? 'empty' : 'repository');
   const [pickedSource, setSourceFile] = useState<string | undefined>(undefined);
   const [pickedFrom, setFrom] = useState(repositoryToCapture);
@@ -185,25 +188,13 @@ export function NewProfileForm({
         </span>
       </div>
 
-      {profiles.folders.value.length > 1 && (
-        <label class="form-field">
-          <span>Folder</span>
-          <select
-            class="field"
-            disabled={working}
-            value={folder}
-            onChange={(event) => {
-              setFolder(event.currentTarget.value);
-            }}
-          >
-            {profiles.folders.value.map((path) => (
-              <option key={path} value={path}>
-                {path === '' ? 'Profiles folder' : path}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <FolderField
+        kind={definitionKind}
+        folders={folders}
+        folder={folder}
+        disabled={working}
+        onPick={setPickedFolder}
+      />
 
       <fieldset class="choices" disabled={working}>
         <legend>Start from</legend>

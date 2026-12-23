@@ -6,7 +6,7 @@ import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
-import { definitionTypes } from '../../app/profiles/definition-types.js';
+import { definitionTypes, libraryFolder } from '../../app/profiles/definition-types.js';
 import type { ImportedDefinition } from '../../app/profiles/profile-import.js';
 import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
@@ -18,6 +18,7 @@ import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
 import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
+import { FolderField } from './folder-field.js';
 import { RadioChoice } from './radio-choice.js';
 
 const kindNames: Readonly<Record<DefinitionKind, string>> = {
@@ -335,7 +336,7 @@ export function ImportPage({
   const library = definitionTypes.find((item) => item.kind === kind);
   const landing = landingOf(kind);
   const [name, setName] = useState(importing?.name ?? '');
-  const [folder, setFolder] = useState(library === undefined ? '' : `definitions/${library.kind}`);
+  const [pickedFolder, setPickedFolder] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [showYaml, setShowYaml] = useState(false);
   const [yaml, setYaml] = useState<string | undefined>(undefined);
@@ -376,7 +377,8 @@ export function ImportPage({
       </div>
     );
   }
-  const folders = [...new Set(['', ...profiles.folders.value, folder])].sort();
+  const folders = profiles.foldersFor(kind);
+  const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(kind);
   const reused = importing.staged?.definitions ?? [];
   const added = reused.filter((item) => item.state === 'new');
   const kept = reused.filter((item) => item.state === 'same');
@@ -434,22 +436,7 @@ export function ImportPage({
                 }}
               />
             </label>
-            <label class="form-field">
-              <span>Folder</span>
-              <select
-                class="field"
-                value={folder}
-                onChange={(event) => {
-                  setFolder(event.currentTarget.value);
-                }}
-              >
-                {folders.map((item) => (
-                  <option key={item} value={item}>
-                    {item === '' ? 'Profiles folder' : item}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <FolderField kind={kind} folders={folders} folder={folder} onPick={setPickedFolder} />
           </div>
           {nameProblem !== undefined && name.trim() !== '' && <p class="problem small">{nameProblem}</p>}
           {(added.length > 0 || kept.length > 0) && (

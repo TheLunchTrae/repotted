@@ -43,6 +43,22 @@ async function importFile(page: Page, name: string, text: string): Promise<void>
     .setInputFiles({ name, mimeType: 'application/yaml', buffer: Buffer.from(text) });
 }
 
+async function keptFilesUnder(page: Page, path: string): Promise<number> {
+  return page.evaluate(
+    (under) =>
+      new Promise<number>((resolve) => {
+        const opening = indexedDB.open('repotted');
+        opening.addEventListener('success', () => {
+          const keys = opening.result.transaction('files').objectStore('files').getAllKeys();
+          keys.addEventListener('success', () => {
+            resolve(keys.result.filter((key) => typeof key === 'string' && key.startsWith(under)).length);
+          });
+        });
+      }),
+    path,
+  );
+}
+
 async function openFolderProfiles(page: Page): Promise<void> {
   await page.getByLabel('Edit Work', { exact: true }).click();
   await page.getByRole('button', { name: 'Profiles', exact: true }).click();
@@ -879,22 +895,7 @@ test('a queued apply shows in the header away from its page and carries on after
   await expect(page.getByRole('checkbox', { name: 'Select lunch/api', exact: true })).toBeVisible();
   await expect(card).toContainText('1 of 1');
   // The browser has the entry once IndexedDB does, which is what a reload finds.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          new Promise<number>((resolve) => {
-            const opening = indexedDB.open('repotted');
-            opening.addEventListener('success', () => {
-              const keys = opening.result.transaction('files').objectStore('files').getAllKeys();
-              keys.addEventListener('success', () => {
-                resolve(keys.result.filter((key) => typeof key === 'string' && key.startsWith('/queue/')).length);
-              });
-            });
-          }),
-      ),
-    )
-    .toBe(1);
+  await expect.poll(() => keptFilesUnder(page, '/queue/')).toBe(1);
 
   await page.reload();
 
@@ -1780,6 +1781,48 @@ test('importing a profile with reusable items asks how to keep them', async ({ p
   await expect(page).toHaveURL('/profiles');
   await openPage(page, 'Rulesets');
   await expect(page.getByRole('link', { name: /^Main imported Used by 1 profile/u })).toBeVisible();
+});
+
+test('an import asks for no folder when its library has none', async ({ page }) => {
+  await page.goto('/rulesets');
+  await importFile(page, 'protect-main.yaml', 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n');
+  await expect(page.getByText('definitions/ruleset/protect-main.yaml', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Folder', exact: true })).toHaveCount(0);
+});
+
+test('an imported profile starts in no folder, and is offered those that hold profiles', async ({ page }) => {
+  const folder = page.getByRole('combobox', { name: 'Folder', exact: true });
+  await page.goto('/profiles');
+  await importFile(page, 'service.yaml', 'repository: { has_wiki: false }\n');
+  await expect(folder).toHaveValue('');
+  await expect(folder.locator('option')).toHaveText(['None', 'teams']);
+  await folder.selectOption('teams');
+  await expect(page.getByText('teams/service.yaml', { exact: true })).toBeVisible();
+});
+
+test('a library offers its own folders, by their names in it', async ({ page }) => {
+  await page.goto('/rulesets');
+  await page.getByRole('button', { name: 'Import', exact: true }).waitFor();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('write-profile-file', {
+        detail: {
+          path: 'definitions/ruleset/release/Tags.yaml',
+          text: 'kind: ruleset\nrulesets: [{ name: Tags, enforcement: active }]\n',
+        },
+      }),
+    ),
+  );
+  await expect.poll(() => keptFilesUnder(page, '/profiles/browser/definitions/ruleset/release/Tags.yaml')).toBe(1);
+  await page.reload();
+  await importFile(
+    page,
+    'protect-main.yaml',
+    'kind: ruleset\nrulesets: [{ name: Protect main, enforcement: active }]\n',
+  );
+  const folder = page.getByRole('combobox', { name: 'Folder', exact: true });
+  await expect(folder.locator('option:checked')).toHaveText('None');
+  await expect(folder.locator('option')).toHaveText(['None', 'release']);
 });
 
 test('an import file preselects how to keep its reusable items', async ({ page }) => {
