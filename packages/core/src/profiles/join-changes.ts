@@ -99,13 +99,15 @@ function joinLists(versions: Versions, keyOf: (item: unknown) => string | undefi
   const renamesWhatOtherChanged = (side: Side, other: Side): boolean =>
     added[side].some((key) => !added[other].includes(key)) &&
     [...before].some(([key, item]) => sides[side]?.has(key) !== true && !isDeepEqual(sides[other]?.get(key), item));
-  const leftOut = new Set<string>();
-  if (renamesWhatOtherChanged('ours', 'theirs') || renamesWhatOtherChanged('theirs', 'ours')) {
-    const kept = settle(added, prefer) ?? [];
-    for (const key of [...added.ours, ...added.theirs].filter((each) => !kept.includes(each))) {
-      leftOut.add(key);
-    }
+  const renamed = {
+    ours: renamesWhatOtherChanged('ours', 'theirs'),
+    theirs: renamesWhatOtherChanged('theirs', 'ours'),
+  };
+  if (prefer === undefined && (renamed.ours || renamed.theirs)) {
+    throw new ChangedOnBothSides();
   }
+  const other = prefer === 'ours' ? 'theirs' : 'ours';
+  const leftOut = new Set(renamed[other] ? added[other].filter((key) => !added[prefer ?? other].includes(key)) : []);
   const joined = [...new Set([...theirs.keys(), ...ours.keys()])].flatMap((key) => {
     const item = mapVersions({ before, ours, theirs }, (side) => side?.get(key));
     const value = leftOut.has(key) ? undefined : joinValue(item, () => settle(item, prefer));

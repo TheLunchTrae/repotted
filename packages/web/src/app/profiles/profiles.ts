@@ -2069,7 +2069,7 @@ export class Profiles {
         repository: source.repository,
         path: source.path,
         joinsChanges: true,
-        onJoined: (file) => {
+        onTakenIn: (file) => {
           conflicts = conflicts.filter((conflict) => conflict !== file);
         },
         ...options,

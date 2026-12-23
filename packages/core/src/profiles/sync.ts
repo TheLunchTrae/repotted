@@ -52,8 +52,8 @@ export interface SyncOptions {
    * sync runs is then left for the next one.
    */
   readonly joinsChanges?: boolean;
-  /** Told each file whose joined text is kept here, which is then no conflict even when GitHub refuses it. */
-  readonly onJoined?: (file: string) => void;
+  /** Told each file that takes in GitHub's version here, which is then no conflict even when a push fails after it. */
+  readonly onTakenIn?: (file: string) => void;
   /**
    * Runs each part of the sync that reads or writes the profiles, none of
    * which waits for GitHub, so something else that changes the folder
@@ -641,7 +641,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         remoteId === undefined ? { file } : { file, remoteId, content: await readBlob(github, repo, remoteId) },
       );
     }
-    const joined: string[] = [];
+    const takenIn: string[] = [];
     await inTurn(async () => {
       const neededNow = await readNeeded();
       for (const { file, remoteId, content } of pulls) {
@@ -667,6 +667,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
           base.set(file, remoteId);
         }
         pulled.add(file);
+        takenIn.push(file);
       }
       for (const { file, remoteId, content } of toJoin) {
         const target = await pullTarget(folder, file);
@@ -681,7 +682,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         base.set(file, remoteId);
         next.set(file, remoteId);
         pulled.add(file);
-        joined.push(file);
+        takenIn.push(file);
         if (id !== remoteId) {
           toPush.push(file);
         }
@@ -698,7 +699,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         await record(remote.head?.commit ?? null, agreed, neededNow);
       }
     });
-    joined.forEach((file) => options.onJoined?.(file));
+    takenIn.forEach((file) => options.onTakenIn?.(file));
     for (const file of toPush) {
       const other = [...remote.files.keys()].find(
         (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !toPush.includes(name),
