@@ -39,7 +39,7 @@ interface BypassListProps {
   readonly change: (entry: Entry) => void;
   readonly appLookup: GitHubAppLookup | undefined;
   readonly organizationActorsOffered: boolean;
-  /** A disabled fieldset turns off every button in the list except Add bypass, which is a summary. */
+  /** The disabled fieldset around the list doesn't reach its menus, since a summary can't be disabled. */
   readonly disabled: boolean;
 }
 
@@ -463,7 +463,7 @@ export function BypassList({
           </div>
         ) : (
           <>
-            {selected.size > 0 && (
+            {selected.size > 0 && !disabled && (
               <div class="bypass-selection">
                 <strong>{selected.size} selected</strong>
                 <SetModeMenu

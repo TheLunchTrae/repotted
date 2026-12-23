@@ -1335,6 +1335,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       });
     for (const name of names) {
       const on = await look(name, 'on');
+      if (name !== 'link') {
+        await control(name, 'on').hover();
+        expect(await look(name, 'on'), `${name} on, under the pointer`).not.toEqual(on);
+      }
       const off = await look(name, 'disabled');
       expect(off['color'], name).not.toBe(on['color']);
       expect(off['cursor'], name).toBe('default');

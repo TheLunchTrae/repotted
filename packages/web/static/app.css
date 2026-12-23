@@ -299,7 +299,7 @@ body:has(dialog[open]) .toasts {
 }
 
 .button:not(.button-quiet):is(:disabled, [aria-disabled='true']) {
-  border-color: transparent;
+  border-color: var(--border);
   background: var(--disabled-bg);
 }
 
@@ -2863,6 +2863,15 @@ select.field {
 .check-row {
   align-items: start;
   cursor: pointer;
+}
+
+.check:has(input:disabled) {
+  color: var(--disabled);
+  cursor: default;
+}
+
+.check:has(input:disabled) .muted {
+  color: inherit;
 }
 
 .check-row input {
