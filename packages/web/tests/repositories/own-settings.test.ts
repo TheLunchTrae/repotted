@@ -473,10 +473,6 @@ describe('the editor of own settings', () => {
     }
     await editor.set(field, false);
 
-    expect(await profiles.createFolder('ruleset', 'branches', main)).toBe(
-      "Save or reset the changes to lunch/app's own settings first.",
-    );
-    await editor.resetAll();
     expect(await profiles.createFolder('ruleset', 'branches', main)).toBeUndefined();
 
     expect(github.files()[`profiles/${place}`]).toContain('../../definitions/ruleset/branches/main.yaml');

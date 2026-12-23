@@ -22,8 +22,12 @@ export interface BackgroundChange {
 }
 
 interface Requested {
-  /** Calls `startsWriting` once its turn has come. Answers why it couldn't, having changed nothing. */
-  readonly make: (startsWriting: () => void) => Promise<string | undefined>;
+  /**
+   * Calls `startsWriting` right before it writes, with the files that leave
+   * their place, which may be others than when it was asked for. Answers why
+   * it couldn't, having changed nothing.
+   */
+  readonly make: (startsWriting: (files: ReadonlySet<string>) => void) => Promise<string | undefined>;
   readonly onMade: () => void;
 }
 
@@ -74,8 +78,8 @@ export class BackgroundChanges {
       return;
     }
     const problem = await requested
-      .make(() => {
-        this.#update(id, { status: 'writing' });
+      .make((files) => {
+        this.#update(id, { status: 'writing', files });
       })
       .catch(messageOf);
     if (problem === undefined) {
@@ -86,7 +90,10 @@ export class BackgroundChanges {
     }
   }
 
-  #update(id: number, change: Pick<BackgroundChange, 'status' | 'problem'>): void {
+  #update(
+    id: number,
+    change: Pick<BackgroundChange, 'status' | 'problem'> & Partial<Pick<BackgroundChange, 'files'>>,
+  ): void {
     this.list.value = this.list.value.map((item) => {
       if (item.id !== id) {
         return item;

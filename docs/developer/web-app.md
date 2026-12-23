@@ -363,7 +363,9 @@ what refuses it, for the dialog to show. Otherwise it starts the change in
 joins `#syncs`, syncs, and takes a turn for the checks and the commit alone, so
 a save made meanwhile waits for no more than that commit. Its files can't be
 edited until it ends (`changeTo`), and an editor of a profile that references
-them takes their new places over (`ProfileEditor.followMovedFiles`). A change
+them takes their new places over (`ProfileEditor.followMovedFiles`). A view that
+holds paths of its own, as the list in an open dialog, follows
+`Profiles.relocations` through `useRelocations`. A change
 that fails stays listed with why, and trying it again plans it anew. The list
 is in memory only, so the page asks before it is closed while one is under way.
 `views/profiles/background-changes-status.tsx` draws it in the header's card.

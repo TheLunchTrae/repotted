@@ -466,7 +466,8 @@ said before the question closes.
 These change files and what is assigned in one commit, so they show here only
 once GitHub has that commit. Until then, the rows and folders say **Moving…**,
 **Deleting…** or **Renaming…**, and a profile that is moving or being deleted
-can't be edited or selected. Everything else can. The card in the header counts
+can't be edited or selected. Everything else can, but no profile can be made in a
+folder that is being renamed or deleted. The card in the header counts
 each change with the saves on their way and lists it by the name of its commit.
 Changes are made one at a time, in the order you asked for them.
 

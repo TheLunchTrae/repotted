@@ -14,6 +14,7 @@ import {
 import { OwnershipChoices } from '../apply/ownership.js';
 import { OrderedList } from '../layout/ordered-list.js';
 import { CancelButton, useModal } from '../layout/shell.js';
+import { useRelocations } from '../profiles/relocations.js';
 
 function inProse(names: readonly string[]): string {
   if (names.length <= 1) {
@@ -281,8 +282,17 @@ export function ProfileLayers({
   readonly list: readonly string[];
   readonly onChange: (list: readonly string[]) => void;
 }): JSX.Element {
+  // A profile moved or deleted while this is open would be saved back under its old path.
+  useRelocations(profiles, (pathNow) => {
+    onChange(list.map(pathNow).filter((path) => path !== undefined));
+  });
   const choices = profiles.listings.value
-    .filter((listing) => listing.problem === null && listing.kind === undefined)
+    .filter(
+      (listing) =>
+        listing.problem === null &&
+        listing.kind === undefined &&
+        profiles.backgroundChanges.changeTo(listing.file)?.filesAre !== 'Deleting',
+    )
     .map((listing) => profiles.pathOf(listing))
     .filter((profilePath) => !list.includes(profilePath));
   const [picked, setPicked] = useState<string | undefined>(undefined);

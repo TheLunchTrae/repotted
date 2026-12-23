@@ -599,7 +599,7 @@ test('a move and a delete go on behind the page, and say so on the rows and in t
   await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
-  const website = page.getByRole('checkbox', { name: 'Select website', exact: true });
+  const website = page.getByRole('checkbox', { name: 'Select teams/website', exact: true });
   await website.check();
   await newFolder(page, 'Shared');
   await expect(page.getByRole('dialog')).toHaveCount(0);

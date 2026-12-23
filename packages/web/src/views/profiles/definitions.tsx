@@ -15,6 +15,7 @@ import { type FolderDialog, FolderDialogs, FolderedList, SelectedPanel, shownIn,
 import { ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
 import { Banners, ChangingPill, DeleteProfiles, Profile } from './profiles.js';
+import { useRelocations } from './relocations.js';
 
 export function DefinitionsPage({
   kind,
@@ -54,6 +55,14 @@ export function DefinitionsPage({
       run(profiles.select(listing));
     }
   }, [profiles, listing?.file]);
+  useRelocations(profiles, (pathNow) => {
+    const now = named === null ? null : pathNow(named);
+    if (now === undefined) {
+      router.go(library.path);
+    } else if (now !== null) {
+      router.query(`?definition=${encodeURIComponent(now)}`, 'replace');
+    }
+  });
   // Back on the list from a definition, the keyboard goes to that definition's row, or else to the heading.
   const openedBefore = useRef(named);
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { type ProfileListing, Profiles } from '../../src/app/profiles/profiles.js';
+import { pathAfter, type ProfileListing, Profiles } from '../../src/app/profiles/profiles.js';
 import * as files from '../../src/engine/files.js';
 
 afterEach(async () => {
@@ -13,7 +13,7 @@ const noWiki = 'repository: { has_wiki: false }\n';
 const ruleset = 'kind: ruleset\nrulesets: [{ name: Main }]\n';
 
 class SlowRepository extends FakeGitRepository {
-  beforeNextCommit: (() => Promise<void>) | undefined;
+  beforeNextCommit: (() => unknown) | undefined;
   #held: PromiseWithResolvers<undefined> | undefined;
   #refusal: Error | undefined;
 
@@ -270,6 +270,109 @@ test('a save made while a move waits is not undone by it', async () => {
     expect(github.files()['site.yaml']).toContain('has_issues: true');
   });
   expect(shown(profiles)).toEqual(['apps/base.yaml', 'site.yaml']);
+});
+
+test('a profile that came into a folder after its rename was asked for cannot be edited while it moves', async () => {
+  const { github, profiles } = await opened({ 'apps/base.yaml': noWiki, 'site.yaml': noWiki });
+  github.refuse(new Error("GitHub can't be reached."));
+  await profiles.renameFolder('apps', 'services', () => undefined);
+  await ended(profiles);
+  github.refuse(undefined);
+  await profiles.move([named(profiles, 'site')], 'apps', () => undefined);
+  await ended(profiles);
+  let isLocked = false;
+  github.beforeNextCommit = () => {
+    isLocked = profiles.backgroundChanges.changeTo(named(profiles, 'site').file) !== undefined;
+  };
+
+  await profiles.backgroundChanges.tryAgain(profiles.backgroundChanges.list.value[0]?.id ?? 0);
+
+  expect(isLocked).toBe(true);
+  expect(shown(profiles)).toEqual(['services/base.yaml', 'services/site.yaml']);
+});
+
+test('no profile is made in a folder while it is being renamed', async () => {
+  const { github, profiles } = await opened({ 'apps/base.yaml': noWiki });
+  github.hold();
+  await profiles.renameFolder('apps', 'services', () => undefined);
+
+  expect(await profiles.create({ name: 'fresh', folder: 'apps', start: { kind: 'empty' }, ownerType: undefined })).toBe(
+    "The folder apps is still being changed. Try again once that's done.",
+  );
+
+  github.release();
+  await ended(profiles);
+  expect(shown(profiles)).toEqual(['services/base.yaml']);
+});
+
+test.each([
+  ['another profile', 'base', 'apps', 'definitions/rulesets/main.yaml'],
+  ['a ruleset it references', 'main', 'definitions/rulesets/shared', 'definitions/rulesets/shared/main.yaml'],
+])('references saved while %s is moving are saved once and for all', async (_what, moving, folder, place) => {
+  const { github, profiles } = await opened({
+    'base.yaml': noWiki,
+    'site.yaml': `references:\n  rulesets:\n    - definitions/rulesets/main.yaml\n${noWiki}`,
+    'definitions/rulesets/main.yaml': ruleset,
+    'definitions/rulesets/tags.yaml': ruleset.replace('Main', 'Tags'),
+  });
+  await profiles.select(named(profiles, 'site'));
+  const rulesets = ['definitions/rulesets/main.yaml', 'definitions/rulesets/tags.yaml'];
+  await profiles.editor.value?.setReferences({ rulesets });
+  let saving: Promise<void> | undefined;
+  github.beforeNextCommit = () => {
+    saving = profiles.save();
+  };
+
+  await profiles.move([named(profiles, moving)], folder, () => undefined);
+  await ended(profiles);
+  await saving;
+
+  expect(profiles.backgroundChanges.list.value).toEqual([]);
+  expect(profiles.editor.value?.saveError.value).toBeUndefined();
+  expect(profiles.editor.value?.dirty.value).toBe(false);
+  await edit(profiles, 'repository.has_issues', true);
+  await profiles.save();
+  expect(profiles.editor.value?.saveError.value).toBeUndefined();
+  await vi.waitFor(() => {
+    expect(github.files()['site.yaml']).toContain('has_issues: true');
+  });
+  expect(github.files()['site.yaml']).toContain(`- ${place}`);
+  expect(github.files()['site.yaml']).toContain('- definitions/rulesets/tags.yaml');
+});
+
+test('trying a move again says so when its profile has gone elsewhere meanwhile', async () => {
+  const { github, profiles } = await opened();
+  const onMade = vi.fn<() => void>();
+  const base = named(profiles, 'base');
+  github.refuse(new Error("GitHub can't be reached."));
+  await profiles.move([base], 'apps', onMade);
+  await ended(profiles);
+  github.refuse(undefined);
+  await profiles.move([base], 'tools', () => undefined);
+  await ended(profiles);
+
+  await profiles.backgroundChanges.tryAgain(profiles.backgroundChanges.list.value[0]?.id ?? 0);
+
+  expect(onMade).not.toHaveBeenCalled();
+  expect(profiles.backgroundChanges.list.value[0]?.problem).toMatch(/moved or deleted since/u);
+  expect(shown(profiles)).toEqual(['site.yaml', 'tools/base.yaml']);
+});
+
+test('a path is followed through every move and up to a delete', async () => {
+  const { profiles } = await opened();
+  await profiles.move([named(profiles, 'base')], 'apps', () => undefined);
+  await ended(profiles);
+  const seen = profiles.relocations.value.length;
+  await profiles.renameFolder('apps', 'tools', () => undefined);
+  await ended(profiles);
+
+  expect(pathAfter('base.yaml', profiles.relocations.value)).toBe('tools/base.yaml');
+  expect(pathAfter('base.yaml', profiles.relocations.value.slice(seen))).toBe('base.yaml');
+
+  await profiles.remove([named(profiles, 'base')], [], () => undefined);
+  await ended(profiles);
+  expect(pathAfter('base.yaml', profiles.relocations.value)).toBeUndefined();
+  expect(pathAfter('site.yaml', profiles.relocations.value)).toBe('site.yaml');
 });
 
 test('profiles kept in this browser move before the question closes', async () => {

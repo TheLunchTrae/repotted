@@ -222,6 +222,17 @@ export interface ProfileUse {
   ): Promise<void>;
 }
 
+/** Where files went, by path in the profiles folder, with undefined for one that was deleted. */
+type Relocation = ReadonlyMap<string, string | undefined>;
+
+/** Where the file at `path` is after `relocations`, or undefined once it is deleted. */
+export function pathAfter(path: string, relocations: readonly Relocation[]): string | undefined {
+  return relocations.reduce<string | undefined>(
+    (now, relocation) => (now !== undefined && relocation.has(now) ? relocation.get(now) : now),
+    path,
+  );
+}
+
 /** For a change that a config repository gets behind the page, with what to do once it has. */
 export type OnMade = () => void;
 
@@ -439,6 +450,8 @@ export class Profiles {
   readonly #profileUse = signal<ProfileUse | undefined>(undefined);
   #moveUnderWay: Promise<unknown> | undefined;
   readonly backgroundChanges = new BackgroundChanges();
+  /** What this visit moved and deleted, in order. */
+  readonly relocations = signal<readonly Relocation[]>([]);
   /** The folder on this computer, once the browser has let the page use it this visit. */
   #localFolder: LocalFolder | undefined;
 
@@ -1092,7 +1105,7 @@ export class Profiles {
       if (taken !== undefined) {
         return taken;
       }
-      const unusableFolder = folderProblem(profile.folder);
+      const unusableFolder = folderProblem(profile.folder) ?? this.#folderStillChanging(undefined, [profile.folder]);
       if (unusableFolder !== undefined) {
         return unusableFolder;
       }
@@ -1179,7 +1192,10 @@ export class Profiles {
     this.#deselect(new Set(files));
     this.#makeBehind(
       { name: deleted, files: new Set(files), filesAre: 'Deleting' },
-      () => this.#remove(listings, unassignFrom),
+      (startsWriting) => {
+        startsWriting(new Set(files));
+        return this.#remove(listings, unassignFrom);
+      },
       onMade,
     );
     return Promise.resolve(undefined);
@@ -1210,7 +1226,7 @@ export class Profiles {
   /** GitHub is read before the change takes its turn in the folder, so a save made meanwhile waits for the commit alone. */
   #makeBehind(
     change: Pick<BackgroundChange, 'name' | 'files' | 'filesAre' | 'folder'>,
-    make: () => Promise<string | undefined>,
+    make: (startsWriting: (files: ReadonlySet<string>) => void) => Promise<string | undefined>,
     onMade: OnMade,
   ): void {
     const { folder } = this;
@@ -1224,10 +1240,12 @@ export class Profiles {
             }
             await this.#syncBesideChanges();
             return this.#folderTurns.run(async () => {
-              startsWriting();
-              await this.#list();
-              const refused = await make();
-              await this.#list();
+              const sync = this.sync.value;
+              // Reading the open profiles again drops their Undo, so only what brought something in does.
+              if (sync.status !== 'synced' || sync.pulled > 0 || !this.listed.value) {
+                await this.#list();
+              }
+              const refused = await make(startsWriting);
               if (this.#changedSinceSync.value.length > 0) {
                 this.#syncBehind();
               }
@@ -1240,25 +1258,31 @@ export class Profiles {
       .catch(() => undefined);
   }
 
+  #relocated(files: Relocation): void {
+    if (files.size > 0) {
+      this.relocations.value = [...this.relocations.value, files];
+    }
+  }
+
   #stillChanging(files: readonly string[]): string | undefined {
     const file = files.find((item) => this.backgroundChanges.changeTo(item) !== undefined);
     const name = this.listings.value.find((listing) => listing.file === file)?.name ?? basename(file ?? '');
     return file === undefined ? undefined : `${name} is still being moved or deleted. Try again once that's done.`;
   }
 
-  /** `into` is where files go, and `changed` a folder to rename, reorder or delete, if any. */
+  /** `into` is where files go, which would bring back a folder that leaves, and `changed` a folder to change, if any. */
   #folderStillChanging(changed: string | undefined, into: readonly string[]): string | undefined {
     const changing = this.backgroundChanges.underWay.value
-      .map(({ folder }) => folder?.path)
+      .map(({ folder }) => folder)
       .find(
         (folder) =>
           folder !== undefined &&
-          (into.some((place) => isInFolder(place, folder)) ||
-            (changed !== undefined && (isInFolder(changed, folder) || isInFolder(folder, changed)))),
+          ((folder.is !== 'Reordering' && into.some((place) => isInFolder(place, folder.path))) ||
+            (changed !== undefined && (isInFolder(changed, folder.path) || isInFolder(folder.path, changed)))),
       );
     return changing === undefined
       ? undefined
-      : `The folder ${shownFolder(changing)} is still being changed. Try again once that's done.`;
+      : `The folder ${shownFolder(changing.path)} is still being changed. Try again once that's done.`;
   }
 
   #removeRefused(listings: readonly ProfileListing[]): string | undefined {
@@ -1313,6 +1337,8 @@ export class Profiles {
       this.settingsCaptureCouldNotRead.value = undefined;
     }
     this.#deselect(going);
+    this.#relocated(new Map(files.map((file) => [this.#pathOfFile(file), undefined])));
+    await this.#list(going);
     return undefined;
   }
 
@@ -1579,7 +1605,8 @@ export class Profiles {
     const problem =
       this.#stillChanging([...moves.keys()]) ??
       this.#folderStillChanging(change.folder?.path, into) ??
-      this.#movesRefused(moves);
+      this.#movesRefused(moves) ??
+      this.#applyInTheWay(moves);
     if (problem !== undefined) {
       return problem;
     }
@@ -1596,7 +1623,7 @@ export class Profiles {
         filesAre: 'Moving',
         folder: change.folder,
       },
-      () => this.#moveAsPlanned(change),
+      (startsWriting) => this.#moveAsPlanned(change, startsWriting),
       onMade,
     );
     return undefined;
@@ -1648,6 +1675,13 @@ export class Profiles {
     return undefined;
   }
 
+  #applyInTheWay(moves: ReadonlyMap<string, string>): string | undefined {
+    const beingApplied = this.#profileUse.value?.repositoriesBeingApplied([...moves.keys()]) ?? [];
+    return beingApplied.length === 0
+      ? undefined
+      : `An apply of ${beingApplied.join(', ')} isn't finished and uses what would move. Finish, discard or dismiss it first.`;
+  }
+
   /**
    * Moves the files named in the plan, from their file to where they go,
    * and points everything that names a moved file at its new place, so
@@ -1657,7 +1691,10 @@ export class Profiles {
    * Elsewhere, a write that fails takes back those before it. So nothing is
    * half moved.
    */
-  async #moveAsPlanned({ problem, plan: planNow, afterwards }: ChangeWithPlan): Promise<string | undefined> {
+  async #moveAsPlanned(
+    { problem, plan: planNow, afterwards }: ChangeWithPlan,
+    startsWriting?: (leaving: ReadonlySet<string>) => void,
+  ): Promise<string | undefined> {
     const refused = problem();
     if (refused !== undefined) {
       return refused;
@@ -1667,6 +1704,9 @@ export class Profiles {
     const { folder, newFolder, ordered, changes } = plan;
     const moves = this.#movesIn(plan);
     if (this.#movesNothing(plan, moves)) {
+      if (startsWriting !== undefined) {
+        return 'What was to move has been moved or deleted since, so nothing was changed.';
+      }
       afterwards?.();
       return undefined;
     }
@@ -1674,6 +1714,7 @@ export class Profiles {
     if (cannotMove !== undefined) {
       return cannotMove;
     }
+    startsWriting?.(new Set(moves.keys()));
     const moved: MovedFile[] = [];
     const repointed: RepointedFile[] = [];
     // With no file to move, every reference is as it should be, however it is written.
@@ -1687,8 +1728,8 @@ export class Profiles {
       if (to !== from) {
         moved.push({ from, to, text });
       } else if (text !== before) {
-        // An open editor holds the file as it was read, so a save would put the old references back.
-        if (this.unsaved.value.has(from)) {
+        // Its corrected text holds the old references, which nothing rewrites.
+        if (this.#editors.value.some((editor) => editor.file === from && editor.repair.value?.dirty.value === true)) {
           const { name, repository } = listed.get(from) ?? { name: basename(from) };
           return `Save or reset the changes to ${repository === undefined ? name : `${repository}'s own settings`} first.`;
         }
@@ -1708,9 +1749,9 @@ export class Profiles {
         ),
       ],
     };
-    const beingApplied = this.#profileUse.value?.repositoriesBeingApplied([...moves.keys()]) ?? [];
-    if (beingApplied.length > 0) {
-      return `An apply of ${beingApplied.join(', ')} isn't finished and uses what would move. Finish, discard or dismiss it first.`;
+    const applyInTheWay = this.#applyInTheWay(moves);
+    if (applyInTheWay !== undefined) {
+      return applyInTheWay;
     }
     const moving =
       this.source.value.kind === 'repository'
@@ -1724,7 +1765,6 @@ export class Profiles {
       return failure;
     }
     const rewritten = new Set([...moves.keys(), ...repointed.map((write) => write.file)]);
-    // One edited while the move was on its way keeps its changes.
     this.#editors.value = this.#editors.value.filter(
       (editor) =>
         editor.ownSettingsOf !== undefined ||
@@ -1741,8 +1781,9 @@ export class Profiles {
     const open = this.#selectedFile.value;
     this.#selectedFile.value = open === undefined ? undefined : (moves.get(open) ?? open);
     this.#deselect(new Set(moves.keys()));
+    this.#relocated(new Map([...moves].map(([from, to]) => [this.#pathOfFile(from), this.#pathOfFile(to)])));
     // Before the sync, so no repository shows a profile it uses as missing meanwhile.
-    await this.#list();
+    await this.#list(rewritten);
     for (const editor of this.#editors.value) {
       await editor.followMovedFiles(
         moves,
@@ -2005,7 +2046,9 @@ export class Profiles {
         this.importing.peek() !== importing
           ? 'The import was cancelled.'
           : this.folder.value === staged.folder
-            ? (this.nameProblem(name, folder) ?? folderProblem(folder))
+            ? (this.nameProblem(name, folder) ??
+              folderProblem(folder) ??
+              this.#folderStillChanging(undefined, [folder]))
             : 'Where profiles are kept changed, so the import was not added.';
       if (refused !== undefined) {
         return refused;
@@ -2213,6 +2256,7 @@ export class Profiles {
     this.listed.value = false;
     this.hasList.value = false;
     this.backgroundChanges.dismissFailed();
+    this.relocations.value = [];
     this.#changedSinceSync.value = [];
     this.source.value = source;
     this.#preferences.write(sourceKey, source);
@@ -2349,7 +2393,8 @@ export class Profiles {
       : [];
   }
 
-  async #list(): Promise<void> {
+  /** `changed` are the files that changed, where that is known, so the editors of others keep their Undo. */
+  async #list(changed?: ReadonlySet<string>): Promise<void> {
     try {
       await mkdir(this.folder.value, { recursive: true });
       this.listings.value = await listProfiles(this.folder.value);
@@ -2369,7 +2414,14 @@ export class Profiles {
     this.#editors.value = this.#editors.value.filter(
       (editor) => editor.ownSettingsOf !== undefined || listed.has(editor.file),
     );
-    await Promise.all(this.#editors.value.map((editor) => editor.load()));
+    await Promise.all(
+      this.#editors.value
+        .filter(
+          (editor) =>
+            changed === undefined || [editor.file, ...editor.sourceFiles.value].some((file) => changed.has(file)),
+        )
+        .map((editor) => editor.load()),
+    );
     // The open profile may have changed in the sync, or gone.
     const open = this.selected.value;
     if (open === undefined) {
