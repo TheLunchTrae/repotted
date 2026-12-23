@@ -3,11 +3,13 @@ import type { JSX } from 'preact';
 import type { ApplyQueue, QueuedApply } from '../../app/apply/apply-queue.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
+import type { Profiles } from '../../app/profiles/profiles.js';
 import { Link } from '../layout/link.js';
 import { Spinner } from '../layout/loading.js';
 import { usePhone } from '../layout/phone.js';
 import { run } from '../layout/run.js';
 import { useDismissibleMenu } from '../layout/shell.js';
+import { SavesStatus } from '../profiles/saves-status.js';
 
 function count(amount: number, one: string, many: string): string {
   return amount === 1 ? `1 ${one}` : `${amount} ${many}`;
@@ -85,22 +87,38 @@ function QueuedRow({
 
 interface QueueStatusProps {
   readonly queue: ApplyQueue;
+  readonly profiles: Profiles;
   readonly router: Router;
+  /** The page that waits for its apply says how far the queue is itself. */
+  readonly hidesApplies: boolean;
 }
 
 /**
- * The header's card for the applies that are queued: how far the queue is
- * while it writes, the button that continues a queue too old to carry on by
- * itself, and the applies that didn't finish.
+ * The header's card for the work that goes on behind the page: how far the
+ * applies that are queued are, the button that continues a queue too old to
+ * carry on by itself, the changes to profiles on their way to GitHub, and
+ * what didn't finish of either.
  */
-export function QueueStatus({ queue, router }: QueueStatusProps): JSX.Element | null {
+export function QueueStatus({ queue, profiles, router, hidesApplies }: QueueStatusProps): JSX.Element | null {
   const menu = useDismissibleMenu();
   // A small phone's bar has room for a word or two beside the wordmark and the account.
   const narrow = usePhone('(max-width: 480px)');
-  const applies = queue.applies.value;
-  const progress = queue.progress.value;
-  const held = queue.held.value;
-  const problems = applies.filter((apply) => apply.status === 'stale' || apply.status === 'failed').length;
+  const applies = hidesApplies ? [] : queue.applies.value;
+  const progress = hidesApplies ? undefined : queue.progress.value;
+  const held = hidesApplies ? undefined : queue.held.value;
+  const saves = profiles.savesToGitHub.value;
+  const saving = profiles.savingToGitHub.value;
+  const unfinishedApplies = applies.filter((apply) => apply.status === 'stale' || apply.status === 'failed').length;
+  const unsavedChanges =
+    saves === undefined ? 0 : saves.conflicts.length + (saves.problem === undefined ? 0 : saves.changes.length);
+  const problems = unfinishedApplies + unsavedChanges;
+  const problemNouns =
+    unsavedChanges === 0
+      ? ['apply', 'applies', 'not finished']
+      : unfinishedApplies === 0
+        ? ['change', 'changes', 'not saved']
+        : ['item', 'items', 'not finished'];
+  const [problemNoun = '', problemNounPlural = '', problemOutcome = ''] = problemNouns;
   const heldAmount =
     held === undefined
       ? ''
@@ -123,23 +141,30 @@ export function QueueStatus({ queue, router }: QueueStatusProps): JSX.Element | 
               [' waiting', false],
             ]
           : [[`Continue with ${heldAmount}`, false]]
-        : problems > 0
+        : saving
           ? [
-              [String(problems), false],
-              [problems === 1 ? ' apply' : ' applies', true],
-              [' not finished', false],
+              ['Saving', false],
+              [` ${changesOf(saves?.changes.length ?? 0)}`, true],
             ]
-          : // Queued a moment ago, before its turn comes.
-            [['Starting', false]];
+          : problems > 0
+            ? [
+                [String(problems), false],
+                [` ${problems === 1 ? problemNoun : problemNounPlural}`, true],
+                [` ${problemOutcome}`, false],
+              ]
+            : // Queued a moment ago, before its turn comes.
+              [['Starting', false]];
   // Said once for each turn the queue takes, not for each repository it finishes.
   const announcement =
     progress !== undefined
       ? 'Applying changes to GitHub.'
       : held !== undefined
         ? `${heldAmount} queued earlier. Nothing is written until you continue.`
-        : problems > 0
-          ? `${count(problems, 'apply', 'applies')} not finished.`
-          : '';
+        : saving
+          ? 'Saving to GitHub.'
+          : problems > 0
+            ? `${count(problems, problemNoun, problemNounPlural)} ${problemOutcome}.`
+            : '';
   // A button that goes away with what it does would take the keyboard's place with it, so the card's own button takes it first.
   const closePanel = (): void => {
     if (menu.current !== null) {
@@ -152,7 +177,7 @@ export function QueueStatus({ queue, router }: QueueStatusProps): JSX.Element | 
       <p class="visually-hidden" role="status">
         {announcement}
       </p>
-      {applies.length > 0 && (
+      {(applies.length > 0 || saves !== undefined) && (
         <details class="menu queue-menu" ref={menu}>
           <summary
             class={`button button-small${
@@ -160,12 +185,12 @@ export function QueueStatus({ queue, router }: QueueStatusProps): JSX.Element | 
                 ? ''
                 : held !== undefined
                   ? ' button-primary'
-                  : problems > 0
+                  : problems > 0 && !saving
                     ? ' queue-summary-problem'
                     : ''
             }`}
           >
-            {progress !== undefined && <Spinner />}
+            {(progress !== undefined || (saving && held === undefined)) && <Spinner />}
             <span>
               {summary.map(([text, hiddenWhenNarrow]) => (
                 <span key={text} class={narrow && hiddenWhenNarrow ? 'visually-hidden' : undefined}>
@@ -173,9 +198,11 @@ export function QueueStatus({ queue, router }: QueueStatusProps): JSX.Element | 
                 </span>
               ))}
             </span>
-            {problems > 0 && (progress !== undefined || held !== undefined) && (
+            {problems > 0 && (progress !== undefined || held !== undefined || saving) && (
               <span class="queue-problem-mark">
-                <span class="visually-hidden">, {count(problems, 'apply', 'applies')} not finished</span>
+                <span class="visually-hidden">
+                  , {count(problems, problemNoun, problemNounPlural)} {problemOutcome}
+                </span>
               </span>
             )}
           </summary>
@@ -187,62 +214,69 @@ export function QueueStatus({ queue, router }: QueueStatusProps): JSX.Element | 
               }
             }}
           >
-            <p class="menu-heading">
-              <strong>Applies to GitHub</strong>
-              {progress !== undefined && (
-                <span class="muted">
-                  {progress.repository === undefined ? 'Starting' : `Writing to ${progress.repository}`}. You can keep
-                  working, and a reload carries on from here.
-                </span>
-              )}
-            </p>
-            {progress !== undefined && progress.total > 1 && (
-              <progress
-                class="queue-progress"
-                max={progress.total}
-                value={progress.finished}
-                aria-label="Repositories applied"
-              />
-            )}
-            {held !== undefined && (
-              <div class="queue-held">
-                <p class="small">
-                  Queued {new Date(held.since).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })},{' '}
-                  {held.signInLost
-                    ? 'and stopped when GitHub no longer accepted your sign-in.'
-                    : 'and not finished within an hour.'}{' '}
-                  Nothing is written until you continue. Each repository is checked first, and gets only the changes you
-                  reviewed.
+            {applies.length > 0 && (
+              <section aria-label="Applies to GitHub">
+                <p class="menu-heading">
+                  <strong>Applies to GitHub</strong>
+                  {progress !== undefined && (
+                    <span class="muted">
+                      {progress.repository === undefined ? 'Starting' : `Writing to ${progress.repository}`}. You can
+                      keep working, and a reload carries on from here.
+                    </span>
+                  )}
                 </p>
-                <p class="queue-row-actions">
-                  <button
-                    class="button button-primary button-small"
-                    type="button"
-                    onClick={() => {
-                      closePanel();
-                      run(queue.continueHeld());
-                    }}
-                  >
-                    Continue
-                  </button>
-                  <button
-                    class="button button-quiet button-small"
-                    type="button"
-                    onClick={() => {
-                      closePanel();
-                      run(queue.discardHeld());
-                    }}
-                  >
-                    Discard
-                  </button>
-                </p>
-              </div>
+                {progress !== undefined && progress.total > 1 && (
+                  <progress
+                    class="queue-progress"
+                    max={progress.total}
+                    value={progress.finished}
+                    aria-label="Repositories applied"
+                  />
+                )}
+                {held !== undefined && (
+                  <div class="queue-held">
+                    <p class="small">
+                      Queued {new Date(held.since).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })},{' '}
+                      {held.signInLost
+                        ? 'and stopped when GitHub no longer accepted your sign-in.'
+                        : 'and not finished within an hour.'}{' '}
+                      Nothing is written until you continue. Each repository is checked first, and gets only the changes
+                      you reviewed.
+                    </p>
+                    <p class="queue-row-actions">
+                      <button
+                        class="button button-primary button-small"
+                        type="button"
+                        onClick={() => {
+                          closePanel();
+                          run(queue.continueHeld());
+                        }}
+                      >
+                        Continue
+                      </button>
+                      <button
+                        class="button button-quiet button-small"
+                        type="button"
+                        onClick={() => {
+                          closePanel();
+                          run(queue.discardHeld());
+                        }}
+                      >
+                        Discard
+                      </button>
+                    </p>
+                  </div>
+                )}
+                <ul class="queue-list">
+                  {applies.map((apply) => (
+                    <QueuedRow key={apply.id} apply={apply} queue={queue} router={router} onAct={closePanel} />
+                  ))}
+                </ul>
+              </section>
             )}
-            <ul class="queue-list">
-              {applies.map((apply) => (
-                <QueuedRow key={apply.id} apply={apply} queue={queue} router={router} onAct={closePanel} />
-              ))}
-            </ul>
+            {saves !== undefined && (
+              <SavesStatus saves={saves} profiles={profiles} router={router} onAct={closePanel} />
+            )}
           </div>
         </details>
       )}

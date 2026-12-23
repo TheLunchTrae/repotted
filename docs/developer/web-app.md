@@ -328,9 +328,25 @@ engine's in-memory files, in one of three folders:
   folder on disk for the CLI, so conflicts and first syncs follow
   [the same rules](state-machines.md#config-repository-sync).
 
-Syncs, new profiles, deletions, moves, and changes of where profiles are kept
-take turns in one queue, so a sync never reads a folder that is being
-changed. A capture reads GitHub with the engine's `captureProfile` before it takes its
+Changes to the folder take turns in one queue (`#folderTurns`), so nothing
+reads it while it is being changed. Syncs run one at a time in a second queue
+(`#syncs`), which is joined before a turn and never from inside one. Saving a
+profile that is there, deletions, moves, and changes of where profiles are kept hold
+both to the end, their syncs included. An import and a new profile take only a
+turn: they are written and listed here, and a sync behind them
+(`#syncBehind`) takes them to GitHub. That sync gives `syncFolder` an `inTurn`
+hook, so it takes a turn only to read the folder and to write what it pulled,
+never while it waits for GitHub, and a change made meanwhile goes with the
+next sync. Nothing about a save is queued as such: what GitHub lacks is
+the difference between the working copy and its sync record
+(`profilesChangedSinceSync`), both of which the browser keeps, so a reload
+carries on by syncing. `Profiles.savesToGitHub` holds that difference, the
+last failure and the conflicts, and the header's card
+(`views/apply/queue-status.tsx`, with `views/profiles/saves-status.tsx`)
+draws them beside the apply queue. Work that has to land on GitHub before it
+shows here, such as deleting an assigned profile, can't go this way.
+
+A capture reads GitHub with the engine's `captureProfile` before it takes its
 turn, so a slow read holds nothing up. Of the capture's warnings, the new
 profile's page shows only the `refused` ones, which someone can act on:
 `uncaptured-settings.ts` names each by its label in `setting-fields.ts` and

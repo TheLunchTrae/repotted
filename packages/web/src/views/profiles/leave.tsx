@@ -17,7 +17,7 @@ export function SignOutQuestion({ profiles, onLeave, onClose }: LeaveProps): JSX
   const [working, setWorking] = useState(false);
   const [saving, setSaving] = useState(true);
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const [savedButNotSynced, setSavedButNotSynced] = useState(false);
+  const [savedButNotSynced, setSavedButNotSynced] = useState(profiles.unsaved.value.size === 0);
   const names = profiles.unsavedNames.value;
   const signOut = (): void => {
     dialog.current?.close();

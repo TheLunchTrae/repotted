@@ -38,6 +38,12 @@ export interface SyncOptions {
   readonly only?: readonly string[];
   /** Repotted writes a commit message from the files when left out. */
   readonly message?: string;
+  /**
+   * Runs each part of the sync that reads or writes the profiles, none of
+   * which waits for GitHub, so something else that changes the folder
+   * meanwhile can take turns with them.
+   */
+  readonly inTurn?: <Result>(work: () => Promise<Result>) => Promise<Result>;
 }
 
 export interface SyncResult {
@@ -437,6 +443,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
   // folder last agreed on, so the sync starts over as a first sync: nothing
   // is deleted on either side, and a file that differs is a conflict.
   const base = new Map(saved === undefined || saved.id !== info.id ? [] : Object.entries(saved.files));
+  const inTurn = options.inTurn ?? ((work) => work());
   const pulled = new Set<string>();
   const pushed = new Set<string>();
 
@@ -465,7 +472,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     if (!kept) {
       base.clear();
     }
-    const local = await localFiles(folder);
+    const local = await inTurn(() => localFiles(folder));
     const localIds = new Map(
       await Promise.all([...local].map(async ([file, content]) => [file, await gitBlobId(content)] as const)),
     );
@@ -514,6 +521,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     // after its new name is written, on a disk that does not tell them apart.
     toPull.sort((a, b) => Number(a.remoteId !== undefined) - Number(b.remoteId !== undefined));
     const deleted = new Set(toPull.filter((pull) => pull.remoteId === undefined).map((pull) => pull.file));
+    const pulls: { readonly file: string; readonly remoteId?: string; readonly content?: Uint8Array }[] = [];
     for (const { file, remoteId } of toPull) {
       const other = [...localIds.keys()].find(
         (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !deleted.has(name),
@@ -521,25 +529,31 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
       if (remoteId !== undefined && other !== undefined) {
         throw new SyncError(`${other} here and ${file} on GitHub differ only in case. Rename one of them.`);
       }
-      const target = await pullTarget(folder, file);
-      const content = remoteId === undefined ? undefined : await readBlob(github, repo, remoteId);
-      // A file edited here since the sync read it, such as by a save while
-      // it ran, keeps the edit and waits as a conflict.
-      if ((await gitBlobIdOnDisk(target, file)) !== localIds.get(file)) {
-        keep(file);
-        continue;
-      }
-      if (remoteId === undefined || content === undefined) {
-        await rm(target, { force: true });
-        base.delete(file);
-      } else {
-        await mkdir(path.dirname(target), { recursive: true });
-        await replaceFile(target, content);
-        next.set(file, remoteId);
-        base.set(file, remoteId);
-      }
-      pulled.add(file);
+      pulls.push(
+        remoteId === undefined ? { file } : { file, remoteId, content: await readBlob(github, repo, remoteId) },
+      );
     }
+    await inTurn(async () => {
+      for (const { file, remoteId, content } of pulls) {
+        const target = await pullTarget(folder, file);
+        // A file edited here since the sync read it, such as by a save while
+        // it ran, keeps the edit and waits as a conflict.
+        if ((await gitBlobIdOnDisk(target, file)) !== localIds.get(file)) {
+          keep(file);
+          continue;
+        }
+        if (remoteId === undefined || content === undefined) {
+          await rm(target, { force: true });
+          base.delete(file);
+        } else {
+          await mkdir(path.dirname(target), { recursive: true });
+          await replaceFile(target, content);
+          next.set(file, remoteId);
+          base.set(file, remoteId);
+        }
+        pulled.add(file);
+      }
+    });
     for (const file of toPush) {
       const other = [...remote.files.keys()].find(
         (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !toPush.includes(name),
@@ -654,6 +668,29 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     };
   }
   throw new SyncError(`${repositoryName} kept changing during the sync. Sync again.`);
+}
+
+export interface UnsyncedProfile {
+  /** By its path in the folder. */
+  readonly file: string;
+  readonly kind: 'create' | 'update' | 'delete';
+}
+
+/** What changed in the folder since its last sync, which the next one takes to GitHub. All of it before a first sync. */
+export async function profilesChangedSinceSync(directory: string): Promise<readonly UnsyncedProfile[]> {
+  const folder = path.resolve(directory);
+  const synced = (await readState(folder))?.files ?? {};
+  const local = await localFiles(folder);
+  const changed: UnsyncedProfile[] = Object.keys(synced)
+    .filter((file) => !local.has(file))
+    .map((file) => ({ file, kind: 'delete' }));
+  for (const [file, content] of local) {
+    const id = synced[file];
+    if (id !== (await gitBlobId(content))) {
+      changed.push({ file, kind: id === undefined ? 'create' : 'update' });
+    }
+  }
+  return changed.sort((left, right) => (left.file < right.file ? -1 : 1));
 }
 
 /** A file beside the profiles whose change has to land in the same commit as theirs. */

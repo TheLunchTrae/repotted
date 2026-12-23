@@ -219,7 +219,9 @@ function SignedIn({
       if (
         profiles.unsaved.value.size > 0 ||
         apply.editor.value?.dirty.value === true ||
-        batch.editor.value?.dirty.value === true
+        batch.editor.value?.dirty.value === true ||
+        // Not kept in this browser, so closing the tab would lose them.
+        (keeping.value !== 'keeping' && profiles.savesToGitHub.value !== undefined)
       ) {
         event.preventDefault();
       }
@@ -228,7 +230,7 @@ function SignedIn({
     return () => {
       window.removeEventListener('beforeunload', ask);
     };
-  }, [profiles, apply, batch]);
+  }, [profiles, apply, batch, keeping]);
   const path = router.path.value;
   // The page that waits for its apply says how far it is, so the header's card would say it twice.
   const waitingOnItsPage =
@@ -271,28 +273,28 @@ function SignedIn({
   useEffect(() => {
     document.title = title === undefined ? 'Repotted' : `${title} - Repotted`;
   }, [title]);
+  const isWriting = (): boolean => queue.running.value || profiles.savingToGitHub.value;
   const [leaving, setLeaving] = useState(false);
-  const [signOutBlockedWhileApplyWrites, setSignOutBlockedWhileApplyWrites] = useState(false);
+  const [signOutBlockedWhileWriting, setSignOutBlockedWhileWriting] = useState(false);
   // The queue is the account's, so what it still holds goes with the sign-in.
   const leave = (): void => {
-    // Asked again here: the queue may have started while the question about unsaved changes was open.
-    if (queue.running.value) {
+    // Asked again here: a write may have started while the question about unsaved changes was open.
+    if (isWriting()) {
       setLeaving(false);
-      setSignOutBlockedWhileApplyWrites(true);
+      setSignOutBlockedWhileWriting(true);
       return;
     }
     run(Promise.all([apply.close(), batch.close(), queue.discardAll()]).then(() => account.signOut()));
   };
-  const writing = queue.running.value;
   // Signing out drops what the profiles' editors hold, so unsaved changes are asked about first,
-  // and it ends the sign-in an apply that is writing still needs.
+  // and it ends the sign-in that an apply or a save still under way needs.
   const signOut = (): void => {
-    if (writing) {
-      setSignOutBlockedWhileApplyWrites(true);
+    if (isWriting()) {
+      setSignOutBlockedWhileWriting(true);
       return;
     }
-    setSignOutBlockedWhileApplyWrites(false);
-    if (profiles.unsaved.value.size > 0) {
+    setSignOutBlockedWhileWriting(false);
+    if (profiles.unsaved.value.size > 0 || profiles.savesToGitHub.value !== undefined) {
       setLeaving(true);
     } else {
       leave();
@@ -300,13 +302,13 @@ function SignedIn({
   };
   // The account menu, where this is also said, closes with the question, so it is said on the page too.
   const signOutProblem =
-    signOutBlockedWhileApplyWrites && writing
-      ? 'Changes are being written to GitHub. Sign out once the apply has finished.'
+    signOutBlockedWhileWriting && isWriting()
+      ? `Changes are being written to GitHub. Sign out once the ${queue.running.value ? 'apply' : 'save'} has finished.`
       : account.signOutError.value;
   return (
     <NotificationContext.Provider value={notifications}>
       <Shell
-        status={waitingOnItsPage ? undefined : <QueueStatus queue={queue} router={router} />}
+        status={<QueueStatus queue={queue} profiles={profiles} router={router} hidesApplies={waitingOnItsPage} />}
         account={account}
         user={user}
         router={router}

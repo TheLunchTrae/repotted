@@ -561,7 +561,9 @@ test('making and deleting a profile kept on GitHub commits each', async () => {
   const profiles = await connected(github);
 
   await profiles.create({ name: 'mine', folder: 'teams', start: { kind: 'empty' }, ownerType: 'organization' });
-  expect(github.files()['profiles/teams/mine.yaml']).toBe('owner_type: organization\n');
+  await vi.waitFor(() => {
+    expect(github.files()['profiles/teams/mine.yaml']).toBe('owner_type: organization\n');
+  });
 
   const mine = profiles.selected.value;
   if (mine === undefined) {
