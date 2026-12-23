@@ -1251,3 +1251,69 @@ test('the repositories before a search leave out hidden ones and those of hidden
   repositories.showHidden.value = true;
   expect(shown()).toEqual(['Acme/api', 'acme/web', 'trae/dotfiles']);
 });
+
+test('a folder lists its repositories in the order chosen, under the default sort alone', async () => {
+  const browser = memory({
+    'repository-folders': [
+      { name: 'Work', repositories: ['trae/app', 'trae/gone', 'trae/blog'], profiles: ['base.yaml'] },
+    ],
+  });
+  const repositories = await opened(new FakeGitHub({ account: varied }), browser);
+  const inWork = (): string[] | undefined =>
+    repositories.folders.value[0]?.repositories.map((repository) => repository.full_name);
+  const [app, blog, api] = ['trae/app', 'trae/blog', 'acme/api'].map((name) => listed(repositories, name));
+  if (app === undefined || blog === undefined || api === undefined) {
+    throw new Error('All three should be listed.');
+  }
+
+  await repositories.reorderFolder('work', [blog, app]);
+  expect(inWork()).toEqual(['trae/blog', 'trae/app']);
+  repositories.moveToFolder([api], 'Work');
+  expect(inWork()).toEqual(['trae/blog', 'trae/app', 'acme/api']);
+  // One the list lacks keeps its place, and the folder's profiles stay as they are.
+  expect(browser.kept['repository-folders']).toEqual([
+    {
+      name: 'Work',
+      repositories: ['trae/blog', 'trae/gone', 'trae/app', 'acme/api'],
+      ordered: true,
+      profiles: ['base.yaml'],
+    },
+  ]);
+
+  repositories.setSortOrder('name-descending');
+  expect(inWork()).toEqual(['trae/blog', 'trae/app', 'acme/api'].toSorted().toReversed());
+  expect(repositories.orderIn('Work').chosen?.map((repository) => repository.full_name)).toEqual([
+    'trae/blog',
+    'trae/app',
+    'acme/api',
+  ]);
+  repositories.setSortOrder('name-ascending');
+
+  expect(repositories.renameFolder('Work', 'Clients')).toBeUndefined();
+  expect(inWork()).toEqual(['trae/blog', 'trae/app', 'acme/api']);
+  await repositories.reorderFolder('Clients', undefined);
+  expect(inWork()).toEqual(['acme/api', 'trae/app', 'trae/blog']);
+});
+
+test('repositories already in a folder keep their places when more are moved in, as hidden ones do when it is reordered', async () => {
+  const browser = memory({
+    'repository-folders': [{ name: 'Work', repositories: ['trae/blog', 'acme/api'], ordered: true }],
+  });
+  const repositories = await opened(new FakeGitHub({ account: varied }), browser);
+  const [app, blog, api] = ['trae/app', 'trae/blog', 'acme/api'].map((name) => listed(repositories, name));
+  if (app === undefined || blog === undefined || api === undefined) {
+    throw new Error('All three should be listed.');
+  }
+
+  repositories.moveToFolder([app, blog], 'Work');
+  expect(browser.kept['repository-folders']).toEqual([
+    { name: 'Work', repositories: ['trae/blog', 'acme/api', 'trae/app'], ordered: true },
+  ]);
+
+  repositories.hide([api]);
+  expect(repositories.orderIn('Work').byName).toHaveLength(2);
+  expect(await repositories.reorderFolder('Work', [app, blog])).toBe(true);
+  expect(browser.kept['repository-folders']).toEqual([
+    { name: 'Work', repositories: ['trae/app', 'acme/api', 'trae/blog'], ordered: true },
+  ]);
+});

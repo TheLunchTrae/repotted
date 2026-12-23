@@ -239,6 +239,100 @@ test('a search shows a folder it names though the folder is empty, and hides the
 test('folders saved elsewhere in a way this version cannot read count as none', async () => {
   const { profiles, kept } = await opened({ 'apps/web.yaml': profile });
   kept['profile-folders'] = ['apps', 'later'];
-
   expect(profiles.foldersIn(undefined)).toEqual(['apps']);
+
+  kept['profile-folders'] = [{ path: 'later', order: 'web' }];
+  await profiles.refresh();
+  expect(profiles.foldersIn(undefined)).toEqual(['apps', 'later']);
+});
+
+test('a folder lists its files in the order chosen, later ones after them, and by name again once asked', async () => {
+  const { profiles, kept, listed } = await opened({
+    'apps/base.yaml': profile,
+    'apps/mobile.yaml': profile,
+    'apps/web.yaml': profile,
+    'late.yaml': profile,
+    'alpha.yaml': profile,
+  });
+  const [web, base, mobile] = ['web', 'base', 'mobile'].map((name) => listed(`apps/${name}.yaml`));
+  if (web === undefined || base === undefined || mobile === undefined) {
+    throw new Error('All three should be listed.');
+  }
+
+  expect(await profiles.reorder('apps', [web, base, mobile])).toBeUndefined();
+  expect(kept['profile-folders']).toEqual([{ path: 'apps', order: ['web.yaml', 'base.yaml', 'mobile.yaml'] }]);
+  expect(await profiles.move([listed('late.yaml'), listed('alpha.yaml')], 'apps')).toBeUndefined();
+  expect(drawn(profiles.tree.value)).toEqual(['apps/ 5', '  web', '  base', '  mobile', '  alpha', '  late']);
+
+  expect(await profiles.renameFolder('apps', 'services')).toBeUndefined();
+  profiles.search.value = 'services';
+  expect(drawn(profiles.tree.value)).toEqual(['services/ 5', '  web', '  base', '  mobile', '  alpha', '  late']);
+  profiles.search.value = 'late';
+  expect(profiles.orderIn('services').chosen?.map((listing) => listing.name)).toEqual([
+    'web',
+    'base',
+    'mobile',
+    'alpha',
+    'late',
+  ]);
+  profiles.search.value = '';
+
+  expect(await profiles.reorder('services', undefined)).toBeUndefined();
+  expect(drawn(profiles.tree.value)).toEqual(['services/ 5', '  alpha', '  base', '  late', '  mobile', '  web']);
+  expect(kept['profile-folders']).toEqual([{ path: 'services' }]);
+  expect(await profiles.reorder('apps', [])).toBe('apps is no longer there.');
+});
+
+test('a deleted folder takes its order with it, and leaves the order of the folder over it', async () => {
+  const { profiles, kept, listed } = await opened({
+    'definitions/ruleset/work/a.yaml': ruleset,
+    'definitions/ruleset/work/b.yaml': ruleset,
+    'definitions/ruleset/work/branches/c.yaml': ruleset,
+    'definitions/ruleset/work/branches/d.yaml': ruleset,
+  });
+  const work = 'definitions/ruleset/work';
+  await profiles.reorder(work, [listed(`${work}/b.yaml`), listed(`${work}/a.yaml`)]);
+  await profiles.reorder(`${work}/branches`, [listed(`${work}/branches/d.yaml`), listed(`${work}/branches/c.yaml`)]);
+
+  expect(await profiles.deleteFolder(`${work}/branches`)).toBeUndefined();
+
+  expect(drawn(profiles.libraryTree('ruleset'))).toEqual(['work/ 4', '  b', '  a', '  c', '  d']);
+  expect(kept['profile-folders']).toEqual([{ path: work, order: ['b.yaml', 'a.yaml'] }]);
+});
+
+test('deleting an empty folder made inside another leaves the other', async () => {
+  const { profiles } = await opened({ 'base.yaml': profile });
+  await profiles.createFolder(undefined, 'work/apps');
+  await profiles.createFolder('ruleset', 'work/apps');
+
+  expect(await profiles.deleteFolder('work/apps')).toBeUndefined();
+  expect(await profiles.deleteFolder('definitions/ruleset/work/apps')).toBeUndefined();
+
+  expect(profiles.foldersIn(undefined)).toEqual(['work']);
+  expect(profiles.foldersIn('ruleset')).toEqual(['definitions/ruleset/work']);
+});
+
+test('putting a folder in order changes no file, and keeps the place of one its page cannot list', async () => {
+  const written = 'references: { rulesets: [./definitions/ruleset/work/a.yaml] }\n';
+  const { profiles, kept, listed } = await opened({
+    'other.yaml': written,
+    'definitions/ruleset/work/a.yaml': ruleset,
+    'definitions/ruleset/work/b.yaml': ruleset,
+    'definitions/ruleset/work/c.yaml': ruleset,
+    'definitions/ruleset/work/gone.yaml': ruleset,
+  });
+  const work = 'definitions/ruleset/work';
+  const [a, b, c, gone] = ['a', 'b', 'c', 'gone'].map((name) => listed(`${work}/${name}.yaml`));
+  if (a === undefined || b === undefined || c === undefined || gone === undefined) {
+    throw new Error('All four should be listed.');
+  }
+  await profiles.reorder(work, [c, gone, a, b]);
+  await writeFile(c.file, 'kind: [');
+  await rm(gone.file);
+  await profiles.refresh();
+
+  expect(await profiles.reorder(work, [b, a])).toBeUndefined();
+
+  expect(kept['profile-folders']).toEqual([{ path: work, order: ['c.yaml', 'b.yaml', 'a.yaml'] }]);
+  expect(await readFile('/profiles/browser/other.yaml', 'utf8')).toBe(written);
 });

@@ -17,10 +17,12 @@ export const hiddenOwnersKey = 'hidden-repository-owners';
 export const hiddenRepositoriesKey = 'hidden-repositories';
 export const repositoryFoldersKey = 'repository-folders';
 
-/** Its repositories are by `owner/name`, in the order they were put in. */
+/** Its repositories are by `owner/name`, in the order they were put in, or in the one chosen for them. */
 export interface Folder {
   readonly name: string;
   readonly repositories: readonly string[];
+  /** Whether the order of its repositories was chosen, and so is how they are listed. */
+  readonly ordered?: boolean;
   readonly profiles?: readonly string[];
   readonly applyProfilesOnMove?: boolean;
 }
@@ -30,6 +32,7 @@ const savedFolders = z.array(
   z.object({
     name: z.string(),
     repositories: z.array(z.string()),
+    ordered: z.catch(z.optional(z.boolean()), undefined),
     profiles: z.optional(z.array(z.string())),
     applyProfilesOnMove: z.optional(z.boolean()),
   }),
@@ -70,6 +73,7 @@ export function foldersIn(value: unknown): readonly Folder[] {
     folders.push({
       name: folder.name,
       repositories,
+      ...(folder.ordered === true ? { ordered: true } : {}),
       ...(folder.profiles === undefined ? {} : { profiles: [...new Set(folder.profiles)] }),
       ...(folder.applyProfilesOnMove === undefined ? {} : { applyProfilesOnMove: folder.applyProfilesOnMove }),
     });
@@ -159,6 +163,22 @@ function describeFolderProfiles(changes: ProfileChanges, folderBefore: Folder | 
   }
 }
 
+function sameValue(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+/** Of what is in the folder before and after, so a repository that comes or goes is no new order. */
+function isReordered(before: Folder, after: Folder): boolean {
+  const staying = (folder: Folder, other: Folder): readonly string[] =>
+    folder.repositories
+      .filter((name) => other.repositories.some((kept) => sameName(kept, name)))
+      .map((name) => name.toLowerCase());
+  return (
+    before.ordered !== after.ordered ||
+    (after.ordered === true && !sameValue(staying(before, after), staying(after, before)))
+  );
+}
+
 /** A folder deleted takes its profiles with it, so its profiles get no line. */
 function folderProfileChanges(
   before: readonly Folder[],
@@ -211,6 +231,12 @@ function folderChanges(beforeValue: unknown, afterValue: unknown): ConfigChange[
       return newName === undefined ? [] : [folderChange('Rename', `${folderBefore.name} to ${newName}`)];
     }),
     ...deleted.map((folderGone) => folderChange('Delete', folderGone.name)),
+    ...before.flatMap((folderBefore) => {
+      const folderAfter = renamedTo.get(folderBefore) ?? findIn(after, folderBefore.name);
+      return folderAfter !== undefined && isReordered(folderBefore, folderAfter)
+        ? [folderChange('Reorder', folderAfter.name)]
+        : [];
+    }),
     ...folderProfileChanges(before, after, renamedTo),
   ];
   const currentName = (name: string): string => newNameByOldName.get(name.toLowerCase()) ?? name;
@@ -256,10 +282,6 @@ function changesOf(key: string, before: unknown, after: unknown): ConfigChange[]
     return savedFolderChanges(before, after);
   }
   return [];
-}
-
-function sameValue(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 /** What saving `after` over `before` changes, for the commit's message. */

@@ -4,10 +4,18 @@ import * as z from 'zod/mini';
 import { definitionTypes, libraryFolder } from './definition-types.js';
 import type { ProfileListing } from './profiles.js';
 
-/** The folders people made or emptied, kept beside the profiles since neither Git nor the file listing has an empty folder. */
+/** The folders people made, emptied or put in order, kept beside the profiles since neither Git nor the file listing has an empty folder or an order. */
 export const profileFoldersKey = 'profile-folders';
 
-const savedFolders = z.array(z.object({ path: z.string() }));
+const savedFolders = z.array(
+  z.object({ path: z.string(), order: z.catch(z.optional(z.array(z.string())), undefined) }),
+);
+
+export interface SavedFolder {
+  readonly path: string;
+  /** The names of the files directly in it, in the order chosen for them; without one they are listed by name. */
+  readonly order?: readonly string[] | undefined;
+}
 
 export function parentFolder(folder: string): string {
   return folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '';
@@ -76,13 +84,15 @@ export function foldersWithFiles(
 /** Those with files, and the saved ones, which may have none. */
 export function foldersOfLibrary(
   listings: readonly Pick<ProfileListing, 'kind' | 'folder'>[],
-  saved: readonly string[],
+  saved: readonly SavedFolder[],
   kind: DefinitionKind | undefined,
 ): readonly string[] {
   const withFiles = foldersWithFiles(listings, kind);
   const inAnyCase = new Set([...withFiles].map((folder) => folder.toLowerCase()));
   const savedHere = withFoldersOver(
-    saved.filter((folder) => (kind === undefined ? !isReservedFolder(folder) : libraryOf(folder) === kind)),
+    saved
+      .map(({ path }) => path)
+      .filter((path) => (kind === undefined ? !isReservedFolder(path) : libraryOf(path) === kind)),
     libraryFolder(kind),
   );
   // A folder whose files a tool moved to another case of its name is the one with files.
@@ -91,16 +101,22 @@ export function foldersOfLibrary(
   );
 }
 
-export function savedFoldersIn(value: unknown): readonly string[] {
-  const parsed = savedFolders.safeParse(value);
-  return parsed.success ? [...new Set(parsed.data.map((folder) => folder.path))].toSorted(byFolderPath) : [];
+function firstOfEachPath(folders: readonly SavedFolder[]): readonly SavedFolder[] {
+  return folders
+    .filter((folder, index) => folders.findIndex((other) => other.path === folder.path) === index)
+    .toSorted((left, right) => byFolderPath(left.path, right.path));
 }
 
-function savedValue(folders: readonly string[]): unknown {
-  const kept = [...new Set(folders)]
-    .filter((folder) => shownFolder(folder) !== '' && (libraryOf(folder) !== undefined || !isReservedFolder(folder)))
-    .toSorted(byFolderPath);
-  return kept.length > 0 ? kept.map((path) => ({ path })) : undefined;
+export function savedFoldersIn(value: unknown): readonly SavedFolder[] {
+  const parsed = savedFolders.safeParse(value);
+  return parsed.success ? firstOfEachPath(parsed.data) : [];
+}
+
+function savedValue(folders: readonly SavedFolder[]): unknown {
+  const kept = firstOfEachPath(folders)
+    .filter(({ path }) => shownFolder(path) !== '' && (libraryOf(path) !== undefined || !isReservedFolder(path)))
+    .map(({ path, order = [] }) => (order.length > 0 ? { path, order } : { path }));
+  return kept.length > 0 ? kept : undefined;
 }
 
 /** What was in one folder is in another: the folder was renamed, or deleted, which leaves what it held to the folder over it. */
@@ -113,10 +129,46 @@ export function folderAfterMove(folder: string, { from, to }: FolderMove): strin
   return isInFolder(folder, from) ? `${to}${folder.slice(from.length)}`.replace(/^\//u, '') : folder;
 }
 
-export function withSavedFolders(value: unknown, added: readonly string[], move?: FolderMove): unknown {
+/** Whether the folder is gone and what it held is in the one over it, rather than renamed. */
+export function isDeletion({ from, to }: FolderMove): boolean {
+  return to === parentFolder(from);
+}
+
+/** What the folders become once `added` are made or emptied, `move` is made, and `ordered` has its order, or none again. */
+export function withSavedFolders(
+  value: unknown,
+  {
+    added = [],
+    move,
+    ordered,
+  }: { added?: readonly string[]; move?: FolderMove | undefined; ordered?: SavedFolder | undefined },
+): unknown {
+  if (added.length === 0 && move === undefined && ordered === undefined) {
+    return value;
+  }
   const saved = savedFoldersIn(value);
-  const moved = move === undefined ? saved : saved.map((folder) => folderAfterMove(folder, move));
-  return added.length === 0 && move === undefined ? value : savedValue([...moved, ...added]);
+  const [moving, staying] =
+    move === undefined
+      ? [[], saved]
+      : [
+          saved.filter(({ path }) => isInFolder(path, move.from)),
+          saved.filter(({ path }) => !isInFolder(path, move.from)),
+        ];
+  // A deleted folder leaves the one over it, which may have nothing else in it, and takes its own order along.
+  const moved =
+    move === undefined
+      ? []
+      : moving.map(({ path, order }) => ({
+          path: folderAfterMove(path, move),
+          order: path === move.from && isDeletion(move) ? undefined : order,
+        }));
+  // The first of a path counts, so a folder already there keeps its order when another is merged into it.
+  return savedValue([
+    ...(ordered === undefined ? [] : [ordered]),
+    ...staying,
+    ...moved,
+    ...added.map((path) => ({ path })),
+  ]);
 }
 
 const kindNouns: Readonly<Record<DefinitionKind | 'profile', { readonly noun: string; readonly nouns: string }>> = {
@@ -130,7 +182,11 @@ export function nounsOf(kind: DefinitionKind | undefined): { readonly noun: stri
   return kindNouns[kind ?? 'profile'];
 }
 
-export function folderChange(action: 'Create' | 'Rename' | 'Delete', folder: string, renamedTo?: string): ConfigChange {
+export function folderChange(
+  action: 'Create' | 'Rename' | 'Delete' | 'Reorder',
+  folder: string,
+  renamedTo?: string,
+): ConfigChange {
   const { noun } = nounsOf(libraryOf(folder));
   return {
     action,
@@ -152,8 +208,10 @@ export function moveChange(listing: Pick<ProfileListing, 'kind' | 'name' | 'fold
 
 export function savedFolderChanges(before: unknown, after: unknown): ConfigChange[] {
   const [foldersBefore, foldersAfter] = [savedFoldersIn(before), savedFoldersIn(after)];
+  const isIn = (folders: readonly SavedFolder[], path: string): boolean =>
+    folders.some((folder) => folder.path === path);
   return [
-    ...foldersAfter.filter((folder) => !foldersBefore.includes(folder)).map((folder) => folderChange('Create', folder)),
-    ...foldersBefore.filter((folder) => !foldersAfter.includes(folder)).map((folder) => folderChange('Delete', folder)),
+    ...foldersAfter.filter(({ path }) => !isIn(foldersBefore, path)).map(({ path }) => folderChange('Create', path)),
+    ...foldersBefore.filter(({ path }) => !isIn(foldersAfter, path)).map(({ path }) => folderChange('Delete', path)),
   ];
 }

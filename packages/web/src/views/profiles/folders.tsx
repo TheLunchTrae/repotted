@@ -9,6 +9,7 @@ import { FolderMenu, FolderToggle } from '../layout/folder-parts.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { usePhone } from '../layout/phone.js';
+import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
 import { run } from '../layout/run.js';
 import { CancelButton, useModal } from '../layout/shell.js';
 
@@ -20,6 +21,11 @@ export type FolderDialog =
       readonly listings: readonly ProfileListing[];
     }
   | { readonly kind: 'rename-folder'; readonly folder: ProfileFolderNode }
+  | {
+      readonly kind: 'reorder-folder';
+      readonly library: DefinitionKind | undefined;
+      readonly folder: ProfileFolderNode;
+    }
   | {
       readonly kind: 'delete-folder';
       readonly library: DefinitionKind | undefined;
@@ -109,6 +115,16 @@ function FolderSection({ node, ...list }: ListProps & { readonly node: ProfileFo
                 onDialog({ kind: 'rename-folder', folder: node });
               },
             },
+            ...(profiles.orderIn(node.path).byName.length > 1
+              ? [
+                  {
+                    label: 'Reorder',
+                    onPick: () => {
+                      onDialog({ kind: 'reorder-folder', library, folder: node });
+                    },
+                  },
+                ]
+              : []),
             {
               label: 'Delete folder',
               onPick: () => {
@@ -268,6 +284,44 @@ function FolderNameDialog({
   );
 }
 
+function ReorderFolderDialog({
+  profiles,
+  dialog: { folder, library },
+  onClose,
+}: FolderDialogProps<'reorder-folder'>): JSX.Element {
+  const confirm = useProfileConfirmation(profiles);
+  const { byName, chosen } = profiles.orderIn(folder.path);
+  const itemOf = (listing: ProfileListing): ReorderItem => ({ key: listing.file, name: listing.name });
+  return (
+    <ReorderDialog
+      folderName={shownFolder(folder.path)}
+      byName={byName.map(itemOf)}
+      chosen={chosen?.map(itemOf)}
+      note={
+        library === undefined
+          ? 'This is only how the list shows. The order that profiles apply in is set where they are assigned, and stays as it is.'
+          : 'This is only how the list shows. Nothing that uses these changes.'
+      }
+      disabled={profiles.profileWorkUnderWay.value}
+      onSave={async (files) => {
+        const failure = await profiles.reorder(
+          folder.path,
+          files
+            ?.map((file) => byName.find((listing) => listing.file === file))
+            .filter((listing) => listing !== undefined),
+        );
+        if (failure === undefined) {
+          confirm('Order saved.');
+        }
+        return failure;
+      }}
+      onClose={() => {
+        onClose(folder.path);
+      }}
+    />
+  );
+}
+
 function DeleteFolderDialog({
   profiles,
   dialog: { folder, library },
@@ -360,6 +414,8 @@ export function FolderDialogs({ profiles, dialog, focusFolder, onClose }: Folder
   };
   return dialog.kind === 'delete-folder' ? (
     <DeleteFolderDialog profiles={profiles} dialog={dialog} onClose={close} />
+  ) : dialog.kind === 'reorder-folder' ? (
+    <ReorderFolderDialog profiles={profiles} dialog={dialog} onClose={close} />
   ) : (
     <FolderNameDialog profiles={profiles} dialog={dialog} onClose={close} />
   );
