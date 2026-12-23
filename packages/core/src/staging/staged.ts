@@ -583,19 +583,17 @@ function layerEdits(layer: ProfileFile, clear: boolean): ProfileEdit[] {
   return edits;
 }
 
-/** Saved to a profile, these would stop applying, since the repository's own settings are laid over it. */
-function editsOverriddenBy(ownSettings: Profile, edits: readonly ProfileEdit[]): string[] {
+/** Saved to a profile, these would stop applying, since `later` is laid over it. */
+function editsOverriddenBy(later: Profile, edits: readonly ProfileEdit[]): string[] {
   return edits.flatMap((edit) => {
     if ('path' in edit) {
       const [section, setting] = edit.path;
       const replacesSite =
-        section === 'pages' &&
-        ownSettings.pages !== undefined &&
-        (ownSettings.pages.absent === true) !== (setting === 'absent');
-      return replacesSite || getIn(ownSettings, edit.path) !== undefined ? [edit.path.join('.')] : [];
+        section === 'pages' && later.pages !== undefined && (later.pages.absent === true) !== (setting === 'absent');
+      return replacesSite || getIn(later, edit.path) !== undefined ? [edit.path.join('.')] : [];
     }
     const { key } = listSectionEntries[edit.list];
-    return ownSettings[edit.list]?.some((entry) => key(entry.name) === key(edit.name)) === true
+    return later[edit.list]?.some((entry) => key(entry.name) === key(edit.name)) === true
       ? [`${edit.list}/${edit.name}`]
       : [];
   });
@@ -645,6 +643,15 @@ export async function saveStagedEdits(file: string): Promise<StagedApply> {
     throw new ProfileError(
       `Cannot save ${overridden.join(', ')} to a profile: the own settings of ${before.repository} set it too and win, so change it there`,
     );
+  }
+  const assigned = read.head.own.assigned_profiles?.map((profile) => path.resolve(path.dirname(before.file), profile));
+  for (const later of assigned?.slice(assigned.indexOf(base) + 1) ?? []) {
+    const overriddenThere = editsOverriddenBy((await resolveProfile(later)).profile, edits);
+    if (overriddenThere.length > 0) {
+      throw new ProfileError(
+        `Cannot save ${overriddenThere.join(', ')} to a profile: ${later} applies after it, sets it too and wins, so change it there`,
+      );
+    }
   }
   await editProfile(base, edits);
   const cleared = await editLayer(

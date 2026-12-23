@@ -34,6 +34,7 @@ import {
   canRecordAssignment,
   missingProfileNotes,
   noAssignments,
+  ownSettingsDifferFrom,
   ownSettingsFilesOf,
   refuseUnreadableOwnSettings,
   type ProfileAssignments,
@@ -91,8 +92,8 @@ export type BatchState =
       readonly members: readonly BatchMemberView[];
       /** What a change everywhere couldn't do in some repository, as when its own edits set the value. */
       readonly refused: readonly string[];
-      /** Left out, since the other profiles they use can't be read, each with why. */
-      readonly unreadable: readonly string[];
+      /** The repositories that can't be applied with the other profiles they use, each with why. */
+      readonly leftOutReasons: readonly string[];
       readonly appliedVersions: ReadonlyMap<string, readonly AppliedVersion[]>;
       /**
        * By repository, the one profile its apply is of that it doesn't use yet,
@@ -206,12 +207,12 @@ interface MembersOfBatch {
   readonly usingAllProfiles: Set<string>;
   /** By repository, the profiles and ownership its apply was made by. */
   readonly reviewedAssignments: Map<string, string>;
-  /** By repository, why its other profiles can't be read. */
-  readonly unreadable: Map<string, string>;
+  /** By repository, why it can't be applied with the other profiles it uses. */
+  readonly leftOutReasons: Map<string, string>;
 }
 
 function noMembers(): MembersOfBatch {
-  return { usingAllProfiles: new Set(), reviewedAssignments: new Map(), unreadable: new Map() };
+  return { usingAllProfiles: new Set(), reviewedAssignments: new Map(), leftOutReasons: new Map() };
 }
 
 /**
@@ -507,7 +508,7 @@ export class BatchApply {
    */
   async #leaveToOtherProfiles(
     batch: Batch,
-    { usingAllProfiles, reviewedAssignments, unreadable }: MembersOfBatch,
+    { usingAllProfiles, reviewedAssignments, leftOutReasons }: MembersOfBatch,
   ): Promise<void> {
     const assignments = this.#assignments;
     if (assignments === undefined) {
@@ -520,14 +521,18 @@ export class BatchApply {
         continue;
       }
       try {
+        refuseUnreadableOwnSettings(assignments, member.repository);
+        if (ownSettingsDifferFrom(assignments, member.repository, profiles)) {
+          throw new Error('Its own settings changed since this batch started. Start a new one to apply to it.');
+        }
         await editStagedApply(member.file, [
           { assignedProfiles: assignedProfilesAround(assignments, member.repository, profiles) },
         ]);
         reviewedAssignments.set(member.repository, key);
-        unreadable.delete(member.repository);
+        leftOutReasons.delete(member.repository);
       } catch (error) {
         await leaveOut(batch.folder, [member.repository], true);
-        unreadable.set(member.repository, cleaned(messageOf(error)));
+        leftOutReasons.set(member.repository, cleaned(messageOf(error)));
       }
     }
   }
@@ -870,8 +875,8 @@ export class BatchApply {
       plan,
       members: membersOf(plan, assignments),
       refused,
-      unreadable: batch.members.flatMap(({ repository, left_out: leftOut }) => {
-        const problem = members.unreadable.get(repository);
+      leftOutReasons: batch.members.flatMap(({ repository, left_out: leftOut }) => {
+        const problem = members.leftOutReasons.get(repository);
         return leftOut && problem !== undefined ? [`${repository}: ${problem}`] : [];
       }),
       appliedVersions,

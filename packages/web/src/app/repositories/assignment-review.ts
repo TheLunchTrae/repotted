@@ -1,4 +1,4 @@
-import type { AuthoritativeSection, Plan, StagedApply } from '@repotted/core';
+import { type AuthoritativeSection, type Plan, repositoryOfOwnSettingsPath, type StagedApply } from '@repotted/core';
 
 import type { LinkedReviewNote } from '../apply/comparison.js';
 import { ownSettingsName, profileName, profileVersion } from './repository-profiles.js';
@@ -67,6 +67,16 @@ export function withOwnSettings<Source extends { readonly file: string; readonly
       .map((path) => ({ file: assignments.fileOf(path), name: ownSettingsName }))
       .filter((own) => !profiles.some((profile) => profile.file === own.file)),
   ];
+}
+
+/** Own settings that a sync brought in or took away since the apply started, which `files` were made without. */
+export function ownSettingsDifferFrom(
+  assignments: ProfileAssignments,
+  repository: string,
+  files: readonly string[],
+): boolean {
+  const started = files.filter((file) => repositoryOfOwnSettingsPath(assignments.pathOf(file) ?? '') !== undefined);
+  return !isSameList(started, ownSettingsFilesOf(assignments, repository));
 }
 
 /** A profile applied without them could undo what they set. */

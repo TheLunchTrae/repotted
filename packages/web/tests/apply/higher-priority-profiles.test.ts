@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals';
+import { type Signal, signal } from '@preact/signals';
 import { listProfiles } from '@repotted/core';
 import { afterEach, expect, test } from 'vitest';
 
@@ -26,6 +26,7 @@ interface Uses {
 async function assignmentsOf(
   texts: Readonly<Record<string, string>>,
   uses: Readonly<Record<string, Uses>>,
+  listings: Signal<Awaited<ReturnType<typeof listProfiles>>> = signal([]),
 ): Promise<RepositoryProfiles> {
   await mkdir(`${folder}/apps`, { recursive: true });
   await mkdir(`${folder}/repositories/lunch`, { recursive: true });
@@ -42,6 +43,7 @@ async function assignmentsOf(
       Object.entries(uses).map(([repository, { own = [] }]) => [repository, { profiles: own }]),
     ),
   });
+  listings.value = await listProfiles(folder);
   return new RepositoryProfiles(
     {
       read: (key) => values.value[key],
@@ -50,7 +52,7 @@ async function assignmentsOf(
         return Promise.resolve(true);
       },
     },
-    { listings: signal(await listProfiles(folder)), listed: signal(true), folder: signal(folder) },
+    { listings, listed: signal(true), folder: signal(folder) },
   );
 }
 
@@ -173,7 +175,7 @@ test('a batch leaves out and names a repository whose other profiles cannot be r
   await batch.start(['lunch/app', 'lunch/api'], base);
 
   const state = batch.state.value;
-  expect(state.kind === 'reviewed' ? state.unreadable : []).toEqual([
+  expect(state.kind === 'reviewed' ? state.leftOutReasons : []).toEqual([
     expect.stringMatching(/^lunch\/app: .*broken\.yaml/u),
   ]);
   expect(batch.members.value.map((member) => [member.repository, member.status])).toEqual([
@@ -183,7 +185,7 @@ test('a batch leaves out and names a repository whose other profiles cannot be r
 
   await batch.leaveOutRepository('lunch/app', false);
   const putBack = batch.state.value;
-  expect(putBack.kind === 'reviewed' ? putBack.unreadable : []).toHaveLength(1);
+  expect(putBack.kind === 'reviewed' ? putBack.leftOutReasons : []).toHaveLength(1);
   expect(batch.members.value.find((member) => member.repository === 'lunch/app')?.status).toBe('left-out');
 
   await writeFile(`${folder}/broken.yaml`, wikiOn);
@@ -232,6 +234,42 @@ test("a repository's own settings and a later profile both keep what they set, a
   expect(app?.sections.flatMap((section) => section.rows.map((row) => row.key))).toEqual(['repository.has_issues']);
   expect(app?.skippedSettings.map((row) => row.reason).toSorted()).toEqual(reasons);
   expect(api?.sections.flatMap((section) => section.rows)).toHaveLength(3);
+});
+
+test('own settings that a sync brings in during an apply are never left out of it', async () => {
+  const github = new FakeFleet(['lunch/app', 'lunch/api'].map((name) => new FakeGitHub({}, name)));
+  const listings = signal<Awaited<ReturnType<typeof listProfiles>>>([]);
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff, 'docs.yaml': wikiOn },
+    { 'lunch/app': { own: ['docs.yaml'] }, 'lunch/api': {} },
+    listings,
+  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
+  await apply.start('lunch/app', base);
+  await apply.review();
+  const batch = new BatchApply(github, () => undefined, assignments);
+  await batch.start(['lunch/app', 'lunch/api'], base);
+
+  await writeFile(
+    `${folder}/repositories/lunch/app.yaml`,
+    'kind: repository\napply_to: lunch/app\nrepository: { has_projects: true }\n',
+  );
+  listings.value = await listProfiles(folder);
+
+  await apply.apply();
+  expect(apply.state.value.kind).toBe('failed');
+  await apply.reviewAgain();
+  expect(rows(apply)).toEqual(['repository.has_wiki']);
+
+  await batch.reviewAgain();
+  const state = batch.state.value;
+  expect(state.kind === 'reviewed' ? state.leftOutReasons : []).toEqual([
+    'lunch/app: Its own settings changed since this batch started. Start a new one to apply to it.',
+  ]);
+  expect(batch.members.value.map((member) => [member.repository, member.status])).toEqual([
+    ['lunch/api', 'changes'],
+    ['lunch/app', 'left-out'],
+  ]);
 });
 
 test('a profile that is not in the profiles folder overrides nothing, and the review says so', async () => {

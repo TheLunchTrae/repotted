@@ -16,6 +16,7 @@ import {
   previewStagedApply,
   readAccess,
   readProfileImport,
+  repositoryOfOwnSettingsPath,
   resolveStagedApply,
   saveStagedEdits,
   StalePlanError,
@@ -35,6 +36,7 @@ import {
   type AssignmentOffer,
   missingProfileNotes,
   noAssignments,
+  ownSettingsDifferFrom,
   ownSettingsFilesOf,
   refuseUnreadableOwnSettings,
   type ProfileAssignments,
@@ -477,6 +479,12 @@ export class Apply {
     }
   }
 
+  /** An apply of settings alone, with no profile, goes without them. */
+  #ownSettingsChanged(repository: string): boolean {
+    const files = this.#profiles.map((profile) => profile.file);
+    return files.length > 0 && ownSettingsDifferFrom(this.#assignments, repository, files);
+  }
+
   async reviewAgain(): Promise<void> {
     const state = this.state.value;
     const file = this.#file;
@@ -492,6 +500,13 @@ export class Apply {
         })),
         true,
       );
+      return;
+    }
+    if (!this.#appliesWholeAssignment && this.#ownSettingsChanged(state.repository)) {
+      const profiles = this.#profiles.filter(
+        ({ file: profile }) => repositoryOfOwnSettingsPath(this.#assignments.pathOf(profile) ?? '') === undefined,
+      );
+      await this.#start(state.repository, withOwnSettings(this.#assignments, state.repository, profiles), true);
       return;
     }
     if (state.kind === 'failed') {
@@ -652,6 +667,9 @@ export class Apply {
   async #review(repository: string, file: string, notice: string | undefined): Promise<ApplyState> {
     const turn = this.#turn;
     if (!this.#appliesWholeAssignment && file === this.#file) {
+      if (this.#ownSettingsChanged(repository)) {
+        throw new Error(`The own settings of ${repository} changed since this apply started. Review again.`);
+      }
       await this.#leaveToOtherProfiles(repository, file, this.#profiles);
     }
     const reviewedAssignment = this.#assignmentKey;

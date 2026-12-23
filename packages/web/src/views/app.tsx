@@ -551,7 +551,10 @@ function SignedIn({
       <ApplyAfterSaveDialog
         applyAfterSave={applyAfterSave}
         onReview={(names) => {
-          reviewProfiles(names, router.path.peek());
+          const problem = reviewProfiles(names, router.path.peek());
+          if (problem !== undefined) {
+            notifications.show({ message: problem, detail: 'When that finishes, review an apply from Repositories.' });
+          }
         }}
       />
       <Toasts notifications={notifications} />

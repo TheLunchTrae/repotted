@@ -1,11 +1,17 @@
-import { mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterAll, afterEach, expect, test } from 'vitest';
 
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
-import { createStagedApply, editStagedApply, planStagedApply, resolveStagedApply } from '../../src/staging/staged.js';
+import {
+  createStagedApply,
+  editStagedApply,
+  planStagedApply,
+  resolveStagedApply,
+  saveStagedEdits,
+} from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
 
 const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-assigned-')));
@@ -124,4 +130,21 @@ test('an apply of every profile together names what a later one overrides, excep
   expect(planned.plan.warnings.map((warning) => warning.message)).toContain(
     'loose.yaml removes the ruleset "Main" that base.yaml adds, since later profiles override earlier ones',
   );
+});
+
+test('edits that a later profile sets too are not saved to the profile, where they would stop applying', async () => {
+  const file = await applyOfFirst({
+    'base.yaml': 'repository: { has_wiki: false }\n',
+    'docs.yaml': 'repository: { has_wiki: true }\n',
+  });
+  await editStagedApply(file, [{ path: ['repository', 'has_wiki'], value: false }]);
+
+  await expect(saveStagedEdits(file)).rejects.toThrow('docs.yaml applies after it, sets it too and wins');
+
+  await editStagedApply(file, [
+    { path: ['repository', 'has_wiki'], value: undefined },
+    { path: ['repository', 'has_issues'], value: false },
+  ]);
+  await saveStagedEdits(file);
+  expect(await readFile(at('base.yaml'), 'utf8')).toContain('has_issues: false');
 });

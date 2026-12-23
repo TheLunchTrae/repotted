@@ -41,7 +41,7 @@ function ApplyQuestion({ change, onReview, onClose }: QuestionProps): JSX.Elemen
         </div>
         {kept.length > 0 && (
           <div class="apply-after-save">
-            <p id="apply-after-save-kept">A profile that applies later sets these, so they stay as they are:</p>
+            <p id="apply-after-save-kept">These come from what applies later, so they stay as they are:</p>
             <ul class="small" role="list" aria-labelledby="apply-after-save-kept" tabIndex={0}>
               {kept.map(({ repository, setting, from }) => (
                 <li key={`${repository} ${setting} ${from}`}>
