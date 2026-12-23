@@ -288,6 +288,7 @@ export class Apply {
     authoritative?: readonly AuthoritativeSection[],
     edits: Readonly<Record<string, unknown>> = {},
     imported?: ImportedEdits,
+    notice?: string,
   ): Promise<void> {
     const closing = this.#moveOn();
     this.imported.value = imported;
@@ -326,7 +327,7 @@ export class Apply {
         await rm(dirname(file), { recursive: true, force: true });
         throw error;
       }
-      return review ? this.#review(repository, file, undefined) : this.#edit(repository, file, current);
+      return review ? this.#review(repository, file, notice) : this.#edit(repository, file, current);
     });
   }
 
@@ -506,7 +507,15 @@ export class Apply {
       const profiles = this.#profiles.filter(
         ({ file: profile }) => repositoryOfOwnSettingsPath(this.#assignments.pathOf(profile) ?? '') === undefined,
       );
-      await this.#start(state.repository, withOwnSettings(this.#assignments, state.repository, profiles), true);
+      await this.#start(
+        state.repository,
+        withOwnSettings(this.#assignments, state.repository, profiles),
+        true,
+        undefined,
+        undefined,
+        undefined,
+        "The repository's own settings changed, so this apply started over. What you had left out or edited is back as the profiles have it.",
+      );
       return;
     }
     if (state.kind === 'failed') {

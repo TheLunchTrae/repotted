@@ -299,8 +299,9 @@ From there you can:
 - Click **Review changes** to review the current one-off edits without
   changing the profile. It waits while an edit isn't valid.
 - Click **Save edits to profile** to write the one-off edits into the
-  profile, which then sets them itself. A value that the repository's own
-  settings also set can't be saved there, since they would override it. An
+  profile, which then sets them itself. A value that a later profile or the
+  repository's own settings also set can't be saved there, since they would
+  override it. An
   apply that starts from own settings alone has no profile to save to, so it
   doesn't offer this. An apply of the
   [built-in protection](#protect-the-config-repository) has no profile to

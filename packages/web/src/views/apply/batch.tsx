@@ -359,7 +359,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
             )}
             {leftOutReasons.length > 0 && (
               <div class="notice notice-drift" role="status">
-                <p>Some repositories are left out, since what else they use can't be told:</p>
+                <p>Some repositories are left out of this batch:</p>
                 <ul>
                   {leftOutReasons.map((item) => (
                     <li key={item}>{item}</li>

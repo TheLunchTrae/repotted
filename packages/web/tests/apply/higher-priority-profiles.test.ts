@@ -260,6 +260,7 @@ test('own settings that a sync brings in during an apply are never left out of i
   expect(apply.state.value.kind).toBe('failed');
   await apply.reviewAgain();
   expect(rows(apply)).toEqual(['repository.has_wiki']);
+  expect(apply.state.value).toMatchObject({ notice: expect.stringContaining('this apply started over') as string });
 
   await batch.reviewAgain();
   const state = batch.state.value;
