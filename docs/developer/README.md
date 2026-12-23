@@ -7,9 +7,6 @@ use Repotted, see the [user guide](../user/README.md).
 - [Architecture](architecture.md): the packages, how a profile becomes a
   plan and a plan becomes writes, and the design decisions behind them.
 - [Development](development.md): local setup, building, running, and testing.
-- [State machines](state-machines.md): the states that sign-in, plan and
-  apply, sync, the profile editor, and releases move through, and the
-  failure states each can reach.
 - [Settings coverage](settings-coverage.md): how a profile's settings reach
   GitHub's API and the permissions they need, what Repotted leaves out and
   why, and the settings-page options GitHub offers no API for.
