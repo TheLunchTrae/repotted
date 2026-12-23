@@ -469,7 +469,8 @@ sync. **Discard** drops them and shows the list as GitHub has it. This browser
 keeps these changes only while the tab is open, so it asks before you close or
 reload the tab with one that isn't saved. Signing out waits for a save under
 way, and asks first when one failed. One that failed before you moved your
-profiles elsewhere waits in the tab until you use that repository again.
+profiles elsewhere waits in the tab until you use that repository again, and
+closing the tab or signing out drops it.
 
 ### Captures
 
