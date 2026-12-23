@@ -1191,9 +1191,15 @@ export class Profiles {
       })),
     );
     this.#deselect(new Set(files));
+    const relocationsSeen = this.relocations.value.length;
     this.#makeBehind(
       { name: deleted, files: new Set(files), filesAre: 'Deleting' },
-      (startsWriting) => {
+      async (startsWriting) => {
+        const unseen = this.relocations.value.slice(relocationsSeen);
+        // A file made since at the old path isn't the one the user agreed to delete.
+        if (files.map((file) => this.#pathOfFile(file)).some((path) => pathAfter(path, unseen) !== path)) {
+          return 'What was to be deleted has been moved or deleted since, so nothing was changed.';
+        }
         startsWriting(new Set(files));
         return this.#remove(listings, unassignFrom);
       },

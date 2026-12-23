@@ -211,6 +211,24 @@ test('a delete GitHub could not be asked for keeps the profile and its unsaved c
   expect(Object.keys(github.files())).toEqual(['site.yaml']);
 });
 
+test('trying a delete again leaves a file that was made at its path since the profile moved away', async () => {
+  const { github, profiles } = await opened();
+  const onMade = vi.fn<() => void>();
+  github.refuse(new Error("GitHub can't be reached."));
+  await profiles.remove([named(profiles, 'base')], [], onMade);
+  await ended(profiles);
+  github.refuse(undefined);
+  await profiles.move([named(profiles, 'base')], 'apps', () => undefined);
+  await ended(profiles);
+  await profiles.create({ name: 'base', folder: '', start: { kind: 'empty' }, ownerType: undefined });
+
+  await profiles.backgroundChanges.tryAgain(profiles.backgroundChanges.list.value[0]?.id ?? 0);
+
+  expect(onMade).not.toHaveBeenCalled();
+  expect(profiles.backgroundChanges.list.value[0]?.problem).toMatch(/moved or deleted since/u);
+  expect(shown(profiles)).toEqual(['apps/base.yaml', 'base.yaml', 'site.yaml']);
+});
+
 test('a dismissed change is not made', async () => {
   const { github, profiles } = await opened();
   github.refuse(new Error("GitHub can't be reached."));
