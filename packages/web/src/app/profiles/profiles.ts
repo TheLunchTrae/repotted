@@ -1034,7 +1034,8 @@ export class Profiles {
     ) {
       return `Give the ${definition.label.toLowerCase()} a target name.`;
     }
-    const problem = this.nameProblem(profile.name, profile.folder);
+    const problem =
+      this.nameProblem(profile.name, profile.folder) ?? this.#folderStillChanging(undefined, [profile.folder]);
     if (problem !== undefined) {
       return problem;
     }
@@ -1105,7 +1106,7 @@ export class Profiles {
       if (taken !== undefined) {
         return taken;
       }
-      const unusableFolder = folderProblem(profile.folder) ?? this.#folderStillChanging(undefined, [profile.folder]);
+      const unusableFolder = folderProblem(profile.folder);
       if (unusableFolder !== undefined) {
         return unusableFolder;
       }
@@ -1258,12 +1259,6 @@ export class Profiles {
       .catch(() => undefined);
   }
 
-  #relocated(files: Relocation): void {
-    if (files.size > 0) {
-      this.relocations.value = [...this.relocations.value, files];
-    }
-  }
-
   #stillChanging(files: readonly string[]): string | undefined {
     const file = files.find((item) => this.backgroundChanges.changeTo(item) !== undefined);
     const name = this.listings.value.find((listing) => listing.file === file)?.name ?? basename(file ?? '');
@@ -1337,8 +1332,10 @@ export class Profiles {
       this.settingsCaptureCouldNotRead.value = undefined;
     }
     this.#deselect(going);
-    this.#relocated(new Map(files.map((file) => [this.#pathOfFile(file), undefined])));
-    await this.#list(going);
+    await this.#list({
+      changed: going,
+      relocation: new Map(files.map((file) => [this.#pathOfFile(file), undefined])),
+    });
     return undefined;
   }
 
@@ -1781,9 +1778,11 @@ export class Profiles {
     const open = this.#selectedFile.value;
     this.#selectedFile.value = open === undefined ? undefined : (moves.get(open) ?? open);
     this.#deselect(new Set(moves.keys()));
-    this.#relocated(new Map([...moves].map(([from, to]) => [this.#pathOfFile(from), this.#pathOfFile(to)])));
     // Before the sync, so no repository shows a profile it uses as missing meanwhile.
-    await this.#list(rewritten);
+    await this.#list({
+      changed: new Set([...rewritten, ...moves.values()]),
+      relocation: new Map([...moves].map(([from, to]) => [this.#pathOfFile(from), this.#pathOfFile(to)])),
+    });
     for (const editor of this.#editors.value) {
       await editor.followMovedFiles(
         moves,
@@ -2040,15 +2039,17 @@ export class Profiles {
         ? 'Fix the problems shown, or save it as a draft.'
         : 'Fix the problems shown.';
     }
+    const folderChanging = this.#folderStillChanging(undefined, [folder]);
+    if (folderChanging !== undefined) {
+      return folderChanging;
+    }
     const failed = await this.#changeAndSyncBehind(async () => {
       // A turn before this one may have brought in a profile of that name, or left the profiles kept elsewhere.
       const refused =
         this.importing.peek() !== importing
           ? 'The import was cancelled.'
           : this.folder.value === staged.folder
-            ? (this.nameProblem(name, folder) ??
-              folderProblem(folder) ??
-              this.#folderStillChanging(undefined, [folder]))
+            ? (this.nameProblem(name, folder) ?? folderProblem(folder))
             : 'Where profiles are kept changed, so the import was not added.';
       if (refused !== undefined) {
         return refused;
@@ -2394,10 +2395,19 @@ export class Profiles {
   }
 
   /** `changed` are the files that changed, where that is known, so the editors of others keep their Undo. */
-  async #list(changed?: ReadonlySet<string>): Promise<void> {
+  async #list({
+    changed,
+    relocation = new Map(),
+  }: { readonly changed?: ReadonlySet<string>; readonly relocation?: Relocation } = {}): Promise<void> {
     try {
       await mkdir(this.folder.value, { recursive: true });
-      this.listings.value = await listProfiles(this.folder.value);
+      const listings = await listProfiles(this.folder.value);
+      batch(() => {
+        this.listings.value = listings;
+        if (relocation.size > 0) {
+          this.relocations.value = [...this.relocations.value, relocation];
+        }
+      });
       this.listingError.value = undefined;
       this.hasList.value = true;
       this.listed.value ||= this.sync.value.status !== 'syncing';
@@ -2418,7 +2428,9 @@ export class Profiles {
       this.#editors.value
         .filter(
           (editor) =>
-            changed === undefined || [editor.file, ...editor.sourceFiles.value].some((file) => changed.has(file)),
+            changed === undefined ||
+            editor.hasProblem.value ||
+            [editor.file, ...editor.sourceFiles.value].some((file) => changed.has(file)),
         )
         .map((editor) => editor.load()),
     );

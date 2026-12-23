@@ -1,4 +1,4 @@
-import { computed, type Signal, signal } from '@preact/signals';
+import { batch, computed, type Signal, signal } from '@preact/signals';
 
 import { repositoryFoldersKey } from '../preferences/preference-changes.js';
 import type { Repositories } from './repositories.js';
@@ -97,6 +97,16 @@ export class FolderSettings {
 
   apply(): boolean {
     return this.canApply.value && this.#review();
+  }
+
+  /** So a profile that moved is no change to save, and none is saved back under its old path. */
+  follow(pathNow: (path: string) => string | undefined): void {
+    const now = (layers: readonly string[]): readonly string[] =>
+      layers.map(pathNow).filter((path) => path !== undefined);
+    batch(() => {
+      this.layers.value = now(this.layers.value);
+      this.#saved.value = { ...this.#saved.value, layers: now(this.#saved.value.layers) };
+    });
   }
 
   close(): void {

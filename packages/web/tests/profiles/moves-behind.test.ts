@@ -375,6 +375,35 @@ test('a path is followed through every move and up to a delete', async () => {
   expect(pathAfter('site.yaml', profiles.relocations.value)).toBe('site.yaml');
 });
 
+test('an open profile whose reference a move puts right shows no problem any more', async () => {
+  const { profiles } = await opened({
+    'site.yaml': `references:\n  rulesets:\n    - definitions/rulesets/main.yaml\n${noWiki}`,
+    'definitions/rulesets/old/main.yaml': ruleset,
+  });
+  await profiles.select(named(profiles, 'site'));
+  expect(profiles.editor.value?.hasProblem.value).toBe(true);
+
+  await profiles.move([named(profiles, 'main')], 'definitions/rulesets', () => undefined);
+  await ended(profiles);
+
+  expect(named(profiles, 'site').problem).toBeNull();
+  expect(profiles.editor.value?.hasProblem.value).toBe(false);
+});
+
+test('Undo of a reset brings a reference back at the place its ruleset moved to', async () => {
+  const { profiles } = await opened({ 'site.yaml': noWiki, 'definitions/rulesets/main.yaml': ruleset });
+  await profiles.select(named(profiles, 'site'));
+  const editor = profiles.editor.value;
+  await editor?.setReferences({ rulesets: ['definitions/rulesets/main.yaml'] });
+  await editor?.resetAll({ offerUndo: true });
+
+  await profiles.move([named(profiles, 'main')], 'definitions/rulesets/shared', () => undefined);
+  await ended(profiles);
+  await editor?.undoBatch();
+
+  expect(editor?.references.value).toEqual({ rulesets: ['definitions/rulesets/shared/main.yaml'] });
+});
+
 test('profiles kept in this browser move before the question closes', async () => {
   const profiles = new Profiles(
     new FakeGitRepository(),

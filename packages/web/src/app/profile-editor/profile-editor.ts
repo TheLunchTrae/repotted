@@ -579,6 +579,14 @@ export class ProfileEditor {
     );
   });
 
+  /** Which a change to a file it couldn't read may have solved. */
+  readonly hasProblem = computed(
+    () =>
+      this.loadError.value !== undefined ||
+      this.unsavedChangesProblem.value !== undefined ||
+      this.configurationProblems.value.length > 0,
+  );
+
   readonly sourceFiles = computed(() => {
     const shown = this.#profileAsSaveWouldLeaveIt.value ?? this.#saved.value;
     return shown === undefined
@@ -651,6 +659,8 @@ export class ProfileEditor {
     };
     const followAll = (edits: ReadonlyMap<string, SettingEdit>): ReadonlyMap<string, SettingEdit> =>
       new Map([...edits].map(([key, edit]) => [key, follow(edit, key)]));
+    const undo = this.#batchUndo.value;
+    this.#batchUndo.value = undo === undefined ? undefined : { ...undo, edits: followAll(undo.edits) };
     const edits = followAll(this.#edits.value);
     this.#settingEditsSaveIsWriting = followAll(this.#settingEditsSaveIsWriting);
     if ([...edits].some(([key, edit]) => this.#edits.value.get(key) !== edit)) {

@@ -282,10 +282,6 @@ export function ProfileLayers({
   readonly list: readonly string[];
   readonly onChange: (list: readonly string[]) => void;
 }): JSX.Element {
-  // A profile moved or deleted while this is open would be saved back under its old path.
-  useRelocations(profiles, (pathNow) => {
-    onChange(list.map(pathNow).filter((path) => path !== undefined));
-  });
   const choices = profiles.listings.value
     .filter(
       (listing) =>
@@ -375,6 +371,10 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
   const [authoritative, setAuthoritative] = useState<readonly AuthoritativeSection[]>(() =>
     assignments.authoritativeOf(repository.full_name),
   );
+  // A profile moved or deleted while this is open would be saved back under its old path.
+  useRelocations(profiles, (pathNow) => {
+    setList(list.map(pathNow).filter((path) => path !== undefined));
+  });
   const inherited = assignments.inheritedProfilesOf(repository.full_name);
   return (
     <dialog class="dialog dialog-profiles" ref={dialog} aria-labelledby="edit-profiles-heading" onClose={onClose}>

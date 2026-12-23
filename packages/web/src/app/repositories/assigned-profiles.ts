@@ -108,6 +108,26 @@ function valuesWithout(
   };
 }
 
+/** For a change made while the profiles were being deleted, which may name them still. */
+function valuesNotNaming(values: Values, profilePaths: readonly string[]): Values {
+  return {
+    ...values,
+    ...(repositoryFoldersKey in values
+      ? { [repositoryFoldersKey]: foldersWithout(foldersIn(values[repositoryFoldersKey]), profilePaths) }
+      : {}),
+    ...(repositoryProfilesKey in values
+      ? {
+          [repositoryProfilesKey]: Object.fromEntries(
+            Object.entries(assignmentsIn(values[repositoryProfilesKey])).map(([repository, assignment]) => [
+              repository,
+              { ...assignment, profiles: assignment.profiles.filter((path) => !profilePaths.includes(path)) },
+            ]),
+          ),
+        }
+      : {}),
+  };
+}
+
 const keysNamingProfiles = [repositoryProfilesKey, repositoryFoldersKey, profileTagsKey, profileFoldersKey] as const;
 
 /** With each moved file named by its new path. What that path still names from a file once deleted there gives way. */
@@ -250,6 +270,7 @@ export class AssignedProfiles implements ProfileUse {
       (values) => withEmptiedFolders(valuesWithout(values, paths, confirmed, this.#hasOwnSettings)),
       commit,
       withEmptiedFolders,
+      (values) => withEmptiedFolders(valuesNotNaming(values, paths)),
     );
   }
 
