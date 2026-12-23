@@ -1,4 +1,5 @@
 import {
+  type BundledChoice,
   type BundledDefinition,
   declaredReferences,
   type ProfileImport,
@@ -12,9 +13,6 @@ import { dirname, join, relative, resolve } from '../../engine/path.js';
 import { sameValue } from '../profile-editor/same-value.js';
 import { entriesIn } from './profile-files.js';
 import { profileNameProblem } from './profile-name.js';
-
-/** Whether an exported profile's definitions are saved to their libraries or written into the profile. */
-export type BundledChoice = 'reusable' | 'inside';
 
 export interface ImportedDefinition {
   readonly bundled: BundledDefinition;

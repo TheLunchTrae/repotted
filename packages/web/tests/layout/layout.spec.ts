@@ -21,6 +21,15 @@ interface Screen {
   readonly overflowsAt?: readonly string[];
 }
 
+async function keepProfilesOnGitHub(page: Page): Promise<void> {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'repotted:profiles-source',
+      JSON.stringify({ kind: 'repository', repository: 'trae/repotted-config', path: '' }),
+    ),
+  );
+}
+
 async function newRepositoryFolder(page: Page, name = 'Work'): Promise<void> {
   await page.getByRole('button', { name: 'New folder', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
@@ -149,7 +158,7 @@ const screens: Readonly<Record<string, Screen>> = {
         .waitFor();
       await page.getByRole('button', { name: 'Refresh' }).click();
     },
-    visibleOnceDrawn: (page) => page.getByText(/^\s*in \d+s$/u).filter({ visible: true }),
+    visibleOnceDrawn: (page) => page.getByText(/^\d+s$/u),
   },
   'selected panel': {
     path: '/',
@@ -432,15 +441,6 @@ function elementsPastViewportEdges(): string[] {
     }
   }
   return found;
-}
-
-async function keepProfilesOnGitHub(page: Page): Promise<void> {
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
-  await page.getByRole('combobox', { name: /^Repository Any repository/u }).fill('trae/repotted-config');
-  await page.getByRole('checkbox', { name: /^Add the .* from this browser/u }).check();
-  await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
 }
 
 test('a new profile and an import are listed while GitHub still answers, and the header says they are saving', async ({
@@ -767,12 +767,12 @@ test('retrying a failed first sync keeps an empty cache in the loading state', a
   await expect(page.locator('.empty')).toBeVisible();
 });
 
-test('a refresh keeps its label and size and centres idle text', async ({ page }) => {
-  await page.goto('/');
-  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
-  await page.getByRole('checkbox', { name: 'Select lunch/app', exact: true }).waitFor();
-  const before = await refresh.boundingBox();
-  const labelOffset = await refresh.evaluate((button) => {
+test('an idle button that can wait for work centres its text', async ({ page }) => {
+  await page.goto('/settings');
+  const signOut = page.locator('.setting-row').getByRole('button', { name: 'Sign out', exact: true });
+  await expect(signOut).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const labelOffset = await signOut.evaluate((button) => {
     const bounds = button.getBoundingClientRect();
     const label = document.createRange();
     label.selectNodeContents(button.querySelector('.pending-label > span')!);
@@ -780,19 +780,108 @@ test('a refresh keeps its label and size and centres idle text', async ({ page }
     return Math.abs(text.x + text.width / 2 - (bounds.x + bounds.width / 2));
   });
   expect(labelOffset).toBeLessThan(1);
+});
+
+test("the header's refresh keeps its name, size, and focus while it works and counts down", async ({ page }) => {
+  await page.goto('/');
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+  await page.getByRole('checkbox', { name: 'Select lunch/app', exact: true }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(refresh).toBeEnabled();
+  const before = await refresh.boundingBox();
   await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
   await refresh.focus();
   await refresh.press('Enter');
   await expect(refresh).toHaveAttribute('aria-busy', 'true');
   await expect(refresh).toHaveAccessibleName('Refresh');
-  await expect(refresh.locator('.pending-spinner')).toBeVisible();
+  await expect(refresh.locator('.sync-icon')).toHaveCSS('animation-name', 'pending-turn');
   await expect(refresh).toBeFocused();
-  expect(await refresh.boundingBox()).toMatchObject({ width: before?.width, height: before?.height });
+  expect(await refresh.boundingBox()).toEqual(before);
   await refresh.press('Enter');
   await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
   await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await expect(refresh.getByText(/^\d+s$/u)).toBeVisible();
+  await expect(refresh).toBeDisabled();
+  await expect(refresh).toHaveAccessibleName('Refresh');
+  await expect(refresh).toHaveAccessibleDescription('This waits 15 seconds between reads.');
   await expect(refresh).toBeFocused();
-  await expect(refresh.locator('.pending-spinner')).toBeHidden();
+  expect(await refresh.boundingBox()).toEqual(before);
+});
+
+test('a failed sync shows in Settings while its repository form is open', async ({ page }) => {
+  await keepProfilesOnGitHub(page);
+  await page.goto('/settings');
+  await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeEnabled();
+  // The protection check reads the same repository, so it ends first or it would take the failure.
+  await expect(page.getByText(/^(?:Not protected|Protected)/u)).toBeVisible();
+  await page.getByRole('button', { name: 'Change repository…', exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('fail-next-sync')));
+  await page.getByRole('button', { name: 'Sync', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Config unavailable' })).toHaveCount(1);
+});
+
+test('the header fits long queue and account names at every width between a phone and a desktop', async ({ page }) => {
+  await page.goto('/?queued-applies');
+  await expect(page.locator('.queue-menu')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [381, 481, 519, 541, 761, 1100, 1101, 1130, 1251]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.locator('.shell-bar > nav')).toHaveCount(width > 1100 ? 1 : 0);
+    const overflow = await page.evaluate(() => {
+      if (innerWidth > 480) {
+        document.querySelector('.queue-summary-text')!.textContent = 'Continue with 12 changes';
+      }
+      const account = document.querySelector('.account-menu > summary > span');
+      if (account !== null) {
+        account.textContent = 'TheLunchTrae';
+      }
+      const bar = document.querySelector('.shell-bar')!;
+      return bar.scrollWidth - bar.clientWidth;
+    });
+    expect(overflow, `pixels past the header at ${width}px`).toBeLessThanOrEqual(0);
+  }
+});
+
+test("the header's sync brings in a reusable ruleset pushed from elsewhere", async ({ page }) => {
+  await keepProfilesOnGitHub(page);
+  await page.goto('/rulesets');
+  const sync = page.getByRole('button', { name: 'Sync', exact: true });
+  await expect(sync).toBeEnabled();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('push-config-file', {
+        detail: {
+          path: 'definitions/ruleset/Release.yaml',
+          text: 'kind: ruleset\nrulesets: [{ name: Release, enforcement: active }]\n',
+        },
+      }),
+    ),
+  );
+  await sync.click();
+  await expect(page.getByRole('link', { name: /^Release Used by 0 profiles/u })).toBeVisible();
+  await expect(page.locator('.toasts [role="status"]')).toHaveText(
+    'Profiles and repositories refreshed.Synced with trae/repotted-config.',
+  );
+});
+
+test("the header's sync says once why it failed, on a page that doesn't say it itself", async ({ page }) => {
+  await keepProfilesOnGitHub(page);
+  await page.goto('/');
+  const sync = page.getByRole('button', { name: 'Sync', exact: true });
+  await page.getByRole('checkbox', { name: 'Select lunch/app', exact: true }).waitFor();
+  await expect(sync).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('fail-next-sync')));
+  await sync.click();
+  const problem = page.getByRole('alert').filter({ hasText: 'Config unavailable' });
+  await expect(problem).toHaveCount(1);
+  await expect(problem).toBeVisible();
+  await expect(page.locator('.toast-copy')).toHaveCount(0);
+  await openPage(page, 'Profiles');
+  await expect(page.getByRole('heading', { name: 'Profiles', exact: true })).toBeVisible();
+  await expect(problem).toHaveCount(1);
+  await openPage(page, 'Repositories');
+  await expect(page.getByRole('heading', { name: 'Repositories', exact: true })).toBeVisible();
+  await expect(problem).toHaveCount(0);
 });
 
 test('an ordinary save does not mark an untouched owner-type action busy', async ({ page }) => {
@@ -1431,21 +1520,29 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('the header keeps to one row', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Repotted' })).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
-  const middles = await page.evaluate(() =>
-    [...document.querySelectorAll('.shell-bar > *')].map((part) => {
-      const box = part.getBoundingClientRect();
-      return Math.round(box.top + box.height / 2);
-    }),
-  );
-  expect(middles.length, 'parts of the bar').toBeGreaterThan(1);
-  for (const middle of middles) {
-    expect(Math.abs(middle - (middles[0] ?? 0)), "distance from the first part's line").toBeLessThanOrEqual(2);
-  }
-});
+for (const [state, path] of [
+  ['', '/'],
+  [' beside queued applies', '/?queued-applies'],
+] as const) {
+  test(`the header keeps to one row${state}`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByRole('link', { name: 'Repotted' })).toBeVisible();
+    await expect(page.locator('.queue-menu')).toHaveCount(state === '' ? 0 : 1);
+    await page.evaluate(() => document.fonts.ready);
+    const middles = await page.evaluate(() =>
+      [...document.querySelectorAll('.shell-bar > :not(.shell-bar-end), .shell-bar-end > :not(.visually-hidden)')].map(
+        (part) => {
+          const box = part.getBoundingClientRect();
+          return Math.round(box.top + box.height / 2);
+        },
+      ),
+    );
+    expect(middles.length, 'parts of the bar').toBeGreaterThan(1);
+    for (const middle of middles) {
+      expect(Math.abs(middle - (middles[0] ?? 0)), "distance from the first part's line").toBeLessThanOrEqual(2);
+    }
+  });
+}
 
 test("a repository's checkbox takes taps across a 44px target", async ({ page }) => {
   await page.goto('/');
@@ -1694,6 +1791,54 @@ test('importing a profile with reusable items asks how to keep them', async ({ p
   await expect(page.getByRole('link', { name: /^Main imported Used by 1 profile/u })).toBeVisible();
 });
 
+test('an import file preselects how to keep its reusable items', async ({ page }) => {
+  await page.goto('/profiles');
+  await importFile(
+    page,
+    'service.yaml',
+    'keep_bundled: inside\nreferences: { rulesets: [../definitions/ruleset/Main.yaml] }\nbundled:\n  ../definitions/ruleset/Main.yaml: { kind: ruleset, rulesets: [{ name: Main, enforcement: disabled }] }\n',
+  );
+  const dialog = page.getByRole('dialog', { name: 'Save its reusable items separately?' });
+  const selectedByFile = dialog.getByText('Selected by the import file', { exact: true });
+  await expect(dialog.getByRole('radio', { name: /^Keep in the profile/u })).toBeChecked();
+  await expect(selectedByFile).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(selectedByFile).toHaveCount(0);
+  await dialog.getByRole('radio', { name: /^Keep in the profile/u }).check();
+  await expect(selectedByFile).toBeVisible();
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByText('Not saved yet.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/new reusable item/u)).toHaveCount(0);
+});
+
+test('a problem with one way to keep reusable items leaves the other one open', async ({ page }) => {
+  await page.goto('/profiles');
+  await importFile(
+    page,
+    'service.yaml',
+    [
+      'keep_bundled: inside',
+      'references: { rulesets: [./personal.yaml, "./a:b.yaml"] }',
+      'bundled:',
+      '  ./personal.yaml: { kind: ruleset, owner_type: user, rulesets: [{ name: Personal, enforcement: active }] }',
+      '  "./a:b.yaml": { kind: ruleset, owner_type: organization, rulesets: [{ name: Team, enforcement: active }] }',
+      '',
+    ].join('\n'),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Save its reusable items separately?' });
+  const continuing = dialog.getByRole('button', { name: 'Continue', exact: true });
+  const problem = dialog.getByRole('alert');
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(problem).toBeVisible();
+  await expect(continuing).toBeDisabled();
+  await dialog.getByRole('radio', { name: /^Keep in the profile/u }).check();
+  await expect(problem).toHaveCount(0);
+  await continuing.click();
+  await expect(problem).toHaveText("The profile's reusable definitions are for different owner types");
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(problem).not.toHaveText(/different owner types/u);
+});
+
 test('a carried name a sync takes while the choice is open asks for another name', async ({ page }) => {
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
@@ -1701,7 +1846,7 @@ test('a carried name a sync takes while the choice is open asks for another name
   await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
-  await page.getByRole('button', { name: 'Sync now', exact: true }).click();
+  await page.getByRole('button', { name: 'Sync', exact: true }).click();
   if (!(await page.getByRole('link', { name: 'Profiles', exact: true }).isVisible())) {
     await page.locator('.account-menu > summary').click();
   }

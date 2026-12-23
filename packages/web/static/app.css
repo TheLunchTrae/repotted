@@ -855,6 +855,87 @@ input[type='checkbox']:disabled {
   margin-inline-start: auto;
 }
 
+.sync-button {
+  flex: none;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sync-button[aria-busy='true'] {
+  cursor: progress;
+}
+
+.sync-icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.sync-button[aria-busy='true'] .sync-icon {
+  animation: pending-turn 850ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-button[aria-busy='true'] .sync-icon {
+    animation: none;
+  }
+}
+
+/* The countdown lies over the name it hides, so the header doesn't move when it starts or ends. */
+.sync-button-text {
+  display: inline-grid;
+  justify-items: center;
+}
+
+.sync-button-text > span {
+  grid-area: 1 / 1;
+}
+
+.sync-button-waiting .sync-button-name {
+  visibility: hidden;
+}
+
+/* Where the header has room for the icon alone, the countdown takes its place. */
+@media (max-width: 540px), (min-width: 1101px) and (max-width: 1250px) {
+  .sync-button {
+    gap: 0;
+    width: 44px;
+    padding: 0;
+    font-size: 13.5px;
+  }
+
+  .sync-button-name,
+  .sync-button-waiting .sync-icon {
+    display: none;
+  }
+}
+
+@media (min-width: 1101px) and (max-width: 1250px) {
+  .shell-bar {
+    gap: 16px;
+  }
+
+  .shell-bar > nav {
+    gap: 0;
+  }
+
+  .shell-bar .nav-link {
+    padding-inline: 10px;
+  }
+}
+
+.sync-problems {
+  display: grid;
+  gap: 12px;
+}
+
+.sync-problems:empty {
+  display: none;
+}
+
 .queue-menu > summary {
   white-space: nowrap;
 }
@@ -1069,18 +1150,6 @@ input[type='checkbox']:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-/* The countdown on Refresh keeps one width as it counts, so the actions
-   beside it don't move. */
-.refresh {
-  font-variant-numeric: tabular-nums;
-}
-
-.refresh-countdown {
-  display: inline-block;
-  min-width: 7ch;
-  text-align: start;
 }
 
 .toolbar {
@@ -3184,6 +3253,46 @@ select.field {
     padding: 20px 16px;
     border-inline-start: 0;
     border-top: 1px solid var(--border);
+  }
+}
+
+/* The narrowest phones, where the queue's card and the sync button leave the header little room. */
+@media (max-width: 380px) {
+  .shell-bar,
+  .shell-bar-end {
+    gap: 8px;
+  }
+
+  .shell-bar {
+    padding-inline: 12px;
+  }
+
+  .shell-bar-end,
+  .queue-menu {
+    min-width: 0;
+  }
+
+  .queue-menu > summary {
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .queue-summary-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .account-menu > summary {
+    gap: 4px;
+    padding-inline: 2px;
+  }
+
+  .account-menu .menu-icon {
+    margin-inline: 0;
+  }
+
+  .sync-button {
+    width: 40px;
   }
 }
 

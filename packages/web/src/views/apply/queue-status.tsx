@@ -216,7 +216,7 @@ export function QueueStatus({
             }`}
           >
             {(progress !== undefined || (saving && held === undefined)) && <Spinner />}
-            <span>
+            <span class="queue-summary-text">
               {summary.map(([text, hiddenWhenNarrow]) => (
                 <span key={text} class={narrow && hiddenWhenNarrow ? 'visually-hidden' : undefined}>
                   {text}

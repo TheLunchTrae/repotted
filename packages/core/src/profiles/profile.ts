@@ -23,7 +23,13 @@ import { replaceFile } from '../shared/files.js';
 import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
-import { documentText, moveLeadingCommentAndBlankLine, profileFields, tidyProfileDocument } from './profile-fields.js';
+import {
+  documentText,
+  moveLeadingCommentAndBlankLine,
+  profileFields,
+  removeTopLevelKey,
+  tidyProfileDocument,
+} from './profile-fields.js';
 import {
   actionsSettings,
   type ActionPolicyEntry,
@@ -1515,20 +1521,6 @@ function setOwnerType(document: Document, value: unknown): void {
   contents.items.unshift(pair);
 }
 
-/** The comment over `owner_type` goes to the key after it. */
-function removeOwnerType(document: Document): void {
-  const contents = document.contents;
-  if (isMap(contents)) {
-    const at = contents.items.findIndex((pair) => isScalar(pair.key) && pair.key.value === 'owner_type');
-    const key = contents.items[at]?.key;
-    const next = contents.items[at + 1]?.key;
-    if (isScalar(key) && isScalar(next)) {
-      moveLeadingCommentAndBlankLine(key, next);
-    }
-  }
-  document.delete('owner_type');
-}
-
 /** The place in its list of an item a path names by position, as `['rulesets', '2']`. */
 function listItemIndex(path: readonly string[]): number | undefined {
   const [list = '', index = ''] = path;
@@ -1615,7 +1607,7 @@ async function editChain<Read extends LayerRead>(
       continue;
     }
     if (edit.path.length === 1 && edit.path[0] === 'owner_type') {
-      removeOwnerType(document);
+      removeTopLevelKey(document, 'owner_type');
       continue;
     }
     deleteLeavingNoEmptySection(document, edit.path);

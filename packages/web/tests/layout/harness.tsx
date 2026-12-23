@@ -151,6 +151,9 @@ const configReads = {
   refuse: false,
   pending: Promise.resolve(),
 };
+window.addEventListener('fail-next-sync', () => {
+  configReads.fail = true;
+});
 window.addEventListener('hold-config', () => {
   configReads.pending = new Promise<void>((resolve) =>
     window.addEventListener('release-config', () => resolve(), { once: true }),

@@ -1,5 +1,6 @@
 import { batch, computed, signal } from '@preact/signals';
 import {
+  type BundledChoice,
   captureProfile,
   captureDefinition,
   stringifyDefinition,
@@ -51,7 +52,6 @@ import {
 } from './local-folder.js';
 import { profilePaths } from './profile-files.js';
 import {
-  type BundledChoice,
   type ImportedDefinition,
   placeBundledDefinitions,
   saveStagedImport,

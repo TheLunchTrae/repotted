@@ -303,6 +303,12 @@ for shared profile operations; it starts work from the user gesture, releases
 the lock on fulfillment or rejection, and ignores state updates after unmount.
 Reduced motion stops spinner rotation.
 
+`views/layout/sync-button.tsx` is the header's one control for reading again. It
+runs `Profiles.refresh` and `Repositories.refresh`, and draws its own pending
+state by turning its icon. Pages have no sync button of their own, except the
+branch preview, whose **Refresh** reads the branch. `sync-problems.tsx` shows
+what a press ran into on a page with no notice for it.
+
 A button or menu item that is off looks the same whether it uses `disabled` or
 `aria-disabled`, which a pending button uses to stay focusable. `static/app.css`
 gives it the `--disabled` and `--disabled-bg` colors in place of its variant's,
@@ -420,8 +426,11 @@ as the profile writes it (`exportProfile` in
 `packages/core/src/profiles/profile-export.ts`). No saved profile has that
 key: `readProfileImport` takes it out and checks each carried definition
 against its reference, and `withBundledInside` writes them into the profile
-so it resolves as it did with the references. Import also reads a ruleset
-in GitHub's export format, without GitHub's own fields.
+so it resolves as it did with the references. A file can also set
+`keep_bundled` to the choice its import dialog starts on, which
+`readProfileImport` takes out as `keepBundled`; an export doesn't add it.
+Import also reads a ruleset in GitHub's export format, without GitHub's own
+fields.
 
 `app/profiles/profile-import.ts` stages an import under `/imports`, outside
 every profiles folder, so nothing is listed or synced before Save. The

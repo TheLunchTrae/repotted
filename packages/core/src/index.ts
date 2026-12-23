@@ -88,4 +88,4 @@ export { captureDefinition, stringifyDefinition } from './profiles/definitions.j
 
 export { authoritativeSchema, type AuthoritativeSection, type Ownership } from './plan/ownership.js';
 export { exportProfile, oneTimeSettings, readProfileImport, withBundledInside } from './profiles/profile-export.js';
-export type { BundledDefinition, OneTimeSettings, ProfileImport } from './profiles/profile-export.js';
+export type { BundledChoice, BundledDefinition, OneTimeSettings, ProfileImport } from './profiles/profile-export.js';
