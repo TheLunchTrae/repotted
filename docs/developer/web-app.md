@@ -634,10 +634,10 @@ an assignment.
 
 Both flows apply what a repository gets from all of its profiles, never from
 the applied one alone. `assignedProfilesAround` gives the repository's whole
-list when the applied profile is in it, and the engine leaves out what a
-later one overrides. `comparison.ts` turns each into a greyed row. A one-time
-apply of a profile outside the list, or one that adds it, has nothing after
-it and applies whole.
+list, without profiles that were deleted, when the applied profile is in it,
+and the engine leaves out what a later one overrides. `comparison.ts` turns
+each into a greyed row. A one-time apply of a profile outside the list, or one
+that adds it, has nothing after it and applies whole.
 
 `ApplyAfterSave` (`src/app/repositories/apply-after-save.ts`) compares what
 each repository gets before and after a save in the profile editor, and

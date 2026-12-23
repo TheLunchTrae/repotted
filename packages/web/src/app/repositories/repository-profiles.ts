@@ -244,6 +244,10 @@ export class RepositoryProfiles implements ProfileAssignments {
     return this.#listed.value.get(profilePath)?.problem === null;
   }
 
+  isMissing(profilePath: string): boolean {
+    return !this.#listed.value.has(profilePath);
+  }
+
   /** Reads the version of every profile a repository uses, so each repository's status can be told. */
   async check(): Promise<void> {
     const turn = (this.#checkTurn += 1);
@@ -301,7 +305,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     if (assignment.profiles.length === 0 && authoritative.length === 0) {
       return { kind: 'none' };
     }
-    const missing = assignment.profiles.filter((profilePath) => !this.#listed.value.has(profilePath));
+    const missing = assignment.profiles.filter((profilePath) => this.isMissing(profilePath));
     const unreadable = assignment.profiles.filter(
       (profilePath) =>
         this.#listed.value.has(profilePath) && (!this.isListed(profilePath) || unresolvable.has(profilePath)),

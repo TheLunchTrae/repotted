@@ -231,6 +231,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
   const reviewingOrApplying = state.kind === 'reviewing' || state.kind === 'applying';
   const members = batch.members.value;
   const refused = state.kind === 'reviewed' ? state.refused : [];
+  const unreadable = state.kind === 'reviewed' ? state.unreadable : [];
   const repositories = (amount: number): string => (amount === 1 ? '1 repository' : `${amount} repositories`);
   const discard = (
     <button
@@ -351,6 +352,16 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                 </p>
                 <ul>
                   {refused.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {unreadable.length > 0 && (
+              <div class="notice notice-drift" role="status">
+                <p>Some repositories are left out, since another profile they use can't be read:</p>
+                <ul>
+                  {unreadable.map((item) => (
                     <li key={item}>{item}</li>
                   ))}
                 </ul>

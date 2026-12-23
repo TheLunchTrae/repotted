@@ -323,7 +323,7 @@ export class Apply {
       repository,
       profiles.map((profile) => profile.file),
     );
-    const key = assignedProfiles.length > 0 ? assignmentKey(this.#assignments, repository) : undefined;
+    const key = profiles.length > 0 ? assignmentKey(this.#assignments, repository) : undefined;
     if (file === this.#file && key === this.#assignmentKey) {
       return;
     }
@@ -496,12 +496,9 @@ export class Apply {
         return;
       }
     }
-    await this.#work(state, 'reviewing', async (_current, currentFile) => {
-      if (!this.#appliesWholeAssignment) {
-        await this.#leaveToOtherProfiles(state.repository, currentFile, this.#profiles);
-      }
-      return this.#review(state.repository, currentFile, undefined);
-    });
+    await this.#work(state, 'reviewing', (_current, currentFile) =>
+      this.#review(state.repository, currentFile, undefined),
+    );
   }
 
   /**
@@ -642,6 +639,9 @@ export class Apply {
 
   async #review(repository: string, file: string, notice: string | undefined): Promise<ApplyState> {
     const turn = this.#turn;
+    if (!this.#appliesWholeAssignment && file === this.#file) {
+      await this.#leaveToOtherProfiles(repository, file, this.#profiles);
+    }
     const reviewedAssignment = this.#assignmentKey;
     checkAssignment(this.#assignments, repository, reviewedAssignment);
     const sourceVersions = await Promise.all(this.#profiles.map((source) => profileVersion(source.file)));

@@ -65,6 +65,11 @@ async function assignBaseProfileWidely(page: Page): Promise<void> {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
+async function leaveSavedChangeUnapplied(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Not now', exact: true }).click();
+  await expect(page.locator('dialog')).toHaveCount(0);
+}
+
 /** The website profile turns projects off after base in every repository of the harness that uses both. */
 async function saveBaseWithSettings(page: Page, settings: Readonly<Record<string, 'On' | 'Off'>>): Promise<void> {
   await page.getByText('base', { exact: true }).click();
@@ -584,6 +589,7 @@ test("a skipped setting's Edit goes back to the edits at that setting", async ({
     .getByRole('radio', { name: 'On', exact: true })
     .check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await leaveSavedChangeUnapplied(page);
   await expect(page.getByText('base saved.', { exact: true })).toBeVisible();
   await openPage(page, 'Repositories');
   await page.getByRole('button', { name: /^Review apply/u }).click();
@@ -611,6 +617,7 @@ test('two saves of the same profile replace the live announcement', async ({ pag
   const description = page.getByRole('textbox', { name: 'Description', exact: true });
   await description.fill('First description');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await leaveSavedChangeUnapplied(page);
   const message = page.locator('.toasts [role="status"]');
   await expect(message).toHaveText('website saved.Available in this tab.');
   const first = await page.locator('.toast-copy').elementHandle();
@@ -1603,8 +1610,7 @@ test('saving a profile offers to apply the change where the repositories get it'
   await expect(dialog.getByRole('heading', { name: 'Apply this change to 2 repositories?' })).toBeVisible();
   await expect(dialog.getByRole('listitem')).toHaveCount(2);
   await expect(dialog.getByRole('button', { name: 'Review apply', exact: true })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Not now', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await leaveSavedChangeUnapplied(page);
   await expect(page).toHaveURL('/profiles');
 
   await saveBaseWithSettings(page, { Wiki: 'Off' });

@@ -13,6 +13,8 @@ export type AssignmentOffer = { readonly kind: 'none' } | (AssignableProfiles & 
 export interface ProfileAssignments {
   profilesOf(repository: string): readonly string[];
   authoritativeOf(repository: string): readonly AuthoritativeSection[];
+  /** Whether a profile a repository uses was deleted, or never synced here, so it sets nothing. */
+  isMissing(profilePath: string): boolean;
   fileOf(profilePath: string): string;
   /** Undefined for a profile kept outside the profiles folder. */
   pathOf(file: string): string | undefined;
@@ -28,6 +30,7 @@ export interface ProfileAssignments {
 export const noAssignments: ProfileAssignments = {
   profilesOf: () => [],
   authoritativeOf: () => [],
+  isMissing: () => false,
   fileOf: (path) => path,
   pathOf: () => undefined,
   recordApplied: () => Promise.resolve(true),
@@ -46,7 +49,10 @@ export function assignedProfilesAround(
   repository: string,
   files: readonly string[],
 ): readonly string[] {
-  const assigned = assignments.profilesOf(repository).map((path) => assignments.fileOf(path));
+  const assigned = assignments
+    .profilesOf(repository)
+    .filter((path) => !assignments.isMissing(path))
+    .map((path) => assignments.fileOf(path));
   return files.length > 0 && files.length < assigned.length && files.every((file) => assigned.includes(file))
     ? assigned
     : [];

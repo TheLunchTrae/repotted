@@ -164,15 +164,17 @@ test('a batch of one profile does the same for each repository, by its own profi
 test('a batch leaves out and names a repository whose other profiles cannot be read, and writes nothing to it', async () => {
   const github = new FakeFleet(['lunch/app', 'lunch/api'].map((name) => new FakeGitHub({}, name)));
   const assignments = await assignmentsOf(
-    { 'base.yaml': wikiAndProjectsOff },
-    { 'lunch/app': { own: ['base.yaml', 'gone.yaml'] }, 'lunch/api': { own: ['base.yaml'] } },
+    { 'base.yaml': wikiAndProjectsOff, 'broken.yaml': 'repository: [\n' },
+    { 'lunch/app': { own: ['base.yaml', 'broken.yaml'] }, 'lunch/api': { own: ['base.yaml'] } },
   );
   const batch = new BatchApply(github, () => undefined, assignments);
 
   await batch.start(['lunch/app', 'lunch/api'], base);
 
   const state = batch.state.value;
-  expect(state.kind === 'reviewed' ? state.refused : []).toEqual([expect.stringMatching(/^lunch\/app: .*gone\.yaml/u)]);
+  expect(state.kind === 'reviewed' ? state.unreadable : []).toEqual([
+    expect.stringMatching(/^lunch\/app: .*broken\.yaml/u),
+  ]);
   expect(batch.members.value.map((member) => [member.repository, member.status])).toEqual([
     ['lunch/api', 'changes'],
     ['lunch/app', 'left-out'],
@@ -180,15 +182,36 @@ test('a batch leaves out and names a repository whose other profiles cannot be r
 
   await batch.leaveOutRepository('lunch/app', false);
   const putBack = batch.state.value;
-  expect(putBack.kind === 'reviewed' ? putBack.refused : []).toHaveLength(1);
+  expect(putBack.kind === 'reviewed' ? putBack.unreadable : []).toHaveLength(1);
   expect(batch.members.value.find((member) => member.repository === 'lunch/app')?.status).toBe('left-out');
 
-  await writeFile(`${folder}/gone.yaml`, wikiOn);
+  await writeFile(`${folder}/broken.yaml`, wikiOn);
   await batch.leaveOutRepository('lunch/app', false);
   const readable = batch.members.value.find((member) => member.repository === 'lunch/app');
   expect(readable?.sections.flatMap((section) => section.rows.map((row) => row.key))).toEqual([
     'repository.has_projects',
   ]);
+
+  assignments.setProfiles('lunch/app', ['base.yaml']);
+  await batch.reviewAgain();
+  const usesOnlyBase = batch.members.value.find((member) => member.repository === 'lunch/app');
+  expect(usesOnlyBase?.sections.flatMap((section) => section.rows.map((row) => row.key))).toEqual([
+    'repository.has_projects',
+    'repository.has_wiki',
+  ]);
+});
+
+test('a profile that was deleted overrides nothing', async () => {
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff },
+    { 'lunch/app': { own: ['base.yaml', 'deleted.yaml'] } },
+  );
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
+
+  await apply.start('lunch/app', base);
+  await apply.review();
+
+  expect(rows(apply)).toEqual(['repository.has_projects', 'repository.has_wiki']);
 });
 
 test('an apply under review follows a change to the profiles its repository uses, and keeps its one-off edits', async () => {
