@@ -898,8 +898,6 @@ export function Banners({ profiles }: { readonly profiles: Profiles }): JSX.Elem
 }
 
 export function ProfilesPage({ profiles, repositories, router, preview, newProfileForm }: ProfilesProps): JSX.Element {
-  const confirm = useProfileConfirmation(profiles);
-  const [refreshing, refresh] = usePendingAction();
   const source = profiles.source.value;
   const tree = profiles.tree.value;
   const selected = profiles.selected.value?.kind === undefined ? profiles.selected.value : undefined;
@@ -1082,25 +1080,6 @@ export function ProfilesPage({ profiles, repositories, router, preview, newProfi
             </p>
           </div>
           <div class="page-actions">
-            <PendingButton
-              pending={refreshing}
-              class="button"
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                run(
-                  refresh(() =>
-                    profiles
-                      .refresh()
-                      .then(() =>
-                        confirm(profiles.source.value.kind === 'browser' ? 'Profiles refreshed.' : 'Profiles synced.'),
-                      ),
-                  ),
-                );
-              }}
-            >
-              {source.kind === 'browser' ? 'Refresh' : 'Sync'}
-            </PendingButton>
             {source.kind === 'repository' && (
               <button
                 class="button"

@@ -11,6 +11,7 @@ import type { Repositories } from '../../app/repositories/repositories.js';
 import type { Keeping } from '../../app/storage/kept-files.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
+import { Banners } from '../profiles/profiles.js';
 import { SyncNote } from '../profiles/sync-note.js';
 
 interface ConnectFormProps {
@@ -266,7 +267,6 @@ export function SettingsPage({
   onSignOut,
 }: SettingsProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
-  const [refreshing, refresh] = usePendingAction();
   const [choosingFolder, chooseFolder] = usePendingAction();
   const [movingToBrowser, moveToBrowser] = usePendingAction();
   const [connecting, setConnecting] = useState(false);
@@ -296,6 +296,7 @@ export function SettingsPage({
             <p class="muted">For the whole app, in this browser.</p>
           </div>
         </div>
+        <Banners profiles={profiles} />
 
         <section class="settings-group" aria-labelledby="settings-account">
           <h2 id="settings-account">Account</h2>
@@ -399,7 +400,7 @@ export function SettingsPage({
                           : 'Only this browser has them. Clearing the site’s data deletes them.'}
                       </span>
                     )}
-                    <SyncNote profiles={profiles} />
+                    {profiles.sync.value.status !== 'failed' && <SyncNote profiles={profiles} />}
                   </div>
                   {onGitHub && (
                     <a
@@ -411,17 +412,6 @@ export function SettingsPage({
                       Open on GitHub
                     </a>
                   )}
-                  <PendingButton
-                    pending={refreshing}
-                    class="button button-quiet"
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      run(refresh(() => profiles.refresh().then(() => confirm('Profiles refreshed.'))));
-                    }}
-                  >
-                    {onGitHub || inFolder ? 'Sync now' : 'Refresh'}
-                  </PendingButton>
                 </div>
                 {kept !== undefined && (
                   <ProtectionRow protection={protection} repository={kept} onReview={onReviewProtection} />

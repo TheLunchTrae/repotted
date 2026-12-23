@@ -181,6 +181,29 @@ question also remembers whether it is saving or discarding so only the
 chosen action shows progress. Pending buttons expose a busy state
 without losing focus, and reduced motion keeps their indicator static.
 
+## Web header sync
+
+`SyncButton` (`packages/web/src/views/layout/sync-button.tsx`) starts
+`Profiles.refresh` and `Repositories.refresh` together, as opening the app
+does. Repositories owns the wait, so a page change keeps it. A wait for
+GitHub's rate limit leaves the button on when profiles are kept in a folder on
+this computer, and a press then syncs the folder alone.
+
+| Button  | Event                                                         | Next                                                    |
+| ------- | ------------------------------------------------------------- | ------------------------------------------------------- |
+| Ready   | A press                                                       | Working, with both under way.                           |
+| Ready   | A save, a move, or the app opening starts a sync or list read | Working.                                                |
+| Working | A press                                                       | Nothing: the button is off, and stays focusable.        |
+| Working | The sync and the read both end, and the list's wait runs      | Waiting, with the countdown.                            |
+| Working | The sync and the read both end, with no wait                  | Ready.                                                  |
+| Waiting | A save starts a sync                                          | Working, then Waiting again if any of the wait is left. |
+| Waiting | The wait runs out                                             | Ready.                                                  |
+
+A press that ends with nothing wrong shows one confirmation. Otherwise what
+went wrong shows on the page open when it ends, once: in the page's own notice, or
+in the shell's when the page has none. The shell's goes when the problem does
+or the page is left.
+
 ## Web repositories
 
 `Repositories` (`packages/web/src/app/repositories/repositories.ts`) holds the repository
@@ -191,10 +214,10 @@ list for one sign-in.
 | No list             | The page opens                                                     | Reading, with "Reading your repositories…".                                                                                                                                                       |
 | Reading             | GitHub answers                                                     | The list, grouped by owner, once the [shared preferences](#web-shared-preferences) are read again too. An opened repository stays open when the new list still has it, and so does the selection. |
 | Reading             | GitHub answers with an installation that lacks permissions         | The list, with a notice for each shown owner whose installation hasn't accepted every permission the Repotted App asks for, until a read finds them accepted.                                     |
-| Reading             | Refresh                                                            | Nothing: the read under way finishes, and the button is off.                                                                                                                                      |
+| Reading             | The [header's button](#web-header-sync)                            | Nothing: the read under way finishes, and the button is off.                                                                                                                                      |
 | Reading             | The read fails                                                     | The list it had, if any, with why above it.                                                                                                                                                       |
 | Reading             | GitHub answers 401                                                 | The account is signed out, as above.                                                                                                                                                              |
-| A list              | Refresh                                                            | Reading, with the list dimmed and in use.                                                                                                                                                         |
+| A list              | The header's button                                                | Reading, with the list in use.                                                                                                                                                                    |
 | A repository opened | A search, a filter, a hidden owner, or a hide takes it out of view | Its panel closes. It opens again when it comes back into view.                                                                                                                                    |
 
 Refresh waits after the read it started, so repeated presses don't spend the
@@ -450,7 +473,7 @@ change returns false; callers do not start dependent reviews on that result.
 | Reading           | A change                                   | It shows at once, made onto what is known; it is made onto the file's values when the read finishes, then saved.                                                                                                                                                 |
 | Reading           | The read fails                             | In the repository with the unsaved changes made onto nothing, and why above the list. A refresh reads again.                                                                                                                                                     |
 | In the repository | A change                                   | It shows at once; saving.                                                                                                                                                                                                                                        |
-| In the repository | Refresh on the repositories page           | Reading again, so changes saved elsewhere show. A read under way is the one waited for.                                                                                                                                                                          |
+| In the repository | The [header's button](#web-header-sync)    | Reading again, so changes saved elsewhere show. A read under way is the one waited for.                                                                                                                                                                          |
 | Saving            | —                                          | Reads the file again, makes the unsaved changes onto it, and commits it only if that changes it. Changes made meanwhile go in the next commit.                                                                                                                   |
 | Saving            | GitHub answers 409 or 422                  | The file changed or was made elsewhere since it was read: read again and try again, up to three tries in all.                                                                                                                                                    |
 | Saving            | The commit fails otherwise                 | The changes stay unsaved and show here, and why shows above the list until they are saved. The next change or the next read, such as Refresh, saves them again.                                                                                                  |

@@ -174,7 +174,7 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
 }
 
 interface ShellProps {
-  /** What the header shows between the pages and the account, such as the queued applies. */
+  /** What the header shows between the pages and the account: the queued applies and the sync button. */
   readonly status: ComponentChildren;
   readonly account: Account;
   readonly user: User;
