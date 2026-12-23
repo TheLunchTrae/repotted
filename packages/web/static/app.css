@@ -46,10 +46,19 @@
   --remove-bg: light-dark(#fde9e5, #3d1f1b);
   --add: light-dark(#1d5a30, #8af793);
   --add-bg: light-dark(#dcf5e1, #1f3a27);
+  --disabled: light-dark(#6f7f75, #7d8f83);
+  --disabled-bg: light-dark(#e4e9e6, #26312a);
   --control-radius: 8px;
   --panel-radius: 12px;
   --sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
   --mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+}
+
+/* Forced colors grey out only a control with the disabled attribute, not one with aria-disabled. */
+@media (forced-colors: active) {
+  :root {
+    --disabled: GrayText;
+  }
 }
 
 *,
@@ -233,7 +242,7 @@ body:has(dialog[open]) .toasts {
   cursor: pointer;
 }
 
-.button:hover {
+.button:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--tint);
 }
 
@@ -283,16 +292,15 @@ body:has(dialog[open]) .toasts {
   }
 }
 
-.button:disabled,
-.button[aria-disabled='true'] {
-  color: var(--muted);
+.button:is(:disabled, [aria-disabled='true']) {
+  color: var(--disabled);
   cursor: default;
-  opacity: 0.6;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.button:disabled:hover,
-.button[aria-disabled='true']:hover {
-  background: var(--surface);
+.button:not(.button-quiet):is(:disabled, [aria-disabled='true']) {
+  border-color: var(--border);
+  background: var(--disabled-bg);
 }
 
 .button-primary {
@@ -301,7 +309,7 @@ body:has(dialog[open]) .toasts {
   color: var(--on-primary);
 }
 
-.button-primary:hover {
+.button-primary:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--primary-hover);
 }
 
@@ -317,6 +325,12 @@ body:has(dialog[open]) .toasts {
   background: var(--surface);
   color: var(--fg);
   font: 400 15px/1 var(--sans);
+}
+
+.field:disabled {
+  background: var(--disabled-bg);
+  color: var(--muted);
+  opacity: 1;
 }
 
 .field::placeholder {
@@ -653,13 +667,18 @@ input[type='checkbox']:disabled {
   cursor: pointer;
 }
 
-.menu-item:hover {
+.menu-item:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--tint);
 }
 
-.menu-item:disabled {
-  color: var(--muted);
+.menu-item:is(:disabled, [aria-disabled='true']) {
+  color: var(--disabled);
   cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:is(.menu-item, .row):disabled :is(.muted, .struck) {
+  color: inherit;
 }
 
 .menu-note {
@@ -1142,8 +1161,17 @@ input[type='checkbox']:disabled {
   cursor: pointer;
 }
 
-.row:hover {
+.row:hover:where(:not(:disabled)) {
   background: var(--sunken);
+}
+
+.row:disabled {
+  color: var(--disabled);
+  cursor: default;
+}
+
+.row:disabled .label-preview {
+  opacity: 0.6;
 }
 
 .row[aria-pressed='true'] {
@@ -1527,6 +1555,12 @@ input[type='checkbox']:disabled {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+.link:disabled {
+  color: var(--disabled);
+  text-decoration: none;
+  cursor: default;
 }
 
 .shell-notice {
@@ -1916,7 +1950,7 @@ select.field {
   color: var(--surface);
 }
 
-.button-danger:hover {
+.button-danger:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--remove);
   filter: brightness(1.1);
 }
@@ -2042,6 +2076,7 @@ select.field {
 }
 
 .folder-toggle:disabled {
+  color: var(--muted);
   cursor: default;
 }
 
@@ -2059,6 +2094,10 @@ select.field {
 
 .folder-toggle[aria-expanded='true']::before {
   rotate: 45deg;
+}
+
+.folder-toggle:disabled::before {
+  opacity: 0.4;
 }
 
 .folder-icon {
@@ -2260,7 +2299,7 @@ select.field {
   border-inline-start: 3px solid transparent;
 }
 
-.selectable-row:hover {
+.selectable-row:hover:where(:not(:has(> .row:disabled))) {
   background: var(--sunken);
 }
 
@@ -2523,8 +2562,12 @@ select.field {
   border-color: var(--remove);
 }
 
-.segments:has(input:disabled) {
+:is(.segments, .swatches):has(input:disabled) {
   opacity: 0.55;
+}
+
+:is(.segments, .swatches) :is(label, input):is(:disabled, :has(:disabled)) {
+  cursor: default;
 }
 
 .save-bar {
@@ -2579,7 +2622,7 @@ select.field {
   font-weight: 400;
 }
 
-.bar-more .menu-panel .button:hover:not(:disabled) {
+.bar-more .menu-panel .button:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--tint);
 }
 
@@ -2799,10 +2842,6 @@ select.field {
   padding-inline-end: 8px;
 }
 
-.entry-row .row:disabled {
-  cursor: default;
-}
-
 .entry-summary {
   flex: 1;
   min-width: 0;
@@ -2824,6 +2863,15 @@ select.field {
 .check-row {
   align-items: start;
   cursor: pointer;
+}
+
+.check:has(input:disabled) {
+  color: var(--disabled);
+  cursor: default;
+}
+
+.check:has(input:disabled) .muted {
+  color: inherit;
 }
 
 .check-row input {

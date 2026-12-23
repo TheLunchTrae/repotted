@@ -301,6 +301,12 @@ for shared profile operations; it starts work from the user gesture, releases
 the lock on fulfillment or rejection, and ignores state updates after unmount.
 Reduced motion stops spinner rotation.
 
+A button or menu item that is off looks the same whether it uses `disabled` or
+`aria-disabled`, which a pending button uses to stay focusable. `static/app.css`
+gives it the `--disabled` and `--disabled-bg` colors in place of its variant's,
+and hover rules leave it out. A `<summary>` can't be disabled, and a disabled
+`<fieldset>` doesn't reach one, so a menu that is off is drawn as a disabled button.
+
 ## Profiles
 
 `Profiles` (`src/app/profiles/profiles.ts`) holds where the profiles are kept, how the

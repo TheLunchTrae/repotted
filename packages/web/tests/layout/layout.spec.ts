@@ -1309,6 +1309,51 @@ for (const members of [['lunch/infra'], ['lunch/docs', 'lunch/a_repository_name_
   });
 }
 
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`a control that is off looks off, under the pointer too, in the ${colorScheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/profiles');
+    await page.getByRole('heading', { name: 'Profiles', exact: true }).waitFor();
+    const filled = ['button', 'button button-primary', 'button button-danger'];
+    const withAriaDisabled = [...filled, 'button button-quiet', 'menu-item'];
+    const names = [...withAriaDisabled, 'link', 'row'];
+    await page.evaluate((classes) => {
+      document.body.innerHTML = classes
+        .map(
+          (name) => `<button class="${name}" data-state="on">${name}</button>
+            <button class="${name}" data-state="disabled" disabled>${name}</button>
+            <button class="${name}" data-state="aria-disabled" aria-disabled="true">${name}</button>`,
+        )
+        .join('');
+    }, names);
+    const control = (name: string, state: string): Locator =>
+      page.locator(`button[class="${name}"][data-state="${state}"]`);
+    const look = (name: string, state: string): Promise<Record<string, string>> =>
+      control(name, state).evaluate((element) => {
+        const { color, backgroundColor, borderColor, filter, textDecorationLine, cursor } = getComputedStyle(element);
+        return { color, backgroundColor, borderColor, filter, textDecorationLine, cursor };
+      });
+    for (const name of names) {
+      const on = await look(name, 'on');
+      if (name !== 'link') {
+        await control(name, 'on').hover();
+        expect(await look(name, 'on'), `${name} on, under the pointer`).not.toEqual(on);
+      }
+      const off = await look(name, 'disabled');
+      expect(off['color'], name).not.toBe(on['color']);
+      expect(off['cursor'], name).toBe('default');
+      if (filled.includes(name)) {
+        expect(off, `${name} beside a plain button`).toEqual(await look('button', 'disabled'));
+      }
+      for (const state of withAriaDisabled.includes(name) ? ['disabled', 'aria-disabled'] : ['disabled']) {
+        expect(await look(name, state), `${name} ${state}`).toEqual(off);
+        await control(name, state).hover();
+        expect(await look(name, state), `${name} ${state} under the pointer`).toEqual(off);
+      }
+    }
+  });
+}
+
 test('the header keeps to one row', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Repotted' })).toBeVisible();
