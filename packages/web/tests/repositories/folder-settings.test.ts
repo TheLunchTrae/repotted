@@ -212,11 +212,11 @@ test('Save is done before GitHub answers, and what GitHub refuses can be tried a
 
   const again = preferences.trySavingAgain();
   expect(preferences.savingToGitHub.value).toBe(true);
-  preferences.discardUnsaved();
+  await preferences.discardUnsaved();
   await again;
   expect(repositories.folder('Work')?.profiles).toEqual(['node.yaml']);
 
-  preferences.discardUnsaved();
+  await preferences.discardUnsaved();
   expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml']);
   expect(preferences.savesToGitHub.value).toBeUndefined();
   expect(preferences.error.value).toBeUndefined();

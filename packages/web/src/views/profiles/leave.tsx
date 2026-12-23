@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { PendingButton } from '../layout/pending-button.js';
 
 import type { SharedPreferences } from '../../app/preferences/shared-preferences.js';
@@ -23,7 +23,10 @@ export function SignOutQuestion({ profiles, preferences, keepsFiles, onLeave, on
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [savedButNotSynced, setSavedButNotSynced] = useState(profiles.unsaved.value.size === 0);
   const names = profiles.unsavedNames.value;
-  const losesListChanges = preferences.savesToGitHub.value?.problem !== undefined;
+  // A try that starts or ends while this is open doesn't change what was asked.
+  const listChangesFailed = useRef(false);
+  listChangesFailed.current ||= preferences.savesToGitHub.value?.problem !== undefined;
+  const losesListChanges = listChangesFailed.current;
   const signOut = (): void => {
     dialog.current?.close();
     onLeave();

@@ -108,6 +108,44 @@ test('what the repository lacks is named until it is saved, and changes that und
   expect(preferences.error.value).toBeUndefined();
 });
 
+test('discarding reads what the repository has, when it could never be read before', async () => {
+  const repository = new FakeGitRepository();
+  repository.write({ [file]: '{ "hidden-repositories": ["lunch/old"] }' });
+  const request = vi.spyOn(repository, 'request').mockRejectedValue(new Error('Offline'));
+  const preferences = new SharedPreferences(repository, memory(), () => undefined);
+  await preferences.use(source);
+  await preferences.save('hidden-repositories', adding('lunch/api'));
+  expect(preferences.savesToGitHub.value?.problem).toContain('Offline');
+
+  request.mockRestore();
+  await preferences.discardUnsaved();
+  expect(preferences.read('hidden-repositories')).toEqual(['lunch/old']);
+});
+
+test('a change that failed is on its way again while another commit takes it along, and is not discarded', async () => {
+  const repository = new FakeGitRepository();
+  const preferences = new SharedPreferences(repository, memory(), () => undefined);
+  await preferences.use(source);
+  repository.refuseWrites = new GitHubError(403, 'Write refused');
+  await preferences.save('hidden-repositories', adding('lunch/api'));
+  const held = Promise.withResolvers<undefined>();
+
+  const committing = preferences.saveInCommit(
+    source,
+    (values) => values,
+    async ({ change }) => {
+      await held.promise;
+      change(undefined);
+    },
+  );
+  expect(preferences.savingToGitHub.value).toBe(true);
+  await preferences.discardUnsaved();
+  held.resolve(undefined);
+  await committing;
+  expect(preferences.read('hidden-repositories')).toEqual(['lunch/api']);
+  expect(preferences.savesToGitHub.value).toBeUndefined();
+});
+
 test('browser removal confirms only when storage accepts the deletion', () => {
   const kept = new Map<string, string>();
   const access = { blocked: false };

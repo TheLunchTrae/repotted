@@ -236,18 +236,24 @@ export class SharedPreferences implements Preferences {
   }
 
   /** Goes back to what the config repository has, where it couldn't get the changes. */
-  discardUnsaved(): void {
+  async discardUnsaved(): Promise<void> {
     if (this.savesToGitHub.value?.problem !== undefined) {
       this.#pending = this.#pending.filter((pending) => !samePlace(pending.place, this.#place));
       this.error.value = undefined;
       this.#changed();
+      // The file may never have been read, when what refused the changes refused that too.
+      await this.reload();
     }
   }
 
-  async #queueSave(place: Place): Promise<boolean> {
+  #queueSave(place: Place): Promise<boolean> {
+    return this.#queueWrite(() => this.#save(place));
+  }
+
+  async #queueWrite<Result>(write: () => Promise<Result>): Promise<Result> {
     this.#savesUnderWay.value += 1;
     try {
-      return await this.#queue.run(() => this.#save(place));
+      return await this.#queue.run(write);
     } finally {
       this.#savesUnderWay.value -= 1;
     }
@@ -270,7 +276,7 @@ export class SharedPreferences implements Preferences {
     asIfAlreadySaved: typeof change = (values) => values,
     applyToLaterChange: typeof change = asIfAlreadySaved,
   ): Promise<void> {
-    return this.#queue.run(async () => {
+    return this.#queueWrite(async () => {
       const place = placeOf(source);
       if (place === undefined || !samePlace(place, this.#place)) {
         throw new Error('Where profiles are kept changed. Try again.');

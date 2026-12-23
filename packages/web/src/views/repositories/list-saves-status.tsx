@@ -47,7 +47,7 @@ export function ListSavesStatus({
             type="button"
             onClick={() => {
               onAct();
-              preferences.discardUnsaved();
+              run(preferences.discardUnsaved());
             }}
           >
             Discard
@@ -56,7 +56,10 @@ export function ListSavesStatus({
       )}
       <ul class="queue-list">
         {changes.slice(0, mostRows).map(({ action, noun, nounQualifier, name }) => {
-          const what = [action, noun, nounQualifier].filter((part) => part !== undefined).join(' ');
+          // An apply is over by the time its record is saved.
+          const what = [action === 'Apply' ? 'Record applying' : action, noun, nounQualifier]
+            .filter((part) => part !== undefined)
+            .join(' ');
           return (
             <li key={`${what}: ${name}`} class="queue-row">
               <strong>{name}</strong>
