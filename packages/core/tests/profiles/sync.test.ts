@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 
 import { responseError } from '../../src/github/client.js';
 import { listProfiles } from '../../src/profiles/profile.js';
-import { syncFolder, syncStateFile } from '../../src/profiles/sync.js';
+import { commitProfileDeletes, type CompanionFile, syncFolder, syncStateFile } from '../../src/profiles/sync.js';
 import { FakeGitRepository } from '../support/fake-git.js';
 
 const folders: string[] = [];
@@ -422,5 +422,82 @@ describe('syncFolder', () => {
     expect(await profileTextsByPath(local)).toEqual({ 'Base.yaml': base });
     expect(await syncFolder(github, local)).toMatchObject({ pulled: [], pushed: [] });
     expect(github.files()).toEqual({ 'Base.yaml': base });
+  });
+});
+
+describe('commitProfileDeletes', () => {
+  const taking = (word: string): CompanionFile => ({
+    file: '.settings.json',
+    change: (settings) => ({
+      text: (settings ?? '').replace(word, ''),
+      changes: [{ action: 'Take', noun: 'word', nouns: 'words', name: word }],
+    }),
+  });
+
+  async function synced(files: Record<string, string>): Promise<{ github: FakeGitRepository; directory: string }> {
+    const github = new FakeGitRepository();
+    github.write(files);
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config', path: 'profiles' });
+    return { github, directory };
+  }
+
+  test('lands the deletes and the change to the file beside them in one commit, which the next sync takes in', async () => {
+    const { github, directory } = await synced({
+      'profiles/base.yaml': base,
+      'profiles/app.yaml': app,
+      'profiles/.settings.json': 'app base',
+    });
+    const before = github.log().length;
+
+    await commitProfileDeletes(github, directory, ['base.yaml'], taking('base'));
+
+    expect(github.files()).toEqual({ 'profiles/app.yaml': app, 'profiles/.settings.json': 'app ' });
+    expect(github.log()).toHaveLength(before + 1);
+    expect(github.log()[0]).toBe('Delete profile: base; take word: base');
+    expect(await syncFolder(github, directory)).toMatchObject({ pulled: ['base.yaml'], pushed: [], conflicts: [] });
+    expect(await profileTextsByPath(directory)).toEqual({ 'app.yaml': app });
+  });
+
+  test('builds on a commit that lands first, changing the file as that commit left it', async () => {
+    const { github, directory } = await synced({ 'profiles/base.yaml': base, 'profiles/.settings.json': 'base' });
+    github.beforeRefUpdate = () => {
+      github.write({ 'profiles/.settings.json': 'base web' });
+    };
+
+    await commitProfileDeletes(github, directory, ['base.yaml'], taking('base'));
+
+    expect(github.files()).toEqual({ 'profiles/.settings.json': ' web' });
+  });
+
+  test('deletes a version the folder holds, though the sync that pulled it failed before recording it', async () => {
+    const { github, directory } = await synced({ 'profiles/base.yaml': base, 'profiles/.settings.json': 'base' });
+    github.write({ 'profiles/base.yaml': app });
+    await writeFile(path.join(directory, 'base.yaml'), app);
+
+    await commitProfileDeletes(github, directory, ['base.yaml'], taking('base'));
+
+    expect(github.files()).toEqual({ 'profiles/.settings.json': '' });
+  });
+
+  test('commits nothing when a profile changed on GitHub, the file refuses the change, or GitHub refuses the commit', async () => {
+    const { github, directory } = await synced({ 'profiles/base.yaml': base, 'profiles/.settings.json': 'base' });
+    const refusing: CompanionFile = {
+      file: '.settings.json',
+      change: () => {
+        throw new Error('Not agreed to');
+      },
+    };
+    await expect(commitProfileDeletes(github, directory, ['base.yaml'], refusing)).rejects.toThrow('Not agreed to');
+
+    github.refuseWrites = responseError(422, { message: 'Repository rule violations found' });
+    await expect(commitProfileDeletes(github, directory, ['base.yaml'], taking('base'))).rejects.toThrow(/ruleset/u);
+    github.refuseWrites = undefined;
+
+    github.write({ 'profiles/base.yaml': app });
+    await expect(commitProfileDeletes(github, directory, ['base.yaml'], taking('base'))).rejects.toThrow(
+      'base.yaml changed on GitHub since the last sync',
+    );
+    expect(github.files()).toEqual({ 'profiles/base.yaml': app, 'profiles/.settings.json': 'base' });
   });
 });

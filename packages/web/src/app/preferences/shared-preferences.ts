@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { configCommitMessage, type GitHub, GitHubError } from '@repotted/core';
+import { type CompanionFile, configCommitMessage, type GitHub, GitHubError } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { join } from '../../engine/path.js';
@@ -39,6 +39,24 @@ interface Remote {
   readonly values: Record<string, unknown>;
 }
 
+function placeOf(source: ProfilesSource): Place | undefined {
+  return source.kind === 'repository'
+    ? { repository: source.repository, file: join(source.path, preferencesFile) }
+    : undefined;
+}
+
+/** A file that isn't an object of preferences is replaced by the next save. */
+function valuesIn(text: string | undefined): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = text === undefined ? {} : JSON.parse(text);
+  } catch {
+    parsed = undefined;
+  }
+  const values = saved.safeParse(parsed);
+  return values.success ? values.data : {};
+}
+
 function samePlace(left: Place | undefined, right: Place | undefined): boolean {
   return left?.repository === right?.repository && left?.file === right?.file;
 }
@@ -47,6 +65,10 @@ function samePlace(left: Place | undefined, right: Place | undefined): boolean {
 function stringify(values: Record<string, unknown>): string {
   const sorted = Object.fromEntries(Object.entries(values).sort(([left], [right]) => (left < right ? -1 : 1)));
   return `${JSON.stringify(sorted, null, 2)}\n`;
+}
+
+function withoutUndefined(values: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }
 
 function withChanges(values: Record<string, unknown>, changes: readonly Pending[]): Record<string, unknown> {
@@ -103,10 +125,7 @@ export class SharedPreferences implements Preferences {
   }
 
   use(source: ProfilesSource): Promise<void> {
-    const place =
-      source.kind === 'repository'
-        ? { repository: source.repository, file: join(source.path, preferencesFile) }
-        : undefined;
+    const place = placeOf(source);
     if (samePlace(place, this.#place)) {
       return this.#readUnderWay ?? Promise.resolve();
     }
@@ -189,6 +208,68 @@ export class SharedPreferences implements Preferences {
     return this.#queue.run(() => this.#save(place));
   }
 
+  /**
+   * Makes a change that has to land in one commit with something else, which
+   * `commit` makes with the file it is given. Unlike `save`, a commit that
+   * fails leaves nothing to try again, and throws; the file shows as it is
+   * then. The changes still waiting to be saved go with it.
+   */
+  saveInCommit(
+    source: ProfilesSource,
+    change: (values: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>,
+    commit: (file: CompanionFile) => Promise<void>,
+  ): Promise<void> {
+    return this.#queue.run(async () => {
+      const place = placeOf(source);
+      if (place === undefined || !samePlace(place, this.#place)) {
+        throw new Error('Where profiles are kept changed. Try again.');
+      }
+      const waiting = this.#pending.filter((pending) => samePlace(pending.place, place));
+      let read: Record<string, unknown> | undefined;
+      let committed: Record<string, unknown> = {};
+      try {
+        await commit({
+          file: preferencesFile,
+          change: (text) => {
+            const current = valuesIn(text);
+            read = current;
+            committed = withoutUndefined(change(withChanges(current, waiting)));
+            return stringify(committed) === stringify(current)
+              ? undefined
+              : { text: stringify(committed), changes: preferenceChanges(current, committed) };
+          },
+        });
+      } catch (error) {
+        // Read again, since a commit whose answer was lost may have landed.
+        const now = isSignedOut(error)
+          ? read
+          : await this.#fetch(place).then(
+              ({ values }) => values,
+              () => read,
+            );
+        if (now !== undefined && samePlace(this.#place, place)) {
+          this.#fileAsLastReadOrSaved = now;
+          this.#changed();
+        }
+        throw error;
+      }
+      this.#landed(place, waiting, committed);
+    });
+  }
+
+  #landed(place: Place, changes: readonly Pending[], values: Record<string, unknown>): void {
+    this.#pending = this.#pending.filter((pending) => !changes.includes(pending));
+    if (samePlace(this.#place, place)) {
+      this.#fileAsLastReadOrSaved = values;
+      this.error.value = undefined;
+      this.#changed();
+      const keys = [...new Set(changes.filter((change) => change.notify).map((change) => change.key))];
+      if (keys.length > 0) {
+        this.#onSaved?.(keys, 'repository');
+      }
+    }
+  }
+
   #changed(): void {
     const place = this.#place;
     this.#fileWithPendingChanges = withChanges(
@@ -225,16 +306,7 @@ export class SharedPreferences implements Preferences {
           }
         }
       }
-      this.#pending = this.#pending.filter((pending) => !changes.includes(pending));
-      if (samePlace(this.#place, place)) {
-        this.#fileAsLastReadOrSaved = merged;
-        this.error.value = undefined;
-        this.#changed();
-        const keys = [...new Set(changes.filter((change) => change.notify).map((change) => change.key))];
-        if (keys.length > 0) {
-          this.#onSaved?.(keys, 'repository');
-        }
-      }
+      this.#landed(place, changes, merged);
       return samePlace(this.#place, place);
     } catch (error) {
       // The changes stay, so the next save tries them again.
@@ -245,18 +317,7 @@ export class SharedPreferences implements Preferences {
 
   async #fetch(place: Place): Promise<Remote> {
     const file = await readRepositoryFile(this.#github, place.repository, place.file);
-    if (file === undefined) {
-      return { sha: undefined, values: {} };
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(file.text);
-    } catch {
-      parsed = undefined;
-    }
-    // A file that isn't an object of preferences is replaced by the next save.
-    const values = saved.safeParse(parsed);
-    return { sha: file.sha, values: values.success ? values.data : {} };
+    return { sha: file?.sha, values: valuesIn(file?.text) };
   }
 
   #failed(place: Place, error: unknown, what: string): void {

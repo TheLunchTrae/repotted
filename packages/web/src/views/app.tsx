@@ -20,6 +20,7 @@ import { ConfigProtection } from '../app/profiles/config-protection.js';
 import { definitionTypes } from '../app/profiles/definition-types.js';
 import type { LocalFolders } from '../app/profiles/local-folder.js';
 import { Profiles } from '../app/profiles/profiles.js';
+import { AssignedProfiles } from '../app/repositories/assigned-profiles.js';
 import { reviewAssignedProfiles } from '../app/repositories/profile-reviews.js';
 import { Repositories } from '../app/repositories/repositories.js';
 import { RepositoryProfiles } from '../app/repositories/repository-profiles.js';
@@ -109,11 +110,7 @@ function SignedIn({
     run(sharedRead);
     // Which profiles each repository uses follows the profiles too, since it names them by their paths.
     const assigned = new RepositoryProfiles(shared, kept);
-    kept.protectAssignments((files) =>
-      assigned.repositoriesWithProfiles.value.filter((repository) =>
-        assigned.profilesOf(repository).some((path) => files.includes(assigned.fileOf(path))),
-      ),
-    );
+    kept.trackUse(new AssignedProfiles(shared, assigned));
     const sayApplied = (count: number): void => {
       notifications.show({ message: `Applied to ${count === 1 ? '1 repository' : `${count} repositories`}.` });
     };

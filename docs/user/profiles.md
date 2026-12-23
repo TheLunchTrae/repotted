@@ -555,8 +555,10 @@ for selecting, creating, and saving these links.
 **Edit shared definition** opens its library editor. **Used by** lists the
 profiles using it, and assigned repositories are shown too. Saving a
 definition updates the profiles that use it without discarding their unsaved edits;
-repository changes still need reviewed apply. Remove references and
-assignments before deleting a definition. Moving it updates its references.
+repository changes still need reviewed apply. Remove references before
+deleting a definition; deleting it
+[takes it off](web-app.md#delete-a-profile) the repositories and folders it
+is assigned to, once you confirm. Moving it updates its references.
 Select definitions in a library to move them to an existing folder or a
 **New folder**. The selection applies only to that library.
 

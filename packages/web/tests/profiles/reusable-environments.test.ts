@@ -56,7 +56,7 @@ test('creates and duplicates environment definitions and blocks deleting one tha
   ]);
   await writeFile('/profiles/browser/service.yaml', 'references: { environments: [./production.yaml] }\n');
   await profiles.refresh();
-  expect(await profiles.remove(definition)).toContain('service');
+  expect(await profiles.remove([definition])).toContain('service');
   expect((await resolveProfile('/profiles/browser/service.yaml')).profile.environments).toEqual([
     { name: 'Production' },
   ]);

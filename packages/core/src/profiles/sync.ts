@@ -6,7 +6,12 @@ import { z } from 'zod';
 import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath } from '../github/client.js';
 import { fromBase64, hexDigest, toBase64 } from '../shared/bytes.js';
 import { errorCode, replaceFile } from '../shared/files.js';
-import { configCommitMessage, type ProfileFileChange, profileFileChanges } from './commit-messages.js';
+import {
+  type ConfigChange,
+  configCommitMessage,
+  type ProfileFileChange,
+  profileFileChanges,
+} from './commit-messages.js';
 
 // JSON, so profile listings skip it.
 export const syncStateFile = '.repotted-sync.json';
@@ -107,6 +112,10 @@ export function repositoryFolder(value: string | undefined): string {
     throw new SyncError(`Expected a folder in the repository, such as profiles, got "${value ?? ''}".`);
   }
   return trimmed;
+}
+
+function pathInRepository(folder: string, file: string): string {
+  return folder === '' ? file : `${folder}/${file}`;
 }
 
 function sameRepository(a: string, b: string): boolean {
@@ -219,6 +228,8 @@ interface Remote {
   /** Null when the repository has no commits yet. */
   readonly head: { commit: string; tree: string } | null;
   readonly files: Map<string, { id: string; mode: string }>;
+  /** Every regular file on the branch, by its path in the repository. */
+  readonly regularFiles: ReadonlyMap<string, { readonly id: string; readonly mode: string }>;
 }
 
 function branchPath(repo: RepoRef, branch: string): string {
@@ -232,7 +243,7 @@ async function readRemote(github: GitHub, repo: RepoRef, branch: string, folder:
   } catch (error) {
     // GitHub answers 409 for a repository with no commits.
     if (error instanceof GitHubError && error.status === 409) {
-      return { head: null, files: new Map() };
+      return { head: null, files: new Map(), regularFiles: new Map() };
     }
     if (error instanceof GitHubError && error.status === 404) {
       throw new SyncError(
@@ -251,10 +262,15 @@ async function readRemote(github: GitHub, repo: RepoRef, branch: string, folder:
   }
   const prefix = folder === '' ? '' : `${folder}/`;
   const files = new Map<string, { id: string; mode: string }>();
+  const regularFiles = new Map<string, { id: string; mode: string }>();
   const lowered = new Map<string, string>();
   for (const item of listing.tree) {
     // Only regular files: a link (120000) or submodule is not a profile.
-    if (item.type !== 'blob' || (item.mode !== '100644' && item.mode !== '100755') || !item.path.startsWith(prefix)) {
+    if (item.type !== 'blob' || (item.mode !== '100644' && item.mode !== '100755')) {
+      continue;
+    }
+    regularFiles.set(item.path, { id: item.sha, mode: item.mode });
+    if (!item.path.startsWith(prefix)) {
       continue;
     }
     const file = item.path.slice(prefix.length);
@@ -271,7 +287,7 @@ async function readRemote(github: GitHub, repo: RepoRef, branch: string, folder:
     lowered.set(file.toLowerCase(), file);
     files.set(file, { id: item.sha, mode: item.mode });
   }
-  return { head: { commit, tree }, files };
+  return { head: { commit, tree }, files, regularFiles };
 }
 
 const comparison = z.looseObject({ status: z.string() });
@@ -306,6 +322,56 @@ async function readBlob(github: GitHub, repo: RepoRef, id: string): Promise<Uint
   const blob = blobInfo.parse(await github.request('GET', `${repoPath(repo)}/git/blobs/${id}`));
   return fromBase64(blob.content);
 }
+
+interface TreeChange {
+  /** From the repository's root. */
+  readonly path: string;
+  readonly mode: string;
+  /** Null deletes the file. */
+  readonly content: Uint8Array | null;
+}
+
+/** Commits onto `head` and fast-forwards the branch, which GitHub refuses once the branch moved past `head`. */
+async function commitToBranch(
+  github: GitHub,
+  repo: RepoRef,
+  branch: string,
+  head: NonNullable<Remote['head']>,
+  changes: readonly TreeChange[],
+  message: string,
+): Promise<string> {
+  const tree = [];
+  for (const { path: file, mode, content } of changes) {
+    const blob =
+      content === null
+        ? null
+        : sha.parse(
+            await github.request('POST', `${repoPath(repo)}/git/blobs`, {
+              content: toBase64(content),
+              encoding: 'base64',
+            }),
+          ).sha;
+    tree.push({ path: file, mode, type: 'blob', sha: blob });
+  }
+  const newTree = sha.parse(
+    await github.request('POST', `${repoPath(repo)}/git/trees`, { base_tree: head.tree, tree }),
+  ).sha;
+  const commit = sha.parse(
+    await github.request('POST', `${repoPath(repo)}/git/commits`, {
+      message,
+      tree: newTree,
+      parents: [head.commit],
+    }),
+  ).sha;
+  await github.request('PATCH', branchPath(repo, branch), { sha: commit, force: false });
+  return commit;
+}
+
+function branchMovedOn(error: unknown): boolean {
+  return error instanceof GitHubError && /fast.?forward/iu.test(error.message);
+}
+
+const mostCommitAttempts = 4;
 
 type Action = 'pull' | 'push' | 'conflict' | 'same';
 
@@ -377,7 +443,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
   // Each attempt starts from what both sides hold now, so a branch that moved
   // under a commit, or a first file that started an empty repository, only
   // means another pass.
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < mostCommitAttempts; attempt += 1) {
     let remote: Remote;
     try {
       remote = await readRemote(github, repo, branch, prefix);
@@ -512,7 +578,6 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         );
         const message = (subset: readonly ProfileFileChange[]): string =>
           options.message ?? configCommitMessage(profileFileChanges(subset));
-        const remotePath = (file: string): string => (prefix === '' ? file : `${prefix}/${file}`);
         if (remote.head === null) {
           // The git data API refuses a repository with no commits, so the
           // first file starts the branch and the next pass commits the rest.
@@ -527,7 +592,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
           }
           await github.request(
             'PUT',
-            `${repoPath(repo)}/contents/${remotePath(first).split('/').map(encodeURIComponent).join('/')}`,
+            `${repoPath(repo)}/contents/${pathInRepository(prefix, first).split('/').map(encodeURIComponent).join('/')}`,
             {
               message: message(changes.filter((change) => change.file === first)),
               content: toBase64(content),
@@ -538,33 +603,18 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
           base.set(first, await gitBlobId(content));
           continue;
         }
-        const tree = [];
-        for (const file of toPush) {
-          const content = local.get(file);
-          const mode = remote.files.get(file)?.mode ?? '100644';
-          if (content === undefined) {
-            tree.push({ path: remotePath(file), mode, type: 'blob', sha: null });
-            continue;
-          }
-          const blob = sha.parse(
-            await github.request('POST', `${repoPath(repo)}/git/blobs`, {
-              content: toBase64(content),
-              encoding: 'base64',
-            }),
-          );
-          tree.push({ path: remotePath(file), mode, type: 'blob', sha: blob.sha });
-        }
-        const newTree = sha.parse(
-          await github.request('POST', `${repoPath(repo)}/git/trees`, { base_tree: remote.head.tree, tree }),
-        ).sha;
-        commit = sha.parse(
-          await github.request('POST', `${repoPath(repo)}/git/commits`, {
-            message: message(changes),
-            tree: newTree,
-            parents: [remote.head.commit],
-          }),
-        ).sha;
-        await github.request('PATCH', branchPath(repo, branch), { sha: commit, force: false });
+        commit = await commitToBranch(
+          github,
+          repo,
+          branch,
+          remote.head,
+          toPush.map((file) => ({
+            path: pathInRepository(prefix, file),
+            mode: remote.files.get(file)?.mode ?? '100644',
+            content: local.get(file) ?? null,
+          })),
+          message(changes),
+        );
         for (const file of toPush) {
           const id = localIds.get(file);
           if (id === undefined) {
@@ -578,7 +628,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     } catch (error) {
       // The branch is no longer at the commit this one builds on. What this
       // pass pulled is on disk now and compares as the same next time.
-      if (error instanceof GitHubError && /fast.?forward/iu.test(error.message)) {
+      if (branchMovedOn(error)) {
         continue;
       }
       throw explainSyncRefusal(error, repositoryName, branch);
@@ -604,4 +654,99 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     };
   }
   throw new SyncError(`${repositoryName} kept changing during the sync. Sync again.`);
+}
+
+/** A file beside the profiles whose change has to land in the same commit as theirs. */
+export interface CompanionFile {
+  /** By its path in the profiles folder. */
+  readonly file: string;
+  /**
+   * Given the file as the commit's parent holds it, undefined when it lacks
+   * the file, so it runs again when the branch moves. Answering undefined
+   * leaves the file as it is, and throwing commits nothing.
+   */
+  readonly change: (
+    text: string | undefined,
+  ) => { readonly text: string; readonly changes: readonly ConfigChange[] } | undefined;
+}
+
+/**
+ * Deletes profiles on the branch and changes the companion file, if any, in
+ * one commit, so neither lands without the other. The synced folder is left as it
+ * is: its next sync takes the deletes in. A profile GitHub holds another
+ * version of than the last sync did is refused, and nothing is committed.
+ */
+export async function commitProfileDeletes(
+  github: GitHub,
+  directory: string,
+  files: readonly string[],
+  companion?: CompanionFile,
+): Promise<void> {
+  const folder = path.resolve(directory);
+  const saved = await readState(folder);
+  if (saved === undefined) {
+    throw new SyncError(`${folder} has not synced with a repository yet.`);
+  }
+  const repo = parseRepo(saved.repository);
+  try {
+    const info = repositoryInfo.parse(await github.request('GET', repoPath(repo)));
+    if (info.id !== saved.id) {
+      throw new SyncError(`${saved.repository} is not the repository of the last sync. Sync again.`);
+    }
+    const branch = info.default_branch;
+    for (let attempt = 0; attempt < mostCommitAttempts; attempt += 1) {
+      const remote = await readRemote(github, repo, branch, saved.path);
+      if (remote.head === null) {
+        throw new SyncError(`${saved.repository} has no commits any more. Sync again.`);
+      }
+      const onBranch = files.filter((file) => remote.files.has(file));
+      for (const file of onBranch) {
+        const remoteId = remote.files.get(file)?.id;
+        // A sync that failed partway may have pulled it without recording it.
+        if (remoteId !== saved.files[file] && remoteId !== (await gitBlobIdOnDisk(path.join(folder, file), file))) {
+          throw new SyncError(
+            `${file} changed on GitHub since the last sync, so nothing was deleted. Review it, and choose a version if you are asked to, then delete it again.`,
+          );
+        }
+      }
+      const treeChanges: TreeChange[] = onBranch.map((file) => ({
+        path: pathInRepository(saved.path, file),
+        mode: remote.files.get(file)?.mode ?? '100644',
+        content: null,
+      }));
+      let companionChange: ReturnType<CompanionFile['change']>;
+      if (companion !== undefined) {
+        const companionPath = pathInRepository(saved.path, companion.file);
+        const entry = remote.regularFiles.get(companionPath);
+        companionChange = companion.change(
+          entry === undefined ? undefined : new TextDecoder().decode(await readBlob(github, repo, entry.id)),
+        );
+        if (companionChange !== undefined) {
+          treeChanges.push({
+            path: companionPath,
+            mode: entry?.mode ?? '100644',
+            content: new TextEncoder().encode(companionChange.text),
+          });
+        }
+      }
+      if (treeChanges.length === 0) {
+        return;
+      }
+      const message = configCommitMessage(
+        profileFileChanges(onBranch.map((file) => ({ file, kind: 'delete' }))),
+        companionChange?.changes,
+      );
+      try {
+        await commitToBranch(github, repo, branch, remote.head, treeChanges, message);
+        return;
+      } catch (error) {
+        if (!branchMovedOn(error)) {
+          throw error;
+        }
+      }
+    }
+  } catch (error) {
+    throw explainSyncRefusal(error, saved.repository, saved.branch);
+  }
+  throw new SyncError(`${saved.repository} kept changing. Try again.`);
 }
