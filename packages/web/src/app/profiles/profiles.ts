@@ -12,6 +12,7 @@ import {
   findActions,
   findGitHubApp,
   type GitHub,
+  keepOnNextSync,
   listProfiles,
   type OwnerType,
   parseRepo,
@@ -21,7 +22,6 @@ import {
   readInstallationSettingsUrl,
   readProfileImport,
   exportProfile,
-  forgetSyncedProfiles,
   stringifyProfile,
   syncFolder,
   type SyncOptions,
@@ -410,12 +410,12 @@ export class Profiles {
       .catch(() => undefined);
   }
 
-  /** For files a change here needs, so a delete made on GitHub meanwhile doesn't take them with the next sync. */
-  async #keepThroughNextSync(files: readonly string[]): Promise<void> {
+  /** For files a change here needs, which a delete made on GitHub meanwhile would otherwise take. */
+  async #keepOnNextSync(files: readonly string[]): Promise<void> {
     if (this.source.value.kind === 'repository') {
       const paths = files.map((file) => relative(this.folder.value, file));
       // A record that can't be read fails the sync, which says why.
-      await forgetSyncedProfiles(this.folder.value, paths).catch(() => undefined);
+      await keepOnNextSync(this.folder.value, paths).catch(() => undefined);
     }
   }
 
@@ -437,12 +437,13 @@ export class Profiles {
     }
     const problem = await this.#folderTurns.run(async () => {
       const refused = await change();
+      if (refused === undefined && this.source.value.kind !== 'browser') {
+        // Queued before the list says what GitHub lacks, so it reads as saving from the start.
+        this.#syncBehind();
+      }
       await this.#list();
       return refused;
     });
-    if (problem === undefined && this.source.value.kind !== 'browser') {
-      this.#syncBehind();
-    }
     return problem;
   }
 
@@ -471,7 +472,12 @@ export class Profiles {
     }
     const picked = folder;
     return this.#work(async () => {
-      this.connectError.value = this.unsaved.value.size > 0 ? unsavedFirst : await this.#useFolder(picked, addLocal);
+      const unsaved = this.unsaved.value.size > 0;
+      if (!unsaved && this.savesToGitHub.value !== undefined) {
+        // As when moving anywhere else, the repository gets what it lacks first, when it can.
+        await this.#syncAndList();
+      }
+      this.connectError.value = unsaved ? unsavedFirst : await this.#useFolder(picked, addLocal);
       return this.connectError.value;
     });
   }
@@ -557,8 +563,8 @@ export class Profiles {
     ) {
       return undefined;
     }
-    // A last sync gives the place they are kept now what it lacks, when it can.
-    await this.#sync({});
+    // A last sync gives the place they are kept now what it lacks, when it can. It shows here should they stay.
+    await this.#syncAndList();
     if (this.source.value.kind === 'repository') {
       return undefined;
     }
@@ -845,7 +851,7 @@ export class Profiles {
         const exists = error instanceof Error && 'code' in error && error.code === 'EEXIST';
         return exists ? `${basename(file)} is already there.` : messageOf(error);
       }
-      await this.#keepThroughNextSync([file]);
+      await this.#keepOnNextSync([file]);
       this.settingsCaptureCouldNotRead.value = uncaptured.count > 0 ? { file, uncaptured } : undefined;
       return undefined;
     });
@@ -1325,7 +1331,7 @@ export class Profiles {
         return refused;
       }
       try {
-        await this.#keepThroughNextSync(await saveStagedImport(staged, this.#fileOf(name.trim(), folder)));
+        await this.#keepOnNextSync(await saveStagedImport(staged, this.#fileOf(name.trim(), folder)));
         return undefined;
       } catch (error) {
         return messageOf(error);
@@ -1468,6 +1474,7 @@ export class Profiles {
       }
     }
     this.listed.value = false;
+    this.#changedSinceSync.value = [];
     this.source.value = source;
     this.#preferences.write(sourceKey, source);
     this.chosen.value = true;

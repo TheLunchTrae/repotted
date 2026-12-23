@@ -557,7 +557,7 @@ every page.
 | Saving                 | The sync fails                                                                                                             | Not saved, with why. The changes stay in the working copy.                                                                                                                        |
 | Saving                 | GitHub answers 401                                                                                                         | Not saved, and the account is signed out. The next sign-in in this browser syncs when the app opens.                                                                              |
 | Saving                 | The tab closes or reloads                                                                                                  | Kept in the browser, and Saving again when the app opens. A browser that keeps no files asks before it leaves, and the card says so.                                              |
-| Saving                 | GitHub lost a file the change needs, such as one of the same name deleted before, or a definition the import uses as it is | Saving: the change took it [off the record](#the-pass), so it is sent again.                                                                                                      |
+| Saving                 | GitHub lost a file the change needs, such as one of the same name deleted before, or a definition the import uses as it is | Saving: the change listed it [as needed](#the-pass), so it is sent again.                                                                                                         |
 | Saving or Not saved    | Any other sync takes the changes there, such as before a save of another profile                                           | Saved. What GitHub lacks is read again as each sync ends.                                                                                                                         |
 | Saving or Not saved    | Profiles are moved elsewhere                                                                                               | A last sync first. What GitHub still lacks stays in this browser's copy of the repository, Settings names it in `markProblem`, and it is sent when that repository is used again. |
 | Not saved, or Choosing | Sign out                                                                                                                   | Asking whether to sign out before the changes are synced.                                                                                                                         |
@@ -1531,16 +1531,17 @@ the record. It refuses a profile whose blob id on the
 branch isn't the record's, and starts over when the branch moved.
 
 The record is written when a pass records, and once before that when a pass
-has both pulled and something to push: a push GitHub then refuses leaves what
-was pulled on record, and only what was changed here still to push. Any other
-failed sync leaves the last good record in place, and the next sync starts
-from it.
+has something to push and found more that both sides agree on, such as what it
+pulled: a push GitHub then refuses leaves only what was changed here to push.
+Any other failed sync leaves the last good record in place, and the next sync
+starts from it.
 
-`forgetSyncedProfiles` takes a file off the record, for one that is made
-again here or that a change here needs. The record would otherwise hold what
-GitHub had, and a delete there would read as a pull. A pass looks for files
-taken off while it ran each time it takes its turn with the folder, leaves
-them as they are, and keeps them off the record it writes.
+`keepOnNextSync` lists files in the record as `needed`, for one that is made
+again here or that something made here needs. A pass pushes a needed file that
+GitHub no longer has, where it would otherwise pull the delete, and treats it
+as any other file apart from that. A pass that records takes off the list what
+was on it when the pass read the folder. A file listed since, or listed again,
+stays on it, and its delete is left for the next pass.
 
 ## Releases
 

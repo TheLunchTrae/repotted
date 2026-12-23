@@ -9,7 +9,7 @@ import { listProfiles } from '../../src/profiles/profile.js';
 import {
   commitProfileDeletes,
   type CompanionFile,
-  forgetSyncedProfiles,
+  keepOnNextSync,
   profilesChangedSinceSync,
   syncFolder,
   syncStateFile,
@@ -495,19 +495,19 @@ describe('syncFolder', () => {
 
   // Each path is a request the sync makes: before it reads the folder, and between that and writing what it pulled.
   test.each(['/git/trees/', '/git/blobs/'])(
-    'a file made again and forgotten while the sync asks for %s outlasts its delete on GitHub',
+    'a file needed since the sync asked for %s outlasts its delete on GitHub',
     async (requested) => {
       const github = new FakeGitRepository();
       github.write({ 'base.yaml': base, 'app.yaml': app });
       const directory = await folder();
       await syncFolder(github, directory, { repository: 'lunch/config' });
       github.write({ 'app.yaml': null, 'theirs.yaml': 'labels: [{ name: bug }]\n' });
-      let forgotten = false;
+      let marked = false;
       const watched = {
         request: async (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
-          if (args[1].includes(requested) && !forgotten) {
-            forgotten = true;
-            await forgetSyncedProfiles(directory, ['app.yaml']);
+          if (args[1].includes(requested) && !marked) {
+            marked = true;
+            await keepOnNextSync(directory, ['app.yaml']);
           }
           return github.request(...args);
         },
@@ -516,7 +516,7 @@ describe('syncFolder', () => {
       await syncFolder(watched, directory);
       await syncFolder(github, directory);
 
-      expect(forgotten).toBe(true);
+      expect(marked).toBe(true);
       expect(await text(path.join(directory, 'app.yaml'))).toBe(app);
       expect(github.files()['app.yaml']).toBe(app);
     },

@@ -25,6 +25,11 @@ const syncState = z.strictObject({
   commit: z.string().nullable(),
   /** The git blob id of each profile, by its path in the folder, as of the last sync. */
   files: z.record(z.string(), z.string()),
+  /**
+   * The files the next sync sends again, rather than delete here, when GitHub no longer has them. Each has how
+   * often it was asked for, so one asked for again while a sync runs is told from what that sync has seen to.
+   */
+  needed: z.record(z.string(), z.number()).optional(),
 });
 
 type SyncState = z.infer<typeof syncState>;
@@ -144,6 +149,16 @@ async function readState(folder: string): Promise<SyncState | undefined> {
     throw new SyncError(`${path.join(folder, syncStateFile)} is not a Repotted sync record.`);
   }
   return parsed.data;
+}
+
+async function writeState(folder: string, { files, needed = {}, ...state }: SyncState): Promise<void> {
+  const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const written: SyncState = { ...state, files: sorted, ...(Object.keys(needed).length === 0 ? {} : { needed }) };
+  await replaceFile(path.join(folder, syncStateFile), `${JSON.stringify(written, null, 2)}\n`);
+}
+
+function sameEntries(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
+  return a.size === b.size && [...a].every(([key, value]) => b.get(key) === value);
 }
 
 /**
@@ -446,28 +461,23 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
   const inTurn = options.inTurn ?? ((work) => work());
   const pulled = new Set<string>();
   const pushed = new Set<string>();
-  let recordedFiles = Object.keys(saved?.files ?? {});
-  /** The files taken off the record while this ran, as `forgetSyncedProfiles` does for one made again. */
-  const forgetTakenOffRecord = async (next?: Map<string, string>): Promise<ReadonlySet<string>> => {
-    const current = (await readState(folder))?.files ?? {};
-    const takenOff = new Set(recordedFiles.filter((file) => !Object.hasOwn(current, file)));
-    for (const file of takenOff) {
-      base.delete(file);
-      next?.delete(file);
-    }
-    return takenOff;
-  };
-  const record = async (commit: string | null, files: ReadonlyMap<string, string>): Promise<void> => {
-    const state: SyncState = {
+  let recorded: ReadonlyMap<string, string> = new Map(Object.entries(saved?.files ?? {}));
+  const readNeeded = async (): Promise<Readonly<Record<string, number>>> => (await readState(folder))?.needed ?? {};
+  const record = async (
+    commit: string | null,
+    files: ReadonlyMap<string, string>,
+    needed: Readonly<Record<string, number>>,
+  ): Promise<void> => {
+    await writeState(folder, {
       repository: repositoryName,
       id: info.id,
       path: prefix,
       branch,
       commit,
-      files: Object.fromEntries([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
-    };
-    await replaceFile(path.join(folder, syncStateFile), `${JSON.stringify(state, null, 2)}\n`);
-    recordedFiles = [...files.keys()];
+      files: Object.fromEntries(files),
+      needed,
+    });
+    recorded = files;
   };
 
   // Each attempt starts from what both sides hold now, so a branch that moved
@@ -495,10 +505,10 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     if (!kept) {
       base.clear();
     }
-    const local = await inTurn(async () => {
-      await forgetTakenOffRecord();
-      return localFiles(folder);
-    });
+    const { local, needed } = await inTurn(async () => ({
+      local: await localFiles(folder),
+      needed: await readNeeded(),
+    }));
     const localIds = new Map(
       await Promise.all([...local].map(async ([file, content]) => [file, await gitBlobId(content)] as const)),
     );
@@ -534,6 +544,8 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
           next.set(file, localId);
           base.set(file, localId);
         }
+      } else if (action === 'pull' && remoteId === undefined && Object.hasOwn(needed, file)) {
+        toPush.push(file);
       } else if (action === 'pull') {
         toPull.push({ file, remoteId });
       } else if (action === 'push') {
@@ -560,9 +572,14 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
       );
     }
     await inTurn(async () => {
-      const takenOff = await forgetTakenOffRecord(next);
+      const neededNow = await readNeeded();
       for (const { file, remoteId, content } of pulls) {
-        if (takenOff.has(file)) {
+        if (remoteId === undefined && Object.hasOwn(neededNow, file)) {
+          // Needed since this pass read the folder, so the next sync sends it.
+          const kept = base.get(file);
+          if (kept !== undefined) {
+            next.set(file, kept);
+          }
           continue;
         }
         const target = await pullTarget(folder, file);
@@ -583,13 +600,16 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         }
         pulled.add(file);
       }
-      if (pulls.length > 0 && toPush.length > 0) {
-        // GitHub can still refuse the push, which must not make what was pulled look changed here.
-        const unpushed = toPush.flatMap((file) => {
-          const id = base.get(file);
-          return id === undefined ? [] : [[file, id] as const];
-        });
-        await record(remote.head?.commit ?? null, new Map([...next, ...unpushed]));
+      // GitHub can still refuse the push, which must not make what both sides already agree on look changed here.
+      const agreed = new Map(next);
+      for (const file of toPush) {
+        const id = base.get(file);
+        if (id !== undefined) {
+          agreed.set(file, id);
+        }
+      }
+      if (toPush.length > 0 && !sameEntries(agreed, recorded)) {
+        await record(remote.head?.commit ?? null, agreed, neededNow);
       }
     });
     for (const file of toPush) {
@@ -687,8 +707,8 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     }
 
     await inTurn(async () => {
-      await forgetTakenOffRecord(next);
-      await record(commit, next);
+      const neededSince = Object.entries(await readNeeded()).filter(([file, times]) => needed[file] !== times);
+      await record(commit, next, Object.fromEntries(neededSince));
     });
     return {
       repository: repositoryName,
@@ -727,21 +747,20 @@ export async function profilesChangedSinceSync(directory: string): Promise<reado
 }
 
 /**
- * Takes files off the record of the last sync, so the next one takes each
- * for new. One made here again with what the last sync saw would otherwise
- * read as unchanged, and go when GitHub no longer has it.
+ * Has the next sync send the files to GitHub should it no longer have them,
+ * where it would otherwise take their deletes in: for a file that was just
+ * made again here, or that something made here needs.
  */
-export async function forgetSyncedProfiles(directory: string, files: readonly string[]): Promise<void> {
+export async function keepOnNextSync(directory: string, files: readonly string[]): Promise<void> {
   const folder = path.resolve(directory);
   const saved = await readState(folder);
-  if (saved === undefined || !files.some((file) => Object.hasOwn(saved.files, file))) {
-    return;
+  if (saved !== undefined) {
+    const needed = { ...saved.needed };
+    for (const file of files) {
+      needed[file] = (needed[file] ?? 0) + 1;
+    }
+    await writeState(folder, { ...saved, needed });
   }
-  const kept = Object.entries(saved.files).filter(([file]) => !files.includes(file));
-  await replaceFile(
-    path.join(folder, syncStateFile),
-    `${JSON.stringify({ ...saved, files: Object.fromEntries(kept) }, null, 2)}\n`,
-  );
 }
 
 /** A file beside the profiles whose change has to land in the same commit as theirs. */
@@ -780,7 +799,11 @@ export async function commitProfileDeletes(
     for (const file of files) {
       await rm(path.join(folder, file), { force: true });
     }
-    await forgetSyncedProfiles(folder, files);
+    await writeState(folder, {
+      ...saved,
+      files: Object.fromEntries(Object.entries(saved.files).filter(([file]) => !files.includes(file))),
+      needed: Object.fromEntries(Object.entries(saved.needed ?? {}).filter(([file]) => !files.includes(file))),
+    });
   };
   try {
     const info = repositoryInfo.parse(await github.request('GET', repoPath(repo)));

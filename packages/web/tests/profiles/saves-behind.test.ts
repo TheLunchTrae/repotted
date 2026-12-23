@@ -16,6 +16,7 @@ const issues = 'repository: { has_issues: true }\n';
 class SlowRepository extends FakeGitRepository {
   requests = 0;
   loseConnectionAfterNextCommit = false;
+  beforeAnsweringNextCommit: (() => Promise<void>) | undefined;
   #held: PromiseWithResolvers<undefined> | undefined;
   #refusal: Error | undefined;
   #refusedMethod: string | undefined;
@@ -42,6 +43,11 @@ class SlowRepository extends FakeGitRepository {
       throw this.#refusal;
     }
     const answer = await super.request(...args);
+    if (args[0] === 'PATCH' && this.beforeAnsweringNextCommit !== undefined) {
+      const work = this.beforeAnsweringNextCommit;
+      this.beforeAnsweringNextCommit = undefined;
+      await work();
+    }
     if (args[0] === 'PATCH' && this.loseConnectionAfterNextCommit) {
       this.loseConnectionAfterNextCommit = false;
       this.refuse(new Error("GitHub can't be reached."));
@@ -282,6 +288,82 @@ test('an import that uses the definition already here keeps it when GitHub lost 
   expect(names(profiles).sort()).toEqual(['base', 'production', 'service']);
   expect(profiles.listings.value.map((listing) => listing.problem)).toEqual([null, null, null]);
   expect(github.files()[definition]).toBe(production);
+});
+
+test('an import that uses the definition already here saves only itself, and takes an edit made to it on GitHub', async () => {
+  const { github, profiles } = await opened();
+  const definition = 'profiles/definitions/environment/production.yaml';
+  github.write({ [definition]: production });
+  await profiles.refresh();
+  await profiles.startImport('service.yaml', usesProduction);
+  await profiles.chooseImport('reusable');
+  const edited = production.replace('15', '30');
+  github.write({ [definition]: edited });
+  github.hold();
+
+  await profiles.saveImport('service', '');
+  expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'service.yaml', kind: 'create' }]);
+  github.release();
+  await saved(profiles);
+
+  expect(profiles.conflicts.value).toEqual([]);
+  expect(github.files()[definition]).toBe(edited);
+});
+
+test('a profile moved and imported again while GitHub is out of reach is no conflict', async () => {
+  const { github, profiles } = await opened();
+  await importAs(profiles, 'service');
+  await saved(profiles);
+  github.refuse(new Error("GitHub can't be reached."));
+  await profiles.move(
+    profiles.listings.value.filter((listing) => listing.name === 'service'),
+    'apps',
+  );
+  await importAs(profiles, 'service', noWiki);
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value?.problem).toBeDefined();
+  });
+
+  github.refuse(undefined);
+  await profiles.refresh();
+  expect(profiles.conflicts.value).toEqual([]);
+  expect(github.files()['profiles/service.yaml']).toBe(noWiki);
+  expect(github.files()['profiles/apps/service.yaml']).toBe(issues);
+});
+
+test('a definition that a second import uses before its own save ends outlasts a delete on GitHub', async () => {
+  const { github, profiles } = await opened();
+  const definition = 'profiles/definitions/environment/production.yaml';
+  await profiles.startImport('first.yaml', usesProduction);
+  await profiles.chooseImport('reusable');
+  github.beforeAnsweringNextCommit = async () => {
+    await profiles.startImport('second.yaml', usesProduction);
+    await profiles.chooseImport('reusable');
+    await profiles.saveImport('second', '');
+    github.write({ [definition]: null });
+  };
+  await profiles.saveImport('first', '');
+  await vi.waitFor(() => {
+    expect(github.files()['profiles/second.yaml']).toBeDefined();
+  });
+  await saved(profiles);
+
+  expect(github.files()[definition]).toContain('wait_timer: 15');
+  expect(profiles.listings.value.map((listing) => listing.problem)).toEqual([null, null, null, null]);
+});
+
+test('a repository that can not be connected leaves the list as the sync before it left the profiles', async () => {
+  const { github, profiles } = await opened();
+  github.refuse(new Error("GitHub can't be reached."));
+  await importAs(profiles, 'service');
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value?.problem).toBeDefined();
+  });
+  github.refuse(undefined);
+  github.write({ 'profiles/theirs.yaml': noWiki });
+
+  expect(await profiles.connect('no-owner', '', false)).toBeDefined();
+  expect(names(profiles)).toEqual(['base', 'service', 'theirs']);
 });
 
 test('an import is staged while a sync still waits for GitHub', async () => {

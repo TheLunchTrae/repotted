@@ -88,14 +88,15 @@ function QueuedRow({
 
 /** The card goes when its work ends, which would take the keyboard's place on the page with it. */
 function FocusKeptWhenCardGoes({ card }: { readonly card: RefObject<HTMLDetailsElement | null> }): null {
-  useLayoutEffect(
-    () => () => {
-      if (card.current?.contains(document.activeElement) === true) {
+  useLayoutEffect(() => {
+    // The ref is empty by the time the card goes.
+    const element = card.current;
+    return () => {
+      if (element?.contains(document.activeElement) === true) {
         document.querySelector<HTMLElement>('.account-menu > summary')?.focus();
       }
-    },
-    [card],
-  );
+    };
+  }, [card]);
   return null;
 }
 

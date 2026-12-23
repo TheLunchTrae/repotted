@@ -491,6 +491,7 @@ test('a save GitHub refuses stays in the header on every page until it is tried 
   await page.evaluate(() => window.dispatchEvent(new Event('accept-config')));
   await saves.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(card).toHaveCount(0);
+  await expect(page.locator('.account-menu > summary')).toBeFocused();
 });
 
 test('signing out waits for a save that is under way', async ({ page }) => {

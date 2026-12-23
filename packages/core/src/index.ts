@@ -49,7 +49,7 @@ export { listBranches, readBranchChanges } from './profiles/branch-changes.js';
 export type { BranchChanges, BranchProfileChange } from './profiles/branch-changes.js';
 export { configCommitMessage, profileDisplayName } from './profiles/commit-messages.js';
 export type { ConfigChange } from './profiles/commit-messages.js';
-export { commitProfileDeletes, forgetSyncedProfiles, profilesChangedSinceSync, syncFolder } from './profiles/sync.js';
+export { commitProfileDeletes, keepOnNextSync, profilesChangedSinceSync, syncFolder } from './profiles/sync.js';
 export type { CompanionFile, SyncOptions, UnsyncedProfile } from './profiles/sync.js';
 export {
   createStagedApply,
