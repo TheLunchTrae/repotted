@@ -147,8 +147,12 @@ export function DefinitionsPage({
               <p class="muted small">
                 Saving updates linked profiles. Repository changes are reviewed and applied separately.
               </p>
-              {users.length + assignments.length > 0 && (
-                <p class="muted small">Remove its references and assignments before deleting this definition.</p>
+              {users.length > 0 ? (
+                <p class="muted small">Remove its references before deleting this definition.</p>
+              ) : (
+                profiles.unsaved.value.has(listing.file) && (
+                  <p class="muted small">Save or reset its changes before deleting this definition.</p>
+                )
               )}
             </aside>
           </div>

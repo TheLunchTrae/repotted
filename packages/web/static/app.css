@@ -2308,6 +2308,29 @@ select.field {
   list-style: none;
 }
 
+.unassigned-from {
+  display: grid;
+  gap: 8px;
+}
+
+.unassigned-from p {
+  margin: 0;
+}
+
+.unassigned-names {
+  display: grid;
+  overflow-wrap: anywhere;
+  gap: 4px;
+  max-height: min(12rem, 35dvh);
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--sunken);
+  list-style: none;
+}
+
 .check {
   display: inline-flex;
   align-items: center;

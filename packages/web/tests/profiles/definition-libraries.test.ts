@@ -95,14 +95,14 @@ test('unsaved reference edits protect a definition from deletion and detach with
   await editor.setReferences({ environments: ['definitions/production.yaml'] });
   expect(editor.canSave.value).toBe(true);
   expect(editor.canSaveAsDraft.value).toBe(false);
-  expect(await kept.remove(definition)).toMatch(/references/u);
+  expect(await kept.remove([definition])).toMatch(/references/u);
   await kept.save();
   expect(editor.dirty.value).toBe(false);
   expect((await resolveProfile(api.file)).profile.environments).toEqual([{ name: 'production' }]);
   await editor.setReferences({});
   await kept.save();
   expect((await resolveProfile(api.file)).profile.environments).toBeUndefined();
-  expect(await kept.remove(definition)).toBeUndefined();
+  expect(await kept.remove([definition])).toBeUndefined();
 });
 
 test('a queued reference save refuses concurrent profile edits', async () => {
@@ -163,7 +163,7 @@ test('deleting a stale definition cannot delete a profile that replaced it', asy
   const kept = await setup();
   const definition = kept.selected.value!;
   await writeFile(definition.file, 'repository: { has_wiki: false }\n');
-  expect(await kept.remove(definition)).toMatch(/changed/u);
+  expect(await kept.remove([definition])).toMatch(/changed/u);
   expect(await readFile(definition.file, 'utf8')).toBe('repository: { has_wiki: false }\n');
 });
 

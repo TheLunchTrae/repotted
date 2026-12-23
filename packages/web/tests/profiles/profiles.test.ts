@@ -520,7 +520,7 @@ test('a capture goes on past a setting GitHub withholds without a payment method
 
   const site = profiles.selected.value;
   if (site !== undefined) {
-    await profiles.remove(site);
+    await profiles.remove([site]);
   }
   expect(profiles.settingsCaptureCouldNotRead.value).toBeUndefined();
 });
@@ -559,7 +559,7 @@ test('making and deleting a profile kept on GitHub commits each', async () => {
   if (mine === undefined) {
     throw new Error('The new profile should be open.');
   }
-  expect(await profiles.remove(mine)).toBeUndefined();
+  expect(await profiles.remove([mine])).toBeUndefined();
 
   expect(github.files()['profiles/teams/mine.yaml']).toBeUndefined();
   expect(profiles.selected.value).toBeUndefined();
@@ -674,7 +674,7 @@ test('a profile made or deleted while GitHub is out of reach is kept here, and t
   const mine = profiles.selected.value;
   github.fail(answered(500, 'GitHub is having a moment'), 1);
   if (mine !== undefined) {
-    await profiles.remove(mine);
+    await profiles.remove([mine]);
   }
   expect(profiles.sync.value.status).toBe('failed');
   expect(drawn(profiles.tree.value)).toEqual(['base', 'teams/ 1', '  web']);
@@ -693,7 +693,7 @@ test('a delete asked of a list that has since changed deletes nothing', async ()
   }
   await profiles.keepInBrowser();
 
-  expect(await profiles.remove(listed)).toBeUndefined();
+  expect(await profiles.remove([listed])).toBeUndefined();
 
   expect(await readFile(`${copy}/base.yaml`, 'utf8')).toBe(base);
   expect(drawn(profiles.tree.value)).toEqual(['base']);
@@ -709,7 +709,7 @@ test('a profile deleted here and changed on GitHub is a conflict that either sid
   github.write({ 'profiles/base.yaml': theirs });
   const listed = find();
   if (listed !== undefined) {
-    await profiles.remove(listed);
+    await profiles.remove([listed]);
   }
   expect(profiles.conflicts.value).toEqual(['base.yaml']);
   expect(find()).toBeUndefined();
@@ -720,7 +720,7 @@ test('a profile deleted here and changed on GitHub is a conflict that either sid
   github.write({ 'profiles/base.yaml': base });
   const again = find();
   if (again !== undefined) {
-    await profiles.remove(again);
+    await profiles.remove([again]);
   }
   await profiles.keep('local');
   expect(github.files()['profiles/base.yaml']).toBeUndefined();
@@ -925,7 +925,7 @@ test('a deleted profile takes its unsaved changes with it', async () => {
   }
   await editor.set(field, false);
 
-  await profiles.remove(listed);
+  await profiles.remove([listed]);
 
   expect(profiles.unsaved.value.size).toBe(0);
   expect(profiles.editor.value).toBeUndefined();
@@ -1182,7 +1182,7 @@ test('deleting the selected profiles together commits once', async () => {
   profiles.selectForBatch([listed(profiles, 'base'), listed(profiles, 'ios')], true);
   const commits = github.commits.size;
 
-  expect(await profiles.remove(...profiles.batch.value)).toBeUndefined();
+  expect(await profiles.remove(profiles.batch.value)).toBeUndefined();
 
   expect(github.commits.size).toBe(commits + 1);
   expect(
@@ -1205,7 +1205,7 @@ test('Actions definitions move with references and refuse deletion while consume
     throw new Error('Missing definition');
   }
   expect(profiles.dependents(definition).map((item) => item.name)).toEqual(['service']);
-  expect(await profiles.remove(definition)).toContain('service');
+  expect(await profiles.remove([definition])).toContain('service');
   expect(await profiles.move([definition], 'shared')).toBeUndefined();
   expect(await readFile('/profiles/browser/service.yaml', 'utf8')).toContain('shared/trusted.yaml');
   expect(profiles.listings.value.every((item) => item.problem === null)).toBe(true);
@@ -1246,32 +1246,6 @@ test('definitions duplicate across folders without changing their source', async
     }),
   ).toBeUndefined();
   expect(await readFile('/profiles/browser/shared/copy.yaml', 'utf8')).toBe(await readFile(source.file, 'utf8'));
-});
-
-test('refuses deleting or moving sources used by repository assignments without partial changes', async () => {
-  await inBrowser({ 'shared.yaml': base });
-  const used = new Set(['/profiles/browser/shared.yaml']);
-  const profiles = new Profiles(
-    new FakeGitRepository(),
-    memory(),
-    () => undefined,
-    undefined,
-    (files) => (files.some((file) => used.has(file)) ? ['lunch/app'] : []),
-  );
-  await profiles.refresh();
-  const listing = profiles.listings.value[0];
-  if (listing === undefined) {
-    throw new Error('Missing source');
-  }
-
-  expect(await profiles.remove(listing)).toContain('lunch/app');
-  expect(await profiles.move([listing], 'moved')).toContain('lunch/app');
-  expect(await readFile(listing.file, 'utf8')).toBe(base);
-  expect(profiles.listings.value.map((item) => item.file)).toEqual([listing.file]);
-
-  used.clear();
-  expect(await profiles.remove(listing)).toBeUndefined();
-  expect(profiles.listings.value).toEqual([]);
 });
 
 test('reference controls treat equivalent paths as the same source', async () => {

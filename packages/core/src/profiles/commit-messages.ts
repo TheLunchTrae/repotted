@@ -148,28 +148,47 @@ function bodyLines(groups: readonly ChangeGroup[]): string[] {
   return [...lines.slice(0, shown), `- and ${lines.length - shown} more`];
 }
 
+function subjectWithin(groups: readonly ChangeGroup[], limit: number): string {
+  const everyName = joinedClauses(groups.map((group) => namedClause(group, group.names)));
+  if (lengthOf(everyName) <= limit) {
+    return everyName;
+  }
+  const [first] = groups;
+  if (first !== undefined && groups.length === 1) {
+    const fallback = first.names.length === 1 ? namedClause(first, first.names) : countedClause(first);
+    return namedClauseWithin(first, limit) ?? clipped(fallback, limit);
+  }
+  return clausesNamingWhatFits(groups, limit) ?? countedClausesWithin(groups, limit);
+}
+
 /**
  * A subject of at most `longestCommitSubject` characters that names what
  * changed, and, when it can't name all of it, a body that lists each change.
  * Changes of one kind share a clause, as in `Hide repositories: a, b`.
+ * Changes that only follow from the others, such as assignments that go with
+ * a deleted profile, are named when everything fits and otherwise counted, so
+ * they never take the room of the change they follow from.
  */
-export function configCommitMessage(changes: readonly ConfigChange[]): string {
-  const groups = groupsOf(changes);
-  const [first] = groups;
-  if (first === undefined) {
+export function configCommitMessage(
+  changes: readonly ConfigChange[],
+  consequences: readonly ConfigChange[] = [],
+): string {
+  if (changes.length === 0 && consequences.length > 0) {
+    return configCommitMessage(consequences);
+  }
+  const groups = groupsOf([...changes, ...consequences]);
+  if (groups.length === 0) {
     return fallbackSubject;
   }
   const everyName = joinedClauses(groups.map((group) => namedClause(group, group.names)));
   if (lengthOf(everyName) <= longestCommitSubject) {
     return everyName;
   }
-  let subject: string;
-  if (groups.length === 1) {
-    const fallback = first.names.length === 1 ? namedClause(first, first.names) : countedClause(first);
-    subject = namedClauseWithin(first, longestCommitSubject) ?? clipped(fallback, longestCommitSubject);
-  } else {
-    subject = clausesNamingWhatFits(groups, longestCommitSubject) ?? countedClausesWithin(groups, longestCommitSubject);
-  }
+  const following =
+    consequences.length === 0
+      ? ''
+      : ` and ${consequences.length} more ${consequences.length === 1 ? 'change' : 'changes'}`;
+  const subject = subjectWithin(groupsOf(changes), longestCommitSubject - lengthOf(following)) + following;
   return `${subject}\n\n${bodyLines(groups).join('\n')}`;
 }
 

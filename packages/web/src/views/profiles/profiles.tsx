@@ -6,8 +6,9 @@ import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import type { BranchPreview } from '../../app/profiles/branch-preview.js';
-import type { ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
+import type { ProfileAssignee, ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
+import { profileName } from '../../app/repositories/repository-profiles.js';
 import { Link } from '../layout/link.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useNotifications, useProfileConfirmation } from '../layout/notifications.js';
@@ -303,6 +304,57 @@ export function FolderNameDialog({ profiles, dialog: asked, onClose }: FolderNam
   );
 }
 
+function counted(count: number, noun: string, nouns: string): string {
+  return `${count} ${count === 1 ? noun : nouns}`;
+}
+
+function assigneesInWords(assignees: readonly ProfileAssignee[]): string {
+  const repositories = assignees.filter((assignee) => assignee.kind === 'repository').length;
+  const folders = assignees.length - repositories;
+  if (assignees.length === 1) {
+    return repositories === 1 ? 'this repository' : 'this folder';
+  }
+  return [
+    ...(repositories > 0 ? [counted(repositories, 'repository', 'repositories')] : []),
+    ...(folders > 0 ? [counted(folders, 'folder', 'folders')] : []),
+  ].join(' and ');
+}
+
+function UnassignedFrom({
+  assignees,
+  deleted,
+  namesProfiles,
+}: {
+  readonly assignees: readonly ProfileAssignee[];
+  /** As the sentence names what is deleted, such as `this profile`. */
+  readonly deleted: string;
+  readonly namesProfiles: boolean;
+}): JSX.Element {
+  return (
+    <div class="unassigned-from">
+      <p id="unassigned-from">
+        This will unassign {deleted} from {assigneesInWords(assignees)}:
+      </p>
+      <ul class="unassigned-names small" aria-labelledby="unassigned-from" tabIndex={0}>
+        {assignees.map((assignee) => (
+          <li key={`${assignee.kind} ${assignee.name}`}>
+            {assignee.kind === 'folder' ? (
+              <>
+                Folder <strong>{assignee.name}</strong>, with{' '}
+                {counted(assignee.repositoryCount, 'repository', 'repositories')}
+              </>
+            ) : (
+              <span class="mono">{assignee.name}</span>
+            )}
+            {namesProfiles && <span class="muted"> ({assignee.profiles.map(profileName).join(', ')})</span>}
+          </li>
+        ))}
+      </ul>
+      <p class="muted small">Settings already applied on GitHub stay as they are.</p>
+    </div>
+  );
+}
+
 interface DeleteProps {
   readonly listings: readonly ProfileListing[];
   readonly profiles: Profiles;
@@ -320,6 +372,13 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
   const source = profiles.source.value.kind;
   const one = listings.length === 1 ? listings[0] : undefined;
   const noun = listings.every((listing) => listing.kind !== undefined) ? 'definition' : 'profile';
+  const stillReferenced = dependents.length > 0 && listings.some((listing) => listing.kind !== undefined);
+  // The list stays as it was agreed to while the delete takes them off it.
+  const shownAssignees = useRef<readonly ProfileAssignee[]>([]);
+  if (!deleting) {
+    shownAssignees.current = profiles.assigneesOf(listings);
+  }
+  const assignees = stillReferenced ? [] : shownAssignees.current;
   return (
     <dialog
       class="dialog"
@@ -343,7 +402,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
             setDeleting(true);
             run(
               profiles
-                .remove(...listings)
+                .remove(listings, assignees)
                 .then((failure) => {
                   setError(failure);
                   if (failure === undefined) {
@@ -384,6 +443,13 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
               ? `${one === undefined ? 'The files are' : 'The file is'} deleted from the folder on this computer too. ${one === undefined ? 'They' : 'It'} can't be brought back from here.`
               : `${one === undefined ? 'They' : 'It'} can't be brought back.`}
         </p>
+        {assignees.length > 0 && (
+          <UnassignedFrom
+            assignees={assignees}
+            deleted={one === undefined ? `these ${noun}s` : `this ${noun}`}
+            namesProfiles={one === undefined}
+          />
+        )}
         {dependents.length > 0 && (
           <p>Remove references from {dependents.map((item) => item.name).join(', ')} before deleting.</p>
         )}
@@ -400,13 +466,15 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
             class="button button-danger"
             type="submit"
             value="delete"
-            disabled={profiles.profileWorkUnderWay.value}
+            disabled={stillReferenced || profiles.profileWorkUnderWay.value}
           >
-            {one === undefined
-              ? `Delete ${listings.length} ${noun}s`
-              : one.kind === undefined
-                ? 'Delete profile'
-                : 'Delete definition'}
+            {assignees.length > 0
+              ? 'Unassign and delete'
+              : one === undefined
+                ? `Delete ${listings.length} ${noun}s`
+                : one.kind === undefined
+                  ? 'Delete profile'
+                  : 'Delete definition'}
           </PendingButton>
         </div>
       </form>
@@ -641,7 +709,7 @@ export function Profile({ listing, profiles, router, standalone, onSaved }: Prof
             class="button"
             type="button"
             disabled={
-              listing.kind !== undefined && (editor?.dirty.value === true || profiles.consumerNames(listing).length > 0)
+              listing.kind !== undefined && (editor?.dirty.value === true || profiles.dependents(listing).length > 0)
             }
             onClick={() => {
               setDeleting(true);

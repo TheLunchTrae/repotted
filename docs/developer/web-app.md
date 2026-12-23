@@ -203,7 +203,9 @@ hides and the user's folders, go through `SharedPreferences`
 `update`, which saves a change to a value, such as adding a name to a list,
 rather than the value. `save` makes the same change and returns whether it
 was persisted in the current destination, so a dependent action can wait
-for a successful save. While profiles are kept in a config repository, it
+for a successful save. `saveInCommit` makes a change that has to land in the
+same commit as something else: it hands that commit the preferences file and
+what it should hold. While profiles are kept in a config repository, it
 keeps them in `.repotted-preferences.json` beside the profiles and commits
 each change there through the contents API; otherwise it passes them to the
 browser's `Preferences`. The file is a JSON object keyed by preference key,
@@ -334,6 +336,14 @@ parse go unmentioned there.
 [State machines](state-machines.md#web-profiles-source) lists the
 transitions.
 
+`AssignedProfiles` (`src/app/repositories/assigned-profiles.ts`) tells
+`Profiles` which repositories and folders use a profile, and takes it off
+them when it is deleted. In a config repository, core's `commitProfileDeletes`
+puts the deletes and the changed `.repotted-preferences.json` in one commit
+through the git data API, since the contents API writes one file a commit.
+[State machines](state-machines.md#web-deleting-a-profile) lists the
+transitions.
+
 A profile folder is a real subfolder of the profiles folder, which the list
 shows only while a profile is in it, and a reference is a path from the
 profile's own folder. `Profiles.move` and `Profiles.renameFolder` move files,
@@ -430,7 +440,7 @@ Library links use the effective source
 files of referenced values. Saving a definition refreshes the existing
 editor cache, preserving unrelated edits. Consumer tracking includes cached
 unsaved references; deletion refreshes dependencies before checking its
-kind, dirty state, profile consumers, and assignments.
+kind, dirty state, and profile consumers.
 
 `readProfileForEditing` opens syntactically valid YAML even when the
 configuration cannot resolve. It retains known invalid values with

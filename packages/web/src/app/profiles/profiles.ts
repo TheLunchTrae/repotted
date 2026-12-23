@@ -4,6 +4,8 @@ import {
   captureDefinition,
   stringifyDefinition,
   checkActionPatterns,
+  commitProfileDeletes,
+  type CompanionFile,
   type DefinitionKind,
   parseProfile,
   withRewrittenReferences,
@@ -101,6 +103,28 @@ export interface ProfileFolderNode {
   readonly profiles: readonly ProfileListing[];
 }
 
+/** What a profile is assigned to by itself, rather than through a folder. */
+export type ProfileAssignee = {
+  readonly name: string;
+  /** The profiles asked about that it uses, by path in the profiles folder. */
+  readonly profiles: readonly string[];
+} & ({ readonly kind: 'repository' } | { readonly kind: 'folder'; readonly repositoryCount: number });
+
+export interface ProfileUse {
+  /** Every repository that uses any of the files, its folder's profiles included. */
+  repositoriesUsing(files: readonly string[]): readonly string[];
+  assigneesOf(files: readonly string[]): readonly ProfileAssignee[];
+  /** Changes nothing, and throws, when something other than `confirmed` uses the files. */
+  unassign(files: readonly string[], confirmed: readonly ProfileAssignee[]): Promise<void>;
+  /** As `unassign`, in the commit that `commit` makes with the file the assignments are kept in. */
+  unassignInCommit(
+    files: readonly string[],
+    confirmed: readonly ProfileAssignee[],
+    source: ProfilesSource,
+    commit: (assignments: CompanionFile) => Promise<void>,
+  ): Promise<void>;
+}
+
 const sourceKey = 'profiles-source';
 const savedSource = z.union([
   z.object({ kind: z.literal('browser') }),
@@ -193,22 +217,15 @@ export class Profiles {
   /** The files that captures under way will make, so no other new profile takes their names. */
   readonly #capturing = new Set<string>();
   readonly #folders: LocalFolders | undefined;
-  #assignedConsumers: (files: readonly string[]) => readonly string[];
+  #profileUse: ProfileUse | undefined;
   /** The folder on this computer, once the browser has let the page use it this visit. */
   #localFolder: LocalFolder | undefined;
 
-  constructor(
-    github: GitHub,
-    preferences: Preferences,
-    onSignedOut: () => void,
-    folders?: LocalFolders,
-    assignedConsumers: (files: readonly string[]) => readonly string[] = () => [],
-  ) {
+  constructor(github: GitHub, preferences: Preferences, onSignedOut: () => void, folders?: LocalFolders) {
     this.#github = github;
     this.#preferences = preferences;
     this.#onSignedOut = onSignedOut;
     this.#folders = folders;
-    this.#assignedConsumers = assignedConsumers;
     const saved = savedSource.safeParse(preferences.read(sourceKey));
     if (saved.success) {
       this.source.value = saved.data;
@@ -216,8 +233,8 @@ export class Profiles {
     }
   }
 
-  protectAssignments(consumers: (files: readonly string[]) => readonly string[]): void {
-    this.#assignedConsumers = consumers;
+  trackUse(use: ProfileUse): void {
+    this.#profileUse = use;
   }
 
   readonly folder = computed(() => folderOf(this.source.value));
@@ -725,14 +742,25 @@ export class Profiles {
     const profiles = this.dependents(listing);
     return [
       ...profiles.map((item) => item.name),
-      ...this.#assignedConsumers([listing.file, ...profiles.map((item) => item.file)]),
+      ...(this.#profileUse?.repositoriesUsing([listing.file, ...profiles.map((item) => item.file)]) ?? []),
     ];
   }
 
-  /** Deleted in one turn, so they leave in one commit. */
-  remove(...listings: readonly ProfileListing[]): Promise<string | undefined> {
+  assigneesOf(listings: readonly ProfileListing[]): readonly ProfileAssignee[] {
+    return this.#profileUse?.assigneesOf(listings.map((listing) => listing.file)) ?? [];
+  }
+
+  /**
+   * Deleted in one turn, so they leave in one commit. `unassignFrom` is what
+   * the user agreed to take them off; anything else that uses them refuses
+   * the delete.
+   */
+  remove(
+    listings: readonly ProfileListing[],
+    unassignFrom: readonly ProfileAssignee[] = [],
+  ): Promise<string | undefined> {
     return this.#work(async () => {
-      if (listings.some((listing) => listing.kind !== undefined)) {
+      if (listings.some((listing) => listing.kind !== undefined) || this.assigneesOf(listings).length > 0) {
         await this.#syncAndList();
         for (const listing of listings) {
           const current = this.listings.value.find((item) => item.file === listing.file);
@@ -754,9 +782,12 @@ export class Profiles {
       if (listings.some((listing) => listing.kind !== undefined) && dependent.length > 0) {
         return `Remove the references in ${dependent.map((listing) => listing.name).join(', ')} first.`;
       }
-      const assigned = this.#assignedConsumers([...going]);
-      if (assigned.length > 0) {
-        return `Remove these sources from the assignments of ${assigned.join(', ')} before deleting them.`;
+      if (this.assigneesOf(listings).length > 0) {
+        try {
+          await this.#unassign([...going], unassignFrom);
+        } catch (error) {
+          return failureMessage(error, this.#onSignedOut);
+        }
       }
       for (const file of going) {
         await rm(file, { force: true });
@@ -770,6 +801,27 @@ export class Profiles {
       await this.#syncAndList();
       return undefined;
     });
+  }
+
+  /**
+   * Before the files go here, so no failure leaves an assignment to a profile
+   * that is gone. In a config repository, the deletes land in the same commit.
+   */
+  async #unassign(files: readonly string[], confirmed: readonly ProfileAssignee[]): Promise<void> {
+    const source = this.source.value;
+    if (source.kind !== 'repository') {
+      await this.#profileUse?.unassign(files, confirmed);
+      return;
+    }
+    const folder = this.folder.value;
+    await this.#profileUse?.unassignInCommit(files, confirmed, source, (assignments) =>
+      commitProfileDeletes(
+        this.#github,
+        folder,
+        files.map((file) => relative(folder, file)),
+        assignments,
+      ),
+    );
   }
 
   /** Into `folder`, '' for the profiles folder itself. Answers why they couldn't move. */
@@ -875,7 +927,7 @@ export class Profiles {
       if (moves.size === 0) {
         return undefined;
       }
-      const assigned = this.#assignedConsumers([...moves.keys()]);
+      const assigned = this.#profileUse?.repositoriesUsing([...moves.keys()]) ?? [];
       if (assigned.length > 0) {
         return `Remove these sources from the assignments of ${assigned.join(', ')} before moving them.`;
       }

@@ -208,3 +208,37 @@ describe('profileFileChanges', () => {
     ).toBe('Rename profile: a to c; delete profile: b');
   });
 });
+
+describe('changes that follow from another', () => {
+  const deleted = { action: 'Delete', noun: 'profile', nouns: 'profiles', name: 'base' };
+  const taken = (count: number): ConfigChange[] =>
+    Array.from({ length: count }, (_, index) => ({
+      action: 'Remove profile base from',
+      noun: 'repository',
+      nouns: 'repositories',
+      name: `octo/app-${index + 1}`,
+    }));
+
+  test('are named with it when everything fits', () => {
+    expect(configCommitMessage([deleted], taken(1))).toBe(
+      'Delete profile: base; remove profile base from repository: octo/app-1',
+    );
+  });
+
+  test('are counted after its name otherwise, and listed in the body', () => {
+    expect(configCommitMessage([deleted], taken(3))).toBe(
+      [
+        'Delete profile: base and 3 more changes',
+        '',
+        '- Delete profile: base',
+        '- Remove profile base from repository: octo/app-1',
+        '- Remove profile base from repository: octo/app-2',
+        '- Remove profile base from repository: octo/app-3',
+      ].join('\n'),
+    );
+  });
+
+  test('stand alone when nothing else changed', () => {
+    expect(configCommitMessage([], taken(1))).toBe('Remove profile base from repository: octo/app-1');
+  });
+});

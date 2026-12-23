@@ -88,7 +88,7 @@ Unrelated environments and other repository sections stay untouched. Environment
 secrets and variables are not part of a reusable definition and stay untouched.
 
 Removing a reference or deleting a definition stops management; it does not
-delete a live environment. Resolve known dependent profiles and assignments
-before deleting their definition. Moving or renaming the definition must preserve
+delete a live environment. Resolve known dependent profiles before deleting
+their definition. Moving or renaming the definition must preserve
 its references. To delete a live environment, use an explicit reviewed deletion;
 GitHub also deletes that environment's secrets and variables.

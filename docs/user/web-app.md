@@ -587,8 +587,9 @@ retry.
 
 Saving a definition updates the profiles linked to it, and a linked profile
 that is open for editing keeps its unsaved changes. Saving changes nothing
-on GitHub. Before a definition can be deleted, remove the references and
-assignments that use it. See
+on GitHub. Before a definition can be deleted, remove the references that
+use it. Repositories and folders it is assigned to are listed when you delete
+it, and it is [unassigned from them](#delete-a-profile). See
 [Manage reusable definitions](profiles.md#manage-reusable-definitions-in-the-web-app)
 for creation, capture, duplication, and storage, and
 [Import and export](#import-and-export) for moving them between places.
@@ -951,6 +952,13 @@ Open the profile and click **Delete profile**, or select profiles in the list
 and click **Delete** in the panel. Repotted asks first, naming the files. A profile in the browser can't be brought
 back. When your profiles are kept on GitHub, the deletion is one commit, so
 the repository's history keeps the files as they were at the last sync.
+
+When a profile is assigned to repositories or folders, the question lists
+them, and **Unassign and delete** takes the profile off all of them as it
+deletes it. On GitHub both are in the same commit, and if it can't be made,
+nothing is deleted or unassigned. Settings that were already applied to the
+repositories stay as they are. If the profile was assigned to anything else
+since the question opened, Repotted adds it to the list and asks again.
 
 ### Keep profiles on GitHub
 

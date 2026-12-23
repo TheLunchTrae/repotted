@@ -39,6 +39,32 @@ async function openFolderProfiles(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Profiles', exact: true }).click();
 }
 
+async function openPage(page: Page, name: string): Promise<void> {
+  const link = page.getByRole('link', { name, exact: true });
+  if (!(await link.isVisible())) {
+    await page.locator('.account-menu > summary').click();
+  }
+  await link.click();
+}
+
+/** More repositories than a dialog on a phone shows at once, and a folder. */
+async function assignBaseProfileWidely(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor();
+  await page.evaluate(() => {
+    const names = Array.from({ length: 24 }, (_, index) => `lunch/service-${index + 1}`);
+    localStorage.setItem(
+      'repotted:repository-profiles',
+      JSON.stringify(Object.fromEntries(names.map((name) => [name, { profiles: ['base.yaml'] }]))),
+    );
+  });
+  await newRepositoryFolder(page);
+  await openFolderProfiles(page);
+  await page.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
 const screens: Readonly<Record<string, Screen>> = {
   'queued applies waiting to continue': {
     path: '/?queued-applies',
@@ -260,6 +286,16 @@ const screens: Readonly<Record<string, Screen>> = {
         .getByRole('button', { name: 'Review protection…' }),
   },
   profiles: { path: '/profiles', visibleOnceDrawn: (page) => page.getByText('website', { exact: true }) },
+  'deleting a profile many repositories use': {
+    path: '/',
+    reachFromPath: async (page) => {
+      await assignBaseProfileWidely(page);
+      await openPage(page, 'Profiles');
+      await page.getByText('base', { exact: true }).click();
+      await page.getByRole('button', { name: 'Delete profile', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Unassign and delete', exact: true }),
+  },
   'invalid profile repair': {
     path: '/profiles',
     reachFromPath: (page) => page.getByText('invalid', { exact: true }).click(),
@@ -434,14 +470,6 @@ test('a save bar above long YAML cannot push a confirmation above the viewport',
     )
     .toBe(true);
 });
-
-async function openPage(page: Page, name: string): Promise<void> {
-  const link = page.getByRole('link', { name, exact: true });
-  if (!(await link.isVisible())) {
-    await page.locator('.account-menu > summary').click();
-  }
-  await link.click();
-}
 
 test('a page link opens its page at the top, not at the profile or repository last open there', async ({ page }) => {
   await page.goto('/profiles');
@@ -1472,6 +1500,34 @@ test('the bypass list keeps the keyboard in place as actors come and go', async 
   await expect(page.getByRole('textbox', { name: 'GitHub App', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(addBypass).toBeFocused();
+});
+
+test('deleting an assigned profile names what it is taken off, then takes it off', async ({ page }) => {
+  await page.goto('/');
+  await assignBaseProfileWidely(page);
+  await openPage(page, 'Profiles');
+  await page.getByText('base', { exact: true }).click();
+  await page.getByRole('button', { name: 'Delete profile', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Delete base?', exact: true });
+  const sentence = 'This will unassign this profile from 24 repositories and 1 folder:';
+  await expect(dialog.getByText(sentence, { exact: true })).toBeVisible();
+  const users = dialog.getByRole('list', { name: sentence });
+  await expect(users.getByRole('listitem')).toHaveCount(25);
+  await expect(users.getByText('Folder Work, with 0 repositories', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  const remove = dialog.getByRole('button', { name: 'Unassign and delete', exact: true });
+  await remove.scrollIntoViewIfNeeded();
+  await expect(remove).toBeInViewport({ ratio: 1 });
+
+  await remove.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Select base', exact: true })).toHaveCount(0);
+  const saved = await page.evaluate(() => [
+    localStorage.getItem('repotted:repository-profiles'),
+    localStorage.getItem('repotted:repository-folders'),
+  ]);
+  expect(saved.join(' ')).not.toContain('base.yaml');
 });
 
 test('saved draft problems offer navigation without an ineffective Reset', async ({ page }) => {
