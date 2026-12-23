@@ -9,6 +9,7 @@ import { listProfiles } from '../../src/profiles/profile.js';
 import {
   commitProfileDeletes,
   type CompanionFile,
+  forgetSyncedProfiles,
   profilesChangedSinceSync,
   syncFolder,
   syncStateFile,
@@ -470,6 +471,57 @@ describe('syncFolder', () => {
     expect(await profilesChangedSinceSync(directory)).toEqual([]);
   });
 
+  test('a refused push leaves only what was changed here to push, not what the same sync pulled', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    github.write({ 'theirs.yaml': base });
+    await writeFile(path.join(directory, 'app.yaml'), app);
+    await writeFile(path.join(directory, 'base.yaml'), app);
+    const refusing = {
+      request: (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> =>
+        args[0] === 'PATCH' ? Promise.reject(new Error('Refused.')) : github.request(...args),
+    };
+
+    await expect(syncFolder(refusing, directory)).rejects.toThrow('Refused.');
+
+    expect(await profilesChangedSinceSync(directory)).toEqual([
+      { file: 'app.yaml', kind: 'create' },
+      { file: 'base.yaml', kind: 'update' },
+    ]);
+    expect((await syncFolder(github, directory)).pushed).toEqual(['app.yaml', 'base.yaml']);
+  });
+
+  // Each path is a request the sync makes: before it reads the folder, and between that and writing what it pulled.
+  test.each(['/git/trees/', '/git/blobs/'])(
+    'a file made again and forgotten while the sync asks for %s outlasts its delete on GitHub',
+    async (requested) => {
+      const github = new FakeGitRepository();
+      github.write({ 'base.yaml': base, 'app.yaml': app });
+      const directory = await folder();
+      await syncFolder(github, directory, { repository: 'lunch/config' });
+      github.write({ 'app.yaml': null, 'theirs.yaml': 'labels: [{ name: bug }]\n' });
+      let forgotten = false;
+      const watched = {
+        request: async (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
+          if (args[1].includes(requested) && !forgotten) {
+            forgotten = true;
+            await forgetSyncedProfiles(directory, ['app.yaml']);
+          }
+          return github.request(...args);
+        },
+      };
+
+      await syncFolder(watched, directory);
+      await syncFolder(github, directory);
+
+      expect(forgotten).toBe(true);
+      expect(await text(path.join(directory, 'app.yaml'))).toBe(app);
+      expect(github.files()['app.yaml']).toBe(app);
+    },
+  );
+
   test('names what was made, changed and deleted since the last sync, and everything before the first', async () => {
     const github = new FakeGitRepository();
     github.write({ 'base.yaml': base, 'old.yaml': base });
@@ -508,7 +560,7 @@ describe('commitProfileDeletes', () => {
     return { github, directory };
   }
 
-  test('lands the deletes and the change to the file beside them in one commit, which the next sync takes in', async () => {
+  test('lands the deletes and the change to the file beside them in one commit, and takes them out of the folder and its record', async () => {
     const { github, directory } = await synced({
       'profiles/base.yaml': base,
       'profiles/app.yaml': app,
@@ -521,7 +573,8 @@ describe('commitProfileDeletes', () => {
     expect(github.files()).toEqual({ 'profiles/app.yaml': app, 'profiles/.settings.json': 'app ' });
     expect(github.log()).toHaveLength(before + 1);
     expect(github.log()[0]).toBe('Delete profile: base; take word: base');
-    expect(await syncFolder(github, directory)).toMatchObject({ pulled: ['base.yaml'], pushed: [], conflicts: [] });
+    expect(await profilesChangedSinceSync(directory)).toEqual([]);
+    expect(await syncFolder(github, directory)).toMatchObject({ pulled: [], pushed: [], conflicts: [] });
     expect(await profileTextsByPath(directory)).toEqual({ 'app.yaml': app });
   });
 

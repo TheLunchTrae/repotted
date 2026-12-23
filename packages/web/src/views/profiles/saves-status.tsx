@@ -17,11 +17,14 @@ export function SavesStatus({
   saves,
   profiles,
   router,
+  keepsFiles,
   onAct,
 }: {
   readonly saves: SavesToGitHub;
   readonly profiles: Profiles;
   readonly router: Router;
+  /** Whether this browser still has the changes after a reload. */
+  readonly keepsFiles: boolean;
   /** Before a button that goes away with what it does. */
   readonly onAct: () => void;
 }): JSX.Element {
@@ -35,12 +38,17 @@ export function SavesStatus({
             <span class="queue-problem">
               Not saved to {saves.repository}. {/[.!?]$/u.test(problem) ? problem : `${problem}.`}
             </span>
-            <span class="muted">This browser keeps the changes until they are saved there.</span>
+            <span class="muted">
+              {keepsFiles
+                ? 'This browser keeps the changes until they are saved there.'
+                : "This browser doesn't keep the changes, so closing the tab loses them."}
+            </span>
           </>
         ) : (
           changes.length > 0 && (
             <span class="muted">
-              Saving to {saves.repository}. You can keep working, and a reload carries on from here.
+              Saving to {saves.repository}. You can keep working
+              {keepsFiles ? ', and a reload carries on from here.' : ' in this tab.'}
             </span>
           )
         )}

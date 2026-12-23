@@ -399,7 +399,9 @@ replaces the other. The card says **Changed both here and on GitHub**, and
 duplicate yours under another name first.
 
 Signing out waits until a save under way has finished, and asks first when
-something isn't on GitHub.
+something isn't on GitHub. If you move your profiles elsewhere while
+something isn't, **Settings** names it: this browser keeps it, and sends it
+when you use that repository again.
 
 Other changes to a profile, such as **Save** on one you edit, a move or a
 deletion, still wait for GitHub on their own page.

@@ -446,6 +446,29 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
   const inTurn = options.inTurn ?? ((work) => work());
   const pulled = new Set<string>();
   const pushed = new Set<string>();
+  let recordedFiles = Object.keys(saved?.files ?? {});
+  /** The files taken off the record while this ran, as `forgetSyncedProfiles` does for one made again. */
+  const forgetTakenOffRecord = async (next?: Map<string, string>): Promise<ReadonlySet<string>> => {
+    const current = (await readState(folder))?.files ?? {};
+    const takenOff = new Set(recordedFiles.filter((file) => !Object.hasOwn(current, file)));
+    for (const file of takenOff) {
+      base.delete(file);
+      next?.delete(file);
+    }
+    return takenOff;
+  };
+  const record = async (commit: string | null, files: ReadonlyMap<string, string>): Promise<void> => {
+    const state: SyncState = {
+      repository: repositoryName,
+      id: info.id,
+      path: prefix,
+      branch,
+      commit,
+      files: Object.fromEntries([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    };
+    await replaceFile(path.join(folder, syncStateFile), `${JSON.stringify(state, null, 2)}\n`);
+    recordedFiles = [...files.keys()];
+  };
 
   // Each attempt starts from what both sides hold now, so a branch that moved
   // under a commit, or a first file that started an empty repository, only
@@ -472,7 +495,10 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     if (!kept) {
       base.clear();
     }
-    const local = await inTurn(() => localFiles(folder));
+    const local = await inTurn(async () => {
+      await forgetTakenOffRecord();
+      return localFiles(folder);
+    });
     const localIds = new Map(
       await Promise.all([...local].map(async ([file, content]) => [file, await gitBlobId(content)] as const)),
     );
@@ -534,7 +560,11 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
       );
     }
     await inTurn(async () => {
+      const takenOff = await forgetTakenOffRecord(next);
       for (const { file, remoteId, content } of pulls) {
+        if (takenOff.has(file)) {
+          continue;
+        }
         const target = await pullTarget(folder, file);
         // A file edited here since the sync read it, such as by a save while
         // it ran, keeps the edit and waits as a conflict.
@@ -552,6 +582,14 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
           base.set(file, remoteId);
         }
         pulled.add(file);
+      }
+      if (pulls.length > 0 && toPush.length > 0) {
+        // GitHub can still refuse the push, which must not make what was pulled look changed here.
+        const unpushed = toPush.flatMap((file) => {
+          const id = base.get(file);
+          return id === undefined ? [] : [[file, id] as const];
+        });
+        await record(remote.head?.commit ?? null, new Map([...next, ...unpushed]));
       }
     });
     for (const file of toPush) {
@@ -648,17 +686,12 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
       throw explainSyncRefusal(error, repositoryName, branch);
     }
 
-    const state: SyncState = {
-      repository: repositoryName,
-      id: info.id,
-      path: prefix,
-      branch,
-      commit,
-      files: Object.fromEntries([...next].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
-    };
-    await replaceFile(path.join(folder, syncStateFile), `${JSON.stringify(state, null, 2)}\n`);
+    await inTurn(async () => {
+      await forgetTakenOffRecord(next);
+      await record(commit, next);
+    });
     return {
-      repository: state.repository,
+      repository: repositoryName,
       path: prefix,
       branch,
       commit,
@@ -693,6 +726,24 @@ export async function profilesChangedSinceSync(directory: string): Promise<reado
   return changed.sort((left, right) => (left.file < right.file ? -1 : 1));
 }
 
+/**
+ * Takes files off the record of the last sync, so the next one takes each
+ * for new. One made here again with what the last sync saw would otherwise
+ * read as unchanged, and go when GitHub no longer has it.
+ */
+export async function forgetSyncedProfiles(directory: string, files: readonly string[]): Promise<void> {
+  const folder = path.resolve(directory);
+  const saved = await readState(folder);
+  if (saved === undefined || !files.some((file) => Object.hasOwn(saved.files, file))) {
+    return;
+  }
+  const kept = Object.entries(saved.files).filter(([file]) => !files.includes(file));
+  await replaceFile(
+    path.join(folder, syncStateFile),
+    `${JSON.stringify({ ...saved, files: Object.fromEntries(kept) }, null, 2)}\n`,
+  );
+}
+
 /** A file beside the profiles whose change has to land in the same commit as theirs. */
 export interface CompanionFile {
   /** By its path in the profiles folder. */
@@ -709,8 +760,8 @@ export interface CompanionFile {
 
 /**
  * Deletes profiles on the branch and changes the companion file, if any, in
- * one commit, so neither lands without the other. The synced folder is left as it
- * is: its next sync takes the deletes in. A profile GitHub holds another
+ * one commit, so neither lands without the other, then takes the profiles out of
+ * the synced folder and off its record. A profile GitHub holds another
  * version of than the last sync did is refused, and nothing is committed.
  */
 export async function commitProfileDeletes(
@@ -725,6 +776,12 @@ export async function commitProfileDeletes(
     throw new SyncError(`${folder} has not synced with a repository yet.`);
   }
   const repo = parseRepo(saved.repository);
+  const removeHere = async (): Promise<void> => {
+    for (const file of files) {
+      await rm(path.join(folder, file), { force: true });
+    }
+    await forgetSyncedProfiles(folder, files);
+  };
   try {
     const info = repositoryInfo.parse(await github.request('GET', repoPath(repo)));
     if (info.id !== saved.id) {
@@ -767,6 +824,7 @@ export async function commitProfileDeletes(
         }
       }
       if (treeChanges.length === 0) {
+        await removeHere();
         return;
       }
       const message = configCommitMessage(
@@ -775,6 +833,7 @@ export async function commitProfileDeletes(
       );
       try {
         await commitToBranch(github, repo, branch, remote.head, treeChanges, message);
+        await removeHere();
         return;
       } catch (error) {
         if (!branchMovedOn(error)) {

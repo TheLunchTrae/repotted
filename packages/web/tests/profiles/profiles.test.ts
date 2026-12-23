@@ -674,7 +674,9 @@ test('a profile made while GitHub is out of reach is kept here for the next sync
   expect(
     await profiles.create({ name: 'mine', folder: '', start: { kind: 'empty' }, ownerType: undefined }),
   ).toBeUndefined();
-  expect(profiles.sync.value).toEqual({ status: 'failed', message: 'GitHub is having a moment' });
+  await vi.waitFor(() => {
+    expect(profiles.sync.value).toEqual({ status: 'failed', message: 'GitHub is having a moment' });
+  });
   expect(profiles.selected.value?.name).toBe('mine');
   expect(github.files()['profiles/mine.yaml']).toBeUndefined();
 

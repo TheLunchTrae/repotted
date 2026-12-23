@@ -276,6 +276,13 @@ function SignedIn({
   const isWriting = (): boolean => queue.running.value || profiles.savingToGitHub.value;
   const [leaving, setLeaving] = useState(false);
   const [signOutBlockedWhileWriting, setSignOutBlockedWhileWriting] = useState(false);
+  // Once the writes it waited for end, a later one says nothing of a sign-out.
+  const stillWriting = queue.running.value || profiles.savingToGitHub.value;
+  useEffect(() => {
+    if (!stillWriting) {
+      setSignOutBlockedWhileWriting(false);
+    }
+  }, [stillWriting]);
   // The queue is the account's, so what it still holds goes with the sign-in.
   const leave = (): void => {
     // Asked again here: a write may have started while the question about unsaved changes was open.
@@ -308,7 +315,15 @@ function SignedIn({
   return (
     <NotificationContext.Provider value={notifications}>
       <Shell
-        status={<QueueStatus queue={queue} profiles={profiles} router={router} hidesApplies={waitingOnItsPage} />}
+        status={
+          <QueueStatus
+            queue={queue}
+            profiles={profiles}
+            router={router}
+            hidesApplies={waitingOnItsPage}
+            keepsFiles={keeping.value === 'keeping'}
+          />
+        }
         account={account}
         user={user}
         router={router}
@@ -338,6 +353,7 @@ function SignedIn({
         {leaving && (
           <SignOutQuestion
             profiles={profiles}
+            keepsFiles={keeping.value === 'keeping'}
             onLeave={leave}
             onClose={() => {
               setLeaving(false);

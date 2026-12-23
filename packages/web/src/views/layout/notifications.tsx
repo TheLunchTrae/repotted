@@ -12,7 +12,7 @@ export function useNotifications(): Notifications | undefined {
 
 export function profileConfirmation(profiles: Profiles, message: string): Confirmation | undefined {
   const source = profiles.source.value;
-  if (source.kind === 'repository' && profiles.savingToGitHub.value && profiles.listingError.value === undefined) {
+  if (source.kind === 'repository' && profiles.syncUnderWay.value && profiles.listingError.value === undefined) {
     return { message, detail: `Saving to ${source.repository} in the background.` };
   }
   if (

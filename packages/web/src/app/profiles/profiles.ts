@@ -1,4 +1,4 @@
-import { computed, signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import {
   captureProfile,
   captureDefinition,
@@ -15,11 +15,13 @@ import {
   listProfiles,
   type OwnerType,
   parseRepo,
+  profileDisplayName,
   type ProfileImport,
   profilesChangedSinceSync,
   readInstallationSettingsUrl,
   readProfileImport,
   exportProfile,
+  forgetSyncedProfiles,
   stringifyProfile,
   syncFolder,
   type SyncOptions,
@@ -213,7 +215,7 @@ export class Profiles {
   readonly connectError = signal<string | undefined>(undefined);
   /** Whether this browser has a choice of where profiles are kept, saved now or on an earlier visit. */
   readonly chosen = signal(false);
-  /** Why the config repository's topic or marker couldn't be set, so a new browser may not find it; until the next move. */
+  /** What a move of where profiles are kept left undone, such as the config repository's topic or marker; until the next move. */
   readonly markProblem = signal<string | undefined>(undefined);
   /** The browser wants the user's leave again on each visit before the folder on this computer can be used. */
   readonly needsFolderAccess = signal(false);
@@ -341,22 +343,26 @@ export class Profiles {
     const source = this.source.value;
     const conflicts = this.conflicts.value;
     const changes = this.#changedSinceSync.value.filter(({ file }) => !conflicts.includes(file));
-    const sync = this.sync.value;
     return source.kind !== 'repository' || (changes.length === 0 && conflicts.length === 0)
       ? undefined
       : {
           repository: source.repository,
           changes,
-          problem: changes.length > 0 && sync.status === 'failed' && !this.#syncQueued.value ? sync.message : undefined,
+          problem: changes.length === 0 || this.syncUnderWay.value ? undefined : this.#whyNotSynced(),
           conflicts,
         };
   });
 
+  readonly syncUnderWay = computed(() => this.#syncQueued.value || this.sync.value.status === 'syncing');
+
+  #whyNotSynced(): string {
+    return this.sync.value.status === 'failed' ? this.sync.value.message : 'The changes wait for the next sync.';
+  }
+
   /** Changes made here are on their way to GitHub, and what failed before is not known to fail again. */
-  readonly savingToGitHub = computed(() => {
-    const saves = this.savesToGitHub.value;
-    return saves !== undefined && saves.changes.length > 0 && saves.problem === undefined;
-  });
+  readonly savingToGitHub = computed(
+    () => this.syncUnderWay.value && (this.savesToGitHub.value?.changes.length ?? 0) > 0,
+  );
 
   get foldersSupported(): boolean {
     return this.#folders?.supported ?? false;
@@ -367,6 +373,7 @@ export class Profiles {
       this.#whileWorkShows(async () => {
         const synced = this.source.value.kind === 'repository' && (await exists(join(this.folder.value, syncRecord)));
         if (synced && !this.listed.value) {
+          this.sync.value = { status: 'syncing' };
           // What an earlier visit left shows while GitHub is read.
           await this.#folderTurns.run(() => this.#list());
         }
@@ -394,12 +401,22 @@ export class Profiles {
         this.#syncQueued.value = false;
         await this.#syncBesideChanges();
         const sync = this.sync.value;
-        const listIsCurrent = sync.status === 'synced' && sync.pulled === 0;
         // Reading an open profile again drops its Undo and its selected entries, so only what brought something in does.
-        await this.#folderTurns.run(() => (listIsCurrent ? this.#findChangesSinceSync() : this.#list()));
+        if (sync.status !== 'synced' || sync.pulled > 0) {
+          await this.#folderTurns.run(() => this.#list());
+        }
       })
       // The sync and the list each say why they failed.
       .catch(() => undefined);
+  }
+
+  /** For files a change here needs, so a delete made on GitHub meanwhile doesn't take them with the next sync. */
+  async #keepThroughNextSync(files: readonly string[]): Promise<void> {
+    if (this.source.value.kind === 'repository') {
+      const paths = files.map((file) => relative(this.folder.value, file));
+      // A record that can't be read fails the sync, which says why.
+      await forgetSyncedProfiles(this.folder.value, paths).catch(() => undefined);
+    }
   }
 
   /**
@@ -526,17 +543,25 @@ export class Profiles {
 
   /**
    * Why profiles can't move elsewhere yet: unsaved changes, or a folder on
-   * this computer that lacks changes made here.
+   * this computer that lacks changes made here. A repository that can't take
+   * them holds nothing back, since it may never again: its copy here keeps
+   * them, and `#moveMark` says so.
    */
   async #heldBack(): Promise<string | undefined> {
     if (this.unsaved.value.size > 0) {
       return unsavedFirst;
     }
-    if (this.source.value.kind !== 'folder') {
+    if (
+      this.source.value.kind === 'browser' ||
+      (this.source.value.kind === 'repository' && this.savesToGitHub.value === undefined)
+    ) {
       return undefined;
     }
-    // A last sync gives the folder on this computer what it lacks, when it can.
+    // A last sync gives the place they are kept now what it lacks, when it can.
     await this.#sync({});
+    if (this.source.value.kind === 'repository') {
+      return undefined;
+    }
     return (await unsyncedFiles(this.folder.value)).size > 0 ? unsyncedFirst : undefined;
   }
 
@@ -654,6 +679,14 @@ export class Profiles {
   async #moveMark(previous: ProfilesSource): Promise<void> {
     const current = this.source.value;
     const problems: string[] = [];
+    if (previous.kind === 'repository' && folderOf(previous) !== this.folder.value) {
+      const leftBehind = await profilesChangedSinceSync(folderOf(previous)).catch(() => []);
+      if (leftBehind.length > 0) {
+        problems.push(
+          `${previous.repository} never received ${leftBehind.length === 1 ? '1 change' : `${leftBehind.length} changes`} made here: ${leftBehind.map(({ file }) => profileDisplayName(file)).join(', ')}. This browser keeps ${leftBehind.length === 1 ? 'it' : 'them'} and tries again when you use that repository again.`,
+        );
+      }
+    }
     const sameRepository =
       previous.kind === 'repository' &&
       current.kind === 'repository' &&
@@ -812,6 +845,7 @@ export class Profiles {
         const exists = error instanceof Error && 'code' in error && error.code === 'EEXIST';
         return exists ? `${basename(file)} is already there.` : messageOf(error);
       }
+      await this.#keepThroughNextSync([file]);
       this.settingsCaptureCouldNotRead.value = uncaptured.count > 0 ? { file, uncaptured } : undefined;
       return undefined;
     });
@@ -922,9 +956,9 @@ export class Profiles {
       const commit = (assignments?: CompanionFile): Promise<void> =>
         commitProfileDeletes(this.#github, folder, paths, assignments);
       await (this.#profileUse?.unassignInCommit(files, confirmed, source, commit) ?? commit());
-    } else {
-      await this.#profileUse?.unassign(files, confirmed);
+      return;
     }
+    await this.#profileUse?.unassign(files, confirmed);
     for (const file of files) {
       await rm(file, { force: true });
     }
@@ -1287,13 +1321,15 @@ export class Profiles {
           : this.folder.value === staged.folder
             ? (this.nameProblem(name, folder) ?? folderProblem(folder))
             : 'Where profiles are kept changed, so the import was not added.';
-      return (
-        refused ??
-        saveStagedImport(staged, this.#fileOf(name.trim(), folder)).then(
-          () => undefined,
-          (error: unknown) => messageOf(error),
-        )
-      );
+      if (refused !== undefined) {
+        return refused;
+      }
+      try {
+        await this.#keepThroughNextSync(await saveStagedImport(staged, this.#fileOf(name.trim(), folder)));
+        return undefined;
+      } catch (error) {
+        return messageOf(error);
+      }
     });
     if (failed === undefined && this.importing.value === importing) {
       this.importing.value = undefined;
@@ -1494,6 +1530,8 @@ export class Profiles {
       return;
     }
     this.sync.value = { status: 'syncing' };
+    let ended: SyncState;
+    let conflicts = this.conflicts.value;
     try {
       // Named each time, so a working copy the browser lost starts over as a first sync.
       const result = await syncFolder(this.#github, this.folder.value, {
@@ -1501,11 +1539,20 @@ export class Profiles {
         path: source.path,
         ...options,
       });
-      this.sync.value = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };
-      this.conflicts.value = result.conflicts;
+      ended = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };
+      conflicts = result.conflicts;
     } catch (error) {
-      this.sync.value = { status: 'failed', message: failureMessage(error, this.#onSignedOut) };
+      ended = { status: 'failed', message: failureMessage(error, this.#onSignedOut) };
     }
+    const show = async (): Promise<void> => {
+      const changed = await this.#readChangesSinceSync();
+      batch(() => {
+        this.sync.value = ended;
+        this.conflicts.value = conflicts;
+        this.#changedSinceSync.value = changed;
+      });
+    };
+    await (options.inTurn === undefined ? show() : options.inTurn(show));
   }
 
   async #syncFolder(options: {
@@ -1545,12 +1592,11 @@ export class Profiles {
     }
   }
 
-  async #findChangesSinceSync(): Promise<void> {
-    this.#changedSinceSync.value =
-      this.source.value.kind === 'repository'
-        ? // A record that can't be read fails the sync, which says why.
-          await profilesChangedSinceSync(this.folder.value).catch(() => [])
-        : [];
+  async #readChangesSinceSync(): Promise<readonly UnsyncedProfile[]> {
+    return this.source.value.kind === 'repository'
+      ? // A record that can't be read fails the sync, which says why.
+        profilesChangedSinceSync(this.folder.value).catch(() => [])
+      : [];
   }
 
   async #list(): Promise<void> {
@@ -1562,7 +1608,7 @@ export class Profiles {
     } catch (error) {
       this.listingError.value = messageOf(error);
     }
-    await this.#findChangesSinceSync();
+    this.#changedSinceSync.value = await this.#readChangesSinceSync();
     // Each editor reads its profile again, since a sync may have changed it or a definition it references,
     // and lays its unsaved changes over what it finds. An editor whose profile is gone goes too.
     const listed = new Set(this.listings.value.map((listing) => listing.file));

@@ -1,4 +1,5 @@
-import type { JSX } from 'preact';
+import type { JSX, RefObject } from 'preact';
+import { useLayoutEffect } from 'preact/hooks';
 
 import type { ApplyQueue, QueuedApply } from '../../app/apply/apply-queue.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
@@ -85,12 +86,27 @@ function QueuedRow({
   );
 }
 
+/** The card goes when its work ends, which would take the keyboard's place on the page with it. */
+function FocusKeptWhenCardGoes({ card }: { readonly card: RefObject<HTMLDetailsElement | null> }): null {
+  useLayoutEffect(
+    () => () => {
+      if (card.current?.contains(document.activeElement) === true) {
+        document.querySelector<HTMLElement>('.account-menu > summary')?.focus();
+      }
+    },
+    [card],
+  );
+  return null;
+}
+
 interface QueueStatusProps {
   readonly queue: ApplyQueue;
   readonly profiles: Profiles;
   readonly router: Router;
   /** The page that waits for its apply says how far the queue is itself. */
   readonly hidesApplies: boolean;
+  /** Whether this browser still has the profiles after a reload. */
+  readonly keepsFiles: boolean;
 }
 
 /**
@@ -99,7 +115,13 @@ interface QueueStatusProps {
  * carry on by itself, the changes to profiles on their way to GitHub, and
  * what didn't finish of either.
  */
-export function QueueStatus({ queue, profiles, router, hidesApplies }: QueueStatusProps): JSX.Element | null {
+export function QueueStatus({
+  queue,
+  profiles,
+  router,
+  hidesApplies,
+  keepsFiles,
+}: QueueStatusProps): JSX.Element | null {
   const menu = useDismissibleMenu();
   // A small phone's bar has room for a word or two beside the wordmark and the account.
   const narrow = usePhone('(max-width: 480px)');
@@ -155,16 +177,17 @@ export function QueueStatus({ queue, profiles, router, hidesApplies }: QueueStat
             : // Queued a moment ago, before its turn comes.
               [['Starting', false]];
   // Said once for each turn the queue takes, not for each repository it finishes.
-  const announcement =
+  const problemAnnouncement =
+    problems > 0 ? `${count(problems, problemNoun, problemNounPlural)} ${problemOutcome}.` : '';
+  const workAnnouncement =
     progress !== undefined
       ? 'Applying changes to GitHub.'
       : held !== undefined
         ? `${heldAmount} queued earlier. Nothing is written until you continue.`
         : saving
           ? 'Saving to GitHub.'
-          : problems > 0
-            ? `${count(problems, problemNoun, problemNounPlural)} ${problemOutcome}.`
-            : '';
+          : '';
+  const announcement = [workAnnouncement, problemAnnouncement].filter((part) => part !== '').join(' ');
   // A button that goes away with what it does would take the keyboard's place with it, so the card's own button takes it first.
   const closePanel = (): void => {
     if (menu.current !== null) {
@@ -179,6 +202,7 @@ export function QueueStatus({ queue, profiles, router, hidesApplies }: QueueStat
       </p>
       {(applies.length > 0 || saves !== undefined) && (
         <details class="menu queue-menu" ref={menu}>
+          <FocusKeptWhenCardGoes card={menu} />
           <summary
             class={`button button-small${
               progress !== undefined
@@ -275,7 +299,13 @@ export function QueueStatus({ queue, profiles, router, hidesApplies }: QueueStat
               </section>
             )}
             {saves !== undefined && (
-              <SavesStatus saves={saves} profiles={profiles} router={router} onAct={closePanel} />
+              <SavesStatus
+                saves={saves}
+                profiles={profiles}
+                router={router}
+                keepsFiles={keepsFiles}
+                onAct={closePanel}
+              />
             )}
           </div>
         </details>

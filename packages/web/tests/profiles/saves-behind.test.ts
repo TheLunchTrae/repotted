@@ -15,8 +15,10 @@ const issues = 'repository: { has_issues: true }\n';
 /** A config repository whose answers can be held back, or refused, from any moment on. */
 class SlowRepository extends FakeGitRepository {
   requests = 0;
+  loseConnectionAfterNextCommit = false;
   #held: PromiseWithResolvers<undefined> | undefined;
   #refusal: Error | undefined;
+  #refusedMethod: string | undefined;
 
   hold(): void {
     this.#held = Promise.withResolvers<undefined>();
@@ -27,17 +29,24 @@ class SlowRepository extends FakeGitRepository {
     this.#held = undefined;
   }
 
-  refuse(refusal: Error | undefined): void {
+  /** `method` alone, such as the PATCH that ends a commit, or everything when it is left out. */
+  refuse(refusal: Error | undefined, method?: string): void {
     this.#refusal = refusal;
+    this.#refusedMethod = method;
   }
 
   override async request(...args: Parameters<FakeGitRepository['request']>): Promise<unknown> {
     this.requests += 1;
     await this.#held?.promise;
-    if (this.#refusal !== undefined) {
+    if (this.#refusal !== undefined && (this.#refusedMethod ?? args[0]) === args[0]) {
       throw this.#refusal;
     }
-    return super.request(...args);
+    const answer = await super.request(...args);
+    if (args[0] === 'PATCH' && this.loseConnectionAfterNextCommit) {
+      this.loseConnectionAfterNextCommit = false;
+      this.refuse(new Error("GitHub can't be reached."));
+    }
+    return answer;
   }
 }
 
@@ -227,6 +236,123 @@ test('a save behind an open profile that brings nothing in keeps what is selecte
   await saved(profiles);
 
   expect(loading.mock.calls.length).toBe(loadsBeforeTheSync);
+});
+
+const production = 'kind: environment\nenvironments: [{ name: production, wait_timer: 15 }]\n';
+const usesProduction = [
+  'references: { environments: [../definitions/environment/production.yaml] }',
+  'repository: { has_issues: true }',
+  'bundled:',
+  '  ../definitions/environment/production.yaml:',
+  '    kind: environment',
+  '    environments: [{ name: production, wait_timer: 15 }]',
+  '',
+].join('\n');
+
+test('the profile just deleted can be imported again, though the sync after the delete failed', async () => {
+  const { github, profiles } = await opened();
+  await importAs(profiles, 'service');
+  await saved(profiles);
+  github.loseConnectionAfterNextCommit = true;
+  await profiles.remove(profiles.listings.value.filter((listing) => listing.name === 'service'));
+  expect(github.files()['profiles/service.yaml']).toBeUndefined();
+  expect(profiles.sync.value.status).toBe('failed');
+
+  github.refuse(undefined);
+  await importAs(profiles, 'service');
+  expect(profiles.savingToGitHub.value).toBe(true);
+  await saved(profiles);
+  expect(names(profiles)).toEqual(['base', 'service']);
+  expect(github.files()['profiles/service.yaml']).toBe(issues);
+});
+
+test('an import that uses the definition already here keeps it when GitHub lost it meanwhile', async () => {
+  const { github, profiles } = await opened();
+  const definition = 'profiles/definitions/environment/production.yaml';
+  github.write({ [definition]: production });
+  await profiles.refresh();
+  await profiles.startImport('service.yaml', usesProduction);
+  await profiles.chooseImport('reusable');
+  expect(profiles.importing.value?.staged?.definitions[0]?.state).toBe('same');
+  github.write({ [definition]: null });
+
+  expect(await profiles.saveImport('service', '')).toBeUndefined();
+  await saved(profiles);
+
+  expect(names(profiles).sort()).toEqual(['base', 'production', 'service']);
+  expect(profiles.listings.value.map((listing) => listing.problem)).toEqual([null, null, null]);
+  expect(github.files()[definition]).toBe(production);
+});
+
+test('an import is staged while a sync still waits for GitHub', async () => {
+  const { github, profiles } = await opened();
+  await profiles.startImport('service.yaml', usesProduction);
+  github.hold();
+  const refreshing = profiles.refresh();
+  expect(await profiles.chooseImport('reusable')).toBeUndefined();
+  expect(profiles.importing.value?.staged?.definitions[0]?.state).toBe('new');
+  github.release();
+  await refreshing;
+});
+
+test('what other work sends to GitHub is no longer shown as saving', async () => {
+  const { github, profiles } = await opened();
+  const failToSave = async (name: string): Promise<void> => {
+    github.refuse(new Error("GitHub can't be reached."));
+    await importAs(profiles, name);
+    await vi.waitFor(() => {
+      expect(profiles.savesToGitHub.value?.problem).toBeDefined();
+    });
+    github.refuse(undefined);
+  };
+
+  await failToSave('service');
+  await expect(profiles.write(() => Promise.reject(new Error('Changed elsewhere.')))).rejects.toThrow();
+  expect(profiles.savesToGitHub.value).toBeUndefined();
+
+  await failToSave('site');
+  await profiles.markRepository();
+  expect(profiles.savesToGitHub.value).toBeUndefined();
+  expect(github.files()['profiles/site.yaml']).toBe(issues);
+});
+
+test('a commit GitHub refuses leaves only what was made here not saved', async () => {
+  const { github, profiles } = await opened();
+  github.write({ 'profiles/theirs.yaml': noWiki });
+  github.refuse(new Error('A ruleset refuses the commit.'), 'PATCH');
+  await importAs(profiles, 'service');
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value?.problem).toBe('A ruleset refuses the commit.');
+  });
+  expect(names(profiles)).toEqual(['base', 'service', 'theirs']);
+  expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'service.yaml', kind: 'create' }]);
+});
+
+test('moving the profiles elsewhere saves what is still to save first', async () => {
+  const { github, profiles } = await opened();
+  github.hold();
+  const refreshing = profiles.refresh();
+  const moving = profiles.keepInBrowser();
+  await importAs(profiles, 'service');
+  github.release();
+  await refreshing;
+  await moving;
+
+  expect(profiles.source.value.kind).toBe('browser');
+  expect(github.files()['profiles/service.yaml']).toBe(issues);
+  expect(profiles.markProblem.value ?? '').not.toContain('never received');
+});
+
+test('moving the profiles elsewhere names what the repository never received', async () => {
+  const { github, profiles } = await opened();
+  github.refuse(new Error("GitHub can't be reached."));
+  await importAs(profiles, 'service');
+  await profiles.keepInBrowser();
+
+  expect(profiles.source.value.kind).toBe('browser');
+  expect(profiles.markProblem.value).toContain(
+    'lunch/config never received 1 change made here: service. This browser keeps it and tries again when you use that repository again.',
+  );
 });
 
 test('profiles kept in the browser alone are saved nowhere else', async () => {
