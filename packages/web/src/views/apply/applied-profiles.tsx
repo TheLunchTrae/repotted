@@ -18,10 +18,10 @@ export function AppliedProfiles({ names }: { readonly names: readonly string[] }
   const profiles = names.filter((name) => name !== ownSettingsName);
   const summary = summaryOf(profiles, profiles.length < names.length);
   if (profiles.length < 2) {
-    return <p class="applied-profiles muted">{summary}</p>;
+    return <p class="muted small">{summary}</p>;
   }
   return (
-    <details class="applied-profiles muted">
+    <details class="applied-profiles muted small">
       <summary>{summary}</summary>
       <ol aria-label="Profiles, in the order they apply">
         {names.map((name, index) => (

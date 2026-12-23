@@ -555,8 +555,10 @@ input[type='checkbox']:disabled {
   display: none;
 }
 
-.menu > summary.button::after {
+.menu > summary.button::after,
+.applied-profiles summary::after {
   content: '';
+  flex: none;
   width: 7px;
   height: 7px;
   margin: -3px 0 0 9px;
@@ -2513,14 +2515,9 @@ select.field {
   overflow-wrap: anywhere;
 }
 
-.applied-profiles {
-  font-size: 15px;
-}
-
 .applied-profiles summary {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: fit-content;
   min-height: 28px;
   list-style: none;
@@ -2533,17 +2530,6 @@ select.field {
 
 .applied-profiles summary::-webkit-details-marker {
   display: none;
-}
-
-.applied-profiles summary::after {
-  content: '';
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin-block-start: -3px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  rotate: 45deg;
 }
 
 .applied-profiles[open] summary::after {

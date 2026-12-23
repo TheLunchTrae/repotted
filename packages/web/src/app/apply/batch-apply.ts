@@ -123,8 +123,8 @@ export interface BatchResult {
   readonly said: string;
 }
 
-function nameOf(profiles: readonly string[]): string {
-  return profiles.map((profile) => basename(profile).replace(/\.ya?ml$/u, '')).join(', ');
+function nameOf(profiles: readonly string[], assignments: ProfileAssignments | undefined): string {
+  return profiles.map((profile) => shownProfileName(assignments?.pathOf(profile) ?? basename(profile))).join(', ');
 }
 
 /** A message with its files by their names, not by where the browser keeps them. */
@@ -871,7 +871,7 @@ export class BatchApply {
     }
     return {
       kind: 'reviewed',
-      profileName: nameOf(plan.profiles),
+      profileName: nameOf(plan.profiles, assignments),
       plan,
       members: membersOf(plan, assignments),
       refused,

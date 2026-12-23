@@ -1008,7 +1008,7 @@ test("a repository's own settings go over its profiles from its panel to its rev
   const applied = page.getByRole('list', { name: 'Profiles, in the order they apply', exact: true });
   await expect(applied).toHaveCount(0);
   await page.locator('summary', { hasText: '2 profiles and own settings' }).press('Enter');
-  await expect(applied.getByRole('listitem')).toHaveText(['base', 'website', 'Own settings']);
+  await expect(applied.getByRole('listitem')).toHaveText(['base', 'teams/website', 'Own settings']);
   await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'repository.has_issues' })).toContainText('Own setting');
   await expect(applied).toBeVisible();
@@ -1611,6 +1611,8 @@ test('a batch shows labels and the affected repositories, keeping the confirmati
   const selected = page.getByRole('complementary', { name: 'Selected repositories' });
   await selected.getByRole('combobox', { name: 'Apply a profile to them' }).selectOption({ label: 'base' });
   await selected.getByRole('button', { name: 'Review apply' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Apply to several repositories');
+  await expect(page.locator('.page-heading').getByText('base', { exact: true })).toBeVisible();
 
   const all = page.getByRole('region', { name: 'All repositories', exact: true });
   const wiki = all.getByRole('list', { name: 'Repositories affected by Wiki', exact: true });

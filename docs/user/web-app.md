@@ -292,10 +292,9 @@ To start one, open a repository and either:
 
 The page's title names the repository, with its owner only when you have
 another repository of the same name. The confirmation before anything is
-written always names both. Under the title is what the apply is of: a
-profile's name, or a line such as **5 profiles and own settings**, which
-opens on the profiles in the order they apply. A batch of one profile names
-it there too.
+written always names both. Under the title is the name of the one profile it
+applies, or a line such as **5 profiles and own settings**, which opens on
+their names in the order they apply. A one-time change has no such line.
 
 An apply has two steps, and opens on the first.
 

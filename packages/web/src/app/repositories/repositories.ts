@@ -182,6 +182,16 @@ export class Repositories {
     return this.#hiddenNames.value.has(repository.full_name.toLowerCase());
   }
 
+  /** Without its owner, unless another listed repository has the same name or the list isn't read yet. */
+  shortNameOf(fullName: string): string {
+    const { repositories: listed } = this.list.value ?? {};
+    const name = nameWithoutOwner(fullName);
+    return listed === undefined ||
+      listed.some(({ full_name: other }) => sameName(nameWithoutOwner(other), name) && !sameName(other, fullName))
+      ? fullName
+      : name;
+  }
+
   /** Of the owners shown, those whose installation of the Repotted App lacks permissions it asks for. */
   readonly installationsMissingPermissions = computed(() =>
     (this.list.value?.missing_permissions ?? []).filter(
@@ -294,16 +304,6 @@ export class Repositories {
       ];
     });
   });
-
-  /** Without its owner, unless another listed repository has the same name or the list isn't read yet. */
-  shortNameOf(fullName: string): string {
-    const { repositories: listed } = this.list.value ?? {};
-    const name = nameWithoutOwner(fullName);
-    return listed === undefined ||
-      listed.some(({ full_name: other }) => sameName(nameWithoutOwner(other), name) && !sameName(other, fullName))
-      ? fullName
-      : name;
-  }
 
   folderOf(repository: Pick<Repository, 'full_name'>): string | undefined {
     return this.#folders.value.find((folder) =>

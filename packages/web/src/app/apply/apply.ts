@@ -43,7 +43,7 @@ import {
   reviewedProfileVersions,
   withOwnSettings,
 } from '../repositories/assignment-review.js';
-import { ownSettingsName, profileName, profileVersion } from '../repositories/repository-profiles.js';
+import { ownSettingsName, profileName, profileVersion, shownProfileName } from '../repositories/repository-profiles.js';
 import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
@@ -123,7 +123,9 @@ function profileNamesOfApply(
 ): readonly string[] {
   const ownSettings = ownSettingsFilesOf(assignments, repository);
   return profiles.map((profile) =>
-    ownSettings.includes(profile) ? ownSettingsName : basename(profile).replace(/\.ya?ml$/u, ''),
+    ownSettings.includes(profile)
+      ? ownSettingsName
+      : shownProfileName(assignments.pathOf(profile) ?? basename(profile)),
   );
 }
 
@@ -310,7 +312,11 @@ export class Apply {
     const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
     this.#file = file;
     this.addToRepositoryProfiles.value = true;
-    const profileNames = profiles.map((profile) => profile.name);
+    const profileNames = profileNamesOfApply(
+      this.#assignments,
+      repository,
+      profiles.map((profile) => profile.file),
+    );
     await this.#work({ repository, profileNames }, 'reviewing', async (current) => {
       await closing;
       if (profiles.length > 0) {
