@@ -120,6 +120,8 @@ export interface ApplyQueueOptions {
   readonly filesKept: () => Promise<void>;
   /** Resolves once the repositories' profiles are known, which an entry's check of them needs. */
   readonly assignmentsLoaded: Promise<void>;
+  /** Resolves once no move of profiles is under way, which would rename them in the assignments as an entry reads or records those. */
+  readonly profilesMoved: () => Promise<void>;
   /** For applies no page is waiting on, once the queue has nothing left to write. */
   readonly onApplied: (repositories: number) => void;
 }
@@ -333,6 +335,28 @@ export class ApplyQueue {
     return outcome;
   }
 
+  /**
+   * The repositories of the entries still to finish that check or record any of the profiles, by path in the
+   * profiles folder. One that failed counts when it adds a profile, which no check of the assignment covers if it
+   * is tried again.
+   */
+  unfinishedWith(profilePaths: readonly string[]): readonly string[] {
+    return this.#entries.value
+      .filter(({ problem, record, repository }) => {
+        const recorded =
+          record === undefined
+            ? []
+            : record.kind === 'added'
+              ? [record.profile]
+              : record.versions.map((version) => version.profile);
+        return (
+          (problem === undefined || (problem.kind === 'failed' && record?.kind === 'added')) &&
+          [...recorded, ...this.#options.assignments.profilesOf(repository)].some((path) => profilePaths.includes(path))
+        );
+      })
+      .map((entry) => entry.repository);
+  }
+
   async continueHeld(): Promise<void> {
     const held = this.#entries.value.filter((entry) => entry.held);
     this.#entries.value = this.#entries.value.map((entry) => ({ ...entry, held: false, signInLost: false }));
@@ -473,8 +497,12 @@ export class ApplyQueue {
   async #drain(): Promise<void> {
     // A failed read leaves the profiles as they are known, which an entry's check then refuses if they differ.
     await this.#options.assignmentsLoaded.catch(() => undefined);
-    for (let entry = this.#next(); entry !== undefined; entry = this.#next()) {
-      await this.#write(entry);
+    while (this.#next() !== undefined) {
+      await this.#options.profilesMoved();
+      const entry = this.#next();
+      if (entry !== undefined) {
+        await this.#write(entry);
+      }
     }
   }
 
@@ -574,6 +602,7 @@ export function pageQueue(github: GitHub, onSignedOut: () => void, assignments: 
     now: Date.now,
     filesKept: () => Promise.resolve(),
     assignmentsLoaded: Promise.resolve(),
+    profilesMoved: () => Promise.resolve(),
     onApplied: () => undefined,
   });
 }

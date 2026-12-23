@@ -9,10 +9,10 @@ import {
 import { parse } from 'yaml';
 
 import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
-import { dirname, join, relative, resolve } from '../../engine/path.js';
+import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
 import { sameValue } from '../profile-editor/same-value.js';
 import { libraryFolder } from './definition-types.js';
-import { entriesIn } from './profile-files.js';
+import { entriesIn, profilePaths } from './profile-files.js';
 import { profileNameProblem } from './profile-name.js';
 
 export interface ImportedDefinition {
@@ -58,17 +58,33 @@ function reRooted(text: string, from: string, to: string, move: (target: string)
     : withRewrittenReferences(text, (named) => relative(to, move(resolve(from, named))));
 }
 
+/** The library's definitions of that name, in any case, with those in none of its folders first. */
+async function definitionsNamed(library: string, name: string): Promise<string[]> {
+  const paths = (await entriesIn(library)).length === 0 ? [] : await profilePaths(library);
+  return paths
+    .filter(
+      (path) =>
+        basename(path)
+          .replace(/\.ya?ml$/iu, '')
+          .toLowerCase() === name.toLowerCase(),
+    )
+    .toSorted((left, right) => Number(left.includes('/')) - Number(right.includes('/')))
+    .map((path) => join(library, path));
+}
+
 async function placed(folder: string, bundled: BundledDefinition, name: string): Promise<ImportedDefinition> {
   const library = join(folder, libraryFolder(bundled.kind));
-  const existing = (await entriesIn(library)).find(
-    (entry) => !entry.isDirectory() && entry.name.replace(/\.ya?ml$/iu, '').toLowerCase() === name.trim().toLowerCase(),
-  );
-  if (existing === undefined) {
-    return { bundled, name: name.trim(), file: join(library, `${name.trim()}.yaml`), state: 'new' };
+  const trimmed = name.trim();
+  const existing = await definitionsNamed(library, trimmed);
+  for (const file of existing) {
+    if (sameValue(parse(await readFile(file, 'utf8')), parse(bundled.text))) {
+      return { bundled, name: trimmed, file, state: 'same' };
+    }
   }
-  const file = join(library, existing.name);
-  const same = sameValue(parse(await readFile(file, 'utf8')), parse(bundled.text));
-  return { bundled, name: name.trim(), file, state: same ? 'same' : 'taken' };
+  const inTheWay = existing.find((file) => dirname(file) === library);
+  return inTheWay === undefined
+    ? { bundled, name: trimmed, file: join(library, `${trimmed}.yaml`), state: 'new' }
+    : { bundled, name: trimmed, file: inTheWay, state: 'taken' };
 }
 
 /** Where each carried definition would be saved, by its reference's name or the one `names` gives it. */

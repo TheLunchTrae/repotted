@@ -20,10 +20,11 @@ import {
   visibilityFilters,
   visibilityLabels,
 } from '../../app/repositories/sort-and-filters.js';
+import { FolderMenu, FolderToggle } from '../layout/folder-parts.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { usePhone } from '../layout/phone.js';
-import { CancelButton, useDismissibleMenu, useMenuClosedWhenLayoutChanges, useModal } from '../layout/shell.js';
+import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
 
@@ -523,66 +524,6 @@ const folderMenuDialogs = [
   { kind: 'delete', label: 'Delete folder' },
 ] as const;
 
-function FolderMenu({
-  name,
-  onDialog,
-  phone,
-  onSelect,
-  everySelected,
-}: {
-  readonly name: string;
-  readonly onDialog: (dialog: FolderDialog) => void;
-  readonly phone: boolean;
-  readonly onSelect: (() => void) | undefined;
-  readonly everySelected: boolean;
-}): JSX.Element {
-  const menu = useDismissibleMenu();
-  useMenuClosedWhenLayoutChanges(menu, phone);
-  const pick = (dialog: FolderDialog): void => {
-    if (menu.current !== null) {
-      menu.current.open = false;
-    }
-    onDialog(dialog);
-  };
-  return (
-    <details class="menu folder-menu" ref={menu}>
-      <summary class="button button-quiet button-small" aria-label={`Edit ${name}`}>
-        {phone ? '⋯' : 'Edit'}
-      </summary>
-      <div class="menu-panel menu-panel-end">
-        {phone && onSelect !== undefined && (
-          <button
-            class="menu-item"
-            type="button"
-            aria-label={`${everySelected ? 'Deselect all in' : 'Select all in'} ${name}`}
-            onClick={() => {
-              if (menu.current !== null) {
-                menu.current.open = false;
-                menu.current.querySelector('summary')?.focus();
-              }
-              onSelect();
-            }}
-          >
-            {everySelected ? 'Deselect all in folder' : 'Select all in folder'}
-          </button>
-        )}
-        {folderMenuDialogs.map(({ kind, label }) => (
-          <button
-            key={kind}
-            class="menu-item"
-            type="button"
-            onClick={() => {
-              pick({ kind, name });
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-    </details>
-  );
-}
-
 interface RowProps {
   readonly repository: Repository;
   readonly repositories: Repositories;
@@ -673,22 +614,15 @@ function FolderSection({
     <section class="folder" aria-label={folder.name} ref={section}>
       <div class="folder-heading">
         <h2 class="folder-title">
-          <button
-            class="folder-toggle"
-            type="button"
-            title={folder.name}
-            aria-expanded={folder.open}
+          <FolderToggle
+            name={folder.name}
+            count={count}
+            open={folder.open}
             disabled={searching}
-            onClick={() => {
+            onToggle={() => {
               repositories.setFolderOpen(folder.name, !folder.open);
             }}
-          >
-            <svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" />
-            </svg>
-            <span class="folder-name">{folder.name}</span>
-            <span class="muted count">{count}</span>
-          </button>
+          />
         </h2>
         <FolderProfileTags
           name={folder.name}
@@ -715,8 +649,13 @@ function FolderSection({
         )}
         <FolderMenu
           name={folder.name}
-          onDialog={onDialog}
           phone={phone}
+          actions={folderMenuDialogs.map(({ kind, label }) => ({
+            label,
+            onPick: () => {
+              onDialog({ kind, name: folder.name });
+            },
+          }))}
           everySelected={everyShownRepositorySelected}
           onSelect={
             folder.open && count > 0

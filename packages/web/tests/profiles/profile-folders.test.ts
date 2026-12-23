@@ -1,0 +1,244 @@
+import { afterEach, expect, test } from 'vitest';
+
+import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
+import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
+import { type ProfileFolderNode, type ProfileListing, Profiles } from '../../src/app/profiles/profiles.js';
+import { AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
+import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
+
+afterEach(async () => {
+  await rm('/', { recursive: true });
+});
+
+const ruleset = 'kind: ruleset\nrulesets: [{ name: Main }]\n';
+const profile = 'repository:\n  has_wiki: false\n';
+
+async function opened(files: Readonly<Record<string, string>>): Promise<{
+  readonly profiles: Profiles;
+  readonly kept: Record<string, unknown>;
+  readonly listed: (path: string) => ProfileListing;
+}> {
+  for (const [file, text] of Object.entries(files)) {
+    await mkdir(`/profiles/browser/${file}`.replace(/\/[^/]+$/u, ''), { recursive: true });
+    await writeFile(`/profiles/browser/${file}`, text);
+  }
+  const kept: Record<string, unknown> = {};
+  const browser = {
+    read: (key: string) => kept[key],
+    write: (key: string, value: unknown) => {
+      kept[key] = value;
+      return true;
+    },
+  };
+  const github = new FakeGitRepository();
+  const profiles = new Profiles(github, browser, () => undefined);
+  const preferences = new SharedPreferences(github, browser, () => undefined);
+  profiles.trackUse(
+    new AssignedProfiles(preferences, new RepositoryProfiles(preferences, profiles), { unfinishedWith: () => [] }),
+  );
+  await profiles.refresh();
+  return {
+    profiles,
+    kept,
+    listed: (path) => {
+      const found = profiles.listings.value.find((listing) => profiles.pathOf(listing) === path);
+      if (found === undefined) {
+        throw new Error(`${path} should be listed.`);
+      }
+      return found;
+    },
+  };
+}
+
+function drawn(node: ProfileFolderNode, indent = ''): string[] {
+  return [
+    ...node.profiles.map((listing) => `${indent}${listing.name}`),
+    ...node.folders.flatMap((folder) => [
+      `${indent}${folder.name}/ ${folder.count}${folder.open ? '' : ' closed'}`,
+      ...(folder.open ? drawn(folder, `${indent}  `) : []),
+    ]),
+  ];
+}
+
+test("a library shows its folders without where its files are, and none of the other pages'", async () => {
+  const { profiles, listed } = await opened({
+    'base.yaml': profile,
+    'apps/web.yaml': 'references: { rulesets: [../definitions/ruleset/main.yaml, extra.yaml] }\n',
+    'apps/extra.yaml': 'kind: ruleset\nrulesets: [{ name: Extra }]\n',
+    'definitions/ruleset/main.yaml': ruleset,
+    'definitions/environment/production.yaml': 'kind: environment\nenvironments: [{ name: production }]\n',
+  });
+
+  expect(await profiles.createFolder('ruleset', 'branches/shared', [listed('definitions/ruleset/main.yaml')])).toBe(
+    undefined,
+  );
+  expect(await profiles.createFolder('environment', 'live')).toBeUndefined();
+
+  // One kept beside profiles is in none of the library's folders, whatever folder of profiles it is in.
+  expect(drawn(profiles.libraryTree('ruleset'))).toEqual(['extra', 'branches/ 1', '  shared/ 1', '    main']);
+  expect(drawn(profiles.libraryTree('environment'))).toEqual(['production', 'live/ 0']);
+  expect(drawn(profiles.libraryTree('actions-policy'))).toEqual([]);
+  expect(drawn(profiles.tree.value)).toEqual(['base', 'apps/ 1', '  web']);
+  expect(profiles.foldersIn('ruleset')).toEqual([
+    'definitions/ruleset/branches',
+    'definitions/ruleset/branches/shared',
+  ]);
+  expect(profiles.foldersIn(undefined)).toEqual(['apps']);
+  expect(profiles.shownPathOf(listed('definitions/ruleset/branches/shared/main.yaml'))).toBe('branches/shared/main');
+  expect(await readFile('/profiles/browser/apps/web.yaml', 'utf8')).toContain(
+    '../definitions/ruleset/branches/shared/main.yaml',
+  );
+  expect(listed('apps/web.yaml').problem).toBeNull();
+});
+
+test('deleting a folder leaves what it held in the folder over it, with its own folders', async () => {
+  const { profiles, kept } = await opened({
+    'work/apps/web.yaml': profile,
+    'work/apps/mobile/ios.yaml': profile,
+    'work/base.yaml': profile,
+  });
+  await profiles.createFolder(undefined, 'work/apps/empty');
+  profiles.toggleFolder('work/apps/mobile');
+
+  expect(await profiles.deleteFolder('work/apps')).toBeUndefined();
+  expect(drawn(profiles.tree.value)).toEqual(['work/ 3', '  base', '  web', '  empty/ 0', '  mobile/ 1 closed']);
+
+  expect(await profiles.deleteFolder('work')).toBeUndefined();
+  expect(drawn(profiles.tree.value)).toEqual(['base', 'web', 'empty/ 0', 'mobile/ 1 closed']);
+  expect(kept['profile-folders']).toEqual([{ path: 'empty' }]);
+});
+
+test('deleting a folder whose profile would replace another changes nothing', async () => {
+  const { profiles } = await opened({ 'base.yaml': profile, 'apps/Base.yaml': profile });
+
+  expect(await profiles.deleteFolder('apps')).toBe('Base.yaml is already in the profiles folder.');
+
+  expect(drawn(profiles.tree.value)).toEqual(['base', 'apps/ 1', '  Base']);
+});
+
+test('a folder with nothing in it is renamed with the empty folders in it, and stays closed', async () => {
+  const { profiles, kept } = await opened({ 'base.yaml': profile });
+  await profiles.createFolder(undefined, 'later');
+  await profiles.createFolder(undefined, 'later/maybe');
+  profiles.toggleFolder('later');
+
+  expect(await profiles.renameFolder('later', 'someday')).toBeUndefined();
+
+  expect(drawn(profiles.tree.value)).toEqual(['base', 'someday/ 0 closed']);
+  expect(kept['profile-folders']).toEqual([{ path: 'someday' }, { path: 'someday/maybe' }]);
+});
+
+test('a folder needs a name of its own that a folder can have', async () => {
+  const { profiles } = await opened({ 'base.yaml': profile, 'apps/web.yaml': profile });
+  await profiles.createFolder('ruleset', 'Branches');
+
+  expect(await profiles.createFolder(undefined, '  ')).toBe('Give the folder a name.');
+  expect(await profiles.createFolder(undefined, 'apps')).toBe('There is already a folder named apps.');
+  expect(await profiles.createFolder(undefined, 'Apps/new')).toBe('There is already a folder named apps.');
+  expect(await profiles.createFolder('ruleset', 'branches')).toBe('There is already a folder named Branches.');
+  expect(await profiles.createFolder(undefined, '../out')).toBe('../out is not a folder a profile can go in.');
+  expect(await profiles.createFolder(undefined, 'base.yaml')).toBe("base.yaml is a profile, so it can't be a folder.");
+  expect(await profiles.createFolder(undefined, 'Definitions/ruleset')).toMatch(/keeps reusable items/u);
+  expect(await profiles.renameFolder('apps', '')).toBe('Give the folder a name.');
+  expect(await profiles.renameFolder('apps', 'definitions')).toMatch(/keeps reusable items/u);
+  // Every library has names of its own.
+  expect(await profiles.createFolder('ruleset', 'apps')).toBeUndefined();
+});
+
+test('the folder of the libraries is no folder of profiles, whatever is in it', async () => {
+  const { profiles, kept, listed } = await opened({
+    'base.yaml': profile,
+    'definitions/ruleset/main.yaml': ruleset,
+    'definitions/ruleset/broken.yaml': 'kind: [',
+    'definitions/ruleset/by-hand.yaml': profile,
+  });
+
+  expect(drawn(profiles.tree.value)).toEqual(['base', 'broken', 'by-hand']);
+  expect(await profiles.remove([listed('definitions/ruleset/broken.yaml')])).toBeUndefined();
+  expect(await profiles.move([listed('definitions/ruleset/by-hand.yaml')], '')).toBeUndefined();
+
+  expect(drawn(profiles.tree.value)).toEqual(['base', 'by-hand']);
+  expect(profiles.foldersIn(undefined)).toEqual([]);
+  expect(kept['profile-folders']).toBeUndefined();
+  for (const name of ['definitions', 'definitions/ruleset', 'definitions/ruleset/apps']) {
+    expect(await profiles.createFolder(undefined, name, [listed('base.yaml')])).toMatch(/keeps reusable items/u);
+  }
+});
+
+test('a folder of profiles that also holds a definition is renamed and deleted without it', async () => {
+  const { profiles, listed } = await opened({
+    'teams/web.yaml': 'references: { rulesets: [main.yaml] }\n',
+    'teams/main.yaml': ruleset,
+    'shared/other.yaml': 'kind: ruleset\nrulesets: [{ name: Other }]\n',
+  });
+
+  // Holding only a definition, it isn't on the Profiles page, so it can be made there.
+  expect(profiles.foldersIn(undefined)).toEqual(['teams']);
+  expect(await profiles.createFolder(undefined, 'shared')).toBeUndefined();
+  expect(await profiles.renameFolder('teams', 'groups')).toBeUndefined();
+  expect(listed('groups/web.yaml').problem).toBeNull();
+  expect(await profiles.deleteFolder('groups')).toBeUndefined();
+  expect(await profiles.deleteFolder('shared')).toBeUndefined();
+
+  expect(drawn(profiles.tree.value)).toEqual(['web']);
+  expect(profiles.listings.value.map((listing) => profiles.pathOf(listing)).toSorted()).toEqual([
+    'shared/other.yaml',
+    'teams/main.yaml',
+    'web.yaml',
+  ]);
+  expect(listed('web.yaml').problem).toBeNull();
+});
+
+test('a folder takes along only what its page shows, and says which file it cannot read is in the way', async () => {
+  const { profiles, listed } = await opened({
+    'teams/web.yaml': profile,
+    'teams/wrong.yaml': 'kind: ruleset\nrulesets: [{ nme: x }]\n',
+    'definitions/ruleset/branches/main.yaml': ruleset,
+    'definitions/ruleset/branches/by-hand.yaml': profile,
+  });
+
+  expect(await profiles.renameFolder('teams', 'groups')).toBeUndefined();
+  expect(await profiles.renameFolder('definitions/ruleset/branches', 'shared')).toBeUndefined();
+
+  expect(profiles.listings.value.map((listing) => profiles.pathOf(listing)).toSorted()).toEqual([
+    'definitions/ruleset/branches/by-hand.yaml',
+    'definitions/ruleset/shared/main.yaml',
+    'groups/web.yaml',
+    'teams/wrong.yaml',
+  ]);
+
+  await writeFile(listed('groups/web.yaml').file, 'kind: [');
+  await profiles.refresh();
+  expect(await profiles.renameFolder('groups', 'teams')).toBe("web doesn't load, so it can't be moved. Fix it first.");
+});
+
+test('a folder is not deleted into one of its name, nor changed once it is gone', async () => {
+  const { profiles } = await opened({ 'Apps/x.yaml': profile, 'Apps/Apps/x.yaml': profile, 'Old/y.yaml': profile });
+  await profiles.createFolder(undefined, 'shared');
+  await profiles.createFolder(undefined, 'Old/Shared');
+
+  expect(await profiles.deleteFolder('Apps')).toBe(
+    'x.yaml is in Apps and in Apps/Apps. Move or rename one of them first.',
+  );
+  expect(await profiles.deleteFolder('Old')).toBe('There is already a folder named shared.');
+  expect(await profiles.renameFolder('Gone', 'Here')).toBe('Gone is no longer there.');
+});
+
+test('a search shows a folder it names though the folder is empty, and hides the other empty ones', async () => {
+  const { profiles } = await opened({ 'base.yaml': profile });
+  await profiles.createFolder(undefined, 'Later');
+  await profiles.createFolder(undefined, 'Other');
+
+  profiles.search.value = 'late';
+  expect(drawn(profiles.tree.value)).toEqual(['Later/ 0']);
+  profiles.search.value = 'base';
+  expect(drawn(profiles.tree.value)).toEqual(['base']);
+});
+
+test('folders saved elsewhere in a way this version cannot read count as none', async () => {
+  const { profiles, kept } = await opened({ 'apps/web.yaml': profile });
+  kept['profile-folders'] = ['apps', 'later'];
+
+  expect(profiles.foldersIn(undefined)).toEqual(['apps']);
+});

@@ -7,7 +7,7 @@ import type { BrowserPreferences } from '../../src/app/preferences/preferences.j
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { type ProfileListing, Profiles, type ProfilesSource } from '../../src/app/profiles/profiles.js';
 import { AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
-import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
+import { profileTagsKey, RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
 import { mkdir, rm, writeFile } from '../../src/engine/files.js';
 
@@ -62,6 +62,9 @@ function memory(
 
 interface Opened {
   readonly profiles: Profiles;
+  readonly assigned: RepositoryProfiles;
+  /** The repository whose apply isn't finished, by the path of a profile it uses. */
+  readonly beingApplied: Map<string, string>;
   readonly preferences: SharedPreferences;
   readonly listed: (name: string) => ProfileListing;
 }
@@ -69,11 +72,19 @@ interface Opened {
 async function open(github: FakeGitRepository, browser: BrowserPreferences): Promise<Opened> {
   const profiles = new Profiles(github, browser, () => undefined);
   const preferences = new SharedPreferences(github, browser, () => undefined);
-  profiles.trackUse(new AssignedProfiles(preferences, new RepositoryProfiles(preferences, profiles)));
+  const assigned = new RepositoryProfiles(preferences, profiles);
+  const beingApplied = new Map<string, string>();
+  profiles.trackUse(
+    new AssignedProfiles(preferences, assigned, {
+      unfinishedWith: (paths) => paths.flatMap((path) => beingApplied.get(path) ?? []),
+    }),
+  );
   await preferences.use(profiles.source.value);
   await profiles.refresh();
   return {
     profiles,
+    assigned,
+    beingApplied,
     preferences,
     listed: (name) => {
       const found = profiles.listings.value.find((listing) => listing.name === name);
@@ -255,12 +266,180 @@ test('a definition assigned to a repository can be deleted once no profile refer
   expect(browser.kept[repositoryProfilesKey]).toBeUndefined();
 });
 
-test('a move is still refused while a repository uses the profile', async () => {
-  const { profiles, listed } = await openBrowser(memory(settings));
+const settingsWithBaseMoved = {
+  [repositoryFoldersKey]: folders.map((folder) => ({
+    ...folder,
+    profiles: folder.profiles.map((path) => (path === 'base.yaml' ? 'shared/base.yaml' : path)),
+  })),
+  [repositoryProfilesKey]: Object.fromEntries(
+    Object.entries(assignments).map(([repository, assignment]) => [
+      repository,
+      {
+        profiles: assignment.profiles.map((path) => (path === 'base.yaml' ? 'shared/base.yaml' : path)),
+        ...('applied' in assignment ? { applied: [{ profile: 'shared/base.yaml', version: 'as applied' }] } : {}),
+      },
+    ]),
+  ),
+  [profileTagsKey]: { 'shared/base.yaml': 'house', 'web.yaml': 'site' },
+};
 
-  expect(await profiles.move([listed('base')], 'moved')).toContain('lunch/app');
+test('a moved profile stays assigned to every repository and folder, an empty one too, and keeps its tag', async () => {
+  const browser = memory({ ...settings, [profileTagsKey]: { 'base.yaml': 'house', 'web.yaml': 'site' } });
+  const { profiles, listed } = await openBrowser(browser);
 
-  expect(listed('base').folder).toBe('');
+  expect(await profiles.move([listed('base')], 'shared')).toBeUndefined();
+
+  expect(listed('base').folder).toBe('shared');
+  expect(browser.kept).toEqual(settingsWithBaseMoved);
+});
+
+test('on GitHub, one commit moves the profile and points its assignments at it', async () => {
+  const github = onGitHub();
+  github.write({
+    [settingsFile]: JSON.stringify({ ...settings, [profileTagsKey]: { 'base.yaml': 'house', 'web.yaml': 'site' } }),
+  });
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  const commits = github.log().length;
+
+  expect(await profiles.move([listed('base')], 'shared')).toBeUndefined();
+
+  expect(github.log().slice(0, -commits)).toEqual(['Move profile to folder shared: base']);
+  expect(github.files()['profiles/base.yaml']).toBeUndefined();
+  expect(github.files()['profiles/shared/base.yaml']).toBe(profileText);
+  expect(settingsOn(github)).toEqual(settingsWithBaseMoved);
+  expect(profiles.assigneesOf([listed('base')])).toHaveLength(5);
+  expect(profiles.sync.value).toMatchObject({ status: 'synced' });
+});
+
+test('folders are made, renamed and deleted on GitHub in one commit each, and what they hold stays assigned', async () => {
+  const github = onGitHub();
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  const commits = github.log().length;
+
+  expect(await profiles.createFolder(undefined, 'Later')).toBeUndefined();
+  expect(await profiles.createFolder(undefined, 'Apps', [listed('base'), listed('web')])).toBeUndefined();
+  expect(await profiles.renameFolder('Apps', 'Services')).toBeUndefined();
+  expect(profiles.foldersIn(undefined)).toEqual(['Later', 'Services']);
+  expect(profiles.assigneesOf([listed('web')]).map((assignee) => assignee.name)).toEqual([
+    'Apps',
+    'Other',
+    'lunch/docs',
+    'lunch/web',
+  ]);
+  expect(await profiles.deleteFolder('Services')).toBeUndefined();
+  expect(await profiles.deleteFolder('Later')).toBeUndefined();
+
+  expect(github.log().slice(0, -commits)).toEqual([
+    'Delete profile folder: Later',
+    'Delete profile folder: Services',
+    'Rename profile folder: Apps to Services',
+    'Create profile folder: Apps; move profiles to folder Apps: base, web',
+    'Create profile folder: Later',
+  ]);
+  expect(settingsOn(github)).toEqual(settings);
+});
+
+test('a move GitHub refuses, or that an unsaved setting in this browser stops, changes nothing', async () => {
+  const github = onGitHub();
+  const onRepository = await open(github, memory({ 'profiles-source': repositorySource }));
+  github.refuseWrites = answered(422, 'Repository rule violations found');
+
+  expect(await onRepository.profiles.createFolder(undefined, 'Apps', [onRepository.listed('base')])).toMatch(
+    /ruleset/u,
+  );
+
+  expect(settingsOn(github)).toEqual(settings);
+  expect(onRepository.listed('base').folder).toBe('');
+  expect(onRepository.profiles.foldersIn(undefined)).toEqual([]);
+
+  const browser = memory(settings);
+  const inBrowser = await openBrowser(browser);
+  browser.refuses = true;
+  expect(await inBrowser.profiles.move([inBrowser.listed('base')], 'shared')).toMatch(/couldn't save/u);
+  expect(inBrowser.listed('base').folder).toBe('');
+  expect(browser.kept).toEqual(settings);
+});
+
+test('a move on GitHub keeps what another browser and this one changed meanwhile, under the new paths', async () => {
+  const github = onGitHub();
+  const { profiles, preferences, assigned, listed } = await open(
+    github,
+    memory({ 'profiles-source': repositorySource }),
+  );
+  github.refuseWrites = answered(500, 'GitHub is having a moment');
+  expect(await preferences.save('hidden-repositories', () => ['lunch/old'])).toBe(false);
+  github.refuseWrites = undefined;
+  const theirs = {
+    ...settings,
+    [repositoryProfilesKey]: { ...assignments, 'lunch/theirs': { profiles: ['base.yaml'] } },
+  };
+  github.beforeRefUpdate = () => {
+    github.write({ [settingsFile]: JSON.stringify(theirs) });
+    // Picked from what the page showed before the move landed.
+    assigned.setProfiles('lunch/ours', ['base.yaml']);
+  };
+
+  expect(await profiles.move([listed('base')], 'shared')).toBeUndefined();
+  await preferences.reload();
+  await preferences.save('hidden-repositories', (hidden) => hidden);
+
+  expect(settingsOn(github)).toEqual({
+    ...settingsWithBaseMoved,
+    [profileTagsKey]: undefined,
+    'hidden-repositories': ['lunch/old'],
+    [repositoryProfilesKey]: {
+      ...settingsWithBaseMoved[repositoryProfilesKey],
+      'lunch/theirs': { profiles: ['shared/base.yaml'] },
+      'lunch/ours': { profiles: ['shared/base.yaml'] },
+    },
+  });
+});
+
+test('a profile that an apply still uses stays where it is until the apply is finished', async () => {
+  const { profiles, beingApplied, listed } = await openBrowser(memory(settings));
+  beingApplied.set('base.yaml', 'lunch/app');
+
+  expect(await profiles.createFolder(undefined, 'shared', [listed('base')])).toMatch(
+    /^An apply of lunch\/app isn't finished/u,
+  );
+  expect(profiles.foldersIn(undefined)).toEqual([]);
+  expect(await profiles.move([listed('web')], 'sites')).toBeUndefined();
+
+  beingApplied.clear();
+  expect(await profiles.move([listed('base')], 'shared')).toBeUndefined();
+});
+
+test('what a deleted profile left under a path gives way to the profile that moves there', async () => {
+  const old = { profile: 'shared/base.yaml', version: 'of the deleted one' };
+  const browser = memory({
+    [profileTagsKey]: { 'base.yaml': 'house', 'shared/base.yaml': 'old' },
+    [repositoryProfilesKey]: { 'lunch/app': { profiles: ['base.yaml'], applied: [old, ...applied] } },
+  });
+  const { profiles, listed } = await openBrowser(browser);
+
+  expect(await profiles.move([listed('base')], 'shared')).toBeUndefined();
+
+  expect(browser.kept[profileTagsKey]).toEqual({ 'shared/base.yaml': 'house' });
+  expect(browser.kept[repositoryProfilesKey]).toEqual({
+    'lunch/app': { profiles: ['shared/base.yaml'], applied: [{ profile: 'shared/base.yaml', version: 'as applied' }] },
+  });
+});
+
+test('a folder emptied by a move or a delete stays until it is deleted', async () => {
+  const github = onGitHub();
+  github.write({ 'profiles/Configs/tool.yaml': profileText, 'profiles/Old/last.yaml': profileText });
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+
+  expect(await profiles.move([listed('tool')], '')).toBeUndefined();
+  expect(await profiles.remove([listed('last')])).toBeUndefined();
+
+  expect(github.log().slice(0, 2)).toEqual(['Delete profile: Old/last', 'Take profile out of folder Configs: tool']);
+  expect(profiles.foldersIn(undefined)).toEqual(['Configs', 'Old']);
+  const later = await open(github, memory({ 'profiles-source': repositorySource }));
+  expect(later.profiles.tree.value.folders.map((folder) => [folder.name, folder.empty])).toEqual([
+    ['Configs', true],
+    ['Old', true],
+  ]);
 });
 
 test('deleting several assigned profiles at once unassigns them all in the one commit', async () => {

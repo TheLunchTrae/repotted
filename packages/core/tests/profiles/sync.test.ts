@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { responseError } from '../../src/github/client.js';
 import { listProfiles } from '../../src/profiles/profile.js';
 import {
+  commitProfileChanges,
   commitProfileDeletes,
   type CompanionFile,
   keepOnNextSync,
@@ -560,7 +561,7 @@ describe('syncFolder', () => {
   });
 });
 
-describe('commitProfileDeletes', () => {
+describe('commitProfileChanges', () => {
   const taking = (word: string): CompanionFile => ({
     file: '.settings.json',
     change: (settings) => ({
@@ -635,5 +636,79 @@ describe('commitProfileDeletes', () => {
       'base.yaml changed on GitHub since the last sync',
     );
     expect(github.files()).toEqual({ 'profiles/base.yaml': app, 'profiles/.settings.json': 'base' });
+  });
+
+  test('moves a profile and updates another there and here, is named as asked, and leaves nothing to sync', async () => {
+    const { github, directory } = await synced({ 'profiles/base.yaml': base, 'profiles/app.yaml': app });
+    await keepOnNextSync(directory, ['base.yaml', 'app.yaml']);
+
+    await commitProfileChanges(github, directory, {
+      files: new Map([
+        ['base.yaml', null],
+        ['shared/base.yaml', base],
+        ['app.yaml', base],
+      ]),
+      changes: [
+        { action: 'Move', noun: 'profile', nouns: 'profiles', nounQualifier: 'to folder shared', name: 'base' },
+      ],
+    });
+
+    expect(github.log()[0]).toBe('Move profile to folder shared: base');
+    expect(github.files()).toEqual({ 'profiles/shared/base.yaml': base, 'profiles/app.yaml': base });
+    expect(await profileTextsByPath(directory)).toEqual({ 'shared/base.yaml': base, 'app.yaml': base });
+    expect(await profilesChangedSinceSync(directory)).toEqual([]);
+    github.write({ 'profiles/app.yaml': null });
+    expect(await syncFolder(github, directory)).toMatchObject({ pulled: ['app.yaml'], pushed: [], conflicts: [] });
+  });
+
+  test('moves or deletes a profile GitHub never took because it has the name in another case', async () => {
+    const { github, directory } = await synced({ 'profiles/app.yaml': app });
+    github.write({ 'profiles/base.yaml': app });
+    await writeFile(path.join(directory, 'Base.yaml'), base);
+    await writeFile(path.join(directory, 'App.yaml'), base);
+
+    await commitProfileChanges(github, directory, {
+      files: new Map([
+        ['Base.yaml', null],
+        ['shared/Base.yaml', base],
+      ]),
+    });
+    await commitProfileDeletes(github, directory, ['App.yaml']);
+
+    expect(github.files()).toEqual({
+      'profiles/app.yaml': app,
+      'profiles/base.yaml': app,
+      'profiles/shared/Base.yaml': base,
+    });
+    expect(await profileTextsByPath(directory)).toEqual({ 'app.yaml': app, 'shared/Base.yaml': base });
+  });
+
+  test('names the files when not told what the commit is for', async () => {
+    const { github, directory } = await synced({ 'profiles/base.yaml': base });
+
+    await commitProfileChanges(github, directory, {
+      files: new Map([
+        ['base.yaml', app],
+        ['new.yaml', app],
+      ]),
+    });
+
+    expect(github.log()[0]).toBe('Update profile: base; create profile: new');
+  });
+
+  test('refuses a new profile whose name GitHub has in another case since the last sync', async () => {
+    const { github, directory } = await synced({ 'profiles/base.yaml': base });
+    github.write({ 'profiles/Shared/Base.yaml': app });
+
+    await expect(
+      commitProfileChanges(github, directory, {
+        files: new Map([
+          ['base.yaml', null],
+          ['shared/base.yaml', base],
+        ]),
+      }),
+    ).rejects.toThrow('Shared/Base.yaml is already on GitHub');
+
+    expect(github.files()).toEqual({ 'profiles/base.yaml': base, 'profiles/Shared/Base.yaml': app });
   });
 });

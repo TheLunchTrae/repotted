@@ -2333,6 +2333,11 @@ select.field {
     min-width: 44px;
   }
 
+  /* At the end of the row whether or not the folder shows profiles beside its name. */
+  .folder-heading > .folder-menu {
+    grid-column: 3;
+  }
+
   .folder-menu > summary {
     display: flex;
     justify-content: center;

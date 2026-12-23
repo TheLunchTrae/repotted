@@ -1,9 +1,11 @@
 import type { CompanionFile } from '@repotted/core';
 
+import type { ApplyQueue } from '../apply/apply-queue.js';
 import { type Folder, foldersIn, repositoryFoldersKey, sameName } from '../preferences/preference-changes.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
-import type { ProfileAssignee, ProfilesSource, ProfileUse } from '../profiles/profiles.js';
-import type { RepositoryProfiles } from './repository-profiles.js';
+import { profileFoldersKey, savedFoldersIn, withSavedFolders } from '../profiles/profile-folders.js';
+import type { ProfileAssignee, ProfilesMove, ProfilesSource, ProfileUse } from '../profiles/profiles.js';
+import { profileTagsKey, type RepositoryProfiles } from './repository-profiles.js';
 import { type Assignment, assignmentsIn, repositoryProfilesKey } from './saved-assignments.js';
 
 type Values = Readonly<Record<string, unknown>>;
@@ -106,14 +108,103 @@ function valuesWithout(
   };
 }
 
-/** Which repositories and folders use profiles, for the profiles page to ask about and take back. */
+const keysNamingProfiles = [repositoryProfilesKey, repositoryFoldersKey, profileTagsKey, profileFoldersKey] as const;
+
+/** With each moved file named by its new path. What that path still names from a file once deleted there gives way. */
+function afterMove<Item>(
+  items: readonly Item[],
+  files: ReadonlyMap<string, string>,
+  pathOf: (item: Item) => string,
+  withPath: (item: Item, path: string) => Item,
+): Item[] {
+  const replaced = new Set(items.map((item) => files.get(pathOf(item))));
+  return items.flatMap((item) => {
+    const path = pathOf(item);
+    const to = files.get(path);
+    return to !== undefined ? [withPath(item, to)] : replaced.has(path) ? [] : [item];
+  });
+}
+
+/** The same settings with each moved profile named by its new path, in what was applied too, so a move asks for no new apply. */
+function valuesAfterMove(values: Values, { files, savedFolders, folder }: ProfilesMove): Values {
+  const pathsAfterMove = (paths: readonly string[]): string[] =>
+    afterMove(
+      paths,
+      files,
+      (path) => path,
+      (_, path) => path,
+    );
+  const assignments = assignmentsIn(values[repositoryProfilesKey]);
+  const folders = foldersIn(values[repositoryFoldersKey]);
+  const tags = values[profileTagsKey];
+  const namesMoved = ({ profiles, applied = [] }: Assignment): boolean =>
+    [...profiles, ...applied.map((item) => item.profile)].some((path) => files.has(path));
+  return {
+    ...values,
+    ...(Object.values(assignments).some(namesMoved)
+      ? {
+          [repositoryProfilesKey]: Object.fromEntries(
+            Object.entries(assignments).map(([repository, assignment]) => [
+              repository,
+              {
+                ...assignment,
+                profiles: pathsAfterMove(assignment.profiles),
+                ...(assignment.applied === undefined
+                  ? {}
+                  : {
+                      applied: afterMove(
+                        assignment.applied,
+                        files,
+                        (item) => item.profile,
+                        (item, path) => ({ ...item, profile: path }),
+                      ),
+                    }),
+              },
+            ]),
+          ),
+        }
+      : {}),
+    ...(folders.some((item) => (item.profiles ?? []).some((path) => files.has(path)))
+      ? {
+          [repositoryFoldersKey]: folders.map((item) =>
+            item.profiles === undefined ? item : { ...item, profiles: pathsAfterMove(item.profiles) },
+          ),
+        }
+      : {}),
+    ...(typeof tags === 'object' && tags !== null && Object.keys(tags).some((path) => files.has(path))
+      ? {
+          [profileTagsKey]: Object.fromEntries(
+            afterMove(
+              Object.entries(tags),
+              files,
+              ([path]) => path,
+              ([, tag], path) => [path, tag],
+            ),
+          ),
+        }
+      : {}),
+    [profileFoldersKey]: withSavedFolders(values[profileFoldersKey], savedFolders, folder),
+  };
+}
+
+/** Which repositories and folders use profiles, for the profiles page to ask about, take back, and move along. */
 export class AssignedProfiles implements ProfileUse {
   readonly #preferences: Pick<SharedPreferences, 'read' | 'save' | 'saveInCommit'>;
   readonly #assignments: RepositoryProfiles;
+  readonly #applies: Pick<ApplyQueue, 'unfinishedWith'>;
 
-  constructor(preferences: Pick<SharedPreferences, 'read' | 'save' | 'saveInCommit'>, assignments: RepositoryProfiles) {
+  constructor(
+    preferences: Pick<SharedPreferences, 'read' | 'save' | 'saveInCommit'>,
+    assignments: RepositoryProfiles,
+    applies: Pick<ApplyQueue, 'unfinishedWith'>,
+  ) {
     this.#preferences = preferences;
     this.#assignments = assignments;
+    this.#applies = applies;
+  }
+
+  repositoriesBeingApplied(files: readonly string[]): readonly string[] {
+    return this.#applies.unfinishedWith(this.#pathsOf(files));
   }
 
   repositoriesUsing(files: readonly string[]): readonly string[] {
@@ -126,37 +217,74 @@ export class AssignedProfiles implements ProfileUse {
     return assigneesIn(this.#savedValues(), this.#pathsOf(files));
   }
 
-  async unassign(files: readonly string[], confirmed: readonly ProfileAssignee[]): Promise<void> {
+  savedFolders(): readonly string[] {
+    return savedFoldersIn(this.#preferences.read(profileFoldersKey));
+  }
+
+  async unassign(
+    files: readonly string[],
+    confirmed: readonly ProfileAssignee[],
+    emptiedFolders: readonly string[],
+  ): Promise<void> {
     const before = this.#savedValues();
-    const after = valuesWithout(before, this.#pathsOf(files), confirmed, this.#hasOwnSettings);
-    for (const key of [repositoryProfilesKey, repositoryFoldersKey]) {
-      if (after[key] !== before[key] && !(await this.#preferences.save(key, () => after[key], false))) {
-        throw new Error("This browser couldn't save the change to the assignments.");
-      }
-    }
+    await this.#save(before, {
+      ...valuesWithout(before, this.#pathsOf(files), confirmed, this.#hasOwnSettings),
+      [profileFoldersKey]: withSavedFolders(before[profileFoldersKey], emptiedFolders),
+    });
   }
 
   unassignInCommit(
     files: readonly string[],
     confirmed: readonly ProfileAssignee[],
+    emptiedFolders: readonly string[],
     source: ProfilesSource,
     commit: (preferences: CompanionFile) => Promise<void>,
   ): Promise<void> {
     const paths = this.#pathsOf(files);
+    const withEmptiedFolders = (values: Values): Values => ({
+      ...values,
+      [profileFoldersKey]: withSavedFolders(values[profileFoldersKey], emptiedFolders),
+    });
     return this.#preferences.saveInCommit(
       source,
-      (values) => valuesWithout(values, paths, confirmed, this.#hasOwnSettings),
+      (values) => withEmptiedFolders(valuesWithout(values, paths, confirmed, this.#hasOwnSettings)),
       commit,
+      withEmptiedFolders,
     );
+  }
+
+  async follow(move: ProfilesMove): Promise<void> {
+    const before = this.#savedValues();
+    await this.#save(before, valuesAfterMove(before, move));
+  }
+
+  followInCommit(
+    move: ProfilesMove,
+    source: ProfilesSource,
+    commit: (preferences: CompanionFile) => Promise<void>,
+  ): Promise<void> {
+    const afterMove = (values: Values): Values => valuesAfterMove(values, move);
+    return this.#preferences.saveInCommit(source, afterMove, commit, afterMove);
+  }
+
+  /** All of them or none: a value the browser refuses puts back those saved before it. */
+  async #save(before: Values, after: Values): Promise<void> {
+    const saved: string[] = [];
+    for (const key of keysNamingProfiles.filter((name) => after[name] !== before[name])) {
+      if (!(await this.#preferences.save(key, () => after[key], false))) {
+        for (const earlier of saved) {
+          await this.#preferences.save(earlier, () => before[earlier], false);
+        }
+        throw new Error("This browser couldn't save the change to what your profiles are used by.");
+      }
+      saved.push(key);
+    }
   }
 
   readonly #hasOwnSettings = (repository: string): boolean => this.#assignments.ownSettingsOf(repository).length > 0;
 
   #savedValues(): Values {
-    return {
-      [repositoryProfilesKey]: this.#preferences.read(repositoryProfilesKey),
-      [repositoryFoldersKey]: this.#preferences.read(repositoryFoldersKey),
-    };
+    return Object.fromEntries(keysNamingProfiles.map((key) => [key, this.#preferences.read(key)]));
   }
 
   #pathsOf(files: readonly string[]): string[] {
