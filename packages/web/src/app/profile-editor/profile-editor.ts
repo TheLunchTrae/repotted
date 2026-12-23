@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals';
 import {
   type AppAccess,
   type ConfigurationProblem,
-  definitionSections,
+  definitionSectionOf,
   changeOwnerType,
   editProfile,
   type OwnerNeed,
@@ -70,8 +70,14 @@ import { matchesSearch, parentOf, searchWords } from './setting-search.js';
  */
 export interface EditorStore {
   readonly canHoldDrafts: boolean;
-  readonly readText?: (file: string) => Promise<string>;
-  readonly resolve: (file: string) => Promise<ResolvedProfile>;
+  /** The repository whose own settings the file holds, which can add to its profiles' allowed patterns. */
+  readonly ownSettingsOf?: string;
+  /** Undefined for a file that doesn't exist yet. */
+  readonly readText?: (file: string) => Promise<string | undefined>;
+  /** `text` is what `readText` read, when it did. */
+  readonly resolve: (file: string, text?: string) => Promise<ResolvedProfile>;
+  /** Throws when the file's own text has to be corrected before its settings can be shown. */
+  readonly checkText?: (file: string, text: string) => Promise<unknown>;
   readonly preview: (
     file: string,
     edits: readonly ProfileEdit[],
@@ -331,7 +337,8 @@ function yamlLines(resolved: ResolvedProfile): string[] {
 /** This profile's own draft of a setting: a value, or that finishing the draft stops setting it here. */
 type SettingDraft = { readonly value: unknown } | 'unset';
 
-const patternsPath = 'actions.selected_actions.patterns_allowed';
+const allowedPatternsPath = 'actions.selected_actions.patterns_allowed';
+const addedPatternsPath = 'actions.selected_actions.additional_patterns_allowed';
 
 const entryKeys = /^(?:actions_policies|rulesets|environments|labels)\//u;
 
@@ -488,6 +495,11 @@ export class ProfileEditor {
   readonly appLookup: GitHubAppLookup | undefined;
 
   readonly canHoldDrafts: boolean;
+  readonly ownSettingsOf: string | undefined;
+  /** What it saves into, in a sentence: a profile, a repository's own settings, or one apply. */
+  readonly placeInProse: string;
+  /** The list of allowed action patterns that is checked against GitHub and that a found action goes into. */
+  readonly patternsPath: string;
   readonly #store: EditorStore;
 
   constructor(
@@ -502,6 +514,10 @@ export class ProfileEditor {
     this.file = file;
     this.#store = store;
     this.canHoldDrafts = store.canHoldDrafts;
+    this.ownSettingsOf = store.ownSettingsOf;
+    this.placeInProse =
+      store.ownSettingsOf !== undefined ? 'its own settings' : store.canHoldDrafts ? 'this profile' : 'this apply';
+    this.patternsPath = store.ownSettingsOf === undefined ? allowedPatternsPath : addedPatternsPath;
     this.patterns = github?.patterns;
     this.actionSearch = github?.search;
     this.appLookup = github?.appLookup;
@@ -858,7 +874,7 @@ export class ProfileEditor {
 
   readonly definitionSection = computed<string | undefined>(() => {
     const kind = this.#saved.value?.kind;
-    return kind === undefined ? undefined : definitionSections[kind];
+    return definitionSectionOf(kind);
   });
 
   readonly sections = computed((): SectionRows[] =>
@@ -1070,6 +1086,10 @@ export class ProfileEditor {
     [...this.#typed.value.values()].some((typed) => typed.problem !== undefined),
   );
 
+  async #checkText(text: string): Promise<void> {
+    await (this.#store.checkText ?? readProfileForEditing)(this.file, text);
+  }
+
   /** Lays the unsaved changes over the profile as it is saved now. */
   async load(): Promise<void> {
     this.#batchUndo.value = undefined;
@@ -1079,14 +1099,22 @@ export class ProfileEditor {
       return;
     }
     let text: string | undefined;
-    let result: { readonly saved: ResolvedProfile } | { readonly problem: string };
+    let result: { readonly saved: ResolvedProfile } | { readonly problem: string; readonly textToRepair?: string };
     try {
       text = await this.#store.readText?.(this.file);
       result = {
-        saved: text === undefined ? await this.#store.resolve(this.file) : await readProfileForEditing(this.file, text),
+        saved: await this.#store.resolve(this.file, text),
       };
     } catch (error) {
-      result = { problem: reasonOf(error, this.file) };
+      const problem = reasonOf(error, this.file);
+      // A file that reads by itself has nothing to repair: the problem is in one that it applies over.
+      const reads =
+        text !== undefined &&
+        (await this.#checkText(text).then(
+          () => true,
+          () => false,
+        ));
+      result = text === undefined || reads ? { problem } : { problem, textToRepair: text };
     }
     // Typing can start while a clean repair's file is being read.
     const currentRepair = this.repair.value;
@@ -1103,7 +1131,12 @@ export class ProfileEditor {
       this.closePreview();
       this.patterns?.follow(undefined);
       this.loadError.value = result.problem;
-      this.repair.value = text === undefined ? undefined : new ProfileRepair(this.file, text, result.problem);
+      this.repair.value =
+        result.textToRepair === undefined
+          ? undefined
+          : new ProfileRepair(this.file, result.textToRepair, result.problem, (corrected) =>
+              this.#checkText(corrected),
+            );
       return;
     }
     this.#saved.value = result.saved;
@@ -1179,7 +1212,7 @@ export class ProfileEditor {
   readonly #patternLines = computed(() => {
     const row = this.sections.value
       .flatMap((section) => section.groups.flatMap((group) => group.rows))
-      .find((item) => keyOf(item.field.path) === patternsPath);
+      .find((item) => keyOf(item.field.path) === this.patternsPath);
     return row === undefined
       ? undefined
       : (row.textBeingTyped?.split('\n') ?? (Array.isArray(row.value) ? row.value.map(String) : []));
@@ -1192,7 +1225,7 @@ export class ProfileEditor {
   }
 
   async allowRepository(repository: string): Promise<void> {
-    const field = allFields.find((item) => keyOf(item.path) === patternsPath);
+    const field = allFields.find((item) => keyOf(item.path) === this.patternsPath);
     // A list that doesn't show, as with every action allowed, is not added to: its lines aren't the box's to read.
     if (field === undefined || this.#patternLines.value === undefined || this.allowsRepository(repository)) {
       return;
@@ -1606,7 +1639,7 @@ export class ProfileEditor {
 
   /** Takes each pattern that GitHub says matches nothing, or refuses, off the allowed actions' list, with Undo. */
   async removePatternsMatchingNothing(): Promise<void> {
-    const field = allFields.find((item) => keyOf(item.path) === patternsPath);
+    const field = allFields.find((item) => keyOf(item.path) === this.patternsPath);
     const lines = this.#patternLines.value;
     const matchingNothing = this.patterns?.patternsMatchingNothing.value;
     const count = this.patternsMatchingNothing.value;
@@ -1622,7 +1655,7 @@ export class ProfileEditor {
     this.#holdUndo({ scope: 'patterns', action: 'removed', count, hiddenByGitHub: 0 });
     const edits = new Map(this.#edits.value);
     const typed = new Map(this.#typed.value);
-    typed.delete(patternsPath);
+    typed.delete(this.patternsPath);
     this.#changeIn(
       edits,
       field,
@@ -2105,7 +2138,7 @@ export class ProfileEditor {
     // The list is followed as it is typed, and only while GitHub would show it.
     const row = this.sections.value
       .flatMap((section) => section.groups.flatMap((group) => group.rows))
-      .find((item) => keyOf(item.field.path) === patternsPath);
+      .find((item) => keyOf(item.field.path) === this.patternsPath);
     this.patterns?.follow(
       row === undefined || !Array.isArray(row.value)
         ? undefined
@@ -2214,6 +2247,12 @@ export class ProfileEditor {
     return (
       group.fields
         // What owners of the profile's type don't have is left out, settings and choices, so it is never part of a save.
+        .filter(
+          (field) =>
+            keyOf(field.path) !== addedPatternsPath ||
+            this.ownSettingsOf !== undefined ||
+            this.#valueOf(field, edits) !== undefined,
+        )
         .filter(
           (field) =>
             this.#configurationProblemFor(field) !== undefined ||

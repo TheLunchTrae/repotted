@@ -31,7 +31,7 @@ async function open(
   start: { readonly folders?: unknown; readonly repositories: Readonly<Record<string, object>> },
   inView: readonly string[],
 ): Promise<Opened> {
-  await mkdir(folder, { recursive: true });
+  await mkdir(`${folder}/repositories/lunch`, { recursive: true });
   for (const [name, text] of Object.entries(texts)) {
     await writeFile(`${folder}/${name}`, text);
   }
@@ -49,7 +49,7 @@ async function open(
       return Promise.resolve(true);
     },
   };
-  const assignments = new RepositoryProfiles(preferences, { listings, folder: signal(folder) });
+  const assignments = new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
   const said: Confirmation[] = [];
   const page = { canAsk: true };
   const applyAfterSave = new ApplyAfterSave(assignments, preferences, {
@@ -156,6 +156,24 @@ test('a save that only changes what later profiles override asks nothing and say
   expect(said).toEqual([
     { message: "base saved. There's nothing new to apply.", detail: 'lunch/docs gets “Wiki” from docs.' },
   ]);
+});
+
+test("a save that a repository's own settings override asks nothing and says so", async () => {
+  const { applyAfterSave, assignments, save, markApplied, said } = await open(
+    {
+      'base.yaml': wiki(true),
+      'repositories/lunch/docs.yaml': `kind: repository\napply_to: lunch/docs\n${wiki(true)}`,
+    },
+    { repositories: { 'lunch/docs': { profiles: ['base.yaml'] } } },
+    ['lunch/docs'],
+  );
+  await markApplied('lunch/docs');
+
+  await save('base.yaml', wiki(false));
+
+  expect(applyAfterSave.offer.value).toBeUndefined();
+  expect(said.map((confirmation) => confirmation.detail)).toEqual(['lunch/docs gets “Wiki” from its own settings.']);
+  expect(assignments.status('lunch/docs')).toEqual({ kind: 'current' });
 });
 
 test('a repository with an earlier change still to apply keeps showing it', async () => {

@@ -390,7 +390,8 @@ in the profiles folder, such as `web/node.yaml`, and `applied` is each
 profile's version at the last apply that recorded, in the order applied.
 `profiles` holds only the repository's own layers; the effective list starts
 with its folder's layers, then its own, keeping the first occurrence of a
-path. Applied versions describe that effective list. A repository with only
+path, and ends with the file of the repository's own settings, which the
+profile listings give and nothing here saves. Applied versions describe that effective list. A repository with only
 inherited layers may have an empty own list with applied versions.
 `authoritative` is the repository's optional ownership list, and
 `appliedAuthoritative` is the last reviewed list recorded after a full apply.
@@ -412,8 +413,8 @@ saved lists change.
 
 | Status      | When                                                                                                    | Shows                                                                                                |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| None        | The repository uses no profile                                                                          | Nothing on its row; the panel offers Edit.                                                           |
-| Checking    | A version isn't read yet                                                                                | The tags; **Review apply** off.                                                                      |
+| None        | The repository uses no profile and has no own settings                                                  | Nothing on its row; the panel offers Edit.                                                           |
+| Checking    | The profiles aren't listed, or a version isn't read yet                                                 | The tags; **Review apply** off.                                                                      |
 | Missing     | A profile is gone from the folder, can't be read as one, or stopped resolving when its version was read | **Missing profile** on the row; the panel names each and turns **Review apply** off.                 |
 | Not applied | None of them has been applied by a recording apply                                                      | **Not applied** on the row; the panel offers **Review apply**.                                       |
 | Changed     | One changed, was added or was taken out since the last apply, or their order or ownership changed       | **Profile changed** on the row, **Changed** on a phone; the panel says which, with **Review apply**. |
@@ -423,6 +424,8 @@ saved lists change.
 | ------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Any                | Edit, then Save                                                                | Its own list as the dialog left it, saved; an empty one removes the entry unless folder layers or ownership remain. Applied versions stay, so status says what changed. Nothing is applied. |
 | Any                | Folder layers or membership change                                             | Effective layers updated; status compares them with the last recorded versions. The own list stays as it is.                                                                                |
+| Any                | Own settings saved for the first time, changed, or emptied                     | The effective layers gain, keep, or lose their last one; status compares it as any other. An emptied file is deleted.                                                                       |
+| Any                | A profile it doesn't use is applied and added                                  | The own settings apply after it. Both versions are recorded, own settings last.                                                                                                             |
 | Any                | Edit, then Cancel or Escape                                                    | Nothing saved.                                                                                                                                                                              |
 | A row              | It shows                                                                       | Up to three tags, or two on a phone; with more, **N profiles**, which lists them in order on hover. A phone opens the panel instead.                                                        |
 | A hand-edited file | It is read                                                                     | A repository whose entry isn't a list of paths counts as using none.                                                                                                                        |
@@ -451,6 +454,28 @@ search, by their full names. The repository list shows a notice with how many
 changed; **Review apply to N repositories** starts one review of each
 repository's effective layers, as a folder move does: a single review for one,
 a batch for more.
+
+### Own settings page
+
+`OwnSettingsPage` (`packages/web/src/views/repositories/own-settings.tsx`), at
+`/own-settings?repository=owner/name`, shows a [profile editor](#web-profile-editor)
+that `Profiles` keeps, so its unsaved changes outlast the page and are asked
+about at sign-out as a profile's are.
+
+| State           | Event                                                                                 | Next                                                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any             | The address names a repository that isn't in the list                                 | A link back to the repositories; while the list is read, a loading note.                                                                       |
+| Waiting         | The repositories or the profiles can't be listed                                      | The reason, with **Try again**.                                                                                                                |
+| Waiting         | The profiles are listed                                                               | The file is read over the repository's layers; one that doesn't exist reads as setting nothing.                                                |
+| Open            | A sync, a save, or a change to the repository's layers or their files                 | Read again under the unsaved changes.                                                                                                          |
+| Reading         | The file isn't valid YAML, isn't own settings of this repository, or holds drafts     | **Fix its own settings**, with the file's text.                                                                                                |
+| Reading         | A value in the file isn't valid                                                       | The file alone, with each problem. Once it is right, a save reads it over the layers again.                                                    |
+| Reading         | A profile under it can't be read                                                      | The reason, naming that profile, and nothing to edit; unsaved changes stay, with **Reset them**. Read again when the profiles are listed next. |
+| Reading         | The file and the profiles under it can each be read, but a setting conflicts together | The file alone, with the conflict as a problem, so a change here can settle it.                                                                |
+| Reading         | They are for different owner types                                                    | The reason, and nothing to edit, since no setting here changes that.                                                                           |
+| Unsaved changes | Save                                                                                  | The write takes its turn among the syncs, then the repository's panel opens, unless another page did.                                          |
+| Unsaved changes | Save fails                                                                            | The reason in the save bar; the changes stay.                                                                                                  |
+| Saving          | Nothing is left in the file                                                           | The file is deleted, or never made.                                                                                                            |
 
 ## Web shared preferences
 
@@ -616,7 +641,7 @@ repository is picked again; nothing is saved.
 
 `ProfileEditor` (`packages/web/src/app/profile-editor/profile-editor.ts`) holds one open
 profile's settings and the changes to them that aren't saved. `Profiles`
-keeps an editor for each profile opened since profiles were last moved, so
+keeps an editor for each profile and each repository's own settings opened since profiles were last moved, so
 unsaved changes outlast a look at another profile, and reads each again
 whenever the list is read.
 
@@ -1201,8 +1226,8 @@ resolves references as it will once they are saved.
 
 | State                       | Event                                                                      | Next                                                                                                                                                                                                                                                                                |
 | --------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No import                   | A file is read into a library                                              | A file that isn't YAML or JSON, isn't that library's kind, or carries definitions it doesn't reference is refused, and nothing is held.                                                                                                                                             |
-| No import                   | A profile that carries definitions is read                                 | Waiting for the choice. `importedDefinitions` says which are new, which match a definition already there, and which take a name another definition has.                                                                                                                             |
+| No import                   | A file is read into a library                                              | A file that isn't YAML or JSON, isn't that library's kind, carries definitions it doesn't reference, or names an unknown `keep_bundled` is refused, and nothing is held.                                                                                                            |
+| No import                   | A profile that carries definitions is read                                 | Waiting for the choice, with the file's `keep_bundled` selected, or saving as reusable when it names none. `importedDefinitions` says which are new, which match a definition already there, and which take a name another definition has.                                          |
 | No import or choice waiting | Any other file is read, or the choice is made                              | Staged, with its editor open on the staged file. Carried definitions kept inside are written into the profile; those saved as reusable are staged beside it.                                                                                                                        |
 | Staged                      | Edit                                                                       | Ordinary unsaved changes in the import's editor. Leaving its page asks first; source changes and sign-out don't count it.                                                                                                                                                           |
 | Choice waiting              | A rename                                                                   | The definitions are placed again, so the field shows whether its name is now free.                                                                                                                                                                                                  |
@@ -1227,7 +1252,10 @@ the repositories it reaches. It reads what each repository gets from all of
 its profiles before the save and after it, so a definition counts for every
 profile that references it. A repository gets something new when a value it
 gets differs, or when one is gone from a section it fully owns. The question
-is never kept, and a profile's page shows no list of its repositories.
+is never kept, and a profile's page shows no list of its repositories. The own
+settings of a repository count as the last of its profiles. Saving them asks
+nothing, since their page goes back to the repository, with its **Review
+apply**.
 
 | State  | Event                                                                          | Next                                                                                                                                                                                                                                                                                               |
 | ------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

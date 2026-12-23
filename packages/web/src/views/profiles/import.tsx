@@ -1,4 +1,4 @@
-import type { DefinitionKind } from '@repotted/core';
+import type { BundledChoice, DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -7,7 +7,7 @@ import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import { definitionTypes } from '../../app/profiles/definition-types.js';
-import type { BundledChoice, ImportedDefinition } from '../../app/profiles/profile-import.js';
+import type { ImportedDefinition } from '../../app/profiles/profile-import.js';
 import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
@@ -58,16 +58,20 @@ export function ImportProblem({
   );
 }
 
+const selectedByFile = <span class="small">Selected by the import file</span>;
+
 function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; readonly onChosen: () => void }) {
   const dialog = useModal();
   const importing = profiles.importing.value;
   const bundled = importing?.imported.bundled ?? [];
-  const [choice, setChoice] = useState<BundledChoice>('reusable');
+  const choiceInFile = importing?.imported.keepBundled;
+  const [choice, setChoice] = useState<BundledChoice>(choiceInFile ?? 'reusable');
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const [placed, setPlaced] = useState<readonly ImportedDefinition[]>([]);
   // A name field stays while its name is typed, though the name it has is free once the first letter is.
   const renaming = useRef(new Set<string>());
-  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [placingProblem, setPlacingProblem] = useState<string | undefined>(undefined);
+  const [choosingProblem, setChoosingProblem] = useState<string | undefined>(undefined);
   const [continuing, carryOn] = usePendingAction();
   // Placed again after each sync, which may bring in a definition of a carried one's name.
   const listings = profiles.listings.value;
@@ -83,12 +87,13 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
         if (current) {
           markRenaming(found);
           setPlaced(found);
-          setProblem(undefined);
+          setPlacingProblem(undefined);
+          setChoosingProblem(undefined);
         }
       },
       (error: unknown) => {
         if (current) {
-          setProblem(messageOf(error));
+          setPlacingProblem(messageOf(error));
         }
       },
     );
@@ -98,6 +103,11 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
   }, [profiles, names, listings]);
   const there = placed.filter((item) => item.state !== 'new' || renaming.current.has(item.bundled.reference));
   const taken = placed.some((item) => item.state === 'taken');
+  const pick = (picked: BundledChoice): void => {
+    setChoice(picked);
+    setChoosingProblem(undefined);
+  };
+  const problem = choice === 'reusable' ? (placingProblem ?? choosingProblem) : choosingProblem;
   return (
     <dialog
       class="dialog"
@@ -128,7 +138,8 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
                 markRenaming(found);
                 setPlaced(found);
               }
-              setProblem(found?.some((item) => item.state === 'taken') === true ? undefined : failure);
+              const asksForName = choice === 'reusable' && found?.some((item) => item.state === 'taken') === true;
+              setChoosingProblem(asksForName ? undefined : failure);
             }),
           );
         }}
@@ -152,15 +163,19 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
             title="Save as reusable"
             help="Each one goes to its library, and the profile uses it from there, as other profiles can."
             checked={choice === 'reusable'}
-            onPick={() => setChoice('reusable')}
-          />
+            onPick={() => pick('reusable')}
+          >
+            {choiceInFile === 'reusable' && choice === 'reusable' && selectedByFile}
+          </RadioChoice>
           <RadioChoice
             name="bundled"
             title="Keep in the profile"
             help="Their settings are written into this profile, and nothing is added to the libraries."
             checked={choice === 'inside'}
-            onPick={() => setChoice('inside')}
-          />
+            onPick={() => pick('inside')}
+          >
+            {choiceInFile === 'inside' && choice === 'inside' && selectedByFile}
+          </RadioChoice>
         </fieldset>
         {choice === 'reusable' && there.length > 0 && (
           <div class="notice small">

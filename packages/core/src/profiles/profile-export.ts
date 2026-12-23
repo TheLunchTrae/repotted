@@ -2,10 +2,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLSeq } from 'yaml';
+import { z } from 'zod';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
 import { isRecord } from '../shared/records.js';
-import { documentText } from './profile-fields.js';
+import { documentText, removeTopLevelKey } from './profile-fields.js';
 import { declaredReferences, ProfileError } from './profile.js';
 import {
   definitionKind,
@@ -22,6 +23,14 @@ import {
  */
 const bundledKey = 'bundled';
 
+/** An imported profile can say here which `BundledChoice` its import starts on. No saved profile holds it. */
+const keepBundledKey = 'keep_bundled';
+
+const bundledChoice = z.enum(['reusable', 'inside']);
+
+/** Whether the definitions a profile carries are saved to their libraries or written into the profile. */
+export type BundledChoice = z.infer<typeof bundledChoice>;
+
 type DefinitionSection = (typeof definitionSections)[DefinitionKind];
 
 export interface BundledDefinition {
@@ -37,9 +46,11 @@ export interface BundledDefinition {
 export interface ProfileImport {
   /** Undefined for a profile. */
   readonly kind: DefinitionKind | undefined;
-  /** The file as imported, without the definitions it carries. */
+  /** The file as imported, without the definitions it carries or how it asks to keep them. */
   readonly text: string;
   readonly bundled: readonly BundledDefinition[];
+  /** The choice the file asks for, or undefined when it names none. */
+  readonly keepBundled: BundledChoice | undefined;
 }
 
 function lineEndingsOf(source: string, text: string): string {
@@ -98,9 +109,10 @@ function referencedSections(value: Record<string, unknown>): Map<string, Definit
 
 /**
  * Reads an imported file as a profile or a definition, taking out the
- * definitions an exported profile carries. Each must be one the profile
- * references, of the kind its reference is for. The rest of the file is
- * checked where it is saved, as any profile is.
+ * definitions an exported profile carries and its `keep_bundled`. Each
+ * definition must be one the profile references, of the kind its reference
+ * is for. The rest of the file is checked where it is saved, as any profile
+ * is.
  */
 export function readProfileImport(text: string): ProfileImport {
   const document = parseDocument(text);
@@ -123,19 +135,38 @@ export function readProfileImport(text: string): ProfileImport {
       kind: 'ruleset',
       text: stringify({ kind: 'ruleset', rulesets: [ruleset] }, { lineWidth: 0 }),
       bundled: [],
+      keepBundled: undefined,
     };
   }
   const kindRead = definitionKind.safeParse(value?.['kind']);
   const kind = value?.['kind'] === undefined ? undefined : kindRead.data;
+  if (value?.['kind'] === 'repository') {
+    throw new ProfileError(
+      "The file holds one repository's own settings. Open that repository to change them, or take out kind and apply_to to import them as a profile.",
+    );
+  }
   if (value?.['kind'] !== undefined && kind === undefined) {
     throw new ProfileError(`The file's kind must be one of ${definitionKind.options.join(', ')}`);
   }
   const carried = value?.[bundledKey];
-  if (carried === undefined) {
-    return { kind, text, bundled: [] };
+  const keepBundledValue = value?.[keepBundledKey];
+  if (carried === undefined && keepBundledValue === undefined) {
+    return { kind, text, bundled: [], keepBundled: undefined };
   }
   if (kind !== undefined) {
-    throw new ProfileError(`A reusable definition cannot carry others under ${bundledKey}`);
+    throw new ProfileError(
+      carried === undefined
+        ? `A reusable definition cannot set ${keepBundledKey}, which is for a profile that carries definitions`
+        : `A reusable definition cannot carry others under ${bundledKey}`,
+    );
+  }
+  const keepBundledRead = bundledChoice.optional().safeParse(keepBundledValue);
+  if (!keepBundledRead.success) {
+    throw new ProfileError(`The file's ${keepBundledKey} must be one of ${bundledChoice.options.join(', ')}`);
+  }
+  removeTopLevelKey(document, keepBundledKey);
+  if (carried === undefined) {
+    return { kind, text: documentText(document, text), bundled: [], keepBundled: keepBundledRead.data };
   }
   if (!isRecord(carried)) {
     throw new ProfileError(`${bundledKey} must map each reference to its definition`);
@@ -159,8 +190,8 @@ export function readProfileImport(text: string): ProfileImport {
       text: lineEndingsOf(text, stringify(definition, { lineWidth: 0 })),
     });
   }
-  document.delete(bundledKey);
-  return { kind, text: documentText(document, text), bundled };
+  removeTopLevelKey(document, bundledKey);
+  return { kind, text: documentText(document, text), bundled, keepBundled: keepBundledRead.data };
 }
 
 function valueOf(item: unknown): unknown {
@@ -272,7 +303,7 @@ export function withBundledInside(imported: ProfileImport): string {
       }
     }
     if (references.items.length === 0) {
-      document.delete('references');
+      removeTopLevelKey(document, 'references');
     }
   }
   return documentText(document, imported.text);

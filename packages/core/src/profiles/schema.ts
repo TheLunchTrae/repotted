@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { repoPattern } from '../github/client.js';
 import { isRecord } from '../shared/records.js';
 import { ownerConflicts, ownerTypes, settingRules } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
@@ -131,6 +132,8 @@ export const selectedActions = z
     github_owned_allowed: z.boolean(),
     verified_allowed: z.boolean(),
     patterns_allowed: z.array(z.string()),
+    /** Repotted's own key: patterns joined to the list that would otherwise apply, for one repository's own settings. */
+    additional_patterns_allowed: z.array(z.string()),
   })
   .partial();
 
@@ -684,8 +687,12 @@ function addDuplicateNameIssues(
 
 export const ownerType = z.enum(ownerTypes);
 
+const repositoryName = z.string().regex(repoPattern, 'Use owner/name');
+
 export const profile = z
   .object({
+    /** The one repository the settings are for, when they include a repository's own. */
+    apply_to: repositoryName,
     owner_type: ownerType,
     repository: repositorySettings,
     merge: mergeSettings,
@@ -765,6 +772,17 @@ export const definitionSections = {
 } as const;
 export type DefinitionKind = keyof typeof definitionSections;
 export const definitionKind = z.enum(['actions-policy', 'ruleset', 'environment']);
+
+/** A `repository` file holds one repository's own settings, which apply over its profiles. */
+export const profileFileKind = z.enum([...definitionKind.options, 'repository']);
+export type ProfileFileKind = z.infer<typeof profileFileKind>;
+
+/** The one section a reusable definition sets; undefined for a profile or a repository's own settings. */
+export function definitionSectionOf(
+  kind: ProfileFileKind | undefined,
+): (typeof definitionSections)[DefinitionKind] | undefined {
+  return kind === undefined || kind === 'repository' ? undefined : definitionSections[kind];
+}
 export const profileReferences = z
   .object({
     actions_policies: z.array(z.string().min(1)).optional(),
@@ -775,7 +793,8 @@ export const profileReferences = z
 export type ProfileReferences = z.infer<typeof profileReferences>;
 
 export const profileFile = z.object({
-  kind: definitionKind.optional(),
+  kind: profileFileKind.optional(),
+  apply_to: repositoryName.optional(),
   references: profileReferences.optional(),
   // Refused rather than dropped as an unknown key, so a profile written to build
   // on another never applies without what it built on.

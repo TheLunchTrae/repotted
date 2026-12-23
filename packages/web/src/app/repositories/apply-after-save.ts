@@ -5,6 +5,7 @@ import { exclusionLabel } from '../apply/comparison.js';
 import type { Confirmation } from '../notifications.js';
 import { type Folder, foldersIn, repositoryFoldersKey, sameName } from '../preferences/preference-changes.js';
 import { sameValue } from '../profile-editor/same-value.js';
+import { ownSettingsFilesOf } from './assignment-review.js';
 import type { Repository } from './repositories.js';
 import {
   type ComparedVersions,
@@ -19,8 +20,8 @@ import type { AppliedVersion } from './saved-assignments.js';
 export interface KeptSetting {
   readonly repository: string;
   readonly setting: string;
-  /** The profile the repository gets it from. */
-  readonly from: string;
+  /** The profile the repository gets it from. Undefined for its own settings. */
+  readonly from: string | undefined;
 }
 
 export interface SavedChange {
@@ -62,7 +63,7 @@ function keptInWords(kept: readonly KeptSetting[]): string {
     return '';
   }
   const more = kept.length - 1;
-  return `${first.repository} gets “${first.setting}” from ${first.from}${more === 0 ? '' : `, and ${more} more like it`}.`;
+  return `${first.repository} gets “${first.setting}” from ${first.from ?? 'its own settings'}${more === 0 ? '' : `, and ${more} more like it`}.`;
 }
 
 export interface ApplyAfterSavePage {
@@ -167,13 +168,14 @@ export class ApplyAfterSave {
       if (appliesSomething && status.kind !== 'current') {
         repositories.push({ name, folder: this.#folderBringing(folders, name, [...changedLayers.keys()]) });
       }
+      const ownSettings = ownSettingsFilesOf(this.#assignments, repository);
       kept.push(
         ...layered.overridden
           .filter(({ profile, key }) => changedLayers.get(profile)?.has(key) === true)
           .map(({ key, profile, overridden_by: overriding }) => ({
             repository: name,
             setting: exclusionLabel(key),
-            from: profileNameBeside(overriding, profile),
+            from: ownSettings.includes(overriding) ? undefined : profileNameBeside(overriding, profile),
           })),
       );
     }

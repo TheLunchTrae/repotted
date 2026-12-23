@@ -275,6 +275,11 @@ export const settingSections: readonly SettingSection[] = [
       list('actions', 'selected_actions.patterns_allowed', 'Allowed action patterns')
         .under()
         .noted('One pattern a line, such as octo-org/*. Start one with ! to block it.'),
+      list('actions', 'selected_actions.additional_patterns_allowed', 'Added action patterns')
+        .under()
+        .noted(
+          "One pattern a line. They join the allowed patterns of the repository's profiles, or GitHub's own when no profile sets any.",
+        ),
       onOff('actions', 'sha_pinning_required', 'Require pinning to a full commit SHA').under(),
     ]),
     group('Workflow permissions', 'What the GITHUB_TOKEN may do.', [

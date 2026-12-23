@@ -252,6 +252,14 @@ const screens: Readonly<Record<string, Screen>> = {
         .click(),
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Move teams/website down' }),
   },
+  "a repository's own settings": {
+    path: '/own-settings?repository=lunch/a_repository_name_with_no_hyphens_in_it_at_all',
+    reachFromPath: async (page) => {
+      await page.getByRole('tab', { name: 'Actions', exact: true }).click();
+      await page.getByRole('textbox', { name: 'Added action patterns', exact: true }).fill('octo-org/build@*');
+    },
+    visibleOnceDrawn: (page) => page.getByText('Set in its own settings. Not saved yet.', { exact: true }),
+  },
   'changed profiles notice': {
     path: '/',
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Review apply to 1 repository', exact: true }),
@@ -960,11 +968,34 @@ for (const [name, screen] of Object.entries(screens)) {
     await page.evaluate(() => document.fonts.ready);
 
     const width = await page.evaluate(() => document.documentElement.clientWidth);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
     expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
     expect(errors, 'page errors').toEqual([]);
   });
 }
+
+test("a repository's own settings go over its profiles from its panel to its review", async ({ page }) => {
+  await page.goto('/?repository=lunch/a_repository_name_with_no_hyphens_in_it_at_all');
+  await page.getByRole('button', { name: /^Add own settings to/u }).click();
+  await expect(page.getByText(/over base, teams\/website\./u)).toBeVisible();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
+  await expect(page.getByText('From base.yaml.', { exact: true }).first()).toBeVisible();
+  await page
+    .getByRole('radiogroup', { name: 'Wiki', exact: true })
+    .getByRole('radio', { name: 'On', exact: true })
+    .check();
+  await page
+    .getByRole('radiogroup', { name: 'Issues', exact: true })
+    .getByRole('radio', { name: 'Off', exact: true })
+    .check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const layers = page.locator('.panel-profiles .layers');
+  await expect(layers.getByRole('listitem').last()).toContainText('Own settings');
+  await page.locator('.panel-profiles').getByRole('button', { name: 'Review apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'repository.has_issues' })).toContainText('Own setting');
+});
 
 test('shared changes reach profile forms and related tabs save relative references', async ({ page }) => {
   await page.goto('/environments?definition=definitions%2Fenvironment%2Fproduction.yaml');
@@ -1792,6 +1823,54 @@ test('importing a profile with reusable items asks how to keep them', async ({ p
   await expect(page).toHaveURL('/profiles');
   await openPage(page, 'Rulesets');
   await expect(page.getByRole('link', { name: /^Main imported Used by 1 profile/u })).toBeVisible();
+});
+
+test('an import file preselects how to keep its reusable items', async ({ page }) => {
+  await page.goto('/profiles');
+  await importFile(
+    page,
+    'service.yaml',
+    'keep_bundled: inside\nreferences: { rulesets: [../definitions/ruleset/Main.yaml] }\nbundled:\n  ../definitions/ruleset/Main.yaml: { kind: ruleset, rulesets: [{ name: Main, enforcement: disabled }] }\n',
+  );
+  const dialog = page.getByRole('dialog', { name: 'Save its reusable items separately?' });
+  const selectedByFile = dialog.getByText('Selected by the import file', { exact: true });
+  await expect(dialog.getByRole('radio', { name: /^Keep in the profile/u })).toBeChecked();
+  await expect(selectedByFile).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(selectedByFile).toHaveCount(0);
+  await dialog.getByRole('radio', { name: /^Keep in the profile/u }).check();
+  await expect(selectedByFile).toBeVisible();
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByText('Not saved yet.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/new reusable item/u)).toHaveCount(0);
+});
+
+test('a problem with one way to keep reusable items leaves the other one open', async ({ page }) => {
+  await page.goto('/profiles');
+  await importFile(
+    page,
+    'service.yaml',
+    [
+      'keep_bundled: inside',
+      'references: { rulesets: [./personal.yaml, "./a:b.yaml"] }',
+      'bundled:',
+      '  ./personal.yaml: { kind: ruleset, owner_type: user, rulesets: [{ name: Personal, enforcement: active }] }',
+      '  "./a:b.yaml": { kind: ruleset, owner_type: organization, rulesets: [{ name: Team, enforcement: active }] }',
+      '',
+    ].join('\n'),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Save its reusable items separately?' });
+  const continuing = dialog.getByRole('button', { name: 'Continue', exact: true });
+  const problem = dialog.getByRole('alert');
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(problem).toBeVisible();
+  await expect(continuing).toBeDisabled();
+  await dialog.getByRole('radio', { name: /^Keep in the profile/u }).check();
+  await expect(problem).toHaveCount(0);
+  await continuing.click();
+  await expect(problem).toHaveText("The profile's reusable definitions are for different owner types");
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(problem).not.toHaveText(/different owner types/u);
 });
 
 test('a carried name a sync takes while the choice is open asks for another name', async ({ page }) => {

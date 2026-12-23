@@ -1,6 +1,6 @@
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { describeOwnerType, type OwnerType } from '../profiles/owner.js';
-import type { Drafts } from '../profiles/profile.js';
+import { type Drafts, ProfileError } from '../profiles/profile.js';
 import { entryName, isListSection, labelKey, type Profile } from '../profiles/schema.js';
 import { type Change, type Section, sections, type Warning } from './change.js';
 import { planEndpoint, readEndpoints } from './endpoints.js';
@@ -101,6 +101,11 @@ export async function createPlan(
   ownership: Ownership = {},
 ): Promise<Plan> {
   authoritativeSchema.parse(ownership.authoritative ?? []);
+  if (desired.apply_to !== undefined && desired.apply_to.toLowerCase() !== `${repo.owner}/${repo.name}`.toLowerCase()) {
+    throw new ProfileError(
+      `The own settings of ${desired.apply_to} apply to no other repository, so they cannot apply to ${repo.owner}/${repo.name}`,
+    );
+  }
   let repositoryOwner: OwnerType | undefined;
   if (desired.owner_type !== undefined) {
     const owner = repositoryOwnerType(await github.request('GET', repoPath(repo)));

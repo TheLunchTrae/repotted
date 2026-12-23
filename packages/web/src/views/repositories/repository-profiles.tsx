@@ -5,14 +5,14 @@ import { useState } from 'preact/hooks';
 import { type ComparedProfile, sectionTitles } from '../../app/apply/comparison.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repository } from '../../app/repositories/repositories.js';
-import type { AssignmentStatus, RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
+import {
+  type AssignmentStatus,
+  ownSettingsName,
+  type RepositoryProfiles,
+  shownProfileName as shownName,
+} from '../../app/repositories/repository-profiles.js';
 import { OwnershipChoices } from '../apply/ownership.js';
 import { CancelButton, useModal } from '../layout/shell.js';
-
-/** As the list names a profile: by its path, without `.yaml`, which tells two of one name apart. */
-function shownName(profilePath: string): string {
-  return profilePath.replace(/\.ya?ml$/iu, '');
-}
 
 function inProse(names: readonly string[]): string {
   if (names.length <= 1) {
@@ -21,15 +21,24 @@ function inProse(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
+/** Own settings are one thing with a plural name. */
+function takePlural(names: readonly string[]): boolean {
+  return names.length !== 1 || names[0] === ownSettingsName;
+}
+
 export function statusSentence(status: AssignmentStatus): string | undefined {
   switch (status.kind) {
     case 'missing': {
       const gone = status.missing.map(shownName);
       const broken = status.unreadable.map(shownName);
       return [
-        gone.length > 0 ? `${inProse(gone)} ${gone.length === 1 ? 'is' : 'are'} no longer in your profiles.` : '',
+        gone.length > 0 ? `${inProse(gone)} ${takePlural(gone) ? 'are' : 'is'} no longer in your profiles.` : '',
         broken.length > 0
-          ? `${inProse(broken)} can't be read as ${broken.length === 1 ? 'a profile' : 'profiles'}.`
+          ? `${inProse(broken)} can't be read${
+              broken.every((name) => name === ownSettingsName)
+                ? ''
+                : ` as ${broken.length === 1 ? 'a profile' : 'profiles'}`
+            }.`
           : '',
         'Remove or put back each one before applying.',
       ]
@@ -46,10 +55,10 @@ export function statusSentence(status: AssignmentStatus): string | undefined {
       return [
         changed.length > 0 ? `${inProse(changed)} changed since the last apply.` : '',
         notApplied.length > 0
-          ? `${inProse(notApplied)} ${notApplied.length === 1 ? "hasn't" : "haven't"} been applied here yet.`
+          ? `${inProse(notApplied)} ${takePlural(notApplied) ? "haven't" : "hasn't"} been applied here yet.`
           : '',
         removed.length > 0
-          ? `${inProse(removed)} ${removed.length === 1 ? 'was' : 'were'} removed since the last apply.`
+          ? `${inProse(removed)} ${takePlural(removed) ? 'were' : 'was'} removed since the last apply.`
           : '',
         status.reordered ? 'Their order changed since the last apply.' : '',
         status.ownershipChanged === true ? 'Full section ownership changed since the last apply.' : '',
@@ -140,6 +149,7 @@ interface PanelProfilesProps {
   readonly folder: string;
   readonly onApplyProfiles: (repository: string, profiles: readonly ComparedProfile[]) => void;
   readonly onEdit: () => void;
+  readonly onEditOwnSettings: () => void;
 }
 
 export function PanelProfiles({
@@ -148,8 +158,12 @@ export function PanelProfiles({
   folder,
   onApplyProfiles,
   onEdit,
+  onEditOwnSettings,
 }: PanelProfilesProps): JSX.Element {
   const profiles = assignments.profilesOf(repository.full_name);
+  const ownSettings = assignments.ownSettingsOf(repository.full_name);
+  const editableOwnSettings = assignments.editableOwnSettingsOf(repository.full_name);
+  const ownSettingsProblems = ownSettings.flatMap((profilePath) => assignments.problemOf(profilePath) ?? []);
   const status = assignments.status(repository.full_name);
   const sentence = statusSentence(status);
   const authoritative = assignments.authoritativeOf(repository.full_name);
@@ -194,15 +208,34 @@ export function PanelProfiles({
           <ol class="layers">
             {profiles.map((profilePath) => (
               <li key={profilePath} class={assignments.isListed(profilePath) ? undefined : 'layer-missing'}>
-                <span class="layer-name mono">{shownName(profilePath)}</span>
+                <span class={profilePath === editableOwnSettings ? 'layer-name' : 'layer-name mono'}>
+                  {shownName(profilePath)}
+                </span>
                 {assignments.inheritedProfilesOf(repository.full_name).includes(profilePath) && (
                   <span class="muted small">From folder</span>
                 )}
-                <span class="tag">{assignments.tagOf(profilePath)}</span>
+                {profilePath === editableOwnSettings ? (
+                  <button
+                    class="button button-quiet button-small"
+                    type="button"
+                    aria-label={`Edit the own settings of ${repository.full_name}`}
+                    onClick={onEditOwnSettings}
+                  >
+                    Edit
+                  </button>
+                ) : (
+                  <span class="tag">{assignments.tagOf(profilePath)}</span>
+                )}
               </li>
             ))}
           </ol>
-          {profiles.length > 1 && <p class="muted small">Later profiles override earlier ones.</p>}
+          {profiles.length > 1 && (
+            <p class="muted small">
+              {ownSettings.length > 0
+                ? "Later profiles override earlier ones, and this repository's own settings override them all."
+                : 'Later profiles override earlier ones.'}
+            </p>
+          )}
           {authoritative.length > 0 && (
             <p class="muted small">
               Full section ownership: {authoritative.map((section) => sectionTitles[section]).join(', ')}.
@@ -213,10 +246,24 @@ export function PanelProfiles({
           ) : (
             <div class={status.kind === 'missing' ? 'notice notice-problem' : 'notice notice-drift'}>
               <p>{sentence}</p>
+              {ownSettingsProblems.map((problem) => (
+                <p key={problem}>{problem}</p>
+              ))}
               {status.kind !== 'missing' && <p class="notice-actions">{reviewApply}</p>}
             </div>
           )}
         </>
+      )}
+      {editableOwnSettings === undefined && (
+        <button
+          class="button button-small"
+          type="button"
+          aria-label={`Add own settings to ${repository.full_name}`}
+          disabled={!assignments.areProfilesListed.value}
+          onClick={onEditOwnSettings}
+        >
+          Add own settings
+        </button>
       )}
     </section>
   );
@@ -365,7 +412,10 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
           <h2 id="edit-profiles-heading">
             Profiles for <span class="mono">{repository.full_name}</span>
           </h2>
-          <p class="muted small">They apply in this order. A later profile overrides what an earlier one sets.</p>
+          <p class="muted small">
+            They apply in this order. A later profile overrides what an earlier one sets, and the repository's own
+            settings override them all.
+          </p>
         </div>
         {inherited.length > 0 && (
           <div>

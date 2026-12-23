@@ -299,9 +299,12 @@ From there you can:
 - Click **Review changes** to review the current one-off edits without
   changing the profile. It waits while an edit isn't valid.
 - Click **Save edits to profile** to write the one-off edits into the
-  profile, which then sets them itself. An apply of the
+  profile, which then sets them itself. A value that the repository's own
+  settings also set can't be saved there, since they would override it. An
+  apply that starts from own settings alone has no profile to save to, so it
+  doesn't offer this. An apply of the
   [built-in protection](#protect-the-config-repository) has no profile to
-  save to, so it doesn't offer this.
+  save to either.
 - Click **Discard apply** to throw the apply away. The profile stays as it
   is.
 
@@ -428,18 +431,20 @@ changes only the list: nothing is applied until you review an apply. Click
 #### Profiles that override each other
 
 A repository gets each setting from the last profile in its list that sets
-it, and a folder's profiles come before the repository's own. Every apply
-goes by the whole list. When you apply one profile to a repository that uses
-it, what a later profile sets to another value is left alone, and shows
-greyed out in the review, as in **Not applied: this repository gets it from
-docs, which applies after base.** A ruleset, environment, label or list is
-set as a whole, so a later profile that has one of the same name overrides
-all of it. A one-off edit still applies, since it is made for that apply.
+it. A folder's profiles come before the repository's own list, and its own
+settings come after both. Every apply goes by all of them. When you apply one
+profile to a repository that uses it, what a later one sets to another value
+is left alone, and shows greyed out in the review, as in **Not applied: this
+repository gets it from docs, which applies after base.** A ruleset,
+environment, label or list is set as a whole, so a later profile that has one
+of the same name overrides all of it. A one-off edit still applies, since it
+is made for that apply.
 
 A profile the repository doesn't use has no place in its list, so all it sets
-applies: **Add** puts it last, where it overrides the others. Applied once,
-without adding it, it can change what the repository's own profiles set, and
-their next apply changes that back.
+applies, except what the repository's own settings set. **Add** puts it last
+in the list, where it overrides the others. Applied once, without adding it,
+it can change what the repository's profiles set, and their next apply changes
+that back.
 
 #### When a profile changes
 
@@ -503,6 +508,46 @@ an empty section.
 
 The list and ownership choices are kept with your hidden repositories and
 folders, so they follow your profiles to their GitHub repository.
+
+### Give a repository its own settings
+
+When one repository needs something its profiles don't have, such as one more
+allowed action, click **Add own settings** in its panel. The page has the same
+settings as a profile, over what the repository's profiles set, and says
+where each value comes from. Change what should differ, then **Save**.
+**Preview** shows what an apply will give, profiles included. Saving changes
+nothing on GitHub until you review an apply. Changes you haven't saved stay
+while you visit other pages in this tab.
+
+The panel then lists **Own settings** last, since they override every
+profile, including the folder's. Click **Edit** beside them to change them.
+Click **Remove** beside each one to take them away. What an earlier apply set stays
+on GitHub until a profile, a one-off change, or full section ownership changes
+it. Deleting a profile leaves them as they are. They
+count like a profile: the row says when they changed since the last apply,
+full section ownership keeps what they name, and a repository can have them
+and no profiles.
+
+Under **Actions**, patterns in **Added action patterns** join the allowed
+patterns of the repository's profiles. A list in **Allowed action patterns**
+replaces theirs.
+
+Every apply of a profile to the repository, alone or in a batch, puts its own
+settings on top. The review of a single apply marks what they set **Own
+setting**; **Leave out** skips it for that apply. **Change settings once** and
+**Import** apply only what you change there, so with **Full section ownership** on they
+can delete what the repository's profiles and own settings hold; the review lists each deletion.
+**Compare** shows the profile you pick alone, without them.
+
+To turn a profile that only one repository uses into its own settings, add
+what the profile sets there, remove the profile from the repository with **Edit**
+beside **Profiles**, review an apply, and then delete the profile. The apply
+has nothing to write when both give the same.
+
+Your profiles' place keeps each repository's own settings in
+`repositories/<owner>/<name>.yaml`. They don't show on the Profiles page. If
+you rename or move a repository on GitHub, change `apply_to` in the file and
+its name to match.
 
 ### Apply a profile to several repositories
 
@@ -996,6 +1041,30 @@ returns to the list it was imported from. Nothing is added until then,
 and leaving the page asks before it discards the import. Repotted never
 replaces a file that is already there.
 
+#### Choose for whoever imports the file
+
+A profile's file can select **Save as reusable** or **Keep in the profile**
+itself, with a top-level `keep_bundled` set to `reusable` or `inside`. The
+question then starts on that choice, marked **Selected by the import file**,
+and you can still change it. Without it, **Save as reusable** is selected.
+
+```yaml
+keep_bundled: reusable
+references:
+  rulesets:
+    - ../definitions/ruleset/Main.yaml
+bundled:
+  ../definitions/ruleset/Main.yaml:
+    kind: ruleset
+    rulesets:
+      - name: Main
+        enforcement: active
+```
+
+Any other value is refused. In a file that includes no reusable definitions,
+`keep_bundled` does nothing. It is only for the import: the saved profile
+doesn't have it, and **Export** doesn't add it.
+
 ### Import settings once
 
 **Import** under **Change settings once**, on a repository's panel or on
@@ -1006,12 +1075,12 @@ environment, or a ruleset that GitHub exported.
 
 The file's settings open as the apply's one-off edits, under a note naming
 the file, and the apply goes on as any change of settings once does. A
-profile's included definitions are written in. Its drafts are left out, as
-every apply leaves drafts out. A file that names reusable definitions it
-doesn't include, whose settings aren't valid, or that is a definition setting
-more than its own section, is refused before the apply starts, with why. A
-file for one owner type, such as an organization profile, fails its review on
-a repository of the other type.
+profile's included definitions are written in, whatever its `keep_bundled`
+says. Its drafts are left out, as every apply leaves drafts out. A file that
+names reusable definitions it doesn't include, whose settings aren't valid, or
+that is a definition setting more than its own section, is refused before the
+apply starts, with why. A file for one owner type, such as an organization
+profile, fails its review on a repository of the other type.
 
 ### Delete a profile
 

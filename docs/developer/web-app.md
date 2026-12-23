@@ -410,8 +410,11 @@ as the profile writes it (`exportProfile` in
 `packages/core/src/profiles/profile-export.ts`). No saved profile has that
 key: `readProfileImport` takes it out and checks each carried definition
 against its reference, and `withBundledInside` writes them into the profile
-so it resolves as it did with the references. Import also reads a ruleset
-in GitHub's export format, without GitHub's own fields.
+so it resolves as it did with the references. A file can also set
+`keep_bundled` to the choice its import dialog starts on, which
+`readProfileImport` takes out as `keepBundled`; an export doesn't add it.
+Import also reads a ruleset in GitHub's export format, without GitHub's own
+fields.
 
 `app/profiles/profile-import.ts` stages an import under `/imports`, outside
 every profiles folder, so nothing is listed or synced before Save. The
@@ -566,6 +569,19 @@ repository's folder layers with its own, keeping the first occurrence of a
 path; the engine resolves shared ancestors once. `ownProfilesOf` supplies
 the editable repository list, so inherited layers are never copied into it.
 Folders are flat and inherit all their layers; there is no per-layer opt-out.
+
+A repository's own settings are the last of its layers. `RepositoryProfiles`
+finds them in the profile listings by the repository each file names, which
+it checks against the file's place, never
+in the shared preferences, so `profilesOf`, status, versions, records, and
+the assignment snapshot cover them with no saved list to fall out of step. A
+file with a problem counts for the repository its place names too, so the
+status is **Missing** and nothing applies without it.
+`withOwnSettings` in `assignment-review.ts` puts them after a profile picked
+for a single or batch apply, and the record of an added profile carries their
+versions. `Profiles` keeps their editors with the profiles' own, over an
+`EditorStore` that reads the layers under them at each read.
+`views/repositories/own-settings.tsx` is their page.
 
 `views/repositories/folder-profiles.tsx` draws both the header tags with their
 quick picker and the **Profiles** dialog. The picker appends a profile to the

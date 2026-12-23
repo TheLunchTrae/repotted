@@ -1,10 +1,17 @@
 import { computed, signal } from '@preact/signals';
-import { type AuthoritativeSection, resolveProfile, stringifyProfile } from '@repotted/core';
+import {
+  type AuthoritativeSection,
+  ownSettingsPath,
+  repositoryOfOwnSettingsPath,
+  resolveProfile,
+  stringifyProfile,
+} from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { basename, join, relative } from '../../engine/path.js';
 import { foldersIn, repositoryFoldersKey, sameName } from '../preferences/preference-changes.js';
 import type { Change } from '../preferences/shared-preferences.js';
+import { reasonOf } from '../profile-editor/profile-repair.js';
 import type { ProfileListing } from '../profiles/profiles.js';
 import type { ProfileAssignments } from './assignment-review.js';
 import {
@@ -64,8 +71,11 @@ export interface PreferenceStore {
 
 export interface ProfilesInFolder {
   readonly listings: { readonly value: readonly ProfileListing[] };
+  readonly listed: { readonly value: boolean };
   readonly folder: { readonly value: string };
 }
+
+export const ownSettingsTag = 'own';
 
 const savedTags = z.record(z.string(), z.string());
 
@@ -92,6 +102,32 @@ export function profileNameBeside(file: string, other: string): string {
   const otherSegments = other.split('/');
   const firstApart = segments.findIndex((segment, index) => segment !== otherSegments[index]);
   return [...segments.slice(Math.max(firstApart, 0), -1), name].join('/');
+}
+
+export const ownSettingsName = 'Own settings';
+
+/** By its path without `.yaml`, which tells two profiles of one name apart, or as a repository's own settings. */
+export function shownProfileName(profilePath: string): string {
+  return repositoryOfOwnSettingsPath(profilePath) === undefined
+    ? profilePath.replace(/\.ya?ml$/iu, '')
+    : ownSettingsName;
+}
+
+/** Its place says whose they are too, so a slip in either never changes which settings apply unnoticed. */
+function misplacedOwnSettingsProblem(profilePath: string, repository: string | undefined): string | null {
+  if (repository === undefined || keyOf(profilePath) === keyOf(ownSettingsPath(repository))) {
+    return null;
+  }
+  return `${profilePath} holds the own settings of ${repository}, so it must be at ${ownSettingsPath(repository)}`;
+}
+
+/**
+ * A file with a problem counts for the repository it names and for the one its place names, which differ
+ * after a slip in either, so it is never passed over: each can't be applied until it is put right.
+ */
+function repositoriesWithOwnSettingsIn(listing: ProfileListing, profilePath: string): readonly string[] {
+  const named = [listing.repository, listing.problem === null ? undefined : repositoryOfOwnSettingsPath(profilePath)];
+  return [...new Set(named.filter((repository) => repository !== undefined).map(keyOf))];
 }
 
 function tagCandidates(profilePath: string): string[] {
@@ -171,18 +207,40 @@ export class RepositoryProfiles implements ProfileAssignments {
   readonly #tagOverrides = computed(() => tagOverridesIn(this.#preferences.read(profileTagsKey)));
   readonly #folders = computed(() => foldersIn(this.#preferences.read(repositoryFoldersKey)));
 
-  /** By path in the profiles folder, the profiles that can be read. */
+  /** By path in the profiles folder, every file listed there. Own settings outside their place have a problem. */
   readonly #listed = computed<ReadonlyMap<string, ProfileListing>>(
     () =>
       new Map(
-        this.#profiles.listings.value.map((listing) => [relative(this.#profiles.folder.value, listing.file), listing]),
+        this.#profiles.listings.value.map((listing) => {
+          const profilePath = relative(this.#profiles.folder.value, listing.file);
+          const problem = listing.problem ?? misplacedOwnSettingsProblem(profilePath, listing.repository);
+          return [profilePath, { ...listing, problem }];
+        }),
       ),
   );
+
+  /** By repository, in lower case, the files that hold its own settings: one, unless another was added by hand. */
+  readonly #ownSettings = computed<ReadonlyMap<string, readonly string[]>>(() => {
+    const found = new Map<string, readonly string[]>();
+    for (const [profilePath, listing] of this.#listed.value) {
+      for (const repository of repositoriesWithOwnSettingsIn(listing, profilePath)) {
+        found.set(repository, [...(found.get(repository) ?? []), profilePath]);
+      }
+    }
+    return found;
+  });
+
+  readonly #ownSettingsPaths = computed<ReadonlySet<string>>(
+    () => new Set([...this.#ownSettings.value.values()].flat()),
+  );
+
+  /** Until they are, a repository's own settings are not known, so nothing it uses can be told or applied. */
+  readonly areProfilesListed = computed(() => this.#profiles.listed.value);
 
   readonly tags = computed(() =>
     tagsFor(
       [
-        ...this.#listed.value.keys(),
+        ...[...this.#listed.value.keys()].filter((profilePath) => !this.#ownSettingsPaths.value.has(profilePath)),
         ...Object.values(this.#assignments.value).flatMap((item) => item.profiles),
         ...this.#folders.value.flatMap((folder) => folder.profiles ?? []),
       ],
@@ -190,7 +248,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     ),
   );
 
-  /** The repositories, in lower case, that use any profile. */
+  /** The repositories, in lower case, that use any profile or have settings of their own. */
   readonly repositoriesWithProfiles = computed(() => [
     ...new Set([
       ...Object.entries(this.#assignments.value).flatMap(([repository, item]) =>
@@ -199,6 +257,7 @@ export class RepositoryProfiles implements ProfileAssignments {
       ...this.#folders.value.flatMap((folder) =>
         (folder.profiles ?? []).length > 0 ? folder.repositories.map(keyOf) : [],
       ),
+      ...this.#ownSettings.value.keys(),
     ]),
   ]);
 
@@ -206,8 +265,43 @@ export class RepositoryProfiles implements ProfileAssignments {
     return this.#assignments.value[keyOf(repository)];
   }
 
+  /** In the order they apply, the repository's own settings last, so they win over every profile. */
   profilesOf(repository: string): readonly string[] {
-    return [...new Set([...this.inheritedProfilesOf(repository), ...this.ownProfilesOf(repository)])];
+    return [...this.profilesUnderOwnSettingsOf(repository), ...this.ownSettingsOf(repository)];
+  }
+
+  profilesUnderOwnSettingsOf(repository: string): readonly string[] {
+    const ownSettings = this.ownSettingsOf(repository);
+    return [...new Set([...this.inheritedProfilesOf(repository), ...this.ownProfilesOf(repository)])].filter(
+      (profilePath) => !ownSettings.includes(profilePath),
+    );
+  }
+
+  ownSettingsOf(repository: string): readonly string[] {
+    return this.#ownSettings.value.get(keyOf(repository)) ?? [];
+  }
+
+  /** The one of its files in the place Repotted keeps it, where it is edited; any other has a problem. */
+  editableOwnSettingsOf(repository: string): string | undefined {
+    const place = keyOf(ownSettingsPath(repository));
+    return this.ownSettingsOf(repository).find((profilePath) => keyOf(profilePath) === place);
+  }
+
+  /** Where the repository's own settings are, or will be once it has any. */
+  ownSettingsFileOf(repository: string): string {
+    return this.fileOf(this.editableOwnSettingsOf(repository) ?? ownSettingsPath(repository));
+  }
+
+  /** Why no profile can be applied to the repository: its own settings, which always apply too, can't be read. */
+  ownSettingsProblemOf(repository: string): string | undefined {
+    return this.ownSettingsOf(repository)
+      .map((profilePath) => this.problemOf(profilePath))
+      .find((problem) => problem !== undefined);
+  }
+
+  problemOf(profilePath: string): string | undefined {
+    const { problem = null, file = '' } = this.#listed.value.get(profilePath) ?? {};
+    return problem === null ? undefined : reasonOf(problem, file);
   }
 
   authoritativeOf(repository: string): readonly OwnableSection[] {
@@ -226,7 +320,9 @@ export class RepositoryProfiles implements ProfileAssignments {
   }
 
   tagOf(profilePath: string): string {
-    return this.tags.value.get(profilePath) ?? profileName(profilePath).slice(0, longestTag);
+    return this.#ownSettingsPaths.value.has(profilePath)
+      ? ownSettingsTag
+      : (this.tags.value.get(profilePath) ?? profileName(profilePath).slice(0, longestTag));
   }
 
   /** Undefined for a file outside the profiles folder, such as one built into Repotted. */
@@ -262,6 +358,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     const used = new Set([
       ...Object.values(this.#assignments.peek()).flatMap((item) => item.profiles),
       ...this.#folders.peek().flatMap((folder) => folder.profiles ?? []),
+      ...this.#ownSettingsPaths.peek(),
     ]);
     const versions = new Map<string, string>();
     const unresolvable = new Set<string>();
@@ -304,6 +401,9 @@ export class RepositoryProfiles implements ProfileAssignments {
     const authoritative = this.authoritativeOf(repository);
     if (assignment.profiles.length === 0 && authoritative.length === 0) {
       return { kind: 'none' };
+    }
+    if (!this.areProfilesListed.value) {
+      return { kind: 'checking' };
     }
     const missing = assignment.profiles.filter((profilePath) => this.isMissing(profilePath));
     const unreadable = assignment.profiles.filter(
@@ -348,6 +448,10 @@ export class RepositoryProfiles implements ProfileAssignments {
         };
   }
 
+  #appliesWithoutOwnProfiles(repository: string): boolean {
+    return this.inheritedProfilesOf(repository).length > 0 || this.ownSettingsOf(repository).length > 0;
+  }
+
   /** Keep the applied baseline with inherited layers, so removing own layers still reports drift. */
   setProfiles(repository: string, profiles: readonly string[], authoritative?: readonly AuthoritativeSection[]): void {
     const owned = ownableSections.filter((section) =>
@@ -355,7 +459,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     );
     const unique = [...new Set(profiles)];
     this.#change(repository, (current) =>
-      unique.length === 0 && this.inheritedProfilesOf(repository).length === 0 && owned.length === 0
+      unique.length === 0 && !this.#appliesWithoutOwnProfiles(repository) && owned.length === 0
         ? undefined
         : { ...current, profiles: unique, authoritative: owned },
     ).catch(() => undefined);
@@ -368,11 +472,11 @@ export class RepositoryProfiles implements ProfileAssignments {
     authoritative: readonly AuthoritativeSection[] = [],
     notify = true,
   ): Promise<boolean> {
-    const inherits = this.inheritedProfilesOf(repository).length > 0;
+    const appliesWithoutOwnProfiles = this.#appliesWithoutOwnProfiles(repository);
     return this.#change(
       repository,
       (current) =>
-        current === undefined && !inherits
+        current === undefined && !appliesWithoutOwnProfiles
           ? undefined
           : {
               ...current,
@@ -387,16 +491,31 @@ export class RepositoryProfiles implements ProfileAssignments {
   /**
    * One profile applied by itself, added to the end of the repository's list.
    * Without a version, as after an apply that left some of it out, it counts as not applied yet.
+   * The repository's own settings are applied with it, and stay after it.
    */
-  recordAdded(repository: string, profilePath: string, version: string | undefined, notify = true): Promise<boolean> {
+  recordAdded(
+    repository: string,
+    profilePath: string,
+    version: string | undefined,
+    ownSettings: readonly AppliedVersion[] = [],
+    notify = true,
+  ): Promise<boolean> {
     return this.#change(
       repository,
       (current) => {
-        const applied = (current?.applied ?? []).filter((item) => item.profile !== profilePath);
+        const ownPaths = this.ownSettingsOf(repository);
+        const before = (current?.applied ?? []).filter((item) => item.profile !== profilePath);
         return {
           ...current,
           profiles: [...(current?.profiles ?? []).filter((other) => other !== profilePath), profilePath],
-          applied: version === undefined ? applied : [...applied, { profile: profilePath, version }],
+          applied:
+            version === undefined
+              ? before
+              : [
+                  ...before.filter((item) => !ownPaths.includes(item.profile)),
+                  { profile: profilePath, version },
+                  ...(ownSettings.length > 0 ? ownSettings : before.filter((item) => ownPaths.includes(item.profile))),
+                ],
         };
       },
       notify,

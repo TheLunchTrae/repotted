@@ -18,13 +18,18 @@ export {
   changeOwnerType,
   declaredReferences,
   withRewrittenReferences,
+  editOwnSettings,
   editProfile,
   entryValueProblems,
   listProfiles,
   parseProfile,
+  previewOwnSettings,
   previewProfile,
   previewProfileChanges,
   ProfileError,
+  resolveOwnSettings,
+  resolveProfilesTogether,
+  assertOwnSettings,
   resolveProfile,
   settingPath,
   settingValueProblems,
@@ -38,17 +43,24 @@ export { tidiedProfileText } from './profiles/profile-fields.js';
 export type { ConfigurationProblem, EditableProfile } from './profiles/editing.js';
 export { ownerHas, ownerTypes, partOwnerTypeCannotHold, settingRules } from './profiles/owner.js';
 export type { OwnerNeed, OwnerType } from './profiles/owner.js';
-export type { EntryEdit, ProfileEdit, ValueProblem } from './profiles/profile.js';
+export type { EntryEdit, OwnSettings, ProfileEdit, ValueProblem } from './profiles/profile.js';
 export { lockChanges, permissionsInProse } from './github/permissions.js';
 export type { AppAccess } from './github/permissions.js';
 export { permissionsMissingForProfilePart } from './plan/part-permissions.js';
-export { definitionKind, definitionSections, profileFileJsonSchema, profileReferences } from './profiles/schema.js';
+export {
+  definitionKind,
+  definitionSectionOf,
+  definitionSections,
+  profileFileJsonSchema,
+  profileReferences,
+} from './profiles/schema.js';
 export type { ProfileReferences } from './profiles/schema.js';
-export type { DefinitionKind } from './profiles/schema.js';
+export type { DefinitionKind, ProfileFileKind } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';
 export type { InstallationMissingPermissions } from './github/repositories.js';
 export { listBranches, readBranchChanges } from './profiles/branch-changes.js';
 export type { BranchChanges, BranchProfileChange } from './profiles/branch-changes.js';
+export { ownSettingsPath, repositoryOfOwnSettingsPath } from './profiles/own-settings-path.js';
 export { configCommitMessage, profileDisplayName } from './profiles/commit-messages.js';
 export type { ConfigChange } from './profiles/commit-messages.js';
 export { commitProfileDeletes, syncFolder } from './profiles/sync.js';
@@ -90,4 +102,4 @@ export { captureDefinition, stringifyDefinition } from './profiles/definitions.j
 
 export { authoritativeSchema, type AuthoritativeSection, type Ownership } from './plan/ownership.js';
 export { exportProfile, oneTimeSettings, readProfileImport, withBundledInside } from './profiles/profile-export.js';
-export type { BundledDefinition, OneTimeSettings, ProfileImport } from './profiles/profile-export.js';
+export type { BundledChoice, BundledDefinition, OneTimeSettings, ProfileImport } from './profiles/profile-export.js';

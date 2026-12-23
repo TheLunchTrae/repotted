@@ -65,7 +65,7 @@ function parseExclusion(key: string): Exclusion | undefined {
   }
   if (
     Object.hasOwn(profileFile.shape, key) &&
-    !['extends', 'drafts', 'owner_type', 'kind', 'references'].includes(key)
+    !['extends', 'drafts', 'owner_type', 'kind', 'apply_to', 'references'].includes(key)
   ) {
     return { kind: 'section', section: key };
   }
@@ -583,6 +583,24 @@ function layerEdits(layer: ProfileFile, clear: boolean): ProfileEdit[] {
   return edits;
 }
 
+/** Saved to a profile, these would stop applying, since the repository's own settings are laid over it. */
+function editsOverriddenBy(ownSettings: Profile, edits: readonly ProfileEdit[]): string[] {
+  return edits.flatMap((edit) => {
+    if ('path' in edit) {
+      const [section, setting] = edit.path;
+      const replacesSite =
+        section === 'pages' &&
+        ownSettings.pages !== undefined &&
+        (ownSettings.pages.absent === true) !== (setting === 'absent');
+      return replacesSite || getIn(ownSettings, edit.path) !== undefined ? [edit.path.join('.')] : [];
+    }
+    const { key } = listSectionEntries[edit.list];
+    return ownSettings[edit.list]?.some((entry) => key(entry.name) === key(edit.name)) === true
+      ? [`${edit.list}/${edit.name}`]
+      : [];
+  });
+}
+
 /**
  * Exclusions stay in the staged apply: they say what this apply leaves out,
  * which a profile cannot say. When the second write fails, the profile already
@@ -594,13 +612,19 @@ function layerEdits(layer: ProfileFile, clear: boolean): ProfileEdit[] {
 export async function saveStagedEdits(file: string): Promise<StagedApply> {
   const read = await resolveLayer(file, stagedLayer);
   const before = staged(read);
-  const [base, ...more] = before.profiles;
+  // Only a repository's own settings name one, and they are always the last file.
+  const ownSettings = before.profile.apply_to === undefined ? undefined : before.profiles.at(-1);
+  const [base, ...more] = ownSettings === undefined ? before.profiles : before.profiles.slice(0, -1);
   if (base === undefined) {
-    throw new ProfileError(`${file} starts from the repository as it is, so it has no profile to save edits to`);
+    throw new ProfileError(
+      ownSettings === undefined
+        ? `${file} starts from the repository as it is, so it has no profile to save edits to`
+        : `${file} starts from the own settings of ${before.repository} alone, so it has no profile to save edits to`,
+    );
   }
   if (more.length > 0) {
     throw new ProfileError(
-      `${file} starts from ${before.profiles.length} profiles, so it has no one profile to save edits to; copy them into the profile they belong in`,
+      `${file} starts from ${more.length + 1} profiles, so it has no one profile to save edits to; copy them into the profile they belong in`,
     );
   }
   const layer = read.head.layer;
@@ -613,6 +637,13 @@ export async function saveStagedEdits(file: string): Promise<StagedApply> {
   if (layer.pages !== undefined && pages !== undefined && (layer.pages.absent === true) !== (pages.absent === true)) {
     throw new ProfileError(
       'Cannot save a change between a Pages site and no Pages site to a profile; change pages in the profile file',
+    );
+  }
+  const overridden =
+    ownSettings === undefined ? [] : editsOverriddenBy((await resolveProfile(ownSettings)).profile, edits);
+  if (overridden.length > 0) {
+    throw new ProfileError(
+      `Cannot save ${overridden.join(', ')} to a profile: the own settings of ${before.repository} set it too and win, so change it there`,
     );
   }
   await editProfile(base, edits);

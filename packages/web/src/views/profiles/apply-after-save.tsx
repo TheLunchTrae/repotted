@@ -45,7 +45,8 @@ function ApplyQuestion({ change, onReview, onClose }: QuestionProps): JSX.Elemen
             <ul class="small" role="list" aria-labelledby="apply-after-save-kept" tabIndex={0}>
               {kept.map(({ repository, setting, from }) => (
                 <li key={`${repository} ${setting} ${from}`}>
-                  <span class="mono">{repository}</span> gets “{setting}” from <span class="mono">{from}</span>
+                  <span class="mono">{repository}</span> gets “{setting}” from{' '}
+                  {from === undefined ? 'its own settings' : <span class="mono">{from}</span>}
                 </li>
               ))}
             </ul>

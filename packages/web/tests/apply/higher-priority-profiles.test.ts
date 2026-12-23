@@ -28,6 +28,7 @@ async function assignmentsOf(
   uses: Readonly<Record<string, Uses>>,
 ): Promise<RepositoryProfiles> {
   await mkdir(`${folder}/apps`, { recursive: true });
+  await mkdir(`${folder}/repositories/lunch`, { recursive: true });
   for (const [name, text] of Object.entries(texts)) {
     await writeFile(`${folder}/${name}`, text);
   }
@@ -49,7 +50,7 @@ async function assignmentsOf(
         return Promise.resolve(true);
       },
     },
-    { listings: signal(await listProfiles(folder)), folder: signal(folder) },
+    { listings: signal(await listProfiles(folder)), listed: signal(true), folder: signal(folder) },
   );
 }
 
@@ -199,6 +200,38 @@ test('a batch leaves out and names a repository whose other profiles cannot be r
     'repository.has_projects',
     'repository.has_wiki',
   ]);
+});
+
+test("a repository's own settings and a later profile both keep what they set, alone and in a batch", async () => {
+  const github = new FakeFleet(['lunch/app', 'lunch/api'].map((name) => new FakeGitHub({}, name)));
+  const assignments = await assignmentsOf(
+    {
+      'base.yaml': 'repository: { has_wiki: false, has_projects: false, has_issues: false }\n',
+      'docs.yaml': wikiOn,
+      'repositories/lunch/app.yaml': 'kind: repository\napply_to: lunch/app\nrepository: { has_projects: true }\n',
+    },
+    { 'lunch/app': { own: ['base.yaml', 'docs.yaml'] }, 'lunch/api': { own: ['base.yaml'] } },
+  );
+  const reasons = [
+    'Not applied: this repository gets it from docs, which applies after base.',
+    "Not applied: this repository's own settings set it, over base.",
+  ];
+
+  const apply = new Apply(github, () => undefined, undefined, assignments);
+  await apply.start('lunch/app', base);
+  await apply.review();
+  const state = apply.state.value;
+  expect(rows(apply)).toEqual(['repository.has_issues']);
+  expect(state.kind === 'reviewed' ? state.skippedSettings.map((row) => row.reason).toSorted() : []).toEqual(reasons);
+
+  const batch = new BatchApply(github, () => undefined, assignments);
+  await batch.start(['lunch/app', 'lunch/api'], base);
+  const [app, api] = ['lunch/app', 'lunch/api'].map((name) =>
+    batch.members.value.find((member) => member.repository === name),
+  );
+  expect(app?.sections.flatMap((section) => section.rows.map((row) => row.key))).toEqual(['repository.has_issues']);
+  expect(app?.skippedSettings.map((row) => row.reason).toSorted()).toEqual(reasons);
+  expect(api?.sections.flatMap((section) => section.rows)).toHaveLength(3);
 });
 
 test('a profile that is not in the profiles folder overrides nothing, and the review says so', async () => {

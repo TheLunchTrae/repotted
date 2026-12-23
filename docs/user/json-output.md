@@ -158,7 +158,9 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   `file` is a real path, with links resolved, as in `profile`'s `chain`.
   `problem` says why the profile cannot be used, or is null. `owner_type` is
   the profile's owner type, `user` or `organization`, or null for any owner or
-  a profile with a problem.
+  a profile with a problem. A repository's
+  [own settings](profiles.md#a-repositorys-own-settings) also have
+  `kind: repository`, and `repository` with the `owner/name` they are for.
 - `schema` prints the JSON Schema of a profile file, in Draft 7: the same
   document as without `--json`, on one line.
   [The command line](cli.md#edit-profiles-with-completion) says how an editor
