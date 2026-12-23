@@ -44,7 +44,7 @@ async function opened({
   if (remote) {
     await preferences.use(source);
   }
-  const review = vi.fn((_names: readonly string[]) => true);
+  const review = vi.fn((_names: readonly string[]): string | undefined => undefined);
   const repositories = new Repositories(
     github,
     { login: 'lunch', name: null },
@@ -98,7 +98,7 @@ test('Save and apply waits for persistence, ignores repeated actions, and review
         { name: 'Work', repositories: ['lunch/app', 'lunch/api'], profiles: ['base.yaml', 'node.yaml'] },
       ],
     });
-    return true;
+    return undefined;
   });
   const saving = settings.save(true);
   await entered.promise;
@@ -245,7 +245,7 @@ test('changing preference destinations during save does not open a review with t
 test('a busy apply leaves successfully saved settings ready for Apply after the write finishes', async () => {
   const { settings, review, github } = await opened({ remote: true });
   settings.layers.value = ['node.yaml'];
-  review.mockReturnValue(false);
+  review.mockReturnValue('An apply is writing to GitHub.');
 
   expect(await settings.save(true)).toBe(false);
   expect(settings.error.value).toContain('An apply is writing');
@@ -253,7 +253,7 @@ test('a busy apply leaves successfully saved settings ready for Apply after the 
   expect(settings.canApply.value).toBe(true);
   const commits = github.log();
 
-  review.mockReturnValue(true);
+  review.mockReturnValue(undefined);
   expect(settings.apply()).toBe(true);
   expect(settings.error.value).toBeUndefined();
   expect(github.log()).toEqual(commits);

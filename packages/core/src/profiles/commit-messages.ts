@@ -1,3 +1,5 @@
+import { repositoryOfOwnSettingsPath } from './own-settings-path.js';
+
 /**
  * One change a commit to a config repository makes, as the line
  * `${action} ${noun} ${nounQualifier}: ${name}`, such as
@@ -203,6 +205,10 @@ function folderOf(file: string): string {
 }
 
 function profileChange(action: string, name: string): ConfigChange {
+  const repository = repositoryOfOwnSettingsPath(`${name}.yaml`);
+  if (repository !== undefined) {
+    return { action, noun: 'own settings', nouns: 'own settings', name: repository };
+  }
   return { action, noun: 'profile', nouns: 'profiles', name };
 }
 

@@ -1,8 +1,8 @@
-import { profileDisplayName, type UnsyncedProfile } from '@repotted/core';
+import type { UnsyncedProfile } from '@repotted/core';
 import type { JSX } from 'preact';
 
 import type { Router } from '../../app/navigation/router.js';
-import type { Profiles, SavesToGitHub } from '../../app/profiles/profiles.js';
+import { type Profiles, type SavesToGitHub, shownFileName } from '../../app/profiles/profiles.js';
 import { Link } from '../layout/link.js';
 import { run } from '../layout/run.js';
 
@@ -70,7 +70,7 @@ export function SavesStatus({
       <ul class="queue-list">
         {conflicts.map((file) => (
           <li key={file} class="queue-row">
-            <strong>{profileDisplayName(file)}</strong>
+            <strong>{shownFileName(file)}</strong>
             <span class="queue-problem small">Changed both here and on GitHub.</span>
             <span class="queue-row-actions">
               <Link class="button button-small" router={router} to="/profiles">
@@ -81,7 +81,7 @@ export function SavesStatus({
         ))}
         {changes.map((change) => (
           <li key={change.file} class="queue-row">
-            <strong>{profileDisplayName(change.file)}</strong>
+            <strong>{shownFileName(change.file)}</strong>
             <span class="muted small">{changeNames[change.kind]}</span>
           </li>
         ))}

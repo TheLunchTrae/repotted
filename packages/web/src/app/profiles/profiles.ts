@@ -15,13 +15,23 @@ import {
   type GitHub,
   keepOnNextSync,
   listProfiles,
+  assertOwnSettings,
+  editOwnSettings,
+  ownSettingsPath,
   type OwnerType,
+  type OwnSettings,
   parseRepo,
   profileDisplayName,
+  previewOwnSettings,
   type ProfileImport,
   profilesChangedSinceSync,
   readInstallationSettingsUrl,
+  readProfileForEditing,
   readProfileImport,
+  ProfileError,
+  repositoryOfOwnSettingsPath,
+  resolveOwnSettings,
+  resolveProfilesTogether,
   exportProfile,
   stringifyProfile,
   syncFolder,
@@ -39,7 +49,8 @@ import { ActionPatternChecks } from '../profile-editor/action-pattern-checks.js'
 import { ActionSearch } from '../profile-editor/action-search.js';
 import { GitHubAppLookup } from '../profile-editor/bypass-actors.js';
 import type { SaveMode } from '../profile-editor/entry-edits.js';
-import { type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
+import type { ResolvedProfile } from '../profile-editor/own-drafts.js';
+import { type EditorStore, type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
 import { SerialQueue } from '../storage/serial-queue.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
 import { definitionTypes } from './definition-types.js';
@@ -93,6 +104,9 @@ export interface NewProfile {
 
 /** A folder is one that holds profiles, or a new one under the profiles folder, never a way out of it. */
 function folderProblem(folder: string): string | undefined {
+  if (/^repositories\/[^/]+$/iu.test(folder)) {
+    return `${folder} is where Repotted keeps repositories' own settings. Choose another folder.`;
+  }
   const unusable = folder.split('/').some((part) => folder !== '' && /^\.|^$|[\\:*?"<>|\p{Cc}]|[. ]$/u.test(part));
   return unusable ? `${folder} is not a folder a profile can go in.` : undefined;
 }
@@ -194,6 +208,56 @@ export interface SavesToGitHub {
   readonly conflicts: readonly string[];
 }
 
+/** By its path in the profiles folder without `.yaml`, or as the repository's whose own settings it holds. */
+export function shownFileName(profilePath: string): string {
+  const repository = repositoryOfOwnSettingsPath(profilePath);
+  return repository === undefined ? profileDisplayName(profilePath) : `${repository}'s own settings`;
+}
+
+/** `profilesUnder` gives the files of the profiles they apply over, as the assignments have them at each read. */
+function ownSettingsStore(folder: string, repository: string, profilesUnder: () => readonly string[]): EditorStore {
+  const own = (file: string): OwnSettings => ({ file, repository, profiles: profilesUnder() });
+  const readAlone = async (file: string, text: string): Promise<ResolvedProfile> => {
+    const alone = await readProfileForEditing(file, text);
+    assertOwnSettings(text, repository);
+    return alone;
+  };
+  const readText = (file: string): Promise<string | undefined> => readFile(file, 'utf8').catch(() => undefined);
+  const resolve = async (file: string): Promise<ResolvedProfile> => {
+    try {
+      return await resolveOwnSettings(own(file));
+    } catch (error) {
+      const text = await readText(file);
+      const alone = text === undefined ? undefined : await readAlone(file, text);
+      // Its own problems can be put right in the editor. Any other is a profile's under it.
+      if (alone?.problems !== undefined && alone.problems.length > 0) {
+        return alone;
+      }
+      // Each can be read by itself and they conflict together, which a change here can settle.
+      const profilesCanBeRead = await resolveProfilesTogether(profilesUnder()).then(
+        () => true,
+        () => false,
+      );
+      if (alone !== undefined && profilesCanBeRead && error instanceof ProfileError && error.problems.length > 0) {
+        return { ...alone, problems: error.problems };
+      }
+      throw new Error(messageOf(error).replaceAll(`${folder}/`, ''), { cause: error });
+    }
+  };
+  return {
+    canHoldDrafts: false,
+    ownSettingsOf: repository,
+    readText,
+    resolve,
+    checkText: readAlone,
+    preview: async (file, edits) => ({
+      before: await resolve(file),
+      after: await previewOwnSettings(own(file), edits),
+    }),
+    edit: (file, edits) => editOwnSettings(own(file), edits),
+  };
+}
+
 /**
  * Changes to the folder take turns, so nothing reads it while it is being
  * changed. A sync with GitHub that runs behind other work takes a turn only
@@ -239,6 +303,7 @@ export class Profiles {
   readonly #selectedFile = signal<string | undefined>(undefined);
   /** One for each profile opened since profiles were last moved, so unsaved changes outlast a look at another profile. */
   readonly #editors = signal<readonly ProfileEditor[]>([]);
+  readonly #firstListing = Promise.withResolvers<undefined>();
   /** The files that captures under way will make, so no other new profile takes their names. */
   readonly #capturing = new Set<string>();
   readonly #folders: LocalFolders | undefined;
@@ -276,7 +341,11 @@ export class Profiles {
     }
   }
 
-  readonly editor = computed(() => this.#editors.value.find((editor) => editor.file === this.#selectedFile.value));
+  readonly editor = computed(() =>
+    this.#editors.value.find(
+      (editor) => editor.ownSettingsOf === undefined && editor.file === this.#selectedFile.value,
+    ),
+  );
 
   readonly unsaved = computed<ReadonlySet<string>>(
     () => new Set(this.#editors.value.filter((editor) => editor.dirty.value).map((editor) => editor.file)),
@@ -285,9 +354,13 @@ export class Profiles {
   readonly selected = computed(() => this.listings.value.find((listing) => listing.file === this.#selectedFile.value));
 
   readonly unsavedNames = computed(() =>
-    this.listings.value
-      .filter((listing) => this.unsaved.value.has(listing.file))
-      .map((listing) => this.pathOf(listing).replace(/\.ya?ml$/iu, '')),
+    this.#editors.value
+      .filter((editor) => editor.dirty.value)
+      .map((editor) =>
+        editor.ownSettingsOf === undefined
+          ? relative(this.folder.value, editor.file).replace(/\.ya?ml$/iu, '')
+          : shownFileName(ownSettingsPath(editor.ownSettingsOf)),
+      ),
   );
 
   /**
@@ -689,7 +762,7 @@ export class Profiles {
       const leftBehind = await profilesChangedSinceSync(folderOf(previous)).catch(() => []);
       if (leftBehind.length > 0) {
         problems.push(
-          `${previous.repository} never received ${leftBehind.length === 1 ? '1 change' : `${leftBehind.length} changes`} made here: ${leftBehind.map(({ file }) => profileDisplayName(file)).join(', ')}. This browser keeps ${leftBehind.length === 1 ? 'it' : 'them'} and tries again when you use that repository again.`,
+          `${previous.repository} never received ${leftBehind.length === 1 ? '1 change' : `${leftBehind.length} changes`} made here: ${leftBehind.map(({ file }) => shownFileName(file)).join(', ')}. This browser keeps ${leftBehind.length === 1 ? 'it' : 'them'} and tries again when you use that repository again.`,
         );
       }
     }
@@ -725,7 +798,7 @@ export class Profiles {
   /** From the profiles folder, with '' for the profiles folder itself first. */
   readonly folders = computed<readonly string[]>(() => {
     const folders = new Set(['']);
-    for (const listing of this.listings.value) {
+    for (const listing of this.listings.value.filter((item) => item.kind !== 'repository')) {
       const parts = listing.folder === '' ? [] : listing.folder.split('/');
       parts.forEach((_part, index) => folders.add(parts.slice(0, index + 1).join('/')));
     }
@@ -1073,6 +1146,12 @@ export class Profiles {
       if (moves.size === 0) {
         return undefined;
       }
+      const ownSettings = [...moves.keys()]
+        .map((from) => listed.get(from)?.repository)
+        .find((name) => name !== undefined);
+      if (ownSettings !== undefined) {
+        return `The own settings of ${ownSettings} have to stay where they are.`;
+      }
       const assigned = this.#profileUse?.repositoriesUsing([...moves.keys()]) ?? [];
       if (assigned.length > 0) {
         return `Remove these sources from the assignments of ${assigned.join(', ')} before moving them.`;
@@ -1091,6 +1170,10 @@ export class Profiles {
       const arriving = new Set<string>();
       for (const to of moves.values()) {
         const place = relative(this.folder.value, dirname(to));
+        const unusablePlace = folderProblem(place);
+        if (unusablePlace !== undefined) {
+          return unusablePlace;
+        }
         const parts = place === '' ? [] : place.split('/');
         const profileInTheWay = parts
           .map((_part, index) => parts.slice(0, index + 1).join('/'))
@@ -1382,7 +1465,7 @@ export class Profiles {
     if (listing === undefined) {
       return;
     }
-    let editor = this.#editors.value.find((item) => item.file === listing.file);
+    let editor = this.#editors.value.find((item) => item.ownSettingsOf === undefined && item.file === listing.file);
     if (editor === undefined) {
       editor = new ProfileEditor(listing.file, this.#githubChecks(), {
         ...profileStore,
@@ -1397,6 +1480,35 @@ export class Profiles {
     if (text !== undefined && this.#selectedFile.value === listing.file) {
       this.opened.value = { file: listing.file, text };
     }
+  }
+
+  /** Once the profiles are listed after the first sync, or couldn't be. */
+  get firstListing(): Promise<unknown> {
+    return this.#firstListing.promise;
+  }
+
+  ownSettingsEditor(repository: string): ProfileEditor | undefined {
+    return this.#editors.value.find((editor) => editor.ownSettingsOf === repository);
+  }
+
+  /** The file need not exist yet: the first save makes it. */
+  async openOwnSettings(repository: string, file: string, profilesUnder: () => readonly string[]): Promise<void> {
+    const open = this.ownSettingsEditor(repository);
+    if (open?.file === file) {
+      await open.load();
+      return;
+    }
+    const editor = new ProfileEditor(
+      file,
+      this.#githubChecks(),
+      ownSettingsStore(this.folder.value, repository, profilesUnder),
+    );
+    this.#editors.value = [...this.#editors.value.filter((other) => other !== open), editor];
+    await editor.load();
+  }
+
+  async saveOwnSettings(repository: string): Promise<void> {
+    await this.ownSettingsEditor(repository)?.save((write) => this.write(write));
   }
 
   /**
@@ -1616,10 +1728,16 @@ export class Profiles {
       this.listingError.value = messageOf(error);
     }
     this.#changedSinceSync.value = await this.#readChangesSinceSync();
+    // What an earlier visit left can miss a repository's own settings that were added elsewhere.
+    if (this.sync.value.status !== 'syncing') {
+      this.#firstListing.resolve(undefined);
+    }
     // Each editor reads its profile again, since a sync may have changed it or a definition it references,
     // and lays its unsaved changes over what it finds. An editor whose profile is gone goes too.
     const listed = new Set(this.listings.value.map((listing) => listing.file));
-    this.#editors.value = this.#editors.value.filter((editor) => listed.has(editor.file));
+    this.#editors.value = this.#editors.value.filter(
+      (editor) => editor.ownSettingsOf !== undefined || listed.has(editor.file),
+    );
     await Promise.all(this.#editors.value.map((editor) => editor.load()));
     // The open profile may have changed in the sync, or gone.
     const open = this.selected.value;

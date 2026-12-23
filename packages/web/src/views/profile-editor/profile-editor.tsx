@@ -131,6 +131,7 @@ function ChoiceConfirmation({
   const headingId = useId();
   const { field, value, turnsOff } = choice;
   const removes = editor.canHoldDrafts;
+  const skippedBy = editor.ownSettingsOf === undefined ? 'this apply' : 'an apply';
   return (
     <div class="notice notice-drift choice-confirmation" role="alert" aria-labelledby={headingId}>
       <strong id={headingId}>
@@ -138,7 +139,7 @@ function ChoiceConfirmation({
       </strong>
       <p class="small">
         GitHub ignores {turnsOff.length === 1 ? 'it' : 'these'} while {field.label} is {valueInSentence(field, value)},
-        so {removes ? 'saving removes them from this profile' : 'this apply skips them'}:
+        so {removes ? 'saving removes them from this profile' : `${skippedBy} skips them`}:
       </p>
       <ul class="small">
         {turnsOff.map((other) => (
@@ -173,8 +174,8 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
   const { field } = row;
   const id = `setting-${field.path.join('-')}`;
   const managed = row.value !== undefined;
-  // An apply's editor sets values in the apply, which a profile's sets in the profile.
-  const here = editor.canHoldDrafts ? 'profile' : 'apply';
+  const here = editor.placeInProse;
+  const listsPatterns = field.path.join('.') === editor.patternsPath;
   return (
     <div
       class={`setting${field.indentedUnderPreviousSetting ? ' setting-nested' : ''}${row.typedTextProblem !== undefined ? ' setting-problem' : row.unsaved ? ' setting-unsaved' : ''}${row.turnedOffByChoiceToConfirm ? ' setting-turning-off' : ''}`}
@@ -190,11 +191,13 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
             {row.valueShownIsFromDraft
               ? `In the draft${managed ? '' : ': not managed'}. Applies now: ${describeValue(field, row.applied)}.`
               : !managed
-                ? 'Not managed: each repository keeps its own.'
+                ? editor.ownSettingsOf === undefined
+                  ? 'Not managed: each repository keeps its own.'
+                  : 'Not managed: GitHub keeps what it has.'
                 : row.source === 'here'
-                  ? `Set in this ${here}.`
+                  ? `Set in ${here}.`
                   : row.source === undefined
-                    ? `Set in this ${here}, not saved yet.`
+                    ? `Set in ${here}, not saved yet.`
                     : `From ${row.source}.`}
             {row.unsaved && managed && row.source !== undefined && ' Not saved yet.'}
             {row.greyedOutOnGitHubWhile !== undefined &&
@@ -256,8 +259,12 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
       {row.turnsOff.length > 0 && (
         <div class="small turns-off">
           <p>
-            {editor.canHoldDrafts ? 'Saving removes' : 'This apply skips'} {settingsCounted(row.turnsOff.length)} GitHub
-            ignores while this is {valueInSentence(field, row.value)}:
+            {editor.canHoldDrafts
+              ? 'Saving removes'
+              : editor.ownSettingsOf === undefined
+                ? 'This apply skips'
+                : 'An apply skips'}{' '}
+            {settingsCounted(row.turnsOff.length)} GitHub ignores while this is {valueInSentence(field, row.value)}:
           </p>
           <ul>
             {row.turnsOff.map((other) => (
@@ -281,10 +288,13 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
         </div>
       )}
       {field.note !== undefined && <p class="muted small">{field.note}</p>}
-      {field.kind === 'list' && field.key === 'selected_actions.patterns_allowed' && editor.patterns !== undefined && (
-        <PatternChecks checks={editor.patterns} />
+      {editor.ownSettingsOf !== undefined && field.key === 'selected_actions.patterns_allowed' && (
+        <p class="muted small">
+          A list set here replaces the one its profiles set. To keep theirs and add to it, use Added action patterns.
+        </p>
       )}
-      {field.key === 'selected_actions.patterns_allowed' &&
+      {listsPatterns && editor.patterns !== undefined && <PatternChecks checks={editor.patterns} />}
+      {listsPatterns &&
         row.missingPermissions.length === 0 &&
         row.greyedOutOnGitHubWhile === undefined &&
         (editor.patternsMatchingNothing.value > 0 || editor.batchDone.value?.scope === 'patterns') && (
@@ -304,9 +314,9 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
             />
           </div>
         )}
-      {field.key === 'selected_actions.patterns_allowed' &&
-        editor.actionSearch !== undefined &&
-        row.missingPermissions.length === 0 && <ActionSearchBox editor={editor} search={editor.actionSearch} />}
+      {listsPatterns && editor.actionSearch !== undefined && row.missingPermissions.length === 0 && (
+        <ActionSearchBox editor={editor} search={editor.actionSearch} />
+      )}
     </div>
   );
 }
@@ -918,32 +928,32 @@ export function ProfileSettings({
               >
                 Reset
               </button>
+              {(editor.canHoldDrafts || editor.ownSettingsOf !== undefined) && (
+                <button
+                  class="button button-quiet"
+                  type="button"
+                  disabled={!editor.canSave.value}
+                  onClick={() => {
+                    run(editor.openPreview());
+                  }}
+                >
+                  Preview
+                </button>
+              )}
               {editor.canHoldDrafts && (
-                <>
-                  <button
-                    class="button button-quiet"
-                    type="button"
-                    disabled={!editor.canSave.value}
-                    onClick={() => {
-                      run(editor.openPreview());
-                    }}
-                  >
-                    Preview
-                  </button>
-                  <PendingButton
-                    pending={savingDraft}
-                    class="button"
-                    type="button"
-                    disabled={
-                      !(saving.newFile === true ? editor.canSaveNewFileAsDraft.value : editor.canSaveAsDraft.value)
-                    }
-                    onClick={() => {
-                      run(saveWithFeedback('draft'));
-                    }}
-                  >
-                    Save as draft
-                  </PendingButton>
-                </>
+                <PendingButton
+                  pending={savingDraft}
+                  class="button"
+                  type="button"
+                  disabled={
+                    !(saving.newFile === true ? editor.canSaveNewFileAsDraft.value : editor.canSaveAsDraft.value)
+                  }
+                  onClick={() => {
+                    run(saveWithFeedback('draft'));
+                  }}
+                >
+                  Save as draft
+                </PendingButton>
               )}
               {saving.primaryActionInsteadOfSave !== undefined && save}
               {saving.extraBarActions}

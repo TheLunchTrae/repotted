@@ -199,6 +199,28 @@ test('what a closed tab had yet to save is listed at once on the next visit, and
   expect(github.files()['profiles/service.yaml']).toBe(issues);
 });
 
+test('what waits for the profiles waits past the list an earlier visit left', async () => {
+  const { github } = await opened();
+  github.write({ 'profiles/repositories/lunch/app.yaml': 'apply_to: lunch/app\nrepository: { has_wiki: true }\n' });
+  github.hold();
+  const profiles = visit(github);
+  let isKnown = false;
+  const known = profiles.firstListing.then(() => {
+    isKnown = true;
+  });
+  const refreshed = profiles.refresh();
+  await vi.waitFor(() => {
+    expect(names(profiles)).toEqual(['base']);
+  });
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(isKnown).toBe(false);
+
+  github.release();
+  await known;
+  expect(names(profiles)).toEqual(['base', 'app']);
+  await refreshed;
+});
+
 test('a name another browser took meanwhile is a choice between the two, and replaces neither before it', async () => {
   const { github, profiles } = await opened();
   github.write({ 'profiles/service.yaml': noWiki });
@@ -435,6 +457,25 @@ test('moving the profiles elsewhere names what the repository never received', a
   expect(profiles.markProblem.value).toContain(
     'lunch/config never received 1 change made here: service. This browser keeps it and tries again when you use that repository again.',
   );
+});
+
+test("a repository's own settings that GitHub never received are named as such", async () => {
+  const { github, profiles } = await opened();
+  await profiles.openOwnSettings('lunch/app', `${profiles.folder.value}/repositories/lunch/app.yaml`, () => []);
+  const editor = profiles.ownSettingsEditor('lunch/app');
+  const wiki = editor?.sections.value
+    .flatMap((section) => section.groups.flatMap((group) => group.rows))
+    .find((row) => row.field.path.join('.') === 'repository.has_wiki');
+  if (editor === undefined || wiki === undefined) {
+    throw new Error('The editor has no row for the wiki.');
+  }
+  await editor.set(wiki.field, true);
+  github.refuse(new Error("GitHub can't be reached."));
+  await profiles.saveOwnSettings('lunch/app');
+
+  expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'repositories/lunch/app.yaml', kind: 'create' }]);
+  await profiles.keepInBrowser();
+  expect(profiles.markProblem.value).toContain("lunch/app's own settings");
 });
 
 test('profiles kept in the browser alone are saved nowhere else', async () => {

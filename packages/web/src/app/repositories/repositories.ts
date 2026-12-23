@@ -134,7 +134,8 @@ export class Repositories {
   readonly #user: User;
   readonly #browser: Preferences;
   readonly #onSignedOut: () => void;
-  readonly #onReviewProfiles: (repositories: readonly string[]) => boolean;
+  /** Says why when no review can start now. */
+  readonly #onReviewProfiles: (repositories: readonly string[]) => string | undefined;
   readonly #hiddenOwners = computed(() => namesIn(this.preferences.read(hiddenOwnersKey)));
   /** Kept lowercase, since GitHub matches names in any case. */
   readonly #hiddenNames = computed<ReadonlySet<string>>(
@@ -160,7 +161,7 @@ export class Repositories {
     preferences: SharedPreferences,
     browser: Preferences,
     onSignedOut: () => void,
-    onReviewProfiles: (repositories: readonly string[]) => boolean = () => true,
+    onReviewProfiles: (repositories: readonly string[]) => string | undefined = () => undefined,
   ) {
     this.#github = github;
     this.#user = user;
@@ -682,9 +683,8 @@ export class Repositories {
     if (folder.repositories.length === 0) {
       return 'Move a repository into this folder before reviewing an apply.';
     }
-    return this.#onReviewProfiles(folder.repositories)
-      ? undefined
-      : 'An apply is writing to GitHub. Wait for it to finish, then review this folder again.';
+    const problem = this.#onReviewProfiles(folder.repositories);
+    return problem === undefined ? undefined : `${problem} When that finishes, review this folder again.`;
   }
 
   /**
@@ -774,9 +774,11 @@ export class Repositories {
       this.#deselect(moving);
     }
     if (target?.applyProfilesOnMove === true && (target.profiles ?? []).length > 0 && entering.length > 0) {
-      this.moveReviewNotice.value = !this.#onReviewProfiles(entering)
-        ? `${entering.join(', ')} moved to ${target.name}. An apply is writing to GitHub. When it finishes, open each moved repository and choose Review apply for its profiles.`
-        : undefined;
+      const problem = this.#onReviewProfiles(entering);
+      this.moveReviewNotice.value =
+        problem === undefined
+          ? undefined
+          : `${entering.join(', ')} moved to ${target.name}. ${problem} When that finishes, open each moved repository and choose Review apply for its profiles.`;
     }
   }
 

@@ -10,6 +10,7 @@ import {
   resolveProfile,
   settingCondition,
   skippedDrafts,
+  type StagedApply,
 } from '@repotted/core';
 
 import { dirname } from '../../engine/path.js';
@@ -37,6 +38,14 @@ export interface CompareRow {
    * edits, which is changed or undone on the edits and not left out.
    */
   readonly oneOff?: boolean;
+  /** In an apply, whether the repository's own settings set it, in place of its profiles or added to them. */
+  readonly ownSetting?: boolean;
+}
+
+/** Which file sets each value of an apply, and which of those files hold the repository's own settings. */
+export interface OwnSettingSources {
+  readonly sources: StagedApply['sources'];
+  readonly files: readonly string[];
 }
 
 /** `change` is the change's index in the engine's staged plan; a null `field` leaves the whole change out. */
@@ -159,6 +168,11 @@ export const entryNounByList: Readonly<Record<string, string>> = {
 
 const fields = settingSections.flatMap((section) => section.groups.flatMap((group) => group.fields));
 
+/** A plan has no row of its own for added patterns, only for the list they join. */
+const fieldsWithRows = fields.filter(
+  (field) => field.path.join('.') !== 'actions.selected_actions.additional_patterns_allowed',
+);
+
 export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -208,7 +222,7 @@ export function exclusionLabel(key: string): string {
   if (section !== undefined) {
     return sectionTitles[section];
   }
-  const labels = fields
+  const labels = fieldsWithRows
     .filter((field) => field.path.join('.') === key || field.path.join('.').startsWith(`${key}.`))
     .map((field) => field.label);
   if (labels.length > 0) {
@@ -238,7 +252,7 @@ function quotedSettingLabels(section: string, path: string): string {
   if (exact !== undefined) {
     return quotedList([exact.label]);
   }
-  const under = fields.filter((field) => field.path.join('.').startsWith(`${full}.`));
+  const under = fieldsWithRows.filter((field) => field.path.join('.').startsWith(`${full}.`));
   if (under.length === 0) {
     return quotedList([path]);
   }
@@ -439,10 +453,26 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
   ];
 }
 
+function isOwnSetting(change: Change, row: CompareRow, own: OwnSettingSources | undefined): boolean {
+  if (own === undefined || own.files.length === 0) {
+    return false;
+  }
+  const sources = own.sources[change.section];
+  const setBy = (key: string): boolean => own.files.includes(sources[key] ?? '');
+  if (change.entry !== undefined) {
+    return setBy(change.entry.name);
+  }
+  const key = row.key.slice(change.section.length + 1);
+  return (
+    setBy(key) || (key === 'selected_actions.patterns_allowed' && setBy('selected_actions.additional_patterns_allowed'))
+  );
+}
+
 export function compareSections(
   plan: Plan,
   locks: ReadonlyMap<number, string>,
   exclusions: readonly RowExclusion[] = [],
+  own?: OwnSettingSources,
 ): CompareSection[] {
   const sections: CompareSection[] = [];
   /** A row with what leaves it out: its field's key for a setting, and its change's for anything made, removed, or listed. */
@@ -479,7 +509,9 @@ export function compareSections(
             locks.get(index) ?? locks.get(deleted.get(change.entry.name) ?? index),
           )
         : rowsOf(change, locks.get(index))
-    ).map((row) => leavable(index, row));
+    )
+      .map((row) => leavable(index, row))
+      .map((row) => (row.oneOff !== true && isOwnSetting(change, row, own) ? { ...row, ownSetting: true } : row));
     const last = sections.at(-1);
     if (last?.section === change.section) {
       sections[sections.length - 1] = { ...last, rows: [...last.rows, ...rows] };
@@ -614,8 +646,9 @@ export function reviewOfPlan(
   plan: Plan,
   locks: ReadonlyMap<number, string>,
   exclusions: readonly RowExclusion[],
+  own?: OwnSettingSources,
 ): PlanReview {
-  const sections = compareSections(plan, locks, exclusions);
+  const sections = compareSections(plan, locks, exclusions, own);
   const { skipped, notes } = reviewOfWarnings(plan, sections);
   return { sections, skippedDrafts: plan.skipped.map(draftNote), warnings: notes, skippedSettings: skipped };
 }

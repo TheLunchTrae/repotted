@@ -1,5 +1,5 @@
 import type { Dirent } from 'node:fs';
-import { readdir, readFile, realpath } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -18,8 +18,9 @@ import {
 } from 'yaml';
 import { z } from 'zod';
 
+import { repoPattern } from '../github/client.js';
 import { isDeepEqual } from '../shared/equal.js';
-import { replaceFile } from '../shared/files.js';
+import { errorCode, replaceFile } from '../shared/files.js';
 import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
@@ -33,9 +34,7 @@ import {
 import {
   actionsSettings,
   type ActionPolicyEntry,
-  definitionKind,
-  definitionSections,
-  type DefinitionKind,
+  definitionSectionOf,
   profileReferences,
   type AutolinkEntry,
   customProperties,
@@ -56,6 +55,8 @@ import {
   type Profile,
   profileFile,
   type ProfileFile,
+  profileFileKind,
+  type ProfileFileKind,
   repositorySettings,
   type RulesetEntry,
   securitySettings,
@@ -181,15 +182,53 @@ export interface Layer<Read extends LayerRead> {
   readonly noun: string;
   readonly schema: LayerSchema<Read>;
   readonly ownTopLevelKeys: ReadonlySet<string>;
+  /** What a file that doesn't exist reads as; without it, a missing file is refused. */
+  readonly textWhenMissing?: string;
   /** Runs on every save, after the edits, so a save leaves the whole file tidy. */
   readonly tidyBeforeSave?: (document: Document) => void;
   /** Throws when the edited file, resolved, is not one to save. */
   readonly check: (edited: ResolvedLayer<Read>) => void;
 }
 
+const ownSettingsHoldNoDrafts = "A repository's own settings cannot hold drafts";
+
+/** What only a repository's own settings can say, and what they can't. */
+function ownSettingsProblems(file: ProfileFile): ValueProblem[] {
+  if (file.kind === 'repository') {
+    return [
+      ...(file.apply_to === undefined
+        ? [{ path: ['apply_to'], message: "A repository's own settings must name the repository, as owner/name" }]
+        : []),
+      ...(file.drafts !== undefined || listSections.some((list) => file[list]?.some(isDraft) === true)
+        ? [{ path: ['drafts'], message: ownSettingsHoldNoDrafts }]
+        : []),
+    ];
+  }
+  return [
+    ...(file.apply_to === undefined
+      ? []
+      : [{ path: ['apply_to'], message: "Only a repository's own settings, of kind repository, name a repository" }]),
+    ...(file.actions?.selected_actions?.additional_patterns_allowed === undefined
+      ? []
+      : [
+          {
+            path: ['actions', 'selected_actions', 'additional_patterns_allowed'],
+            message: "Only a repository's own settings can add to the allowed patterns. Set patterns_allowed instead",
+          },
+        ]),
+  ];
+}
+
 const profileLayer: Layer<LayerRead> = {
   noun: 'profile',
-  schema: z.preprocess((value) => profileFields(value).known, profileFile).transform((layer) => ({ layer })),
+  schema: z
+    .preprocess((value) => profileFields(value).known, profileFile)
+    .superRefine((value, context) => {
+      for (const problem of ownSettingsProblems(value)) {
+        context.addIssue({ code: 'custom', message: problem.message, path: [...problem.path] });
+      }
+    })
+    .transform((layer) => ({ layer })),
   ownTopLevelKeys: new Set(['references', ...Object.keys(profileReferences.shape).map((key) => `references.${key}`)]),
   tidyBeforeSave: tidyProfileDocument,
   check: () => undefined,
@@ -376,8 +415,8 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
     throw schemaError(source, kind.noun, result.error);
   }
   const layer = result.data.layer;
-  if (layer.kind !== undefined) {
-    const section = definitionSections[layer.kind];
+  const section = definitionSectionOf(layer.kind);
+  if (layer.kind !== undefined && section !== undefined) {
     const extra = Object.keys(layer).filter((key) => !['kind', 'owner_type', section, 'drafts'].includes(key));
     const draftSections = Object.keys(layer.drafts ?? {}).filter((key) => key !== section && key !== 'unset');
     const foreignUnset = (layer.drafts?.unset ?? []).some((key) => {
@@ -731,7 +770,7 @@ export type ProfileSources = Readonly<
 >;
 
 export interface ResolvedProfile {
-  readonly kind?: DefinitionKind | undefined;
+  readonly kind?: ProfileFileKind | undefined;
   readonly references?: ProfileFile['references'];
   /** The first file, then each file it builds on, as real paths. */
   readonly chain: readonly string[];
@@ -773,11 +812,14 @@ interface Chain<Read extends LayerRead> {
   readonly listedProfiles: readonly string[];
 }
 
-async function readText(file: string, noun: string): Promise<{ file: string; text: string }> {
+async function readText(file: string, noun: string, textWhenMissing?: string): Promise<{ file: string; text: string }> {
   try {
     const resolved = await realpath(file);
     return { file: resolved, text: await readFile(resolved, 'utf8') };
   } catch (error) {
+    if (textWhenMissing !== undefined && errorCode(error) === 'ENOENT') {
+      return { file, text: textWhenMissing };
+    }
     throw new ProfileError(`Cannot read ${noun} ${file}`, { cause: error });
   }
 }
@@ -802,7 +844,7 @@ async function referencedLinks(link: Link, directory = path.dirname(link.file)):
       try {
         const read = await readText(file, 'reusable definition');
         const parsed = parseLayer(read.text, read.file, profileLayer);
-        if (parsed.own.kind === undefined || definitionSections[parsed.own.kind] !== section) {
+        if (definitionSectionOf(parsed.own.kind) !== section) {
           throw new ProfileError(`${file} is not a reusable ${section} definition`);
         }
         if (links.some((existing) => existing.file === read.file)) {
@@ -866,6 +908,12 @@ async function readListed(
     }
     links.push(link);
   }
+  const overridden = links.slice(0, -1).find((link) => link.parsed.kind === 'repository');
+  if (overridden !== undefined) {
+    throw new ProfileError(
+      `${overridden.file} holds the own settings of ${overridden.parsed.apply_to ?? 'a repository'}, which apply over every profile, so it must come last`,
+    );
+  }
   return { appliedFirst: await withReferencedLinks(links), listedProfiles: links.map((link) => link.file) };
 }
 
@@ -874,7 +922,7 @@ async function readChain<Read extends LayerRead>(
   kind: Layer<Read>,
   replacementText?: string,
 ): Promise<Chain<Read>> {
-  const first = await readText(path.resolve(file), kind.noun);
+  const first = await readText(path.resolve(file), kind.noun, kind.textWhenMissing);
   const text = replacementText ?? first.text;
   const head = parseLayer(text, first.file, kind);
   const { appliedFirst, listedProfiles } = await readListed(
@@ -1124,9 +1172,15 @@ function resolveChain(
     }
   }
   const drafts = toDrafts(mergedDrafts, unset);
-  // The owner type comes first, as a profile file has it.
-  const data: unknown =
-    owner === undefined ? toProfile(merged) : Object.assign({ owner_type: owner.type }, toProfile(merged));
+  const repository = chain.find((link) => link.parsed.apply_to !== undefined)?.parsed.apply_to;
+  // These come first, as a profile file has them.
+  const data: unknown = Object.assign(
+    {
+      ...(repository === undefined ? {} : { apply_to: repository }),
+      ...(owner === undefined ? {} : { owner_type: owner.type }),
+    },
+    toProfile(merged),
+  );
   const adjusted = adjust === undefined ? { data, unmatched: [] } : adjust(data);
   const applied = validate(adjusted.data, source);
   // Draft settings must suit the owner type too, as they apply once finished.
@@ -1210,7 +1264,7 @@ export async function resolveProfilesTogether(profiles: readonly string[]): Prom
 }
 
 export interface ProfileListing {
-  readonly kind?: DefinitionKind | undefined;
+  readonly kind?: ProfileFileKind | undefined;
   readonly references?: readonly string[] | undefined;
   /** The file name without its extension. */
   readonly name: string;
@@ -1221,6 +1275,13 @@ export interface ProfileListing {
   readonly problem: string | null;
   /** Null when it is for any owner or doesn't resolve. */
   readonly owner_type: OwnerType | null;
+  /** The repository whose own settings the file holds, even when it doesn't resolve. */
+  readonly repository?: string | undefined;
+}
+
+function repositoryNamedIn(value: unknown): string | undefined {
+  const named = getIn(value, ['apply_to']);
+  return typeof named === 'string' && repoPattern.test(named.trim()) ? named.trim() : undefined;
 }
 
 /** Reference paths are relative to the file that contains them. */
@@ -1244,13 +1305,17 @@ async function listFolder(root: string, folder: string, entries: Dirent[], listi
     let file = path.join(root, folder, entry.name);
     let problem: string | null = null;
     let owner: OwnerType | null = null;
-    let kind: DefinitionKind | undefined;
+    let kind: ProfileFileKind | undefined;
+    let repository: string | undefined;
     let references: readonly string[] = [];
     try {
       const text = await readFile(file, 'utf8');
       references = declaredReferences(text).map((reference) => path.resolve(path.dirname(file), reference));
       const raw: unknown = parse(text);
-      kind = isRecord(raw) ? definitionKind.safeParse(raw['kind']).data : undefined;
+      kind = isRecord(raw) ? profileFileKind.safeParse(raw['kind']).data : undefined;
+      repository = kind === 'repository' ? repositoryNamedIn(raw) : undefined;
+      // One that names no repository is nobody's own settings, so it lists as a file with a problem like any other.
+      kind = kind === 'repository' && repository === undefined ? undefined : kind;
       const { links } = await readChain(file, profileLayer);
       file = links[0].file;
       owner = resolveChain(links, file).resolved.profile.owner_type ?? null;
@@ -1264,6 +1329,7 @@ async function listFolder(root: string, folder: string, entries: Dirent[], listi
       problem,
       owner_type: owner,
       ...(kind === undefined ? {} : { kind }),
+      ...(repository === undefined ? {} : { repository }),
       ...(references.length === 0 ? {} : { references }),
     });
   }
@@ -1554,7 +1620,7 @@ async function editChain<Read extends LayerRead>(
   edits: readonly ProfileEdit[] | ((head: Read) => readonly ProfileEdit[]),
   layer: Layer<Read>,
 ): Promise<EditedLayer<Read>> {
-  const own = await readText(path.resolve(file), layer.noun);
+  const own = await readText(path.resolve(file), layer.noun, layer.textWhenMissing);
   const original = own.text;
   const document: Document = parseDocument(original);
   if (document.errors.length > 0) {
@@ -1765,7 +1831,85 @@ export async function changeOwnerType(file: string, type: OwnerType | undefined)
 }
 
 export function stringifyProfile(value: Profile): string {
-  return stringify(activeProfileSettings(value), { lineWidth: 0 });
+  const settings = activeProfileSettings(value);
+  // Only a repository's own settings name a repository, so the text reads back as those.
+  return stringify(settings.apply_to === undefined ? settings : { kind: 'repository', ...settings }, { lineWidth: 0 });
+}
+
+/** A repository's own settings and the profiles they apply over, in order, which the file itself doesn't name. */
+export interface OwnSettings {
+  readonly file: string;
+  readonly repository: string;
+  readonly profiles: readonly string[];
+}
+
+function ownSettingsLayer({ repository, profiles }: OwnSettings): Layer<LayerRead> {
+  return {
+    ...profileLayer,
+    noun: "repository's own settings",
+    schema: profileLayer.schema
+      .superRefine(({ layer }, context) => {
+        if (layer.apply_to?.toLowerCase() !== repository.toLowerCase()) {
+          context.addIssue({
+            code: 'custom',
+            message: `The file is not for ${repository}'s own settings`,
+            path: ['apply_to'],
+          });
+        }
+      })
+      .transform((read) => ({ ...read, listedProfiles: profiles })),
+    textWhenMissing: stringify({ kind: 'repository', apply_to: repository }),
+  };
+}
+
+/** Throws unless the text is the repository's own settings, whatever values in it still need putting right. */
+export function assertOwnSettings(text: string, repository: string): void {
+  const file: unknown = parse(text);
+  const named = getIn(file, ['apply_to']);
+  if (
+    !isRecord(file) ||
+    file['kind'] !== 'repository' ||
+    typeof named !== 'string' ||
+    named.toLowerCase() !== repository.toLowerCase()
+  ) {
+    throw new ProfileError(
+      `The own settings of ${repository} need "kind: repository" and "apply_to: ${repository}" at the top of the file`,
+    );
+  }
+  const hasDraftEntry = listSections.some((list) => {
+    const entries = file[list];
+    return Array.isArray(entries) && entries.some((entry) => getIn(entry, ['draft']) === true);
+  });
+  if (file['drafts'] !== undefined || hasDraftEntry) {
+    throw new ProfileError(ownSettingsHoldNoDrafts);
+  }
+}
+
+/** A file that doesn't exist yet reads as own settings that set nothing. */
+export async function resolveOwnSettings(own: OwnSettings): Promise<ResolvedProfile> {
+  return (await resolveLayer(own.file, ownSettingsLayer(own))).resolved;
+}
+
+/** The file goes once nothing is left in it, and a missing one is made by its first edit. */
+export async function editOwnSettings(own: OwnSettings, edits: readonly ProfileEdit[]): Promise<ResolvedProfile> {
+  const { file, text, result } = await editChain(own.file, edits, ownSettingsLayer(own));
+  const setsNothing = Object.keys(result.head.layer).every((key) => ['kind', 'apply_to', 'owner_type'].includes(key));
+  try {
+    if (setsNothing) {
+      await rm(file, { force: true });
+    } else {
+      await mkdir(path.dirname(file), { recursive: true });
+      await replaceFile(file, text);
+    }
+  } catch (error) {
+    throw new ProfileError(`Cannot save the own settings of ${own.repository}`, { cause: error });
+  }
+  return result.resolved;
+}
+
+/** Checks the corrected result even when the saved file is invalid. */
+export async function previewOwnSettings(own: OwnSettings, edits: readonly ProfileEdit[]): Promise<ResolvedProfile> {
+  return (await editChain(own.file, edits, ownSettingsLayer(own))).result.resolved;
 }
 
 export function withRewrittenReferences(text: string, rewrite: (reference: string) => string): string {
