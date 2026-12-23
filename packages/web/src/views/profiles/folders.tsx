@@ -3,7 +3,7 @@ import type { JSX, RefObject } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 
 import { libraryFolder } from '../../app/profiles/definition-types.js';
-import { nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
+import { libraryOf, nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { FolderMenu, FolderToggle } from '../layout/folder-parts.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
@@ -71,13 +71,14 @@ function FolderSection({ node, ...list }: ListProps & { readonly node: ProfileFo
   const phone = usePhone();
   const name = shownFolder(node.path);
   const inside = shownIn(node);
-  const everyShownSelected = inside.length > 0 && inside.every((listing) => profiles.isInBatch(listing));
+  const everyShownSelected = profiles.everySelected(inside);
   const select =
     node.open && inside.length > 0
       ? (): void => {
           profiles.selectForBatch(inside, !everyShownSelected);
         }
       : undefined;
+  const changing = profiles.backgroundChanges.changeToFolder(node.path);
   const Title = name.includes('/') ? 'h3' : 'h2';
   return (
     <section class="folder" aria-label={name} data-folder={node.path}>
@@ -93,6 +94,7 @@ function FolderSection({ node, ...list }: ListProps & { readonly node: ProfileFo
             }}
           />
         </Title>
+        {changing !== undefined && <span class="pill">{changing.is}…</span>}
         {!phone && select !== undefined && (
           <button
             class="button button-quiet button-small folder-select"
@@ -189,14 +191,20 @@ function FolderNameDialog({
   const { nouns } = nounsOf(library);
   const submit = async (): Promise<void> => {
     const trimmed = name.trim();
+    const onMade = (): void => {
+      confirm(renaming === undefined ? 'Folder created.' : 'Folder renamed.');
+    };
     const failure = await (renaming === undefined
-      ? profiles.createFolder(library, trimmed, putIn ? listings : [])
-      : profiles.renameFolder(renaming.path, trimmed));
+      ? profiles.createFolder(library, trimmed, putIn ? listings : [], onMade)
+      : profiles.renameFolder(renaming.path, trimmed, onMade));
     setProblem(failure);
     if (failure === undefined) {
-      confirm(renaming === undefined ? 'Folder created.' : 'Folder renamed.');
       const container = renaming === undefined ? libraryFolder(library) : parentFolder(renaming.path);
-      landed.current = [container, trimmed].filter((part) => part !== '').join('/');
+      const named = [container, trimmed].filter((part) => part !== '').join('/');
+      // A folder that GitHub is still to get isn't on the page yet.
+      landed.current = profiles.foldersIn(asked.kind === 'rename-folder' ? libraryOf(named) : library).includes(named)
+        ? named
+        : (renaming?.path ?? named);
       dialog.current?.close();
     }
   };
@@ -304,16 +312,15 @@ function ReorderFolderDialog({
       }
       disabled={profiles.profileWorkUnderWay.value}
       onSave={async (files) => {
-        const failure = await profiles.reorder(
+        return profiles.reorder(
           folder.path,
           files
             ?.map((file) => byName.find((listing) => listing.file === file))
             .filter((listing) => listing !== undefined),
+          () => {
+            confirm('Order saved.');
+          },
         );
-        if (failure === undefined) {
-          confirm('Order saved.');
-        }
-        return failure;
       }}
       onClose={() => {
         onClose(folder.path);
@@ -356,10 +363,11 @@ function DeleteFolderDialog({
             event.preventDefault();
             run(
               deleteIt(async () => {
-                const failure = await profiles.deleteFolder(folder.path);
+                const failure = await profiles.deleteFolder(folder.path, () => {
+                  confirm('Folder deleted.');
+                });
                 setProblem(failure);
                 if (failure === undefined) {
-                  confirm('Folder deleted.');
                   landed.current = parent;
                   dialog.current?.close();
                 }
@@ -475,10 +483,11 @@ export function SelectedPanel({
           } else if (target !== undefined) {
             run(
               move(async () => {
-                const failure = await profiles.move(selection, target);
+                const failure = await profiles.move(selection, target, () => {
+                  confirm(movedMessage(library));
+                });
                 setProblem(failure);
                 if (failure === undefined) {
-                  confirm(movedMessage(library));
                   onMoved(target);
                 }
               }),

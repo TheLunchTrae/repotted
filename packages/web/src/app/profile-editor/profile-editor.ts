@@ -616,6 +616,37 @@ export class ProfileEditor {
     await this.#previewEdits();
   }
 
+  /**
+   * Keeps unsaved changes fit to save after files moved: references chosen
+   * here go to the new places, as `rewritten` says those in the file did.
+   */
+  async followMovedFiles(
+    moves: ReadonlyMap<string, string>,
+    rewritten: { readonly before: string; readonly text: string } | undefined,
+  ): Promise<void> {
+    if (rewritten !== undefined) {
+      this.#edits.value = new Map(
+        [...this.#edits.value].map(([key, edit]) => [
+          key,
+          edit.originalText === rewritten.before ? { ...edit, originalText: rewritten.text } : edit,
+        ]),
+      );
+    }
+    if (this.referencesChanged.value) {
+      const folder = dirname(this.file);
+      const moved = (named: string): string => {
+        const file = resolve(folder, named);
+        return relative(folder, moves.get(file) ?? file);
+      };
+      const { actions_policies, rulesets, environments } = this.references.value;
+      await this.setReferences({
+        ...(actions_policies === undefined ? {} : { actions_policies: actions_policies.map(moved) }),
+        ...(rulesets === undefined ? {} : { rulesets: rulesets.map(moved) }),
+        ...(environments === undefined ? {} : { environments: environments.map(moved) }),
+      });
+    }
+  }
+
   readonly dirty = computed(
     () =>
       this.#edits.value.size > 0 ||

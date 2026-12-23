@@ -110,7 +110,9 @@ export function SharedDefinition({
           {available
             .filter(
               (definition) =>
-                definition.problem === null && !named.some((name) => resolve(folder, name) === definition.file),
+                definition.problem === null &&
+                profiles.backgroundChanges.changeTo(definition.file) === undefined &&
+                !named.some((name) => resolve(folder, name) === definition.file),
             )
             .map((definition) => (
               <option key={definition.file} value={relative(folder, definition.file)}>

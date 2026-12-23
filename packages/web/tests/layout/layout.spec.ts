@@ -595,6 +595,60 @@ test('a save GitHub refuses stays in the header on every page until it is tried 
   await expect(page.locator('.account-menu > summary')).toBeFocused();
 });
 
+test('a move and a delete go on behind the page, and say so on the rows and in the header', async ({ page }) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Profiles');
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
+  const website = page.getByRole('checkbox', { name: 'Select website', exact: true });
+  await website.check();
+  await newFolder(page, 'Shared');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(website).toBeDisabled();
+  await expect(website).not.toBeChecked();
+  await expect(page.locator('button.row[data-profile$="website.yaml"]')).toContainText('Moving…');
+
+  await page.getByText('base', { exact: true }).click();
+  await page.getByRole('button', { name: 'Delete profile', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /elete/u }).click();
+  const base = page.locator('button.row[data-profile$="base.yaml"]');
+  await expect(base).toBeFocused();
+  await expect(base).toContainText('Deleting…');
+  await base.click();
+  await expect(page.getByText(/^Deleting it on GitHub/u)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'All profiles', exact: true }).click();
+
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toHaveAccessibleName('Saving 2 changes');
+  await card.click();
+  const moves = page.getByRole('region', { name: 'Moves and deletes', exact: true });
+  await expect(moves.getByRole('listitem')).toHaveCount(2);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
+  await expect(card).toHaveCount(0);
+  await expect(base).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Shared', exact: true }).getByText('website')).toBeVisible();
+});
+
+test('a move GitHub refuses can be tried again from the header', async ({ page }) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Profiles');
+  await page.evaluate(() => window.dispatchEvent(new Event('refuse-config')));
+  await newFolder(page, 'Shared');
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toHaveAccessibleName('1 change not saved');
+  await card.click();
+  const moves = page.getByRole('region', { name: 'Moves and deletes', exact: true });
+  await expect(moves).toContainText('Create profile folder: Shared');
+  await expect(moves).toContainText('Config unavailable');
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-config')));
+  await moves.getByRole('button', { name: /^Try again/u }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Shared', exact: true })).toBeVisible();
+});
+
 test('signing out waits for a save that is under way', async ({ page }) => {
   await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');
