@@ -14,7 +14,8 @@ import { run } from '../layout/run.js';
 import { type FolderDialog, FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
-import { Banners, DeleteProfiles, Profile } from './profiles.js';
+import { Banners, ChangingPill, DeleteProfiles, Profile } from './profiles.js';
+import { useRelocations } from './relocations.js';
 
 export function DefinitionsPage({
   kind,
@@ -46,7 +47,7 @@ export function DefinitionsPage({
   const focusFolder = useFolderFocus(heading);
   const tree = profiles.libraryTree(kind);
   const shown = shownIn(tree);
-  const everyShownSelected = shown.length > 0 && shown.every((definition) => profiles.isInBatch(definition));
+  const everyShownSelected = profiles.everySelected(shown);
   const { noun, nouns } = nounsOf(kind);
   const listing = definitions.find((item) => item.file === resolve(profiles.folder.value, named ?? ''));
   useEffect(() => {
@@ -54,6 +55,14 @@ export function DefinitionsPage({
       run(profiles.select(listing));
     }
   }, [profiles, listing?.file]);
+  useRelocations(profiles, (pathNow) => {
+    const now = named === null ? null : pathNow(named);
+    if (now === undefined) {
+      router.go(library.path);
+    } else if (now !== null) {
+      router.query(`?definition=${encodeURIComponent(now)}`, 'replace');
+    }
+  });
   // Back on the list from a definition, the keyboard goes to that definition's row, or else to the heading.
   const openedBefore = useRef(named);
   useEffect(() => {
@@ -115,7 +124,7 @@ export function DefinitionsPage({
                 applyAfterSave={applyAfterSave}
                 router={router}
                 standalone
-                onSaved={() => {
+                onLeave={() => {
                   // Only from the definition's own address: a save that ends after the page was left leaves it be.
                   if (
                     router.path.peek() === library.path &&
@@ -246,6 +255,7 @@ export function DefinitionsPage({
                       type="checkbox"
                       aria-label={`Select ${profiles.shownPathOf(definition)}`}
                       checked={profiles.isInBatch(definition)}
+                      disabled={profiles.backgroundChanges.changeTo(definition.file) !== undefined}
                       onChange={(event) => profiles.selectForBatch([definition], event.currentTarget.checked)}
                     />
                     <Link
@@ -257,6 +267,7 @@ export function DefinitionsPage({
                       <span class="muted small">
                         Used by {count} {count === 1 ? 'profile' : 'profiles'}
                       </span>
+                      <ChangingPill change={profiles.backgroundChanges.changeTo(definition.file)} />
                       {profiles.unsaved.value.has(definition.file) && <span class="pill pill-drift">Not saved</span>}
                       {definition.problem !== null && <span class="pill pill-drift">Needs repair</span>}
                     </Link>

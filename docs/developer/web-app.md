@@ -332,8 +332,9 @@ engine's in-memory files, in one of three folders:
 
 Changes to the folder take turns in one queue (`#folderTurns`), so nothing
 reads it while it is being changed. Syncs run one at a time in a second queue
-(`#syncs`), which is joined before a turn and never from inside one. Deletions, moves, and
-changes of where profiles are kept hold both to the end, their syncs included.
+(`#syncs`), which is joined before a turn and never from inside one. Changes of
+where profiles are kept hold both to the end, their syncs included, as do
+deletions and moves when the profiles aren't on GitHub.
 Imports, new profiles and saves (`Profiles.write`) take only a turn: they are
 written and listed here, and a sync behind them (`#syncBehind`) takes them to
 GitHub. A save therefore no longer lands on the file as GitHub has it. The sync
@@ -351,8 +352,23 @@ the difference between the working copy and its sync record
 carries on by syncing. `Profiles.savesToGitHub` holds that difference, the
 last failure and the conflicts, and the header's card
 (`views/apply/queue-status.tsx`, with `views/profiles/saves-status.tsx`)
-draws them beside the apply queue. Work that has to land on GitHub before it
-shows here, such as deleting an assigned profile, can't go this way.
+draws them beside the apply queue.
+
+Work that has to land on GitHub before it shows here, such as deleting an
+assigned profile, can't go this way. When the view passes `onMade` to a
+deletion, a move or a change of folders and a config repository keeps the
+profiles, `Profiles` first checks it against the list as it stands and answers
+what refuses it, for the dialog to show. Otherwise it starts the change in
+`backgroundChanges` (`background-changes.ts`) and answers at once. The change
+joins `#syncs`, syncs, and takes a turn for the checks and the commit alone, so
+a save made meanwhile waits for no more than that commit. Its files can't be
+edited until it ends (`changeTo`), and an editor of a profile that references
+them takes their new places over (`ProfileEditor.followMovedFiles`). A view that
+holds paths of its own, as the list in an open dialog, follows
+`Profiles.relocations` through `useRelocations`. A change
+that fails stays listed with why, and trying it again plans it anew. The list
+is in memory only, so the page asks before it is closed while one is under way.
+`views/profiles/background-changes-status.tsx` draws it in the header's card.
 
 A capture reads GitHub with the engine's `captureProfile` before it takes its
 turn, so a slow read holds nothing up. Of the capture's warnings, the new

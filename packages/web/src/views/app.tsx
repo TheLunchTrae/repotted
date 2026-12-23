@@ -246,6 +246,7 @@ function SignedIn({
         profiles.unsaved.value.size > 0 ||
         apply.editor.value?.dirty.value === true ||
         batch.editor.value?.dirty.value === true ||
+        profiles.backgroundChanges.underWay.value.length > 0 ||
         // Not kept in this browser, so closing the tab would lose them.
         (keeping.value !== 'keeping' && profiles.savesToGitHub.value !== undefined)
       ) {
@@ -308,11 +309,12 @@ function SignedIn({
   useEffect(() => {
     document.title = title === undefined ? 'Repotted' : `${title} - Repotted`;
   }, [title]);
-  const isWriting = (): boolean => queue.running.value || profiles.savingToGitHub.value;
+  const isWriting = (): boolean =>
+    queue.running.value || profiles.savingToGitHub.value || profiles.backgroundChanges.underWay.value.length > 0;
   const [leaving, setLeaving] = useState(false);
   const [signOutBlockedWhileWriting, setSignOutBlockedWhileWriting] = useState(false);
   // Once the writes it waited for end, a later one says nothing of a sign-out.
-  const stillWriting = queue.running.value || profiles.savingToGitHub.value;
+  const stillWriting = isWriting();
   useEffect(() => {
     if (!stillWriting) {
       setSignOutBlockedWhileWriting(false);

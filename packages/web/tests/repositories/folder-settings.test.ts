@@ -296,3 +296,17 @@ test('an empty folder or empty profile list can be saved without an apply', asyn
   expect(withoutProfiles.settings.apply()).toBe(false);
   expect(withoutProfiles.repositories.folder('Work')?.profiles).toBeUndefined();
 });
+
+test('a profile that moves or goes while the settings are open leaves nothing to save', async () => {
+  const { settings, repositories } = await opened();
+  settings.layers.value = ['base.yaml', 'web.yaml'];
+  await settings.save(false);
+
+  const now: Readonly<Record<string, string | undefined>> = { 'base.yaml': 'apps/base.yaml' };
+  await repositories.setFolderProfiles('Work', ['apps/base.yaml'], false);
+  settings.follow((path) => now[path]);
+
+  expect(settings.layers.value).toEqual(['apps/base.yaml']);
+  expect(settings.dirty.value).toBe(false);
+  expect(settings.canApply.value).toBe(true);
+});

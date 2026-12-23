@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { answered } from '../../../core/tests/support/fake-github.js';
@@ -212,6 +212,31 @@ test('a delete GitHub refuses leaves the profile and its assignments, here and t
   github.refuseWrites = undefined;
   await preferences.reload();
   expect(github.files()).toEqual(files);
+});
+
+test('an assignment saved while the delete of one of its profiles is committed does not bring that one back', async () => {
+  const github = onGitHub();
+  const { profiles, assigned, preferences, listed } = await open(
+    github,
+    memory({ 'profiles-source': repositorySource }),
+  );
+  const request = github.request.bind(github);
+  let isSaved = false;
+  github.request = async (...args) => {
+    if (args[0] === 'PATCH' && !isSaved) {
+      isSaved = true;
+      assigned.setProfiles('lunch/web', ['base.yaml', 'web.yaml'], []);
+    }
+    return request(...args);
+  };
+
+  expect(await profiles.remove([listed('base')], profiles.assigneesOf([listed('base')]))).toBeUndefined();
+  await vi.waitFor(() => {
+    expect(preferences.hasPending(repositoryProfilesKey)).toBe(false);
+  });
+
+  expect(assigned.ownProfilesOf('lunch/web')).toEqual(['web.yaml']);
+  expect(JSON.stringify(settingsOn(github))).not.toContain('"profiles":["base.yaml","web.yaml"]');
 });
 
 test('an assignment made elsewhere since the question was asked refuses the delete and shows', async () => {

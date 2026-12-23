@@ -454,8 +454,30 @@ something isn't on GitHub. If you move your profiles elsewhere while
 something isn't, **Settings** names it: this browser keeps it, and sends it
 when you use that repository again.
 
-Captures, moves, deletions and changes to folders still wait for GitHub on
-their own page.
+Captures still wait for GitHub on their own page.
+
+### Moves and deletes on GitHub
+
+Moving or deleting profiles and reusable definitions, and making, renaming,
+reordering or deleting a folder, go to GitHub in the background too. What
+Repotted already sees is in the way, such as a folder name that is taken, is
+said before the question closes.
+
+These change files and what is assigned in one commit, so they show here only
+once GitHub has that commit. Until then, the rows and folders say **Moving…**,
+**Deleting…** or **Renaming…**, and a profile that is moving or being deleted
+can't be edited or selected. Everything else can, but no profile can be made in a
+folder that is being renamed or deleted. The card in the header counts
+each change with the saves on their way and lists it by the name of its commit.
+Changes are made one at a time, in the order you asked for them.
+
+If one can't be made, nothing of it has changed. The card turns red and says
+why: **Try again** makes the same change, and **Dismiss** drops it. One that
+fails doesn't hold back those after it.
+
+This browser doesn't keep changes that are still waiting, so it asks before you
+close or reload the tab, and signing out waits for them. One that
+had failed is gone after a reload, with everything as it was before it.
 
 ### Keep a repository's profiles
 

@@ -9,6 +9,7 @@ import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { PendingButton } from '../layout/pending-button.js';
 import { run } from '../layout/run.js';
 import { useDismissibleMenu, useModal } from '../layout/shell.js';
+import { useRelocations } from '../profiles/relocations.js';
 import { ProfileLayers } from './repository-profiles.js';
 
 export function FolderProfileTags({
@@ -164,6 +165,9 @@ export function FolderProfilesDialog({
   const dialog = useModal();
   const settings = useMemo(() => new FolderSettings(name, repositories), [name, repositories]);
   useEffect(() => () => settings.close(), [settings]);
+  useRelocations(profiles, (pathNow) => {
+    settings.follow(pathNow);
+  });
   const saving = settings.saving.value;
   const count = settings.count.value;
   const dirty = settings.dirty.value;

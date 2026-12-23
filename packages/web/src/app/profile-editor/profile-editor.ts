@@ -579,6 +579,14 @@ export class ProfileEditor {
     );
   });
 
+  /** Which a change to a file it couldn't read may have solved. */
+  readonly hasProblem = computed(
+    () =>
+      this.loadError.value !== undefined ||
+      this.unsavedChangesProblem.value !== undefined ||
+      this.configurationProblems.value.length > 0,
+  );
+
   readonly sourceFiles = computed(() => {
     const shown = this.#profileAsSaveWouldLeaveIt.value ?? this.#saved.value;
     return shown === undefined
@@ -614,6 +622,51 @@ export class ProfileEditor {
     }
     this.#edits.value = edits;
     await this.#previewEdits();
+  }
+
+  /**
+   * Keeps unsaved changes, those a save waits to write included, fit to save
+   * after files moved: references chosen here go to the new places, as
+   * `rewritten` says those in the file did.
+   */
+  async followMovedFiles(
+    moves: ReadonlyMap<string, string>,
+    rewritten: { readonly before: string; readonly text: string } | undefined,
+  ): Promise<void> {
+    const folder = dirname(this.file);
+    const moved = (named: string): string => {
+      const to = moves.get(resolve(folder, named));
+      return to === undefined ? named : relative(folder, to);
+    };
+    const followed = new Map<SettingEdit, SettingEdit>();
+    const follow = (edit: SettingEdit, key: string): SettingEdit => {
+      const known = followed.get(edit);
+      if (known !== undefined) {
+        return known;
+      }
+      const isOutdated = rewritten !== undefined && edit.originalText === rewritten.before;
+      const references = key === 'references' && edit.value !== undefined ? profileReferences.parse(edit.value) : {};
+      const namesMoved = Object.values(references).some((names) => (names ?? []).some((name) => moved(name) !== name));
+      const next: SettingEdit = {
+        ...edit,
+        ...(isOutdated ? { originalText: rewritten.text } : {}),
+        ...(namesMoved
+          ? { value: Object.fromEntries(Object.entries(references).map(([kind, names]) => [kind, names?.map(moved)])) }
+          : {}),
+      };
+      followed.set(edit, isOutdated || namesMoved ? next : edit);
+      return followed.get(edit) ?? edit;
+    };
+    const followAll = (edits: ReadonlyMap<string, SettingEdit>): ReadonlyMap<string, SettingEdit> =>
+      new Map([...edits].map(([key, edit]) => [key, follow(edit, key)]));
+    const undo = this.#batchUndo.value;
+    this.#batchUndo.value = undo === undefined ? undefined : { ...undo, edits: followAll(undo.edits) };
+    const edits = followAll(this.#edits.value);
+    this.#settingEditsSaveIsWriting = followAll(this.#settingEditsSaveIsWriting);
+    if ([...edits].some(([key, edit]) => this.#edits.value.get(key) !== edit)) {
+      this.#edits.value = edits;
+      await this.#previewEdits();
+    }
   }
 
   readonly dirty = computed(
@@ -1826,14 +1879,17 @@ export class ProfileEditor {
     this.#settingEditsSaveIsWriting = writing;
     this.#entryEdits.begin();
     let wrote = false;
+    let written = writing;
     const shown = this.#saved.value === undefined ? undefined : comparableOwnDraft(this.#saved.value);
     try {
       await write(async () => {
+        // Files that moved while this waited for its turn changed what it writes.
+        written = this.#settingEditsSaveIsWriting;
         // The file may have changed since it was read, as by the sync before this turn. An entry is
         // written whole, so one that changed under its change is not written over.
         const current = await this.#store.resolve(this.file);
         if (
-          [...writing.values()].some((edit) => edit.originalText !== undefined && edit.originalText !== current.rawText)
+          [...written.values()].some((edit) => edit.originalText !== undefined && edit.originalText !== current.rawText)
         ) {
           throw new Error(
             'The profile changed elsewhere. Reset the invalid configuration removals and refresh before trying again.',
@@ -1846,14 +1902,14 @@ export class ProfileEditor {
         if (!sameValue(shown, comparableOwnDraft(current))) {
           throw new Error("The profile's draft changed elsewhere. Look at it as it is now, then try again.");
         }
-        this.#saved.value = await act(writing);
+        this.#saved.value = await act(written);
         this.#entryEdits.setSaved(this.#saved.value);
         await this.#readBaseOwner();
         wrote = true;
       });
       // Changes made while the save ran stay unsaved.
       const left = new Map(this.#edits.value);
-      for (const [key, edit] of writing) {
+      for (const [key, edit] of written) {
         if (left.get(key) === edit) {
           left.delete(key);
         }
@@ -1862,7 +1918,7 @@ export class ProfileEditor {
     } catch (error) {
       // A setting changed back, while the save ran, to what the save was writing lost its
       // edit as no change. The save wrote nothing, so that edit stands again.
-      const kept = new Map(writing);
+      const kept = new Map(written);
       for (const [key, edit] of this.#edits.value) {
         kept.set(key, edit);
       }

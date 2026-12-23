@@ -5,6 +5,7 @@ import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
+import type { BackgroundChange } from '../../app/profiles/background-changes.js';
 import type { BranchPreview } from '../../app/profiles/branch-preview.js';
 import type { ProfileAssignee, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import type { ApplyAfterSave, SettingsByRepository } from '../../app/repositories/apply-after-save.js';
@@ -39,7 +40,12 @@ interface RowProps {
   readonly onOpen: (listing: ProfileListing) => void;
 }
 
+export function ChangingPill({ change }: { readonly change: BackgroundChange | undefined }): JSX.Element | null {
+  return change === undefined ? null : <span class="pill">{change.filesAre}…</span>;
+}
+
 function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
+  const changing = profiles.backgroundChanges.changeTo(listing.file);
   return (
     <li class="selectable-row">
       <input
@@ -47,6 +53,7 @@ function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
         type="checkbox"
         aria-label={`Select ${profiles.shownPathOf(listing)}`}
         checked={profiles.isInBatch(listing)}
+        disabled={changing !== undefined}
         onChange={(event) => {
           profiles.selectForBatch([listing], event.currentTarget.checked);
         }}
@@ -60,6 +67,7 @@ function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
         }}
       >
         <span class="row-name">{listing.name}</span>
+        <ChangingPill change={changing} />
         {profiles.unsaved.value.has(listing.file) && <span class="pill pill-drift">Not saved</span>}
         {listing.problem !== null && <span class="pill pill-remove">Problem</span>}
         <span class="profile-row-details muted small">
@@ -170,15 +178,16 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
             setDeleting(true);
             run(
               profiles
-                .remove(listings, assignees)
+                .remove(listings, assignees, () => {
+                  confirm(
+                    listings.length === 1
+                      ? `${listings[0]?.name ?? 'Profile'} deleted.`
+                      : `${listings.length} ${noun}s deleted.`,
+                  );
+                })
                 .then((failure) => {
                   setError(failure);
                   if (failure === undefined) {
-                    confirm(
-                      listings.length === 1
-                        ? `${listings[0]?.name ?? 'Profile'} deleted.`
-                        : `${listings.length} ${noun}s deleted.`,
-                    );
                     deleted.current = true;
                     dialog.current?.close();
                   }
@@ -256,11 +265,11 @@ interface ProfileProps {
   readonly listing: ProfileListing;
   readonly profiles: Profiles;
   readonly applyAfterSave: ApplyAfterSave;
-  /** After a save that went through and leaves nothing to edit next, which goes back to the list it was opened from. */
-  readonly onSaved: () => void;
+  /** Back to the list it was opened from, after a delete, or a save that leaves nothing to edit next. */
+  readonly onLeave: () => void;
 }
 
-export function Profile({ listing, profiles, applyAfterSave, router, standalone, onSaved }: ProfileProps): JSX.Element {
+export function Profile({ listing, profiles, applyAfterSave, router, standalone, onLeave }: ProfileProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const [showYaml, setShowYaml] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -292,13 +301,27 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
       confirm(`${listing.name} saved${mode === 'draft' ? ' as a draft' : ''}.`);
       // Unless another profile, or another page, was opened while the save ran.
       if (!editingGoesOn && profiles.selected.peek()?.file === listing.file) {
-        onSaved();
+        onLeave();
       }
       if (repositoriesBefore !== undefined) {
         await applyAfterSave.offerApply(listing.name, repositoriesBefore);
       }
     }
   };
+  const changing = profiles.backgroundChanges.changeTo(listing.file);
+  // The question about the delete closes first.
+  if (changing !== undefined && !deleting) {
+    return (
+      <article class={standalone === true ? 'definition-editor' : 'page-body'} aria-labelledby="profile-heading">
+        <h1 id="profile-heading">{listing.name}</h1>
+        <p class="mono small muted">{profiles.pathOf(listing)}</p>
+        <Loading>
+          {changing.filesAre} it on GitHub.{' '}
+          {changing.filesAre === 'Moving' ? 'You can edit it once it has moved.' : 'You can go on with something else.'}
+        </Loading>
+      </article>
+    );
+  }
   return (
     <article class={standalone === true ? 'definition-editor' : 'page-body'} aria-labelledby="profile-heading">
       <div class="page-heading">
@@ -392,8 +415,11 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
         <DeleteProfiles
           listings={[listing]}
           profiles={profiles}
-          onClose={() => {
+          onClose={(deleted) => {
             setDeleting(false);
+            if (deleted) {
+              onLeave();
+            }
           }}
         />
       )}
@@ -577,7 +603,7 @@ export function ProfilesPage({
   const searching = profiles.search.value.trim() !== '';
   const nothingToList = total === 0 && profiles.foldersIn(undefined).length === 0;
   const shown = shownIn(tree);
-  const everyShownProfileSelected = shown.length > 0 && shown.every((listing) => profiles.isInBatch(listing));
+  const everyShownProfileSelected = profiles.everySelected(shown);
   const importing = new URLSearchParams(router.search.value).has('import');
   // The list and an open profile, the new-profile form, or an import, are two screens.
   const showing = importing ? '/profiles?import' : newProfileForm !== undefined ? '/profiles/new' : selected?.file;
@@ -700,7 +726,7 @@ export function ProfilesPage({
               profiles={profiles}
               applyAfterSave={applyAfterSave}
               router={router}
-              onSaved={() => {
+              onLeave={() => {
                 run(profiles.select(undefined));
               }}
             />

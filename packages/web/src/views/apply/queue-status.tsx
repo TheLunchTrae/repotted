@@ -10,6 +10,7 @@ import { Spinner } from '../layout/loading.js';
 import { usePhone } from '../layout/phone.js';
 import { run } from '../layout/run.js';
 import { useDismissibleMenu } from '../layout/shell.js';
+import { BackgroundChangesStatus } from '../profiles/background-changes-status.js';
 import { SavesStatus } from '../profiles/saves-status.js';
 
 function count(amount: number, one: string, many: string): string {
@@ -114,7 +115,7 @@ interface QueueStatusProps {
  * The header's card for the work that goes on behind the page: how far the
  * applies that are queued are, the button that continues a queue too old to
  * carry on by itself, the changes to profiles on their way to GitHub, and
- * what didn't finish of either.
+ * what didn't finish of any of them.
  */
 export function QueueStatus({
   queue,
@@ -130,10 +131,14 @@ export function QueueStatus({
   const progress = hidesApplies ? undefined : queue.progress.value;
   const held = hidesApplies ? undefined : queue.held.value;
   const saves = profiles.savesToGitHub.value;
-  const saving = profiles.savingToGitHub.value;
+  const { list: moves, underWay: movesUnderWay } = profiles.backgroundChanges;
+  const saving = profiles.savingToGitHub.value || movesUnderWay.value.length > 0;
+  const beingSaved = (profiles.savingToGitHub.value ? (saves?.changes.length ?? 0) : 0) + movesUnderWay.value.length;
   const unfinishedApplies = applies.filter((apply) => apply.status === 'stale' || apply.status === 'failed').length;
   const unsavedChanges =
-    saves === undefined ? 0 : saves.conflicts.length + (saves.problem === undefined ? 0 : saves.changes.length);
+    moves.value.length -
+    movesUnderWay.value.length +
+    (saves === undefined ? 0 : saves.conflicts.length + (saves.problem === undefined ? 0 : saves.changes.length));
   const problems = unfinishedApplies + unsavedChanges;
   const problemNouns =
     unsavedChanges === 0
@@ -167,7 +172,7 @@ export function QueueStatus({
         : saving
           ? [
               ['Saving', false],
-              [` ${changesOf(saves?.changes.length ?? 0)}`, true],
+              [` ${changesOf(beingSaved)}`, true],
             ]
           : problems > 0
             ? [
@@ -201,7 +206,7 @@ export function QueueStatus({
       <p class="visually-hidden" role="status">
         {announcement}
       </p>
-      {(applies.length > 0 || saves !== undefined) && (
+      {(applies.length > 0 || saves !== undefined || moves.value.length > 0) && (
         <details class="menu queue-menu" ref={menu}>
           <FocusKeptWhenCardGoes card={menu} />
           <summary
@@ -298,6 +303,9 @@ export function QueueStatus({
                   ))}
                 </ul>
               </section>
+            )}
+            {moves.value.length > 0 && (
+              <BackgroundChangesStatus changes={profiles.backgroundChanges} onAct={closePanel} />
             )}
             {saves !== undefined && (
               <SavesStatus

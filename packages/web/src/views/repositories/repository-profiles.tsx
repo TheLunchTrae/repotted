@@ -14,6 +14,7 @@ import {
 import { OwnershipChoices } from '../apply/ownership.js';
 import { OrderedList } from '../layout/ordered-list.js';
 import { CancelButton, useModal } from '../layout/shell.js';
+import { useRelocations } from '../profiles/relocations.js';
 
 function inProse(names: readonly string[]): string {
   if (names.length <= 1) {
@@ -282,7 +283,12 @@ export function ProfileLayers({
   readonly onChange: (list: readonly string[]) => void;
 }): JSX.Element {
   const choices = profiles.listings.value
-    .filter((listing) => listing.problem === null && listing.kind === undefined)
+    .filter(
+      (listing) =>
+        listing.problem === null &&
+        listing.kind === undefined &&
+        profiles.backgroundChanges.changeTo(listing.file)?.filesAre !== 'Deleting',
+    )
     .map((listing) => profiles.pathOf(listing))
     .filter((profilePath) => !list.includes(profilePath));
   const [picked, setPicked] = useState<string | undefined>(undefined);
@@ -365,6 +371,10 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
   const [authoritative, setAuthoritative] = useState<readonly AuthoritativeSection[]>(() =>
     assignments.authoritativeOf(repository.full_name),
   );
+  // A profile moved or deleted while this is open would be saved back under its old path.
+  useRelocations(profiles, (pathNow) => {
+    setList(list.map(pathNow).filter((path) => path !== undefined));
+  });
   const inherited = assignments.inheritedProfilesOf(repository.full_name);
   return (
     <dialog class="dialog dialog-profiles" ref={dialog} aria-labelledby="edit-profiles-heading" onClose={onClose}>

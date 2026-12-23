@@ -222,6 +222,7 @@ export class SharedPreferences implements Preferences {
     change: (values: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>,
     commit: (file: CompanionFile) => Promise<void>,
     asIfAlreadySaved: typeof change = (values) => values,
+    applyToLaterChange: typeof change = asIfAlreadySaved,
   ): Promise<void> {
     return this.#queue.run(async () => {
       const place = placeOf(source);
@@ -262,7 +263,7 @@ export class SharedPreferences implements Preferences {
           ? pending
           : {
               ...pending,
-              change: (current) => asIfAlreadySaved({ [pending.key]: pending.change(current) })[pending.key],
+              change: (current) => applyToLaterChange({ [pending.key]: pending.change(current) })[pending.key],
             },
       );
       this.#landed(place, waiting, committed);
