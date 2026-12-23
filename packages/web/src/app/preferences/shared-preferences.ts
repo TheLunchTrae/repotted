@@ -213,11 +213,16 @@ export class SharedPreferences implements Preferences {
    * `commit` makes with the file it is given. Unlike `save`, a commit that
    * fails leaves nothing to try again, and throws; the file shows as it is
    * then. The changes still waiting to be saved go with it.
+   * `asIfAlreadySaved` makes the part of the change that the commit names in
+   * another way, so its message doesn't list that part again. It is made
+   * again after each change that was made here while the commit was under way,
+   * since that one was made from what showed before the commit.
    */
   saveInCommit(
     source: ProfilesSource,
     change: (values: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>,
     commit: (file: CompanionFile) => Promise<void>,
+    asIfAlreadySaved: typeof change = (values) => values,
   ): Promise<void> {
     return this.#queue.run(async () => {
       const place = placeOf(source);
@@ -236,7 +241,7 @@ export class SharedPreferences implements Preferences {
             committed = withoutUndefined(change(withChanges(current, waiting)));
             return stringify(committed) === stringify(current)
               ? undefined
-              : { text: stringify(committed), changes: preferenceChanges(current, committed) };
+              : { text: stringify(committed), changes: preferenceChanges(asIfAlreadySaved(current), committed) };
           },
         });
       } catch (error) {
@@ -253,6 +258,14 @@ export class SharedPreferences implements Preferences {
         }
         throw error;
       }
+      this.#pending = this.#pending.map((pending) =>
+        waiting.includes(pending) || !samePlace(pending.place, place)
+          ? pending
+          : {
+              ...pending,
+              change: (current) => asIfAlreadySaved({ [pending.key]: pending.change(current) })[pending.key],
+            },
+      );
       this.#landed(place, waiting, committed);
     });
   }

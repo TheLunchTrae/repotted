@@ -380,6 +380,7 @@ test('a batch that moves on leaves the queue to say which repositories failed an
     now: Date.now,
     filesKept: () => Promise.resolve(),
     assignmentsLoaded: Promise.resolve(),
+    profilesMoved: () => Promise.resolve(),
     onApplied: (repositories) => confirmed.push(repositories),
   });
   const queued = (): string[] => queue.applies.value.map((apply) => `${apply.repository} ${apply.status}`);

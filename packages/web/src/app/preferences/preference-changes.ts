@@ -1,6 +1,7 @@
 import type { ConfigChange } from '@repotted/core';
 import * as z from 'zod/mini';
 
+import { profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
 import { repositoryProfilesKey } from '../repositories/saved-assignments.js';
 import {
   addProfileListChanges,
@@ -234,6 +235,7 @@ const preferenceLabels: Readonly<Record<string, string>> = {
   [hiddenRepositoriesKey]: 'hidden repositories',
   [hiddenOwnersKey]: 'hidden owners',
   [repositoryFoldersKey]: 'folders',
+  [profileFoldersKey]: 'profile folders',
   [repositoryProfilesKey]: 'profile assignments',
 };
 
@@ -249,6 +251,9 @@ function changesOf(key: string, before: unknown, after: unknown): ConfigChange[]
   }
   if (key === repositoryProfilesKey) {
     return assignmentChanges(before, after);
+  }
+  if (key === profileFoldersKey) {
+    return savedFolderChanges(before, after);
   }
   return [];
 }

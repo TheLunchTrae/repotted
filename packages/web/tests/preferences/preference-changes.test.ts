@@ -7,6 +7,7 @@ import {
   preferenceChanges,
   repositoryFoldersKey,
 } from '../../src/app/preferences/preference-changes.js';
+import { profileFoldersKey } from '../../src/app/profiles/profile-folders.js';
 
 function message(before: Record<string, unknown>, after: Record<string, unknown>): string {
   return configCommitMessage(preferenceChanges(before, after));
@@ -163,6 +164,15 @@ test('an empty folder renamed is a rename', () => {
       { [repositoryFoldersKey]: [{ name: 'Someday', repositories: [] }] },
     ),
   ).toBe('Rename folder: Later to Someday');
+});
+
+test('names the folders of profiles and libraries by their page', () => {
+  expect(
+    message(
+      { [profileFoldersKey]: [{ path: 'Old' }] },
+      { [profileFoldersKey]: [{ path: 'definitions/actions-policy/Tags' }] },
+    ),
+  ).toBe('Create Actions policy folder: Tags; delete profile folder: Old');
 });
 
 test('a batch too long for the subject counts each kind and lists every change', () => {

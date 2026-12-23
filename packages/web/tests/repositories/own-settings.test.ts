@@ -450,6 +450,50 @@ describe('the editor of own settings', () => {
     expect(editor.dirty.value).toBe(false);
   });
 
+  test('follows a definition it references into a folder, once its unsaved changes are saved', async () => {
+    const { profiles, github, editor } = await opened({
+      'profiles/definitions/ruleset/main.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n',
+      [`profiles/${place}`]: `${geode}references: { rulesets: [../../definitions/ruleset/main.yaml] }\n`,
+    });
+    const main = profiles.listings.value.filter((listing) => listing.kind === 'ruleset');
+    const field = rowOf(editor, 'repository.has_wiki')?.field;
+    if (editor === undefined || field === undefined) {
+      throw new Error('The editor has no row for the wiki');
+    }
+    await editor.set(field, false);
+
+    expect(await profiles.createFolder('ruleset', 'branches', main)).toBe(
+      "Save or reset the changes to lunch/app's own settings first.",
+    );
+    await editor.resetAll();
+    expect(await profiles.createFolder('ruleset', 'branches', main)).toBeUndefined();
+
+    expect(github.files()[`profiles/${place}`]).toContain('../../definitions/ruleset/branches/main.yaml');
+    expect(profiles.ownSettingsEditor('lunch/app')).toBe(editor);
+    expect(editor.loadError.value).toBeUndefined();
+    expect(Object.values(editor.references.value).flat()).toContain('../../definitions/ruleset/branches/main.yaml');
+  });
+
+  test('stays in place, broken or not, when a folder of profiles named repositories is renamed or deleted', async () => {
+    const broken = 'kind: [';
+    const { profiles, github } = await opened({
+      [`profiles/${place}`]: geode,
+      'profiles/repositories/lunch/broken.yaml': broken,
+      'profiles/repositories/web.yaml': lockdown,
+    });
+    expect(profiles.foldersIn(undefined)).toEqual(['repositories']);
+
+    expect(await profiles.renameFolder('repositories', 'sites')).toBeUndefined();
+    expect(github.files()['profiles/sites/web.yaml']).toBe(lockdown);
+    expect(await profiles.renameFolder('sites', 'repositories')).toBeUndefined();
+    expect(await profiles.deleteFolder('repositories')).toBeUndefined();
+
+    expect(github.files()['profiles/web.yaml']).toBe(lockdown);
+    expect(github.files()[`profiles/${place}`]).toBe(geode);
+    expect(github.files()['profiles/repositories/lunch/broken.yaml']).toBe(broken);
+    expect(profiles.foldersIn(undefined)).toEqual([]);
+  });
+
   test('keeps its file out of the places a profile can go', async () => {
     const { profiles } = await opened({ [`profiles/${place}`]: geode });
     profiles.trackUse({
@@ -457,9 +501,13 @@ describe('the editor of own settings', () => {
       assigneesOf: () => [],
       unassign: () => Promise.resolve(),
       unassignInCommit: () => Promise.resolve(),
+      savedFolders: () => [],
+      repositoriesBeingApplied: () => [],
+      follow: () => Promise.resolve(),
+      followInCommit: () => Promise.resolve(),
     });
 
-    expect(profiles.folders.value).toEqual(['']);
+    expect(profiles.foldersIn(undefined)).toEqual([]);
     const inTheirPlace = await profiles.create({
       name: 'web',
       folder: 'repositories/lunch',
@@ -467,7 +515,10 @@ describe('the editor of own settings', () => {
       ownerType: undefined,
     });
     expect(inTheirPlace).toContain("where Repotted keeps repositories' own settings");
-    expect(await profiles.renameFolder('repositories', 'moved')).toContain('have to stay where they are');
+    expect(await profiles.createFolder(undefined, 'repositories/lunch')).toContain('own settings');
+    expect(await profiles.createFolder(undefined, 'repositories/lunch/sub')).toContain('own settings');
+    expect(await profiles.renameFolder('repositories', 'moved')).toBe('repositories is no longer there.');
+    expect(await profiles.move(profiles.listings.value, 'apps')).toContain('have to stay where they are');
   });
 
   test('is not the editor of the same file on the Profiles page', async () => {

@@ -497,3 +497,20 @@ test('a profile that cannot be written is said, and a conflict found in the same
   expect(sync.status === 'failed' ? sync.message : '').toContain('refused.yaml: The browser refused to write');
   expect(profiles.conflicts.value).toEqual(['base.yaml']);
 });
+
+test('a folder made, renamed and deleted moves its files in the folder on this computer', async () => {
+  const folders = new FakeLocalFolders();
+  const disk = new InMemoryLocalFolder('config', { 'base.yaml': base });
+  folders.next = disk;
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined, folders);
+  expect(await profiles.useFolder(false)).toBeUndefined();
+
+  expect(await profiles.createFolder(undefined, 'apps', profiles.listings.value)).toBeUndefined();
+  expect([...disk.kept.keys()]).toEqual(['apps/base.yaml']);
+  expect(await profiles.renameFolder('apps', 'sites')).toBeUndefined();
+  expect([...disk.kept.keys()]).toEqual(['sites/base.yaml']);
+  expect(await profiles.deleteFolder('sites')).toBeUndefined();
+
+  expect(Object.fromEntries(disk.kept)).toEqual({ 'base.yaml': base });
+  expect(names(profiles)).toEqual(['base.yaml']);
+});

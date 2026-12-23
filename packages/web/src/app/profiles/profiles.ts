@@ -5,8 +5,10 @@ import {
   captureDefinition,
   stringifyDefinition,
   checkActionPatterns,
+  commitProfileChanges,
   commitProfileDeletes,
   type CompanionFile,
+  type ConfigChange,
   type DefinitionKind,
   parseProfile,
   withRewrittenReferences,
@@ -63,6 +65,21 @@ import {
 } from './local-folder.js';
 import { profilePaths } from './profile-files.js';
 import {
+  folderAfterMove,
+  folderChange,
+  type FolderMove,
+  foldersOfLibrary,
+  folderOnPage,
+  foldersWithFiles,
+  isInFolder,
+  isAmongLibraries,
+  isOwnSettingsFolder,
+  libraryOf,
+  moveChange,
+  parentFolder,
+  shownFolder,
+} from './profile-folders.js';
+import {
   type ImportedDefinition,
   placeBundledDefinitions,
   saveStagedImport,
@@ -104,20 +121,32 @@ export interface NewProfile {
 
 /** A folder is one that holds profiles, or a new one under the profiles folder, never a way out of it. */
 function folderProblem(folder: string): string | undefined {
-  if (/^repositories\/[^/]+$/iu.test(folder)) {
+  if (isOwnSettingsFolder(folder)) {
     return `${folder} is where Repotted keeps repositories' own settings. Choose another folder.`;
   }
   const unusable = folder.split('/').some((part) => folder !== '' && /^\.|^$|[\\:*?"<>|\p{Cc}]|[. ]$/u.test(part));
-  return unusable ? `${folder} is not a folder a profile can go in.` : undefined;
+  return unusable ? `${shownFolder(folder)} is not a folder a profile can go in.` : undefined;
 }
 
-function withParentFolders(folders: readonly string[]): readonly string[] {
-  const all = new Set<string>();
-  for (const folder of folders) {
-    const parts = folder === '' ? [] : folder.split('/');
-    parts.forEach((_part, index) => all.add(parts.slice(0, index + 1).join('/')));
-  }
-  return [...all].sort();
+/** Where a file already is, for a message: its folder as its page shows it, or its library or the profiles folder. */
+function placeInWords(folder: string): string {
+  const shown = shownFolder(folder);
+  const library = definitionTypes.find(({ kind }) => libraryFolder(kind) === folder);
+  return shown === '' ? (library?.title ?? 'the profiles folder') : shown;
+}
+
+type Placed = Pick<ProfileListing, 'kind' | 'folder'>;
+
+const libraryKinds = [undefined, ...definitionTypes.map(({ kind }) => kind)];
+
+/** The folders that lose their last file, by their path once `move` is made. */
+function foldersEmptied(before: readonly Placed[], after: readonly Placed[], move?: FolderMove): readonly string[] {
+  return libraryKinds.flatMap((kind) => {
+    const stillWithFiles = foldersWithFiles(after, kind);
+    return [...foldersWithFiles(before, kind)]
+      .map((folder) => (move === undefined ? folder : folderAfterMove(folder, move)))
+      .filter((folder) => folder !== '' && !stillWithFiles.has(folder));
+  });
 }
 
 export interface ProfileFolderNode {
@@ -126,6 +155,8 @@ export interface ProfileFolderNode {
   readonly path: string;
   /** Counts the profiles that show in it and in the folders under it. */
   readonly count: number;
+  /** Whether it holds no profile and no folder, whatever a search shows. */
+  readonly empty: boolean;
   readonly open: boolean;
   readonly folders: readonly ProfileFolderNode[];
   readonly profiles: readonly ProfileListing[];
@@ -138,19 +169,65 @@ export type ProfileAssignee = {
   readonly profiles: readonly string[];
 } & ({ readonly kind: 'repository' } | { readonly kind: 'folder'; readonly repositoryCount: number });
 
+/** Profiles and folders under new paths, for what names them to follow. */
+export interface ProfilesMove {
+  /** By path in the profiles folder, where each moved file goes. */
+  readonly files: ReadonlyMap<string, string>;
+  readonly folder?: FolderMove | undefined;
+  /** Folders to keep though no file may be in them. */
+  readonly savedFolders: readonly string[];
+}
+
+/** The settings kept beside the profiles that name them, or their folders, by path. */
 export interface ProfileUse {
+  savedFolders(): readonly string[];
   /** Every repository that uses any of the files, its folder's profiles included. */
   repositoriesUsing(files: readonly string[]): readonly string[];
   assigneesOf(files: readonly string[]): readonly ProfileAssignee[];
+  /** The repositories whose apply isn't finished, and names one of the files in what it checks or records. */
+  repositoriesBeingApplied(files: readonly string[]): readonly string[];
   /** Changes nothing, and throws, when something other than `confirmed` uses the files. */
-  unassign(files: readonly string[], confirmed: readonly ProfileAssignee[]): Promise<void>;
+  unassign(
+    files: readonly string[],
+    confirmed: readonly ProfileAssignee[],
+    emptiedFolders: readonly string[],
+  ): Promise<void>;
   /** As `unassign`, in the commit that `commit` makes with the file the assignments are kept in. */
   unassignInCommit(
     files: readonly string[],
     confirmed: readonly ProfileAssignee[],
+    emptiedFolders: readonly string[],
     source: ProfilesSource,
     commit: (assignments: CompanionFile) => Promise<void>,
   ): Promise<void>;
+  follow(move: ProfilesMove): Promise<void>;
+  /** As `follow`, in the commit that `commit` makes with the file the settings are kept in. */
+  followInCommit(
+    move: ProfilesMove,
+    source: ProfilesSource,
+    commit: (settings: CompanionFile) => Promise<void>,
+  ): Promise<void>;
+}
+
+interface MovePlan {
+  readonly files: ReadonlyMap<string, string>;
+  readonly folder?: FolderMove;
+  readonly newFolder?: string;
+  /** What the commit is named after. */
+  readonly changes: readonly ConfigChange[];
+}
+
+interface MovedFile {
+  readonly from: string;
+  readonly to: string;
+  readonly text: string;
+}
+
+/** A file that stays, with its references to moved files rewritten. */
+interface RepointedFile {
+  readonly file: string;
+  readonly text: string;
+  readonly before: string;
 }
 
 const sourceKey = 'profiles-source';
@@ -319,7 +396,8 @@ export class Profiles {
   /** The files that captures under way will make, so no other new profile takes their names. */
   readonly #capturing = new Set<string>();
   readonly #folders: LocalFolders | undefined;
-  #profileUse: ProfileUse | undefined;
+  readonly #profileUse = signal<ProfileUse | undefined>(undefined);
+  #moveUnderWay: Promise<unknown> | undefined;
   /** The folder on this computer, once the browser has let the page use it this visit. */
   #localFolder: LocalFolder | undefined;
 
@@ -336,7 +414,7 @@ export class Profiles {
   }
 
   trackUse(use: ProfileUse): void {
-    this.#profileUse = use;
+    this.#profileUse.value = use;
   }
 
   readonly folder = computed(() => folderOf(this.source.value));
@@ -398,31 +476,40 @@ export class Profiles {
     }
   }
 
-  readonly tree = computed<ProfileFolderNode>(() => {
-    const words = this.search.value.trim().toLowerCase();
-    const shown = this.listings.value.filter(
-      (listing) => listing.kind === undefined && `${listing.folder}/${listing.name}`.toLowerCase().includes(words),
+  readonly tree = computed<ProfileFolderNode>(() => this.#treeOf(undefined, this.search.value));
+
+  /** A library's definitions by folder; one kept outside the library's own folder is in no folder here. */
+  libraryTree(kind: DefinitionKind): ProfileFolderNode {
+    return this.#treeOf(kind, '');
+  }
+
+  #treeOf(kind: DefinitionKind | undefined, search: string): ProfileFolderNode {
+    const words = search.trim().toLowerCase();
+    const listings = this.listings.value.filter((listing) => listing.kind === kind);
+    const shown = listings.filter((listing) =>
+      `${shownFolder(folderOnPage(listing.folder, kind))}/${listing.name}`.toLowerCase().includes(words),
     );
+    const folders = this.foldersIn(kind);
     const build = (path: string): ProfileFolderNode => {
-      const under = shown.filter(
-        (listing) => path === '' || listing.folder === path || listing.folder.startsWith(`${path}/`),
-      );
-      const depth = path === '' ? 0 : path.split('/').length;
-      const names = new Set(
-        under.map((listing) => listing.folder.split('/')[depth]).filter((name) => name !== undefined && name !== ''),
-      );
+      const under = shown.filter((listing) => isInFolder(folderOnPage(listing.folder, kind), path));
+      const inside = folders.filter((folder) => folder !== path && parentFolder(folder) === path);
       return {
-        name: path.split('/').at(-1) ?? '',
+        name: basename(path),
         path,
         count: under.length,
+        empty: inside.length === 0 && !listings.some((listing) => isInFolder(folderOnPage(listing.folder, kind), path)),
         // A search opens every folder, so what it found shows.
         open: words !== '' || !this.#closedFolders.value.has(path),
-        folders: [...names].sort().map((name) => build(path === '' ? String(name) : `${path}/${name}`)),
-        profiles: under.filter((listing) => listing.folder === path),
+        folders: inside
+          .map(build)
+          .filter(
+            (folder) => words === '' || folder.count > 0 || shownFolder(folder.path).toLowerCase().includes(words),
+          ),
+        profiles: under.filter((listing) => folderOnPage(listing.folder, kind) === path),
       };
     };
-    return build('');
-  });
+    return build(libraryFolder(kind));
+  }
 
   readonly savesToGitHub = computed<SavesToGitHub | undefined>(() => {
     const source = this.source.value;
@@ -807,31 +894,21 @@ export class Profiles {
     this.markProblem.value = problems.length === 0 ? undefined : problems.join(' ');
   }
 
-  /** From the profiles folder, with '' for the profiles folder itself first. */
-  readonly folders = computed<readonly string[]>(() => {
-    const listings = this.listings.value.filter((listing) => listing.kind !== 'repository');
-    return ['', ...withParentFolders(listings.map((listing) => listing.folder))];
+  /** From the profiles folder, whatever they hold. */
+  readonly #everyFolder = computed<ReadonlySet<string>>(() => {
+    const folders = new Set<string>();
+    const saved = this.#profileUse.value?.savedFolders() ?? [];
+    for (const folder of [...this.listings.value.map((listing) => listing.folder), ...saved]) {
+      for (let path = folder; path !== ''; path = parentFolder(path)) {
+        folders.add(path);
+      }
+    }
+    return folders;
   });
 
-  /**
-   * The folders a new file of the kind can go in: those inside its library,
-   * or for a profile, those that hold profiles outside every library.
-   */
-  foldersFor(kind: DefinitionKind | undefined): readonly string[] {
-    if (kind !== undefined) {
-      const library = `${libraryFolder(kind)}/`;
-      return this.folders.value.filter((folder) => folder.startsWith(library));
-    }
-    const libraries = definitionTypes.map((item) => `${libraryFolder(item.kind)}/`);
-    return withParentFolders(
-      this.listings.value
-        .filter((listing) => listing.kind === undefined)
-        .map((listing) => listing.folder)
-        .filter(
-          (folder) =>
-            folderProblem(folder) === undefined && !libraries.some((library) => `${folder}/`.startsWith(library)),
-        ),
-    );
+  /** The folders a library offers, or the profiles with no kind, from the profiles folder; the library itself is not one. */
+  foldersIn(kind: DefinitionKind | undefined): readonly string[] {
+    return foldersOfLibrary(this.listings.value, this.#profileUse.value?.savedFolders() ?? [], kind);
   }
 
   nameProblem(name: string, folder: string): string | undefined {
@@ -840,12 +917,11 @@ export class Profiles {
     if (problem !== undefined) {
       return problem;
     }
-    const place = folder === '' ? 'the profiles folder' : folder;
     const taken = this.listings.value.find(
       (listing) => listing.folder === folder && listing.name.toLowerCase() === trimmed.toLowerCase(),
     );
     if (taken !== undefined) {
-      return `${basename(taken.file)} is already in ${place}.`;
+      return `${basename(taken.file)} is already in ${placeInWords(folder)}.`;
     }
     return this.#capturing.has(this.#fileOf(trimmed, folder).toLowerCase())
       ? `Another capture is making ${trimmed}.yaml.`
@@ -987,12 +1063,12 @@ export class Profiles {
     const profiles = this.dependents(listing);
     return [
       ...profiles.map((item) => item.name),
-      ...(this.#profileUse?.repositoriesUsing([listing.file, ...profiles.map((item) => item.file)]) ?? []),
+      ...(this.#profileUse.value?.repositoriesUsing([listing.file, ...profiles.map((item) => item.file)]) ?? []),
     ];
   }
 
   assigneesOf(listings: readonly ProfileListing[]): readonly ProfileAssignee[] {
-    return this.#profileUse?.assigneesOf(listings.map((listing) => listing.file)) ?? [];
+    return this.#profileUse.value?.assigneesOf(listings.map((listing) => listing.file)) ?? [];
   }
 
   /**
@@ -1058,76 +1134,179 @@ export class Profiles {
    */
   async #unassignAndDelete(files: readonly string[], confirmed: readonly ProfileAssignee[]): Promise<void> {
     const source = this.source.value;
+    const listings = this.listings.value;
+    const emptied = foldersEmptied(
+      listings,
+      listings.filter((listing) => !files.includes(listing.file)),
+    );
     if (source.kind === 'repository') {
       const folder = this.folder.value;
       const paths = files.map((file) => relative(folder, file));
       const commit = (assignments?: CompanionFile): Promise<void> =>
         commitProfileDeletes(this.#github, folder, paths, assignments);
-      await (this.#profileUse?.unassignInCommit(files, confirmed, source, commit) ?? commit());
+      await (this.#profileUse.value?.unassignInCommit(files, confirmed, emptied, source, commit) ?? commit());
       return;
     }
-    await this.#profileUse?.unassign(files, confirmed);
+    await this.#profileUse.value?.unassign(files, confirmed, emptied);
     for (const file of files) {
       await rm(file, { force: true });
     }
   }
 
-  /** Into `folder`, '' for the profiles folder itself. Answers why they couldn't move. */
+  /**
+   * Into `folder`, from the profiles folder, or `libraryFolder` for none.
+   * Answers why they couldn't move.
+   */
   async move(listings: readonly ProfileListing[], folder: string): Promise<string | undefined> {
     const named = folder.trim();
-    const failure = await this.#moveFiles(
-      () => this.#folderProblem(named, undefined),
-      () => new Map(listings.map((listing) => [listing.file, join(this.folder.value, named, basename(listing.file))])),
+    return this.#afterMoveInto(
+      listings,
+      named,
+      await this.#moveProfiles(
+        () => this.#folderProblem(named, undefined),
+        () => this.#planMoveInto(listings, named),
+      ),
+    );
+  }
+
+  /**
+   * Makes a folder, with the listings in it, if any. `name` may name one
+   * inside another, as `apps/desktop`. Answers why it couldn't.
+   */
+  async createFolder(
+    kind: DefinitionKind | undefined,
+    name: string,
+    listings: readonly ProfileListing[] = [],
+  ): Promise<string | undefined> {
+    const trimmed = name.trim();
+    const folder = kind === undefined ? trimmed : `${libraryFolder(kind)}/${trimmed}`;
+    return this.#afterMoveInto(
+      listings,
+      folder,
+      await this.#moveProfiles(
+        () => this.#newFolderProblem(kind, trimmed, folder),
+        () => {
+          const plan = this.#planMoveInto(listings, folder);
+          return { ...plan, newFolder: folder, changes: [folderChange('Create', folder), ...plan.changes] };
+        },
+      ),
+    );
+  }
+
+  #planMoveInto(listings: readonly ProfileListing[], folder: string): MovePlan {
+    const moving = listings.filter((listing) => listing.folder !== folder);
+    return {
+      files: new Map(moving.map((listing) => [listing.file, join(this.folder.value, folder, basename(listing.file))])),
+      changes: moving.map((listing) => moveChange(listing, folder)),
+    };
+  }
+
+  /** Those already there are deselected with the rest, and the folder they went to opens, so they stay in view. */
+  #afterMoveInto(listings: readonly ProfileListing[], folder: string, failure: string | undefined): string | undefined {
+    if (failure === undefined) {
+      this.#deselect(new Set(listings.map((listing) => listing.file)));
+      this.#closedFolders.value = new Set([...this.#closedFolders.value].filter((path) => !isInFolder(folder, path)));
+    }
+    return failure;
+  }
+
+  /** Moves every file its page shows in the folder and its subfolders. Answers why it couldn't. */
+  async renameFolder(path: string, name: string): Promise<string | undefined> {
+    const trimmed = name.trim();
+    const parent = parentFolder(path);
+    const renamed = parent === '' ? trimmed : `${parent}/${trimmed}`;
+    if (renamed === path) {
+      return undefined;
+    }
+    return this.#moveFolder({ from: path, to: renamed }, folderChange('Rename', path, renamed), () => {
+      if (trimmed.includes('/')) {
+        return 'A folder name cannot hold /.';
+      }
+      if (renamed.toLowerCase() === path.toLowerCase()) {
+        return `${trimmed} differs from ${basename(path)} only in case, which some computers take for the same folder. Give it another name.`;
+      }
+      return this.#newFolderProblem(libraryOf(path), trimmed, renamed, path);
+    });
+  }
+
+  /** What it holds goes to the folder over it, or to no folder. Answers why it couldn't. */
+  async deleteFolder(path: string): Promise<string | undefined> {
+    return this.#moveFolder({ from: path, to: parentFolder(path) }, folderChange('Delete', path), () => undefined);
+  }
+
+  async #moveFolder(
+    folder: FolderMove,
+    change: ConfigChange,
+    problem: () => string | undefined,
+  ): Promise<string | undefined> {
+    const kind = libraryOf(folder.from);
+    const failure = await this.#moveProfiles(
+      () => {
+        const folders = this.foldersIn(kind);
+        return folders.includes(folder.from)
+          ? (problem() ??
+              folders
+                .filter((path) => path !== folder.from && isInFolder(path, folder.from))
+                .map((path) => this.#folderProblem(folderAfterMove(path, folder), folder.from))
+                .find((found) => found !== undefined))
+          : `${shownFolder(folder.from)} is no longer there.`;
+      },
+      () => ({
+        files: new Map(
+          this.listings.value
+            // One too broken to have a kind is said to be in the way rather than left behind.
+            .filter(
+              (listing) =>
+                isInFolder(folderOnPage(listing.folder, kind), folder.from) &&
+                (listing.kind === kind || (listing.kind === undefined && listing.problem !== null)),
+            )
+            .map((listing) => [
+              listing.file,
+              join(this.folder.value, folderAfterMove(listing.folder, folder), basename(listing.file)),
+            ]),
+        ),
+        folder,
+        changes: [change],
+      }),
     );
     if (failure === undefined) {
-      // Those already there are deselected with the rest, and the folder they went to opens, so they stay in view.
-      this.#deselect(new Set(listings.map((listing) => listing.file)));
+      const deleted = folder.to === parentFolder(folder.from);
       this.#closedFolders.value = new Set(
-        [...this.#closedFolders.value].filter((path) => path !== named && !named.startsWith(`${path}/`)),
+        [...this.#closedFolders.value]
+          .filter((closed) => !deleted || closed !== folder.from)
+          .map((closed) => folderAfterMove(closed, folder)),
       );
     }
     return failure;
   }
 
-  /** Moves every profile in the folder and its subfolders. Answers why it couldn't. */
-  async renameFolder(path: string, name: string): Promise<string | undefined> {
-    const trimmed = name.trim();
-    const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-    const renamed = parent === '' ? trimmed : `${parent}/${trimmed}`;
-    const failure = await this.#moveFiles(
-      () => {
-        if (trimmed === '') {
-          return 'Give the folder a name.';
-        }
-        if (trimmed.includes('/')) {
-          return 'A folder name cannot hold /.';
-        }
-        if (renamed !== path && renamed.toLowerCase() === path.toLowerCase()) {
-          return `${trimmed} differs from ${path.slice(parent === '' ? 0 : parent.length + 1)} only in case, which some computers take for the same folder. Give it another name.`;
-        }
-        if (renamed !== path && this.folders.value.includes(renamed)) {
-          return `There is already a folder named ${renamed}.`;
-        }
-        return this.#folderProblem(renamed, path);
-      },
-      () =>
-        new Map(
-          this.listings.value
-            .filter((listing) => listing.folder === path || listing.folder.startsWith(`${path}/`))
-            .map((listing) => [
-              listing.file,
-              join(this.folder.value, renamed + listing.folder.slice(path.length), basename(listing.file)),
-            ]),
-        ),
-    );
-    if (failure === undefined) {
-      this.#closedFolders.value = new Set(
-        [...this.#closedFolders.value].map((closed) =>
-          closed === path || closed.startsWith(`${path}/`) ? renamed + closed.slice(path.length) : closed,
-        ),
-      );
+  #newFolderProblem(
+    kind: DefinitionKind | undefined,
+    name: string,
+    folder: string,
+    renaming?: string,
+  ): string | undefined {
+    if (name === '') {
+      return 'Give the folder a name.';
     }
-    return failure;
+    if (kind === undefined && isAmongLibraries(folder)) {
+      return 'Repotted keeps reusable items in definitions. Give the folder another name.';
+    }
+    if (this.foldersIn(kind).includes(folder)) {
+      return `There is already a folder named ${shownFolder(folder)}.`;
+    }
+    return this.#folderProblem(folder, renaming) ?? this.#profileInTheWay(folder);
+  }
+
+  /** A file such as `apps.yaml` and a folder of that very name can't both be there. */
+  #profileInTheWay(folder: string): string | undefined {
+    const listed = new Set(this.listings.value.map((listing) => this.pathOf(listing).toLowerCase()));
+    for (let over = folder; over !== ''; over = parentFolder(over)) {
+      if (listed.has(over.toLowerCase())) {
+        return `${shownFolder(over)} is a profile, so it can't be a folder.`;
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -1140,14 +1319,14 @@ export class Profiles {
     const parts = folder === '' ? [] : folder.split('/');
     for (let depth = 1; depth <= parts.length; depth += 1) {
       const over = parts.slice(0, depth).join('/');
-      const other = this.folders.value.find(
+      const other = [...this.#everyFolder.value].find(
         (existing) =>
           existing !== over &&
           existing.toLowerCase() === over.toLowerCase() &&
-          (renaming === undefined || (existing !== renaming && !existing.startsWith(`${renaming}/`))),
+          (renaming === undefined || !isInFolder(existing, renaming)),
       );
       if (other !== undefined) {
-        return `There is already a folder named ${other}.`;
+        return `There is already a folder named ${shownFolder(other)}.`;
       }
     }
     return folderProblem(folder);
@@ -1155,15 +1334,17 @@ export class Profiles {
 
   /**
    * Moves the files named in the plan, from their file to where they go,
-   * and points every reference that names a moved file at its new place, so
-   * nothing stops loading. The plan is made in the turn, from the list as
-   * the turns before this one left it. A write that fails takes back those
-   * before it, so nothing is half moved.
+   * and points everything that names a moved file at its new place, so
+   * nothing stops loading and nothing is unassigned. The plan is made in the
+   * turn, from the list as the turns before this one left it. In a config
+   * repository, one commit makes the whole move before the files move here.
+   * Elsewhere, a write that fails takes back those before it. So nothing is
+   * half moved.
    */
-  #moveFiles(problem: () => string | undefined, plan: () => ReadonlyMap<string, string>): Promise<string | undefined> {
+  #moveProfiles(problem: () => string | undefined, plan: () => MovePlan): Promise<string | undefined> {
     return this.#work(async () => {
-      // A file a tool put in the folder on this computer since the last sync counts too.
-      if (this.source.value.kind === 'folder') {
+      // A file changed where the profiles sync with since the last sync counts too.
+      if (this.source.value.kind !== 'browser') {
         await this.#syncAndList();
       }
       const refused = problem();
@@ -1171,8 +1352,9 @@ export class Profiles {
         return refused;
       }
       const listed = new Map(this.listings.value.map((listing) => [listing.file, listing]));
-      const moves = new Map([...plan()].filter(([from, to]) => listed.has(from) && from !== to));
-      if (moves.size === 0) {
+      const { files, folder, newFolder, changes } = plan();
+      const moves = new Map([...files].filter(([from, to]) => listed.has(from) && from !== to));
+      if (moves.size === 0 && folder === undefined && newFolder === undefined) {
         return undefined;
       }
       const ownSettings = [...moves.keys()]
@@ -1180,10 +1362,6 @@ export class Profiles {
         .find((name) => name !== undefined);
       if (ownSettings !== undefined) {
         return `The own settings of ${ownSettings} have to stay where they are.`;
-      }
-      const assigned = this.#profileUse?.repositoriesUsing([...moves.keys()]) ?? [];
-      if (assigned.length > 0) {
-        return `Remove these sources from the assignments of ${assigned.join(', ')} before moving them.`;
       }
       for (const from of moves.keys()) {
         const listing = listed.get(from);
@@ -1194,30 +1372,29 @@ export class Profiles {
           return `Save or reset the changes to ${listing.name} first.`;
         }
       }
-      const listedInAnyCase = new Set([...listed.keys()].map((file) => file.toLowerCase()));
       const staying = new Set([...listed.keys()].filter((file) => !moves.has(file)).map((file) => file.toLowerCase()));
       const arriving = new Set<string>();
-      for (const to of moves.values()) {
-        const place = relative(this.folder.value, dirname(to));
+      for (const [from, to] of moves) {
+        const place = this.#folderOf(to);
         const unusablePlace = folderProblem(place);
         if (unusablePlace !== undefined) {
           return unusablePlace;
         }
-        const parts = place === '' ? [] : place.split('/');
-        const profileInTheWay = parts
-          .map((_part, index) => parts.slice(0, index + 1).join('/'))
-          .find((over) => listedInAnyCase.has(join(this.folder.value, over).toLowerCase()));
-        if (profileInTheWay !== undefined) {
-          return `${profileInTheWay} is a profile, so it can't be a folder.`;
+        const inTheWay = this.#profileInTheWay(place);
+        if (inTheWay !== undefined) {
+          return inTheWay;
         }
         const key = to.toLowerCase();
+        if (moves.has(to)) {
+          return `${basename(to)} is in ${shownFolder(place)} and in ${shownFolder(this.#folderOf(from))}. Move or rename one of them first.`;
+        }
         if (staying.has(key) || arriving.has(key)) {
-          return `${basename(to)} is already in ${place === '' ? 'the profiles folder' : place}.`;
+          return `${basename(to)} is already in ${placeInWords(place)}.`;
         }
         arriving.add(key);
       }
-      const moved: { readonly from: string; readonly to: string; readonly text: string }[] = [];
-      const repointed: { readonly file: string; readonly text: string; readonly before: string }[] = [];
+      const moved: MovedFile[] = [];
+      const repointed: RepointedFile[] = [];
       for (const from of listed.keys()) {
         const to = moves.get(from) ?? from;
         const before = await readFile(from, 'utf8');
@@ -1230,46 +1407,43 @@ export class Profiles {
         } else if (text !== before) {
           // An open editor holds the file as it was read, so a save would put the old references back.
           if (this.unsaved.value.has(from)) {
-            return `Save or reset the changes to ${listed.get(from)?.name ?? basename(from)} first.`;
+            const { name, repository } = listed.get(from) ?? { name: basename(from) };
+            return `Save or reset the changes to ${repository === undefined ? name : `${repository}'s own settings`} first.`;
           }
           repointed.push({ file: from, text, before });
         }
       }
-      const written: (() => Promise<void>)[] = [];
-      let writing = moved[0]?.to ?? '';
-      try {
-        for (const { to, text } of moved) {
-          writing = to;
-          await mkdir(dirname(to), { recursive: true });
-          await writeFile(to, text, { flag: 'wx' });
-          written.push(() => rm(to, { force: true }));
-        }
-        for (const { file, text, before } of repointed) {
-          writing = file;
-          await writeFile(file, text);
-          written.push(() => writeFile(file, before));
-        }
-      } catch (error) {
-        for (const takeBack of written.reverse()) {
-          await takeBack().catch(() => undefined);
-        }
-        await this.#list();
-        const place = relative(this.folder.value, dirname(writing));
-        return error instanceof Error && 'code' in error && error.code === 'EEXIST'
-          ? `${basename(writing)} is already in ${place === '' ? 'the profiles folder' : place}.`
-          : `Couldn't move the profiles, so nothing moved: ${messageOf(error)}`;
+      const move: ProfilesMove = {
+        files: new Map([...moves].map(([from, to]) => [this.#pathOfFile(from), this.#pathOfFile(to)])),
+        folder,
+        savedFolders: [
+          ...(newFolder === undefined ? [] : [newFolder]),
+          ...foldersEmptied(
+            [...listed.values()],
+            [...listed.values()].map(({ kind, file }) => ({ kind, folder: this.#folderOf(moves.get(file) ?? file) })),
+            folder,
+          ),
+        ],
+      };
+      const beingApplied = this.#profileUse.value?.repositoriesBeingApplied([...moves.keys()]) ?? [];
+      if (beingApplied.length > 0) {
+        return `An apply of ${beingApplied.join(', ')} isn't finished and uses what would move. Finish, discard or dismiss it first.`;
       }
-      try {
-        for (const { from } of moved) {
-          writing = from;
-          await rm(from, { force: true });
-        }
-      } catch (error) {
-        await this.#syncAndList();
-        return `The profiles are at the new place, but ${relative(this.folder.value, writing)} couldn't be removed from the old one: ${messageOf(error)}`;
+      const moving =
+        this.source.value.kind === 'repository'
+          ? this.#moveInCommit(move, moved, repointed, changes)
+          : this.#moveHere(move, moved, repointed);
+      this.#moveUnderWay = moving;
+      const failure = await moving.finally(() => {
+        this.#moveUnderWay = undefined;
+      });
+      if (failure !== undefined) {
+        return failure;
       }
       const rewritten = new Set([...moves.keys(), ...repointed.map((write) => write.file)]);
-      this.#editors.value = this.#editors.value.filter((editor) => !rewritten.has(editor.file));
+      this.#editors.value = this.#editors.value.filter(
+        (editor) => editor.ownSettingsOf !== undefined || !rewritten.has(editor.file),
+      );
       const couldNotRead = this.settingsCaptureCouldNotRead.value;
       if (couldNotRead !== undefined && moves.has(couldNotRead.file)) {
         this.settingsCaptureCouldNotRead.value = {
@@ -1280,12 +1454,113 @@ export class Profiles {
       const open = this.#selectedFile.value;
       this.#selectedFile.value = open === undefined ? undefined : (moves.get(open) ?? open);
       this.#deselect(new Set(moves.keys()));
-      await this.#syncAndList();
+      // Before the sync, so no repository shows a profile it uses as missing meanwhile.
+      await this.#list();
+      if (this.source.value.kind !== 'browser') {
+        await this.#syncAndList();
+      }
       if (open !== undefined && rewritten.has(open)) {
         await this.select(this.selected.value);
       }
       return undefined;
     });
+  }
+
+  /** Resolves once no profile is being moved, so what is read of the assignments next names files that are there. */
+  async moveFinished(): Promise<void> {
+    await this.#moveUnderWay?.catch(() => undefined);
+  }
+
+  #pathOfFile(file: string): string {
+    return relative(this.folder.value, file);
+  }
+
+  #folderOf(file: string): string {
+    return relative(this.folder.value, dirname(file));
+  }
+
+  /** The files at their new places first, then what names them, and the old files last. */
+  async #moveHere(
+    move: ProfilesMove,
+    moved: readonly MovedFile[],
+    repointed: readonly RepointedFile[],
+  ): Promise<string | undefined> {
+    const takeBacks: (() => Promise<void>)[] = [];
+    let writing: string | undefined;
+    try {
+      for (const { to, text } of moved) {
+        writing = to;
+        await mkdir(dirname(to), { recursive: true });
+        await writeFile(to, text, { flag: 'wx' });
+        takeBacks.push(() => rm(to, { force: true }));
+      }
+      for (const { file, text, before } of repointed) {
+        writing = file;
+        await writeFile(file, text);
+        takeBacks.push(() => writeFile(file, before));
+      }
+      writing = undefined;
+      await this.#profileUse.value?.follow(move);
+    } catch (error) {
+      for (const takeBack of takeBacks.toReversed()) {
+        await takeBack().catch(() => undefined);
+      }
+      await this.#list();
+      return writing !== undefined && error instanceof Error && 'code' in error && error.code === 'EEXIST'
+        ? this.#takenProblem(writing)
+        : `Couldn't move the profiles, so nothing moved: ${messageOf(error)}`;
+    }
+    for (const { from } of moved) {
+      try {
+        await rm(from, { force: true });
+      } catch (error) {
+        await this.#syncAndList();
+        return `The profiles are at the new place, but ${this.#pathOfFile(from)} couldn't be removed from the old one: ${messageOf(error)}`;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * The commit comes first, so a tab closed partway leaves the next sync to
+   * bring the move in, rather than files at both places to push.
+   */
+  async #moveInCommit(
+    move: ProfilesMove,
+    moved: readonly MovedFile[],
+    repointed: readonly RepointedFile[],
+    changes: readonly ConfigChange[],
+  ): Promise<string | undefined> {
+    for (const { to } of moved) {
+      if (await exists(to)) {
+        return this.#takenProblem(to);
+      }
+    }
+    const files = new Map<string, string | null>();
+    for (const { from, to, text } of moved) {
+      files.set(this.#pathOfFile(from), null);
+      files.set(this.#pathOfFile(to), text);
+    }
+    for (const { file, text } of repointed) {
+      files.set(this.#pathOfFile(file), text);
+    }
+    const commit = (companion?: CompanionFile): Promise<void> =>
+      commitProfileChanges(this.#github, this.folder.value, { files, changes, companion });
+    try {
+      await (this.#profileUse.value?.followInCommit(move, this.source.value, commit) ?? commit());
+    } catch (error) {
+      const failure = failureMessage(error, this.#onSignedOut);
+      if (!isSignedOut(error)) {
+        // What changed on GitHub and refused the move shows before the user tries again.
+        await this.#syncAndList();
+      }
+      return failure;
+    }
+    return undefined;
+  }
+
+  #takenProblem(file: string): string {
+    return `${basename(file)} is already in ${placeInWords(this.#folderOf(file))}.`;
   }
 
   /** For a batch action; which profile is open is `selected`. */
@@ -1601,7 +1876,14 @@ export class Profiles {
   }
 
   pathOf(listing: ProfileListing): string {
-    return relative(this.folder.value, listing.file);
+    return this.#pathOfFile(listing.file);
+  }
+
+  /** Its path without its extension, as its page lists it: a definition's is from its library. */
+  shownPathOf(listing: ProfileListing): string {
+    const name = this.pathOf(listing).replace(/\.ya?ml$/iu, '');
+    const library = listing.kind === 'repository' ? '' : libraryFolder(listing.kind);
+    return library !== '' && isInFolder(listing.folder, library) ? name.slice(library.length + 1) : name;
   }
 
   #fileOf(name: string, folder: string): string {

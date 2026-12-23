@@ -122,7 +122,6 @@ function SignedIn({
     run(sharedRead);
     // Which profiles each repository uses follows the profiles too, since it names them by their paths.
     const assigned = new RepositoryProfiles(shared, kept);
-    kept.trackUse(new AssignedProfiles(shared, assigned));
     const sayApplied = (count: number): void => {
       notifications.show({ message: `Applied to ${count === 1 ? '1 repository' : `${count} repositories`}.` });
     };
@@ -136,8 +135,10 @@ function SignedIn({
       filesKept,
       // Its own settings are among what a repository uses, and only the list of profiles tells of them.
       assignmentsLoaded: Promise.all([sharedRead, kept.firstListing]).then(() => undefined),
+      profilesMoved: () => kept.moveFinished(),
       onApplied: sayApplied,
     });
+    kept.trackUse(new AssignedProfiles(shared, assigned, queued));
     // An apply that is written whole has nothing left to show, so its page gives way to its section's top page.
     const backToSection = (page: Apply | BatchApply, path: '/apply' | '/batch', count: number): void => {
       sayApplied(count);

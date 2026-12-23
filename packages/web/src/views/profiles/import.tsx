@@ -377,7 +377,7 @@ export function ImportPage({
       </div>
     );
   }
-  const folders = profiles.foldersFor(kind);
+  const folders = profiles.foldersIn(kind);
   const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(kind);
   const reused = importing.staged?.definitions ?? [];
   const added = reused.filter((item) => item.state === 'new');
