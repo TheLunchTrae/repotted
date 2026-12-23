@@ -187,8 +187,45 @@ test('reverting or reopening after a failed save cannot apply the pending profil
   github.refuseWrites = undefined;
   expect(await settings.save(false)).toBe(true);
   expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml']);
+  await vi.waitFor(() => {
+    expect(settings.onItsWay.value).toBe(false);
+  });
   expect(settings.apply()).toBe(true);
   expect(review).toHaveBeenCalledExactlyOnceWith(['lunch/app', 'lunch/api']);
+});
+
+test('Save is done before GitHub answers, and what GitHub refuses can be tried again or discarded', async () => {
+  const { settings, repositories, github } = await opened({ remote: true });
+  const { preferences } = repositories;
+  settings.layers.value = ['node.yaml'];
+  github.refuseWrites = new GitHubError(403, 'Write refused');
+
+  expect(await settings.save(false)).toBe(true);
+  expect(settings.edited.value).toBe(false);
+  expect(settings.apply()).toBe(false);
+  expect(repositories.folder('Work')?.profiles).toEqual(['node.yaml']);
+  expect(preferences.savingToGitHub.value).toBe(true);
+  await vi.waitFor(() => {
+    expect(preferences.savesToGitHub.value?.problem).toContain('Write refused');
+  });
+  expect(preferences.savingToGitHub.value).toBe(false);
+
+  const again = preferences.trySavingAgain();
+  expect(preferences.savingToGitHub.value).toBe(true);
+  preferences.discardUnsaved();
+  await again;
+  expect(repositories.folder('Work')?.profiles).toEqual(['node.yaml']);
+
+  preferences.discardUnsaved();
+  expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml']);
+  expect(preferences.savesToGitHub.value).toBeUndefined();
+  expect(preferences.error.value).toBeUndefined();
+
+  github.refuseWrites = undefined;
+  await preferences.trySavingAgain();
+  expect(JSON.parse(github.files()[file] ?? '{}')).toMatchObject({
+    [repositoryFoldersKey]: [{ profiles: ['base.yaml'] }],
+  });
 });
 
 test('a remote settings change cannot be applied while the dialog still shows a different profile list', async () => {
@@ -206,7 +243,9 @@ test('a remote settings change cannot be applied while the dialog still shows a 
   expect(review).not.toHaveBeenCalled();
   expect(await settings.save(false)).toBe(true);
   expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml']);
-  expect(settings.apply()).toBe(true);
+  await vi.waitFor(() => {
+    expect(settings.apply()).toBe(true);
+  });
 });
 
 test('a folder deleted elsewhere during save is not recreated or reviewed', async () => {

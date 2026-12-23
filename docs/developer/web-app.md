@@ -201,7 +201,10 @@ hides and the user's folders, go through `SharedPreferences`
 `update`, which saves a change to a value, such as adding a name to a list,
 rather than the value. `save` makes the same change and returns whether it
 was persisted in the current destination, so a dependent action can wait
-for a successful save. `saveInCommit` makes a change that has to land in the
+for a successful save. `savesToGitHub` names the changes the config
+repository doesn't have yet and why the last try failed, for the header's card
+(`views/repositories/list-saves-status.tsx`) to show, with `trySavingAgain`
+and `discardUnsaved` behind its buttons. `saveInCommit` makes a change that has to land in the
 same commit as something else: it hands that commit the preferences file and
 what it should hold. While profiles are kept in a config repository, it
 keeps them in `.repotted-preferences.json` beside the profiles and commits
@@ -636,12 +639,13 @@ even while collapsed. Measuring rendered widths avoids parsing CSS math
 expressions and lets the count expand when that budget grows.
 The header picker only saves the folder. `FolderSettings` in
 `app/repositories/folder-settings.ts` owns the dialog's draft, saved baseline,
-and pending save. **Save** waits for `SharedPreferences.save` without opening
-a review. **Save and apply** waits for persistence, then
+and pending save. **Save** opens no review, and leaves a commit to
+`SharedPreferences`, whose failure the header's card shows; it waits only for
+this browser's storage. **Save and apply** waits for persistence, then
 `Repositories.reviewFolderProfiles` reviews every stored member, independent
 of the list's visibility. **Apply** uses saved profiles and is unavailable
 while the draft differs from its baseline or current settings, or folder
-preferences are pending. Failed saves retain the draft. A successful save
+preferences are pending. A failed **Save and apply** retains the draft. A successful save
 whose review is blocked leaves **Apply** available. Closing the dialog lets
 a pending save finish without opening a late review.
 

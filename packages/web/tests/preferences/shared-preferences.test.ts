@@ -82,6 +82,32 @@ test('batch record saves stay silent through retries without silencing other sav
   expect(confirm).toHaveBeenCalledExactlyOnceWith(['hidden-repositories'], 'repository');
 });
 
+test('what the repository lacks is named until it is saved, and changes that undo each other are nothing to save', async () => {
+  const repository = new FakeGitRepository();
+  const preferences = new SharedPreferences(repository, memory(), () => undefined);
+  preferences.write('hidden-repositories', ['lunch/mine']);
+  expect(preferences.savesToGitHub.value).toBeUndefined();
+  await preferences.use(source);
+
+  const saving = preferences.save('hidden-repositories', () => ['lunch/old']);
+  expect(preferences.savesToGitHub.value).toMatchObject({
+    repository: 'lunch/config',
+    changes: [{ action: 'Hide', noun: 'repository', name: 'lunch/old' }],
+    problem: undefined,
+  });
+  await saving;
+  expect(preferences.savesToGitHub.value).toBeUndefined();
+
+  repository.refuseWrites = new GitHubError(403, 'Write refused');
+  await preferences.save('hidden-repositories', () => ['lunch/old', 'lunch/api']);
+  expect(preferences.savesToGitHub.value?.problem).toBe(
+    "Couldn't save your preferences to lunch/config: Write refused",
+  );
+  await preferences.save('hidden-repositories', () => ['lunch/old']);
+  expect(preferences.savesToGitHub.value).toBeUndefined();
+  expect(preferences.error.value).toBeUndefined();
+});
+
 test('browser removal confirms only when storage accepts the deletion', () => {
   const kept = new Map<string, string>();
   const access = { blocked: false };

@@ -2,25 +2,28 @@ import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { PendingButton } from '../layout/pending-button.js';
 
+import type { SharedPreferences } from '../../app/preferences/shared-preferences.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
 
 interface LeaveProps {
   readonly profiles: Profiles;
+  readonly preferences: SharedPreferences;
   /** Whether this browser still has the profiles after a reload. */
   readonly keepsFiles: boolean;
   readonly onLeave: () => void;
   readonly onClose: () => void;
 }
 
-export function SignOutQuestion({ profiles, keepsFiles, onLeave, onClose }: LeaveProps): JSX.Element {
+export function SignOutQuestion({ profiles, preferences, keepsFiles, onLeave, onClose }: LeaveProps): JSX.Element {
   const dialog = useModal();
   const [working, setWorking] = useState(false);
   const [saving, setSaving] = useState(true);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [savedButNotSynced, setSavedButNotSynced] = useState(profiles.unsaved.value.size === 0);
   const names = profiles.unsavedNames.value;
+  const losesListChanges = preferences.savesToGitHub.value?.problem !== undefined;
   const signOut = (): void => {
     dialog.current?.close();
     onLeave();
@@ -52,6 +55,10 @@ export function SignOutQuestion({ profiles, keepsFiles, onLeave, onClose }: Leav
           return;
         }
       }
+      if (preferences.savesToGitHub.value?.problem !== undefined) {
+        setSavedButNotSynced(true);
+        return;
+      }
       // A question put away while this ran, as a second Escape can, is an answer to stay.
       if (dialog.current?.open === true) {
         signOut();
@@ -77,13 +84,21 @@ export function SignOutQuestion({ profiles, keepsFiles, onLeave, onClose }: Leav
       {savedButNotSynced ? (
         <>
           <h2 id="leave-heading">Sign out before your changes are synced?</h2>
-          <p>
-            {keepsFiles
-              ? 'Your changes are saved in this browser, but'
-              : 'Your changes last only until this tab closes, and'}{' '}
-            the last sync didn't finish or left a profile changed in both places, so where your profiles are kept
-            doesn't have them all. Stay signed in to sort that out on the Profiles page.
-          </p>
+          {(profiles.savesToGitHub.value !== undefined || !losesListChanges) && (
+            <p>
+              {keepsFiles
+                ? 'Your changes are saved in this browser, but'
+                : 'Your changes last only until this tab closes, and'}{' '}
+              the last sync didn't finish or left a profile changed in both places, so where your profiles are kept
+              doesn't have them all. Stay signed in to sort that out on the Profiles page.
+            </p>
+          )}
+          {losesListChanges && (
+            <p>
+              GitHub doesn't have your latest changes to the repository list, such as its folders and assigned profiles.
+              Signing out drops them. Stay signed in to try again from the card in the header.
+            </p>
+          )}
         </>
       ) : (
         <>

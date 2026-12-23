@@ -4,6 +4,7 @@ import { useLayoutEffect } from 'preact/hooks';
 import type { ApplyQueue, QueuedApply } from '../../app/apply/apply-queue.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
+import type { SharedPreferences } from '../../app/preferences/shared-preferences.js';
 import { definitionTypes } from '../../app/profiles/definition-types.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { Link } from '../layout/link.js';
@@ -13,6 +14,7 @@ import { run } from '../layout/run.js';
 import { useDismissibleMenu } from '../layout/shell.js';
 import { BackgroundWorkStatus } from '../profiles/background-work-status.js';
 import { SavesStatus } from '../profiles/saves-status.js';
+import { ListSavesStatus } from '../repositories/list-saves-status.js';
 
 function count(amount: number, one: string, many: string): string {
   return amount === 1 ? `1 ${one}` : `${amount} ${many}`;
@@ -105,6 +107,7 @@ function FocusKeptWhenCardGoes({ card }: { readonly card: RefObject<HTMLDetailsE
 interface QueueStatusProps {
   readonly queue: ApplyQueue;
   readonly profiles: Profiles;
+  readonly preferences: SharedPreferences;
   readonly router: Router;
   /** The page that waits for its apply says how far the queue is itself. */
   readonly hidesApplies: boolean;
@@ -115,12 +118,13 @@ interface QueueStatusProps {
 /**
  * The header's card for the work that goes on behind the page: how far the
  * applies that are queued are, the button that continues a queue too old to
- * carry on by itself, the changes to profiles on their way to GitHub, and
+ * carry on by itself, the changes to profiles and the repository list on their way to GitHub, and
  * what didn't finish of any of them.
  */
 export function QueueStatus({
   queue,
   profiles,
+  preferences,
   router,
   hidesApplies,
   keepsFiles,
@@ -133,12 +137,18 @@ export function QueueStatus({
   const held = hidesApplies ? undefined : queue.held.value;
   const saves = profiles.savesToGitHub.value;
   const { list: moves, underWay: movesUnderWay } = profiles.backgroundChanges;
-  const saving = profiles.savingToGitHub.value || movesUnderWay.value.length > 0;
-  const beingSaved = (profiles.savingToGitHub.value ? (saves?.changes.length ?? 0) : 0) + movesUnderWay.value.length;
+  const listSaves = preferences.savesToGitHub.value;
+  const savingList = preferences.savingToGitHub.value;
+  const saving = profiles.savingToGitHub.value || savingList || movesUnderWay.value.length > 0;
+  const beingSaved =
+    (profiles.savingToGitHub.value ? (saves?.changes.length ?? 0) : 0) +
+    (savingList ? (listSaves?.changes.length ?? 0) : 0) +
+    movesUnderWay.value.length;
   const unfinishedApplies = applies.filter((apply) => apply.status === 'stale' || apply.status === 'failed').length;
   const unsavedChanges =
     moves.value.length -
     movesUnderWay.value.length +
+    (savingList ? 0 : (listSaves?.changes.length ?? 0)) +
     (saves === undefined ? 0 : saves.conflicts.length + (saves.problem === undefined ? 0 : saves.changes.length));
   const { list: captures, underWay: capturesUnderWay } = profiles.captures;
   const capturing = capturesUnderWay.value.length > 0;
@@ -220,7 +230,11 @@ export function QueueStatus({
       <p class="visually-hidden" role="status">
         {announcement}
       </p>
-      {(applies.length > 0 || saves !== undefined || moves.value.length > 0 || captures.value.length > 0) && (
+      {(applies.length > 0 ||
+        saves !== undefined ||
+        listSaves !== undefined ||
+        moves.value.length > 0 ||
+        captures.value.length > 0) && (
         <details class="menu queue-menu" ref={menu}>
           <FocusKeptWhenCardGoes card={menu} />
           <summary
@@ -358,6 +372,9 @@ export function QueueStatus({
                 keepsFiles={keepsFiles}
                 onAct={closePanel}
               />
+            )}
+            {listSaves !== undefined && (
+              <ListSavesStatus saves={listSaves} preferences={preferences} onAct={closePanel} />
             )}
           </div>
         </details>

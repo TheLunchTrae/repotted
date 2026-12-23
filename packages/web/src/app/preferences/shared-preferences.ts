@@ -1,5 +1,5 @@
-import { signal } from '@preact/signals';
-import { type CompanionFile, configCommitMessage, type GitHub, GitHubError } from '@repotted/core';
+import { computed, signal } from '@preact/signals';
+import { type CompanionFile, type ConfigChange, configCommitMessage, type GitHub, GitHubError } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { join } from '../../engine/path.js';
@@ -31,6 +31,13 @@ interface Pending {
   readonly key: string;
   readonly change: Change;
   readonly notify: boolean;
+}
+
+export interface PreferenceSaves {
+  readonly repository: string;
+  readonly changes: readonly ConfigChange[];
+  /** Why they aren't saved, until they are tried again. */
+  readonly problem: string | undefined;
 }
 
 interface Remote {
@@ -106,11 +113,26 @@ export class SharedPreferences implements Preferences {
   readonly #version = signal(0);
   /** Undefined while the preferences are kept in this browser. */
   #place: Place | undefined;
+  readonly #savesUnderWay = signal(0);
   #fileAsLastReadOrSaved: Record<string, unknown> = {};
   #fileWithPendingChanges: Record<string, unknown> = {};
   /** In the order they were made. A change for a file no longer used stays until it is saved there. */
   #pending: readonly Pending[] = [];
   #readUnderWay: Promise<void> | undefined;
+
+  /** The changes the config repository doesn't have yet. This browser keeps them only while the tab is open. */
+  readonly savesToGitHub = computed((): PreferenceSaves | undefined => {
+    this.#rerunReaderOnChange();
+    const problem = this.#savesUnderWay.value > 0 ? undefined : this.error.value;
+    if (this.#place === undefined) {
+      return undefined;
+    }
+    const changes = preferenceChanges(this.#fileAsLastReadOrSaved, this.#fileWithPendingChanges);
+    return changes.length > 0 ? { repository: this.#place.repository, changes, problem } : undefined;
+  });
+  readonly savingToGitHub = computed(
+    () => this.savesToGitHub.value !== undefined && this.savesToGitHub.value.problem === undefined,
+  );
 
   constructor(
     github: GitHub,
@@ -154,7 +176,7 @@ export class SharedPreferences implements Preferences {
             this.#changed();
             if (this.#pending.some((pending) => samePlace(pending.place, place))) {
               // Changes a save failed to commit try again, and keep showing why until they are saved.
-              this.#queue.run(() => this.#save(place)).catch(() => undefined);
+              this.#queueSave(place).catch(() => undefined);
             } else {
               this.error.value = undefined;
             }
@@ -204,7 +226,31 @@ export class SharedPreferences implements Preferences {
     this.#pending = [...this.#pending, { place, key, change, notify }];
     this.#changed();
     // Changes made while one saves wait their turn and go in one commit. A save reports its own failure in error.
-    return this.#queue.run(() => this.#save(place));
+    return this.#queueSave(place);
+  }
+
+  async trySavingAgain(): Promise<void> {
+    if (this.#place !== undefined) {
+      await this.#queueSave(this.#place);
+    }
+  }
+
+  /** Goes back to what the config repository has, where it couldn't get the changes. */
+  discardUnsaved(): void {
+    if (this.savesToGitHub.value?.problem !== undefined) {
+      this.#pending = this.#pending.filter((pending) => !samePlace(pending.place, this.#place));
+      this.error.value = undefined;
+      this.#changed();
+    }
+  }
+
+  async #queueSave(place: Place): Promise<boolean> {
+    this.#savesUnderWay.value += 1;
+    try {
+      return await this.#queue.run(() => this.#save(place));
+    } finally {
+      this.#savesUnderWay.value -= 1;
+    }
   }
 
   /**
