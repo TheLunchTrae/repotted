@@ -3,6 +3,7 @@ import {
   isAlias,
   isMap,
   isNode,
+  isScalar,
   isSeq,
   parseDocument,
   type Node,
@@ -97,6 +98,25 @@ export function moveLeadingCommentAndBlankLine(from: Node, to: Node): void {
     to.spaceBefore = true;
     from.spaceBefore = false;
   }
+}
+
+/** The comment over the key goes to the key after it, and a file whose first key goes doesn't start with a blank line. */
+export function removeTopLevelKey(document: Document, name: string): void {
+  const contents = document.contents;
+  if (isMap(contents)) {
+    const at = contents.items.findIndex((pair) => isScalar(pair.key) && pair.key.value === name);
+    const key = contents.items[at]?.key;
+    const next = contents.items[at + 1];
+    if (isScalar(key) && next !== undefined) {
+      const nextKey = isNode(next.key) ? next.key : document.createNode(next.key);
+      next.key = nextKey;
+      moveLeadingCommentAndBlankLine(key, nextKey);
+      if (at === 0) {
+        nextKey.spaceBefore = false;
+      }
+    }
+  }
+  document.delete(name);
 }
 
 /** Only keys go; known values, their comments, and list positions stay. */

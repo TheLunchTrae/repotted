@@ -951,6 +951,30 @@ returns to the list it was imported from. Nothing is added until then,
 and leaving the page asks before it discards the import. Repotted never
 replaces a file that is already there.
 
+#### Choose for whoever imports the file
+
+A profile's file can select **Save as reusable** or **Keep in the profile**
+itself, with a top-level `keep_bundled` set to `reusable` or `inside`. The
+question then starts on that choice, marked **Selected by the import file**,
+and you can still change it. Without it, **Save as reusable** is selected.
+
+```yaml
+keep_bundled: reusable
+references:
+  rulesets:
+    - ../definitions/ruleset/Main.yaml
+bundled:
+  ../definitions/ruleset/Main.yaml:
+    kind: ruleset
+    rulesets:
+      - name: Main
+        enforcement: active
+```
+
+Any other value is refused. In a file that includes no reusable definitions,
+`keep_bundled` does nothing. It is only for the import: the saved profile
+doesn't have it, and **Export** doesn't add it.
+
 ### Import settings once
 
 **Import** under **Change settings once**, on a repository's panel or on
@@ -961,12 +985,12 @@ environment, or a ruleset that GitHub exported.
 
 The file's settings open as the apply's one-off edits, under a note naming
 the file, and the apply goes on as any change of settings once does. A
-profile's included definitions are written in. Its drafts are left out, as
-every apply leaves drafts out. A file that names reusable definitions it
-doesn't include, whose settings aren't valid, or that is a definition setting
-more than its own section, is refused before the apply starts, with why. A
-file for one owner type, such as an organization profile, fails its review on
-a repository of the other type.
+profile's included definitions are written in, whatever its `keep_bundled`
+says. Its drafts are left out, as every apply leaves drafts out. A file that
+names reusable definitions it doesn't include, whose settings aren't valid, or
+that is a definition setting more than its own section, is refused before the
+apply starts, with why. A file for one owner type, such as an organization
+profile, fails its review on a repository of the other type.
 
 ### Delete a profile
 

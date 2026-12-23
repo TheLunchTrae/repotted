@@ -63,6 +63,21 @@ test('an imported profile is added only on save, with its definitions saved as r
   expect(profiles.definitions.value.map((listing) => listing.name)).toEqual(['production']);
 });
 
+test('an imported profile waits for the choice it asks for, and is saved without it', async () => {
+  const profiles = await setup();
+  await profiles.startImport('service.yaml', `keep_bundled: inside\n${exported}`);
+  expect(profiles.importing.value?.editor).toBeUndefined();
+  expect(profiles.importing.value?.imported.keepBundled).toBe('inside');
+
+  await profiles.chooseImport('reusable');
+  expect(await profiles.saveImport('service', '')).toBeUndefined();
+  const saved = profiles.listings.value.find((listing) => listing.name === 'service')!;
+  expect(parse(await files.readFile(saved.file, 'utf8'))).toEqual({
+    references: { environments: ['definitions/environment/production.yaml'] },
+    repository: { has_issues: true },
+  });
+});
+
 test('an import saved as a draft keeps its changes in the draft', async () => {
   const profiles = await setup();
   await profiles.startImport('service.yaml', exported);
