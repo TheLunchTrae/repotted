@@ -78,6 +78,7 @@ deletes any draft an earlier attempt left for the tag, so each attempt creates
 the release afresh at its own run's commit.
 
 When npm has the CLI but its release is missing, a new run refuses the
-version, so re-run the failed jobs of the run that published it, within the 30
-days GitHub allows. When npm doesn't have it and the run's tarball has
-expired, after 3 days, re-run all jobs instead.
+version, so re-run the failed jobs of the run that published it. GitHub allows
+that for 30 days, but a failed publish job also needs the run's tarball, which
+expires after 3; past either limit, release the next version. When npm doesn't
+have the CLI and the tarball has expired, re-run all jobs instead.

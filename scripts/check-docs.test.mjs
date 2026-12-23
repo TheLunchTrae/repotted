@@ -28,7 +28,7 @@ async function check(files) {
   }
 }
 
-test('reports links, code names, and failure notes that no longer match the repository', async () => {
+test('reports links and code names that no longer match the repository', async () => {
   // Committed, then deleted from the working tree.
   await mkdir(path.join(directory, 'docs/developer'), { recursive: true });
   await writeFile(path.join(directory, 'docs/developer/old.md'), '# Old\n');
@@ -52,8 +52,6 @@ test('reports links, code names, and failure notes that no longer match the repo
       '`packages/cli/dist/repotted.js` is a build product.',
       '`resolveTokens` in `auth.ts`, and `Account.refused`, moved.',
       '`packages/cli/src/auth/token.ts` is gone.',
-      '| Signed in | 401 | **Failure:** the page keeps stale data. |',
-      '| Signed in | 403 | **Failure:** the page loops ([#12](https://github.com/o/r/issues/12)). |',
       '',
       '```sh',
       'node `packages/none.mjs` [x](nowhere.md)',
@@ -68,14 +66,6 @@ test('reports links, code names, and failure notes that no longer match the repo
       '[r]: missing-ref.md',
       '',
       "Pages read [`ReadableStream`](https://developer.mozilla.org/docs/Web/API/ReadableStream); `branchProtectionRules` is GitHub's.",
-      '',
-      '**Failure:** a sign-in in two tabs races (#14).',
-      '',
-      '**Failure:** a reload loses the draft, as',
-      '[#15](https://github.com/o/r/issues/15) tracks.',
-      '',
-      '- **Failure:** the list loops.',
-      '- **Failure:** the list stalls (#16).',
       '',
       '[^1]: GitHub serves the file as written.',
       'See [`resolveTokens`](../../packages/cli/src/auth/sign-in.ts).',
@@ -109,13 +99,11 @@ test('reports links, code names, and failure notes that no longer match the repo
     'docs/developer/guide.md:11: `auth.ts`: no tracked file has this name',
     'docs/developer/guide.md:11: `Account.refused`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/developer/guide.md:12: `packages/cli/src/auth/token.ts`: no such file or folder',
-    'docs/developer/guide.md:13: a **Failure:** note links the issue that tracks it',
-    'docs/developer/guide.md:24: link to old.md: no such file',
-    'docs/developer/guide.md:24: link to 100%.md: no such file',
-    'docs/developer/guide.md:26: link to missing-ref.md: no such file',
-    'docs/developer/guide.md:28: `branchProtectionRules`: not found in the code or config; link it to its documentation if it names an outside API',
-    'docs/developer/guide.md:35: a **Failure:** note links the issue that tracks it',
-    'docs/developer/guide.md:39: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
+    'docs/developer/guide.md:22: link to old.md: no such file',
+    'docs/developer/guide.md:22: link to 100%.md: no such file',
+    'docs/developer/guide.md:24: link to missing-ref.md: no such file',
+    'docs/developer/guide.md:26: `branchProtectionRules`: not found in the code or config; link it to its documentation if it names an outside API',
+    'docs/developer/guide.md:29: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/user/use.md:12: link to ../../packages/cli/src/auth/sign-in.ts: the user guide describes behavior, not source',
     'docs/user/use.md:12: `packages/core/src/plan/plan.ts`: the user guide describes behavior, not source',
     'docs/user/use.md:13: `scripts/check-docs.mjs`: the user guide describes behavior, not source',

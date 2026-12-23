@@ -277,8 +277,7 @@ successful batch once with its repository count; failures keep their durable
 results without a success toast. Other saves keep their own confirmations,
 even when they share a commit with a batch record.
 `views/layout/notifications.tsx` draws one confirmation
-and pauses it while hovered, focused, obscured by a dialog, or in a hidden
-tab.
+and pauses it while hovered, focused, obscured by a dialog, or in a hidden tab.
 
 Empty states offer a next action and search resets return focus to the field
 without changing other filters. `Profiles.listed` distinguishes a successful
@@ -711,7 +710,7 @@ names it lists, and a sub-option is also found by the setting it sits under.
 
 The editor opens on the file's own [draft](architecture.md#drafts) and saves
 two ways: **Save** makes every row apply and takes out the draft, and
-**Save as draft** keeps each row that differs from what applies as a draft. Each
+**Save as draft** keeps as a draft each row that differs from what applies. Each
 row has what applies, the draft, and the change over them, and one function
 for settings and one for entries turn how a row ends into the engine's
 edits for each kind of save, so a preview, a save, and a save as a draft
