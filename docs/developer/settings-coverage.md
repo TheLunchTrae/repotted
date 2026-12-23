@@ -113,7 +113,8 @@ does beyond the setting.
 ### `actions`
 
 `access_level` and `fork_pr_workflows_private_repos` apply to private
-repositories only.
+repositories only. `selected_actions.additional_patterns_allowed` isn't a
+field of GitHub's: a plan joins it to `patterns_allowed`.
 
 ### `actions_policies`
 

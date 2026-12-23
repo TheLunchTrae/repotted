@@ -113,7 +113,10 @@ npx repotted apply plan.json
 it is, so its plan holds only your edits. Give `--profile` more than once to
 start from several profiles, which apply in the order you give them, later
 ones overriding earlier ones, as
-[Apply several profiles](profiles.md#apply-several-profiles) describes. It never replaces a file that
+[Apply several profiles](profiles.md#apply-several-profiles) describes.
+A repository's [own settings](profiles.md#a-repositorys-own-settings) go last,
+as `--profile repositories/octo-org/app.yaml`; the CLI doesn't look for them
+itself. It never replaces a file that
 exists, and when edits given with `--new` fail, it leaves no file behind.
 
 `stage <file>` prints the profile the staged apply brings the repository to.

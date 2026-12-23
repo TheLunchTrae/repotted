@@ -440,6 +440,42 @@ an empty section.
 The list and ownership choices are kept with your hidden repositories and
 folders, so they follow your profiles to their GitHub repository.
 
+### Give a repository its own settings
+
+When one repository needs something its profiles don't have, such as one more
+allowed action, click **Add own settings** in its panel. The page has the same
+settings as a profile, over what the repository's profiles set, and says
+where each value comes from. Change what should differ, then **Save**.
+**Preview** shows what an apply will give, profiles included. Saving changes
+nothing on GitHub until you review an apply. Changes you haven't saved stay
+while you visit other pages in this tab.
+
+The panel then lists **Own settings** last, since they override every
+profile, including the folder's. Click **Edit** beside them to change them.
+Removing the last one takes them off the repository. They
+count like a profile: the row says when they changed since the last apply,
+full section ownership keeps what they name, and a repository can have them
+and no profiles.
+
+Under **Actions**, patterns in **Added action patterns** join the allowed
+patterns of the repository's profiles. A list in **Allowed action patterns**
+replaces theirs.
+
+Every apply of a profile to the repository, alone or in a batch, puts its own
+settings on top. The review of a single apply marks what they set **Own
+setting**; **Leave out** skips it for that apply. **Change settings once** leaves them as they are.
+**Compare** shows the profile you pick alone, without them.
+
+To turn a profile that only one repository uses into its own settings, add
+what the profile sets there, remove the profile from the repository with **Edit**
+beside **Profiles**, review an apply, and then delete the profile. The apply
+has nothing to write when both give the same.
+
+Your profiles' place keeps each repository's own settings in
+`repositories/<owner>/<name>.yaml`. They don't show on the Profiles page. If
+you rename or move a repository on GitHub, change `apply_to` in the file and
+its name to match.
+
 ### Apply a profile to several repositories
 
 A batch apply applies one profile to several repositories, with each

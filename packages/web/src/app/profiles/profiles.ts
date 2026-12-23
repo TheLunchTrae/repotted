@@ -248,7 +248,7 @@ export class Profiles {
   readonly #selectedFile = signal<string | undefined>(undefined);
   /** One for each profile opened since profiles were last moved, so unsaved changes outlast a look at another profile. */
   readonly #editors = signal<readonly ProfileEditor[]>([]);
-  readonly #firstListing = Promise.withResolvers<void>();
+  readonly #firstListing = Promise.withResolvers<undefined>();
   /** The files that captures under way will make, so no other new profile takes their names. */
   readonly #capturing = new Set<string>();
   readonly #folders: LocalFolders | undefined;
@@ -1293,7 +1293,7 @@ export class Profiles {
   }
 
   /** Once the profiles are listed the first time, or couldn't be. */
-  get firstListing(): Promise<void> {
+  get firstListing(): Promise<unknown> {
     return this.#firstListing.promise;
   }
 
@@ -1511,7 +1511,7 @@ export class Profiles {
     } catch (error) {
       this.listingError.value = messageOf(error);
     }
-    this.#firstListing.resolve();
+    this.#firstListing.resolve(undefined);
     // Each editor reads its profile again, since a sync may have changed it or a definition it references,
     // and lays its unsaved changes over what it finds. An editor whose profile is gone goes too.
     const listed = new Set(this.listings.value.map((listing) => listing.file));

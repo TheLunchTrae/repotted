@@ -37,8 +37,7 @@ import {
   reviewedProfileVersions,
   withOwnSettings,
 } from '../repositories/assignment-review.js';
-import { profileName, profileVersion } from '../repositories/repository-profiles.js';
-import { ownSettingsName } from '../repositories/repository-profiles.js';
+import { ownSettingsName, profileName, profileVersion } from '../repositories/repository-profiles.js';
 import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';

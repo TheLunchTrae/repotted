@@ -397,6 +397,37 @@ never applies without what it named. Copy the settings it needs from that
 profile into the file, or apply the two profiles together, then remove the
 `extends` line. In the web app, **Remove invalid configuration** takes it out.
 
+## A repository's own settings
+
+Settings that only one repository needs don't have to be a profile. Keep
+them as that repository's own settings, in a file that names it:
+
+```yaml
+kind: repository
+apply_to: octo-org/app
+actions:
+  selected_actions:
+    additional_patterns_allowed: [octo-org/build@*]
+```
+
+The file sets what a profile can set, except drafts. It merges as a later
+profile does, and always comes last, so it wins over every profile the
+repository uses. Repotted refuses to apply it to any other repository, to
+apply a profile after it, or to reference it as a reusable definition.
+
+`additional_patterns_allowed` adds to the allowed action patterns without
+replacing them. The patterns join the list the repository's profiles set, or
+the one GitHub has when no profile sets any. Only a repository's own settings
+and the one-off edits of an apply can hold it. As in a profile,
+`patterns_allowed` replaces the whole list. Any other list replaces an
+earlier one too.
+
+In the web app, a repository's own settings are
+[edited from its panel](web-app.md#give-a-repository-its-own-settings), which
+keeps them in `repositories/<owner>/<name>.yaml` in your profiles folder. With
+the [command line](cli.md#stage-an-apply), name the file as the last
+`--profile`.
+
 ## Owner type
 
 GitHub has some settings for repositories that organizations own and not for

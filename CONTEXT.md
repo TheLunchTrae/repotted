@@ -3,6 +3,9 @@
 - **Profile**: YAML that describes the setup a repository should have. It
   names only what it manages; anything it leaves out is unmanaged unless an
   apply explicitly owns that section.
+- **Own settings**: the settings one repository has for itself, in a file of
+  their own that names the repository. They apply over every profile it uses
+  and to no other repository.
 - **Actions policy**: a named GitHub workflow policy with enforcement, workflow
   targeting, and rules for allowed triggering actors and events. A repository
   can have several policies. General Actions settings, such as allowed actions

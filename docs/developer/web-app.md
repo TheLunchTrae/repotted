@@ -561,6 +561,18 @@ path; the engine resolves shared ancestors once. `ownProfilesOf` supplies
 the editable repository list, so inherited layers are never copied into it.
 Folders are flat and inherit all their layers; there is no per-layer opt-out.
 
+A repository's own settings are the last of its layers. `RepositoryProfiles`
+finds them in the profile listings by the repository each file names, never
+in the shared preferences, so `profilesOf`, status, versions, records, and
+the assignment snapshot cover them with no saved list to fall out of step. A
+file too broken to name its repository is still found by its place, so the
+status is **Missing** and nothing applies without it.
+`withOwnSettings` in `assignment-review.ts` puts them after a profile picked
+for a single or batch apply, and the record of an added profile carries their
+versions. `Profiles` keeps their editors with the profiles' own, over an
+`EditorStore` that reads the layers under them at each read.
+`views/repositories/own-settings.tsx` is their page.
+
 `views/repositories/folder-profiles.tsx` draws both the header tags with their
 quick picker and the **Profiles** dialog. The picker appends a profile to the
 current saved list immediately; the dialog keeps edits local until saved.
