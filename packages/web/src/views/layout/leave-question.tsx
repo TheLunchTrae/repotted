@@ -33,16 +33,6 @@ function Wording({ question }: { readonly question: LeaveQuestion }): JSX.Elemen
           </p>
         </>
       );
-    case 'capture':
-      return (
-        <>
-          <h2 id="leave-question-heading">Stop the capture?</h2>
-          <p>
-            Repotted is still reading <span class="mono">{question.repository}</span> from GitHub. Leaving stops the
-            capture, and no profile is made.
-          </p>
-        </>
-      );
     case 'new-profile':
       return (
         <>

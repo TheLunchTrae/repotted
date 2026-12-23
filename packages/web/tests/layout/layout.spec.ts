@@ -462,6 +462,7 @@ const screens: Readonly<Record<string, Screen>> = {
       await page.getByRole('radio', { name: /^A repository/u }).check();
       await page.getByRole('combobox', { name: 'Repository to capture' }).selectOption('trae/dotfiles');
       await page.getByRole('button', { name: 'Capture' }).click();
+      await page.locator('button.row[data-profile$="dotfiles.yaml"]').click();
       await page.getByText("3 settings weren't captured").click();
     },
     visibleOnceDrawn: (page) => page.getByText('GitHub shows these only with a payment method on file.'),
@@ -630,6 +631,37 @@ test('a move and a delete go on behind the page, and say so on the rows and in t
   await expect(card).toHaveCount(0);
   await expect(base).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Shared', exact: true }).getByText('website')).toBeVisible();
+});
+
+test('a capture reads on behind the page, and can be stopped from the header', async ({ page }) => {
+  await page.goto('/profiles/new');
+  const capture = async (name: string): Promise<void> => {
+    await page.getByRole('textbox', { name: 'Name' }).fill(name);
+    await page.getByRole('radio', { name: /^A repository/u }).check();
+    await page.getByRole('combobox', { name: 'Repository to capture' }).selectOption('trae/dotfiles');
+    await page.getByRole('button', { name: 'Capture', exact: true }).click();
+  };
+  await expect(page.getByRole('radio', { name: /^A repository/u })).toBeEnabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
+  await capture('kept');
+  await expect(page.getByText('Capturing trae/dotfiles as kept…', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'New profile', exact: true }).click();
+  await capture('dropped');
+
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toHaveAccessibleName('Capturing 2 repositories');
+  await card.click();
+  const captures = page.getByRole('region', { name: 'Captures', exact: true });
+  await expect(captures.getByRole('listitem')).toHaveCount(2);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await captures.getByRole('button', { name: 'Stop: trae/dotfiles as dropped', exact: true }).click();
+  await expect(card).toHaveAccessibleName('Capturing 1 repository');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
+  await expect(page.getByText('kept captured from trae/dotfiles.', { exact: true })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('button.row[data-profile$="/kept.yaml"]')).toBeVisible();
+  await expect(page.locator('button.row[data-profile$="/dropped.yaml"]')).toHaveCount(0);
 });
 
 test('a move GitHub refuses can be tried again from the header', async ({ page }) => {

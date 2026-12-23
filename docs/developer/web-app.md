@@ -368,10 +368,13 @@ holds paths of its own, as the list in an open dialog, follows
 `Profiles.relocations` through `useRelocations`. A change
 that fails stays listed with why, and trying it again plans it anew. The list
 is in memory only, so the page asks before it is closed while one is under way.
-`views/profiles/background-changes-status.tsx` draws it in the header's card.
+`BackgroundWork` (`background-work.ts`) keeps such a list, and
+`views/profiles/background-work-status.tsx` draws it in the header's card.
 
 A capture reads GitHub with the engine's `captureProfile` before it takes its
-turn, so a slow read holds nothing up. Of the capture's warnings, the new
+turn, so a slow read holds nothing up. The new-profile form starts it with
+`Profiles.capture`, which keeps it in `captures`, a list of the same kind, for
+any source, and several can read at once. Of the capture's warnings, the new
 profile's page shows only the `refused` ones, which someone can act on:
 `uncaptured-settings.ts` names each by its label in `setting-fields.ts` and
 groups them by `remedy`, behind a count. A read that covers several settings

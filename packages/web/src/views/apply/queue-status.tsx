@@ -10,7 +10,7 @@ import { Spinner } from '../layout/loading.js';
 import { usePhone } from '../layout/phone.js';
 import { run } from '../layout/run.js';
 import { useDismissibleMenu } from '../layout/shell.js';
-import { BackgroundChangesStatus } from '../profiles/background-changes-status.js';
+import { BackgroundWorkStatus } from '../profiles/background-work-status.js';
 import { SavesStatus } from '../profiles/saves-status.js';
 
 function count(amount: number, one: string, many: string): string {
@@ -139,14 +139,19 @@ export function QueueStatus({
     moves.value.length -
     movesUnderWay.value.length +
     (saves === undefined ? 0 : saves.conflicts.length + (saves.problem === undefined ? 0 : saves.changes.length));
-  const problems = unfinishedApplies + unsavedChanges;
-  const problemNouns =
-    unsavedChanges === 0
-      ? ['apply', 'applies', 'not finished']
-      : unfinishedApplies === 0
-        ? ['change', 'changes', 'not saved']
-        : ['item', 'items', 'not finished'];
-  const [problemNoun = '', problemNounPlural = '', problemOutcome = ''] = problemNouns;
+  const { list: captures, underWay: capturesUnderWay } = profiles.captures;
+  const capturing = capturesUnderWay.value.length > 0;
+  const working = progress !== undefined || (held === undefined && (saving || capturing));
+  const unfinishedCaptures = captures.value.length - capturesUnderWay.value.length;
+  const problems = unfinishedApplies + unsavedChanges + unfinishedCaptures;
+  const [problemNoun, problemNounPlural, problemOutcome] =
+    problems === unfinishedApplies
+      ? (['apply', 'applies', 'not finished'] as const)
+      : problems === unsavedChanges
+        ? (['change', 'changes', 'not saved'] as const)
+        : problems === unfinishedCaptures
+          ? (['capture', 'captures', 'not finished'] as const)
+          : (['item', 'items', 'not finished'] as const);
   const heldAmount =
     held === undefined
       ? ''
@@ -174,14 +179,19 @@ export function QueueStatus({
               ['Saving', false],
               [` ${changesOf(beingSaved)}`, true],
             ]
-          : problems > 0
+          : capturing
             ? [
-                [String(problems), false],
-                [` ${problems === 1 ? problemNoun : problemNounPlural}`, true],
-                [` ${problemOutcome}`, false],
+                ['Capturing', false],
+                [` ${count(capturesUnderWay.value.length, 'repository', 'repositories')}`, true],
               ]
-            : // Queued a moment ago, before its turn comes.
-              [['Starting', false]];
+            : problems > 0
+              ? [
+                  [String(problems), false],
+                  [` ${problems === 1 ? problemNoun : problemNounPlural}`, true],
+                  [` ${problemOutcome}`, false],
+                ]
+              : // Queued a moment ago, before its turn comes.
+                [['Starting', false]];
   // Said once for each turn the queue takes, not for each repository it finishes.
   const problemAnnouncement =
     problems > 0 ? `${count(problems, problemNoun, problemNounPlural)} ${problemOutcome}.` : '';
@@ -192,7 +202,9 @@ export function QueueStatus({
         ? `${heldAmount} queued earlier. Nothing is written until you continue.`
         : saving
           ? 'Saving to GitHub.'
-          : '';
+          : capturing
+            ? 'Capturing from GitHub.'
+            : '';
   const announcement = [workAnnouncement, problemAnnouncement].filter((part) => part !== '').join(' ');
   // A button that goes away with what it does would take the keyboard's place with it, so the card's own button takes it first.
   const closePanel = (): void => {
@@ -206,7 +218,7 @@ export function QueueStatus({
       <p class="visually-hidden" role="status">
         {announcement}
       </p>
-      {(applies.length > 0 || saves !== undefined || moves.value.length > 0) && (
+      {(applies.length > 0 || saves !== undefined || moves.value.length > 0 || captures.value.length > 0) && (
         <details class="menu queue-menu" ref={menu}>
           <FocusKeptWhenCardGoes card={menu} />
           <summary
@@ -215,12 +227,12 @@ export function QueueStatus({
                 ? ''
                 : held !== undefined
                   ? ' button-primary'
-                  : problems > 0 && !saving
+                  : problems > 0 && !working
                     ? ' queue-summary-problem'
                     : ''
             }`}
           >
-            {(progress !== undefined || (saving && held === undefined)) && <Spinner />}
+            {working && <Spinner />}
             <span class="queue-summary-text">
               {summary.map(([text, hiddenWhenNarrow]) => (
                 <span key={text} class={narrow && hiddenWhenNarrow ? 'visually-hidden' : undefined}>
@@ -228,7 +240,7 @@ export function QueueStatus({
                 </span>
               ))}
             </span>
-            {problems > 0 && (progress !== undefined || held !== undefined || saving) && (
+            {problems > 0 && (working || held !== undefined) && (
               <span class="queue-problem-mark">
                 <span class="visually-hidden">
                   , {count(problems, problemNoun, problemNounPlural)} {problemOutcome}
@@ -304,8 +316,29 @@ export function QueueStatus({
                 </ul>
               </section>
             )}
+            {captures.value.length > 0 && (
+              <BackgroundWorkStatus
+                title="Captures"
+                work={profiles.captures}
+                nameOf={({ repository, name }) => `${repository} as ${name}`}
+                doing="Reading from GitHub"
+                canStop
+                onAct={closePanel}
+              >
+                You can keep working in this tab. Closing it stops them.
+              </BackgroundWorkStatus>
+            )}
             {moves.value.length > 0 && (
-              <BackgroundChangesStatus changes={profiles.backgroundChanges} onAct={closePanel} />
+              <BackgroundWorkStatus
+                title="Moves and deletes"
+                work={profiles.backgroundChanges}
+                nameOf={({ name }) => name}
+                doing="Writing"
+                canStop={false}
+                onAct={closePanel}
+              >
+                You can keep working in this tab. Closing it stops those that are still waiting.
+              </BackgroundWorkStatus>
             )}
             {saves !== undefined && (
               <SavesStatus

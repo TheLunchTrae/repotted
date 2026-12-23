@@ -78,15 +78,11 @@ export function NewProfileForm({
           ? undefined
           : { kind, repository: from };
   const fixedOwner = kind === 'repository' ? "The repository's owner sets the type." : undefined;
-  // Ordinary creation finishes once the form is gone, but a capture stops with it.
+  // What is being created is finished once the form is gone.
   useLeaveQuestion(router, () =>
-    creating
-      ? kind === 'repository'
-        ? { kind: 'capture', repository: from }
-        : undefined
-      : name.trim() !== '' || targetName.trim() !== ''
-        ? { kind: 'new-profile', name: name.trim() }
-        : undefined,
+    !creating && (name.trim() !== '' || targetName.trim() !== '')
+      ? { kind: 'new-profile', name: name.trim() }
+      : undefined,
   );
   // While it works, the name that already exists is the profile's own.
   const problem = working || name.trim() === '' ? undefined : profiles.nameProblem(name, folder);
@@ -96,19 +92,25 @@ export function NewProfileForm({
       return;
     }
     setError(undefined);
-    const failure = await profiles.create(
-      {
-        name,
-        folder,
-        start,
-        ...(definitionKind === undefined ? {} : { definitionKind, targetName }),
-        ownerType: owner === 'any' ? undefined : owner,
-      },
-      formClosed.current.signal,
-    );
+    const profile = {
+      name,
+      folder,
+      ...(definitionKind === undefined ? {} : { definitionKind, targetName }),
+      ownerType: owner === 'any' ? undefined : owner,
+    };
+    if (start.kind === 'repository') {
+      const refused = profiles.capture(start.repository, profile, () => {
+        confirm(`${name.trim()} captured from ${start.repository}.`);
+      });
+      setError(refused);
+      if (refused === undefined) {
+        router.go(library?.path ?? '/profiles', { withoutAsking: true });
+      }
+      return;
+    }
+    const failure = await profiles.create({ ...profile, start }, formClosed.current.signal);
     const closed = formClosed.current.signal.aborted;
-    // Ordinary creation finishes after the form closes; a capture is canceled on close.
-    if (failure === undefined && (start.kind !== 'repository' || !closed)) {
+    if (failure === undefined) {
       confirm(`${name.trim()} created.`);
     }
     if (closed) {
@@ -309,7 +311,7 @@ export function NewProfileForm({
         </button>
         {working && (
           <span class="muted small" role="status">
-            {kind === 'repository' ? `Reading ${from} from GitHub…` : 'Creating…'}
+            Creating…
           </span>
         )}
       </div>

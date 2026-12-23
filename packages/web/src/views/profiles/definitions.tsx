@@ -14,7 +14,7 @@ import { run } from '../layout/run.js';
 import { type FolderDialog, FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
-import { Banners, ChangingPill, DeleteProfiles, Profile } from './profiles.js';
+import { Banners, CapturesUnderWay, ChangingPill, DeleteProfiles, Profile } from './profiles.js';
 import { useRelocations } from './relocations.js';
 
 export function DefinitionsPage({
@@ -212,6 +212,7 @@ export function DefinitionsPage({
             </div>
           </div>
           <Banners profiles={profiles} />
+          <CapturesUnderWay profiles={profiles} kind={kind} />
           {profiles.hasList.value && (definitions.length > 0 || tree.folders.length > 0) && (
             <div class="toolbar">
               <span class="muted" role="status">

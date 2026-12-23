@@ -57,7 +57,8 @@ import type { SaveMode } from '../profile-editor/entry-edits.js';
 import type { ResolvedProfile } from '../profile-editor/own-drafts.js';
 import { type EditorStore, type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
 import { SerialQueue } from '../storage/serial-queue.js';
-import { type BackgroundChange, BackgroundChanges, type ChangingFolder } from './background-changes.js';
+import { BackgroundChanges, type ChangeOfPlaces, type ChangingFolder } from './background-changes.js';
+import { BackgroundWork } from './background-work.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
 import { definitionTypes, libraryFolder } from './definition-types.js';
 import {
@@ -124,6 +125,13 @@ export interface NewProfile {
   readonly start: NewProfileStart;
   /** A capture takes the repository's owner type. */
   readonly ownerType: OwnerType | undefined;
+}
+
+/** A repository being read for a new profile, or for a definition of `kind`. */
+interface Capture {
+  readonly repository: string;
+  readonly name: string;
+  readonly kind: DefinitionKind | undefined;
 }
 
 /** A folder is one that holds profiles, or a new one under the profiles folder, never a way out of it. */
@@ -423,9 +431,8 @@ export class Profiles {
   readonly markProblem = signal<string | undefined>(undefined);
   /** The browser wants the user's leave again on each visit before the folder on this computer can be used. */
   readonly needsFolderAccess = signal(false);
-  readonly settingsCaptureCouldNotRead = signal<
-    { readonly file: string; readonly uncaptured: UncapturedSettings } | undefined
-  >(undefined);
+  /** By the file of the profile each capture made. */
+  readonly settingsCaptureCouldNotRead = signal<ReadonlyMap<string, UncapturedSettings>>(new Map());
   readonly opened = signal<{ readonly file: string; readonly text: string } | undefined>(undefined);
   readonly importing = signal<ImportInProgress | undefined>(undefined);
   /** Staging or saving the import, which a cancel waits for before it removes the staging folder. */
@@ -450,6 +457,7 @@ export class Profiles {
   readonly #profileUse = signal<ProfileUse | undefined>(undefined);
   #moveUnderWay: Promise<unknown> | undefined;
   readonly backgroundChanges = new BackgroundChanges();
+  readonly captures = new BackgroundWork<Capture>();
   /** What this visit moved and deleted, in order. */
   readonly relocations = signal<readonly Relocation[]>([]);
   /** The folder on this computer, once the browser has let the page use it this visit. */
@@ -1019,23 +1027,53 @@ export class Profiles {
       : undefined;
   }
 
+  #createRefused({ name, folder, definitionKind, targetName, start }: NewProfile): string | undefined {
+    const definition = definitionTypes.find((item) => item.kind === definitionKind);
+    return definition !== undefined && start.kind !== 'duplicate' && (targetName ?? '').trim() === ''
+      ? `Give the ${definition.label.toLowerCase()} a target name.`
+      : (this.nameProblem(name, folder) ?? this.#folderStillChanging(undefined, [folder]));
+  }
+
+  /** Reads the repository and makes the profile behind the page. Answers what already refuses it. */
+  capture(repository: string, profile: Omit<NewProfile, 'start'>, onMade: OnMade): string | undefined {
+    const asked: NewProfile = { ...profile, start: { kind: 'repository', repository } };
+    const refused = this.#createRefused(asked);
+    if (refused !== undefined) {
+      return refused;
+    }
+    const stopped = new AbortController();
+    this.captures
+      .start(
+        { repository, name: profile.name.trim(), kind: profile.definitionKind },
+        {
+          make: (begins) => {
+            begins();
+            return this.create(asked, stopped.signal, { opens: false });
+          },
+          onMade,
+          onStop: () => {
+            stopped.abort();
+          },
+        },
+      )
+      // The capture itself says why it failed.
+      .catch(() => undefined);
+    return undefined;
+  }
+
   /**
    * Never replaces a file that is there. A capture reads GitHub first,
    * outside the queue, and holds its name meanwhile; a `signal` aborted
    * before it ends leaves nothing behind. It answers why it couldn't.
    */
-  async create(profile: NewProfile, signal?: AbortSignal): Promise<string | undefined> {
+  async create(
+    profile: NewProfile,
+    signal?: AbortSignal,
+    { opens = true }: { readonly opens?: boolean } = {},
+  ): Promise<string | undefined> {
     const definition = definitionTypes.find((item) => item.kind === profile.definitionKind);
     const targetName = profile.targetName?.trim();
-    if (
-      definition !== undefined &&
-      (profile.start.kind === 'empty' || profile.start.kind === 'repository') &&
-      (targetName === undefined || targetName === '')
-    ) {
-      return `Give the ${definition.label.toLowerCase()} a target name.`;
-    }
-    const problem =
-      this.nameProblem(profile.name, profile.folder) ?? this.#folderStillChanging(undefined, [profile.folder]);
+    const problem = this.#createRefused(profile);
     if (problem !== undefined) {
       return problem;
     }
@@ -1122,10 +1160,12 @@ export class Profiles {
         return exists ? `${basename(file)} is already there.` : messageOf(error);
       }
       await this.#keepOnNextSync([file]);
-      this.settingsCaptureCouldNotRead.value = uncaptured.count > 0 ? { file, uncaptured } : undefined;
+      if (uncaptured.count > 0) {
+        this.settingsCaptureCouldNotRead.value = new Map(this.settingsCaptureCouldNotRead.value).set(file, uncaptured);
+      }
       return undefined;
     });
-    if (failure === undefined && signal?.aborted !== true) {
+    if (failure === undefined && opens && signal?.aborted !== true) {
       await this.select(this.listings.value.find((listing) => listing.file === file));
     }
     return failure;
@@ -1232,7 +1272,7 @@ export class Profiles {
 
   /** GitHub is read before the change takes its turn in the folder, so a save made meanwhile waits for the commit alone. */
   #makeBehind(
-    change: Pick<BackgroundChange, 'name' | 'files' | 'filesAre' | 'folder'>,
+    change: ChangeOfPlaces,
     make: (startsWriting: (files: ReadonlySet<string>) => void) => Promise<string | undefined>,
     onMade: OnMade,
   ): void {
@@ -1252,7 +1292,9 @@ export class Profiles {
               if (sync.status !== 'synced' || sync.pulled > 0 || !this.listed.value) {
                 await this.#list();
               }
-              const refused = await make(startsWriting);
+              const refused = await make((files) => {
+                startsWriting({ files });
+              });
               if (this.#changedSinceSync.value.length > 0) {
                 this.#syncBehind();
               }
@@ -1334,9 +1376,9 @@ export class Profiles {
     const going = new Set(files);
     // Their unsaved changes go with them.
     this.#editors.value = this.#editors.value.filter((editor) => !going.has(editor.file));
-    if (going.has(this.settingsCaptureCouldNotRead.value?.file ?? '')) {
-      this.settingsCaptureCouldNotRead.value = undefined;
-    }
+    this.settingsCaptureCouldNotRead.value = new Map(
+      [...this.settingsCaptureCouldNotRead.value].filter(([file]) => !going.has(file)),
+    );
     this.#deselect(going);
     await this.#list({
       changed: going,
@@ -1774,13 +1816,9 @@ export class Profiles {
         !rewritten.has(editor.file) ||
         (editor.dirty.value && !moves.has(editor.file)),
     );
-    const couldNotRead = this.settingsCaptureCouldNotRead.value;
-    if (couldNotRead !== undefined && moves.has(couldNotRead.file)) {
-      this.settingsCaptureCouldNotRead.value = {
-        ...couldNotRead,
-        file: moves.get(couldNotRead.file) ?? couldNotRead.file,
-      };
-    }
+    this.settingsCaptureCouldNotRead.value = new Map(
+      [...this.settingsCaptureCouldNotRead.value].map(([file, uncaptured]) => [moves.get(file) ?? file, uncaptured]),
+    );
     const open = this.#selectedFile.value;
     this.#selectedFile.value = open === undefined ? undefined : (moves.get(open) ?? open);
     this.#deselect(new Set(moves.keys()));
@@ -2272,7 +2310,7 @@ export class Profiles {
     this.#closedFolders.value = new Set();
     this.#selectedForBatch.value = new Set();
     this.#editors.value = [];
-    this.settingsCaptureCouldNotRead.value = undefined;
+    this.settingsCaptureCouldNotRead.value = new Map();
     this.#selectedFile.value = undefined;
     this.opened.value = undefined;
     this.importing.value = undefined;
