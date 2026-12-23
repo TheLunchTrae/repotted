@@ -70,7 +70,8 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
   const [placed, setPlaced] = useState<readonly ImportedDefinition[]>([]);
   // A name field stays while its name is typed, though the name it has is free once the first letter is.
   const renaming = useRef(new Set<string>());
-  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [placingProblem, setPlacingProblem] = useState<string | undefined>(undefined);
+  const [choosingProblem, setChoosingProblem] = useState<string | undefined>(undefined);
   const [continuing, carryOn] = usePendingAction();
   // Placed again after each sync, which may bring in a definition of a carried one's name.
   const listings = profiles.listings.value;
@@ -86,12 +87,13 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
         if (current) {
           markRenaming(found);
           setPlaced(found);
-          setProblem(undefined);
+          setPlacingProblem(undefined);
+          setChoosingProblem(undefined);
         }
       },
       (error: unknown) => {
         if (current) {
-          setProblem(messageOf(error));
+          setPlacingProblem(messageOf(error));
         }
       },
     );
@@ -101,6 +103,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
   }, [profiles, names, listings]);
   const there = placed.filter((item) => item.state !== 'new' || renaming.current.has(item.bundled.reference));
   const taken = placed.some((item) => item.state === 'taken');
+  const problem = choice === 'reusable' ? (placingProblem ?? choosingProblem) : choosingProblem;
   return (
     <dialog
       class="dialog"
@@ -131,7 +134,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
                 markRenaming(found);
                 setPlaced(found);
               }
-              setProblem(found?.some((item) => item.state === 'taken') === true ? undefined : failure);
+              setChoosingProblem(found?.some((item) => item.state === 'taken') === true ? undefined : failure);
             }),
           );
         }}

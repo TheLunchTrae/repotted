@@ -920,10 +920,21 @@ asks how to keep them:
   and nothing is added to the libraries. A definition for one owner type
   makes the profile for that type, as using it did.
 
-**Save as reusable** is selected at first. A file you write or edit can
-select either one itself, with a top-level `keep_bundled` set to `reusable`
-for **Save as reusable** or `inside` for **Keep in the profile**. The choice
-is then marked **Selected by the import file**, and you can still change it:
+The file then opens on its own page, marked **Not saved yet**, with the
+usual settings and their problems. Choose its **Name** and **Folder** and
+change anything you want. **Save** adds it, with any drafts it has
+applying, as **Save** does on any profile. **Save as draft** adds it with
+your changes kept as a draft and its own drafts left as drafts. Either
+returns to the list it was imported from. Nothing is added until then,
+and leaving the page asks before it discards the import. Repotted never
+replaces a file that is already there.
+
+#### Choose for whoever imports the file
+
+A profile's file can select **Save as reusable** or **Keep in the profile**
+itself, with a top-level `keep_bundled` set to `reusable` or `inside`. The
+question then starts on that choice, marked **Selected by the import file**,
+and you can still change it. Without it, **Save as reusable** is selected.
 
 ```yaml
 keep_bundled: reusable
@@ -938,17 +949,9 @@ bundled:
         enforcement: active
 ```
 
-`keep_bundled` is only for the import: the saved profile doesn't have it, and
-**Export** doesn't write it.
-
-The file then opens on its own page, marked **Not saved yet**, with the
-usual settings and their problems. Choose its **Name** and **Folder** and
-change anything you want. **Save** adds it, with any drafts it has
-applying, as **Save** does on any profile. **Save as draft** adds it with
-your changes kept as a draft and its own drafts left as drafts. Either
-returns to the list it was imported from. Nothing is added until then,
-and leaving the page asks before it discards the import. Repotted never
-replaces a file that is already there.
+Any other value is refused, and it does nothing in a file that includes no
+reusable definitions. It is only for the import: the saved profile doesn't
+have it, and **Export** doesn't add it.
 
 ### Import settings once
 

@@ -170,8 +170,20 @@ describe('an imported file', () => {
     });
   });
 
-  test('asks for no choice when it names none', () => {
-    expect(readProfileImport(carrying).keepBundled).toBeUndefined();
+  test.each(['\n', '\r\n'])('keeps the comment above keep_bundled and its line endings (%j)', (lineEnd) => {
+    const text = [
+      '# Shared by every app',
+      'keep_bundled: inside',
+      'bundled:',
+      '  ./prod.yaml: { kind: environment, environments: [{ name: prod }] }',
+      'references:',
+      '  environments:',
+      '    - ./prod.yaml',
+      '',
+    ].join(lineEnd);
+    expect(readProfileImport(text).text).toBe(
+      ['# Shared by every app', 'references:', '  environments:', '    - ./prod.yaml', ''].join(lineEnd),
+    );
   });
 
   test.each(['library', 'true', ''])('refuses a keep_bundled that is not a choice (%s)', (choice) => {

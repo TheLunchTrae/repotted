@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
 import { isRecord } from '../shared/records.js';
-import { documentText } from './profile-fields.js';
+import { documentText, removeTopLevelKey } from './profile-fields.js';
 import { declaredReferences, ProfileError } from './profile.js';
 import {
   definitionKind,
@@ -159,7 +159,7 @@ export function readProfileImport(text: string): ProfileImport {
   if (!keepBundledRead.success) {
     throw new ProfileError(`The file's ${keepBundledKey} must be one of ${bundledChoice.options.join(', ')}`);
   }
-  document.delete(keepBundledKey);
+  removeTopLevelKey(document, keepBundledKey);
   if (carried === undefined) {
     return { kind, text: documentText(document, text), bundled: [], keepBundled: keepBundledRead.data };
   }
@@ -185,7 +185,7 @@ export function readProfileImport(text: string): ProfileImport {
       text: lineEndingsOf(text, stringify(definition, { lineWidth: 0 })),
     });
   }
-  document.delete(bundledKey);
+  removeTopLevelKey(document, bundledKey);
   return { kind, text: documentText(document, text), bundled, keepBundled: keepBundledRead.data };
 }
 
