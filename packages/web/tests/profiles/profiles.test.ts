@@ -63,6 +63,14 @@ function drawn(node: ProfileFolderNode, indent = ''): string[] {
   ];
 }
 
+function listed(profiles: Profiles, name: string): ProfileListing {
+  const listing = profiles.listings.value.find((item) => item.name === name);
+  if (listing === undefined) {
+    throw new Error(`The list should have ${name}.`);
+  }
+  return listing;
+}
+
 async function connected(github: FakeGitRepository, preferences: Preferences = memory()): Promise<Profiles> {
   const profiles = new Profiles(github, preferences, () => undefined);
   expect(await profiles.connect(' lunch/config ', '/profiles/', false)).toBeUndefined();
@@ -656,7 +664,7 @@ test('a sign-in refused during a capture is reported as signed out, and nothing 
   expect(profiles.listings.value).toEqual([]);
 });
 
-test('a profile made or deleted while GitHub is out of reach is kept here, and the next sync carries it', async () => {
+test('a profile made while GitHub is out of reach is kept here for the next sync, and one deleted then stays', async () => {
   const github = repository();
   const profiles = await connected(github);
   github.fail(answered(500, 'GitHub is having a moment'), 1);
@@ -673,14 +681,14 @@ test('a profile made or deleted while GitHub is out of reach is kept here, and t
 
   const mine = profiles.selected.value;
   github.fail(answered(500, 'GitHub is having a moment'), 1);
-  if (mine !== undefined) {
-    await profiles.remove([mine]);
+  if (mine === undefined) {
+    throw new Error('The new profile should be open.');
   }
-  expect(profiles.sync.value.status).toBe('failed');
-  expect(drawn(profiles.tree.value)).toEqual(['base', 'teams/ 1', '  web']);
+  expect(await profiles.remove([mine])).toBe('GitHub is having a moment');
+  expect(drawn(profiles.tree.value)).toEqual(['base', 'mine', 'teams/ 1', '  web']);
   expect(github.files()['profiles/mine.yaml']).toBe('');
 
-  await profiles.refresh();
+  expect(await profiles.remove([mine])).toBeUndefined();
   expect(github.files()['profiles/mine.yaml']).toBeUndefined();
 });
 
@@ -699,30 +707,17 @@ test('a delete asked of a list that has since changed deletes nothing', async ()
   expect(drawn(profiles.tree.value)).toEqual(['base']);
 });
 
-test('a profile deleted here and changed on GitHub is a conflict that either side can win', async () => {
+test('a profile changed on GitHub since the last sync is brought in rather than deleted unseen', async () => {
   const github = repository();
   const profiles = await connected(github);
   const theirs = 'repository:\n  has_issues: false\n';
-  const find = (): ReturnType<Profiles['listings']['value']['find']> =>
-    profiles.listings.value.find((listing) => listing.name === 'base');
-
   github.write({ 'profiles/base.yaml': theirs });
-  const listed = find();
-  if (listed !== undefined) {
-    await profiles.remove([listed]);
-  }
-  expect(profiles.conflicts.value).toEqual(['base.yaml']);
-  expect(find()).toBeUndefined();
 
-  await profiles.keep('remote');
+  expect(await profiles.remove([listed(profiles, 'base')])).toContain('base.yaml changed on GitHub');
+
   expect(await readFile(`${copy}/base.yaml`, 'utf8')).toBe(theirs);
-
-  github.write({ 'profiles/base.yaml': base });
-  const again = find();
-  if (again !== undefined) {
-    await profiles.remove([again]);
-  }
-  await profiles.keep('local');
+  expect(profiles.conflicts.value).toEqual([]);
+  expect(await profiles.remove([listed(profiles, 'base')])).toBeUndefined();
   expect(github.files()['profiles/base.yaml']).toBeUndefined();
 });
 
@@ -1026,14 +1021,6 @@ test('a sign-in refused while actions are searched for is reported as signed out
 
   expect(search?.state.value).toEqual({ kind: 'message', text: 'Bad credentials' });
 });
-
-function listed(profiles: Profiles, name: string): ProfileListing {
-  const listing = profiles.listings.value.find((item) => item.name === name);
-  if (listing === undefined) {
-    throw new Error(`The list should have ${name}.`);
-  }
-  return listing;
-}
 
 test('moving profiles kept on GitHub moves their files and keeps the one open open', async () => {
   const github = repository();

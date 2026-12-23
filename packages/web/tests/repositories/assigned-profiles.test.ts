@@ -249,3 +249,59 @@ test('a move is still refused while a repository uses the profile', async () => 
 
   expect(listed('base').folder).toBe('');
 });
+
+test('deleting several assigned profiles at once unassigns them all in the one commit', async () => {
+  const github = onGitHub();
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  const both = [listed('base'), listed('web')];
+  const commits = github.log().length;
+
+  expect(await profiles.remove(both, profiles.assigneesOf([listed('base')]))).toMatch(/assignments changed/u);
+  expect(await profiles.remove(both, profiles.assigneesOf(both))).toBeUndefined();
+
+  expect(github.log()).toHaveLength(commits + 1);
+  expect(github.log()[0]).toMatch(/^Delete profiles: base, web and \d+ more changes\n/u);
+  expect(JSON.stringify(settingsOn(github))).not.toMatch(/"profiles":\["/u);
+  expect(profiles.listings.value).toEqual([]);
+});
+
+test('an assignment this page has not read, or could not read, refuses the delete and shows', async () => {
+  const github = onGitHub();
+  github.write({ [settingsFile]: '{}' });
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  expect(profiles.assigneesOf([listed('base')])).toEqual([]);
+  github.write({ [settingsFile]: JSON.stringify(settings) });
+
+  expect(await profiles.remove([listed('base')])).toMatch(/assignments changed/u);
+
+  expect(github.files()['profiles/base.yaml']).toBe(profileText);
+  expect(profiles.assigneesOf([listed('base')])).toHaveLength(5);
+});
+
+test('a profile already deleted on GitHub is still taken off what it was agreed to leave', async () => {
+  const github = onGitHub();
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  const base = listed('base');
+  const agreed = profiles.assigneesOf([base]);
+  github.write({ 'profiles/base.yaml': null });
+  await profiles.refresh();
+
+  expect(await profiles.remove([base], agreed)).toBeUndefined();
+
+  expect(settingsOn(github)).toEqual(settingsWithoutBase);
+});
+
+test('unsaved changes to an assigned profile go with it, as with any other', async () => {
+  const { profiles, listed } = await openBrowser(memory(settings));
+  await profiles.select(listed('base'));
+  const editor = profiles.editor.value;
+  const field = editor?.sections.value[0]?.groups[1]?.rows[0]?.field;
+  if (editor === undefined || field === undefined) {
+    throw new Error('The open profile should have an editor.');
+  }
+  await editor.set(field, false);
+
+  expect(await profiles.remove([listed('base')], profiles.assigneesOf([listed('base')]))).toBeUndefined();
+
+  expect(profiles.unsaved.value.size).toBe(0);
+});

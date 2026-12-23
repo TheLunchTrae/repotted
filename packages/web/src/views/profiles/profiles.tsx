@@ -335,7 +335,7 @@ function UnassignedFrom({
       <p id="unassigned-from">
         This will unassign {deleted} from {assigneesInWords(assignees)}:
       </p>
-      <ul class="unassigned-names small" aria-labelledby="unassigned-from" tabIndex={0}>
+      <ul class="unassigned-names small" role="list" aria-labelledby="unassigned-from" tabIndex={0}>
         {assignees.map((assignee) => (
           <li key={`${assignee.kind} ${assignee.name}`}>
             {assignee.kind === 'folder' ? (

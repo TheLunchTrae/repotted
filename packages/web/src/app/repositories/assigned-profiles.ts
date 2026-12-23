@@ -31,8 +31,13 @@ function assigneesIn(values: Values, profilePaths: readonly string[]): ProfileAs
   ].filter((assignee) => assignee.profiles.length > 0);
 }
 
-function isSameAssignee(left: ProfileAssignee, right: ProfileAssignee): boolean {
-  return left.kind === right.kind && sameName(left.name, right.name);
+function isConfirmed(assignee: ProfileAssignee, confirmed: readonly ProfileAssignee[]): boolean {
+  return confirmed.some(
+    (other) =>
+      other.kind === assignee.kind &&
+      sameName(other.name, assignee.name) &&
+      assignee.profiles.every((path) => other.profiles.includes(path)),
+  );
 }
 
 function foldersWithout(folders: readonly Folder[], profilePaths: readonly string[]): Folder[] {
@@ -70,10 +75,10 @@ function assignmentsWithout(
   return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 }
 
-/** Throws when a repository or folder that wasn't confirmed uses one of the profiles by now. */
+/** Throws when a repository or folder uses one of the profiles without that having been confirmed. */
 function valuesWithout(values: Values, profilePaths: readonly string[], confirmed: readonly ProfileAssignee[]): Values {
   const assignees = assigneesIn(values, profilePaths);
-  if (!assignees.every((assignee) => confirmed.some((other) => isSameAssignee(assignee, other)))) {
+  if (!assignees.every((assignee) => isConfirmed(assignee, confirmed))) {
     throw new AssignmentsChangedError();
   }
   const folders = foldersWithout(foldersIn(values[repositoryFoldersKey]), profilePaths);

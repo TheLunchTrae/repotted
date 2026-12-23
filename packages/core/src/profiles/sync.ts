@@ -671,8 +671,8 @@ export interface CompanionFile {
 }
 
 /**
- * Deletes profiles on the branch and changes the companion file in one
- * commit, so neither lands without the other. The synced folder is left as it
+ * Deletes profiles on the branch and changes the companion file, if any, in
+ * one commit, so neither lands without the other. The synced folder is left as it
  * is: its next sync takes the deletes in. A profile GitHub holds another
  * version of than the last sync did is refused, and nothing is committed.
  */
@@ -680,7 +680,7 @@ export async function commitProfileDeletes(
   github: GitHub,
   directory: string,
   files: readonly string[],
-  companion: CompanionFile,
+  companion?: CompanionFile,
 ): Promise<void> {
   const folder = path.resolve(directory);
   const saved = await readState(folder);
@@ -702,26 +702,29 @@ export async function commitProfileDeletes(
       const onBranch = files.filter((file) => remote.files.has(file));
       const changed = onBranch.find((file) => remote.files.get(file)?.id !== saved.files[file]);
       if (changed !== undefined) {
-        throw new SyncError(`${changed} changed on GitHub since the last sync. Sync again and review it first.`);
+        throw new SyncError(
+          `${changed} changed on GitHub since the last sync, so nothing was deleted. Review it, and choose a version if you are asked to, then delete it again.`,
+        );
       }
-      const companionPath = pathInRepository(saved.path, companion.file);
-      const companionEntry = remote.regularFiles.get(companionPath);
-      const companionChange = companion.change(
-        companionEntry === undefined
-          ? undefined
-          : new TextDecoder().decode(await readBlob(github, repo, companionEntry.id)),
-      );
       const treeChanges: TreeChange[] = onBranch.map((file) => ({
         path: pathInRepository(saved.path, file),
         mode: remote.files.get(file)?.mode ?? '100644',
         content: null,
       }));
-      if (companionChange !== undefined) {
-        treeChanges.push({
-          path: companionPath,
-          mode: companionEntry?.mode ?? '100644',
-          content: new TextEncoder().encode(companionChange.text),
-        });
+      let companionChange: ReturnType<CompanionFile['change']>;
+      if (companion !== undefined) {
+        const companionPath = pathInRepository(saved.path, companion.file);
+        const entry = remote.regularFiles.get(companionPath);
+        companionChange = companion.change(
+          entry === undefined ? undefined : new TextDecoder().decode(await readBlob(github, repo, entry.id)),
+        );
+        if (companionChange !== undefined) {
+          treeChanges.push({
+            path: companionPath,
+            mode: entry?.mode ?? '100644',
+            content: new TextEncoder().encode(companionChange.text),
+          });
+        }
       }
       if (treeChanges.length === 0) {
         return;

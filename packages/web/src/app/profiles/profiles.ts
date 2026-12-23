@@ -760,7 +760,7 @@ export class Profiles {
     unassignFrom: readonly ProfileAssignee[] = [],
   ): Promise<string | undefined> {
     return this.#work(async () => {
-      if (listings.some((listing) => listing.kind !== undefined) || this.assigneesOf(listings).length > 0) {
+      if (listings.some((listing) => listing.kind !== undefined)) {
         await this.#syncAndList();
         for (const listing of listings) {
           const current = this.listings.value.find((item) => item.file === listing.file);
@@ -772,26 +772,29 @@ export class Profiles {
           }
         }
       }
-      // The list may have been read again, from another place, since the user asked.
-      const listed = new Set(this.listings.value.map((item) => item.file));
-      const going = new Set(listings.map((listing) => listing.file).filter((file) => listed.has(file)));
-      if (going.size === 0) {
+      // Profiles may be kept in another place since the user asked. One a sync already took off the list
+      // is still taken off what it is assigned to.
+      const files = listings
+        .map((listing) => listing.file)
+        .filter((file) => !relative(this.folder.value, file).startsWith('..'));
+      if (files.length === 0) {
         return undefined;
       }
       const dependent = this.dependents(...listings);
       if (listings.some((listing) => listing.kind !== undefined) && dependent.length > 0) {
         return `Remove the references in ${dependent.map((listing) => listing.name).join(', ')} first.`;
       }
-      if (this.assigneesOf(listings).length > 0) {
-        try {
-          await this.#unassign([...going], unassignFrom);
-        } catch (error) {
-          return failureMessage(error, this.#onSignedOut);
+      try {
+        await this.#unassignAndDelete(files, unassignFrom);
+      } catch (error) {
+        const failure = failureMessage(error, this.#onSignedOut);
+        if (!isSignedOut(error)) {
+          // What changed elsewhere and refused the delete shows before the user is asked again.
+          await this.#syncAndList();
         }
+        return failure;
       }
-      for (const file of going) {
-        await rm(file, { force: true });
-      }
+      const going = new Set(files);
       // Their unsaved changes go with them.
       this.#editors.value = this.#editors.value.filter((editor) => !going.has(editor.file));
       if (going.has(this.settingsCaptureCouldNotRead.value?.file ?? '')) {
@@ -804,24 +807,24 @@ export class Profiles {
   }
 
   /**
-   * Before the files go here, so no failure leaves an assignment to a profile
-   * that is gone. In a config repository, the deletes land in the same commit.
+   * In a config repository, one commit does both before the files go here.
+   * Elsewhere the assignments go first. So no failure leaves an assignment
+   * to a profile that is gone.
    */
-  async #unassign(files: readonly string[], confirmed: readonly ProfileAssignee[]): Promise<void> {
+  async #unassignAndDelete(files: readonly string[], confirmed: readonly ProfileAssignee[]): Promise<void> {
     const source = this.source.value;
-    if (source.kind !== 'repository') {
+    if (source.kind === 'repository') {
+      const folder = this.folder.value;
+      const paths = files.map((file) => relative(folder, file));
+      const commit = (assignments?: CompanionFile): Promise<void> =>
+        commitProfileDeletes(this.#github, folder, paths, assignments);
+      await (this.#profileUse?.unassignInCommit(files, confirmed, source, commit) ?? commit());
+    } else {
       await this.#profileUse?.unassign(files, confirmed);
-      return;
     }
-    const folder = this.folder.value;
-    await this.#profileUse?.unassignInCommit(files, confirmed, source, (assignments) =>
-      commitProfileDeletes(
-        this.#github,
-        folder,
-        files.map((file) => relative(folder, file)),
-        assignments,
-      ),
-    );
+    for (const file of files) {
+      await rm(file, { force: true });
+    }
   }
 
   /** Into `folder`, '' for the profiles folder itself. Answers why they couldn't move. */
