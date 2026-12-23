@@ -39,6 +39,8 @@ interface BypassListProps {
   readonly change: (entry: Entry) => void;
   readonly appLookup: GitHubAppLookup | undefined;
   readonly organizationActorsOffered: boolean;
+  /** A disabled fieldset turns off every button in the list except Add bypass, which is a summary. */
+  readonly disabled: boolean;
 }
 
 function isBypassMode(value: string): value is BypassMode {
@@ -360,6 +362,7 @@ export function BypassList({
   change,
   appLookup,
   organizationActorsOffered,
+  disabled,
 }: BypassListProps): JSX.Element {
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(new Set());
   const [openForm, setOpenForm] = useState<AddForm | undefined>(undefined);
@@ -581,15 +584,21 @@ export function BypassList({
               <AddById key={openForm} form={openForm} isListed={isListed} onAdd={add} onClose={closeForm} />
             )}
             <div class="bypass-tools">
-              <AddMenu
-                entry={entry}
-                organizationActorsOffered={organizationActorsOffered}
-                onAdd={add}
-                onOpenForm={(form) => {
-                  appLookup?.reset();
-                  setOpenForm(form);
-                }}
-              />
+              {disabled ? (
+                <button class="button button-small" type="button" disabled>
+                  Add bypass
+                </button>
+              ) : (
+                <AddMenu
+                  entry={entry}
+                  organizationActorsOffered={organizationActorsOffered}
+                  onAdd={add}
+                  onOpenForm={(form) => {
+                    appLookup?.reset();
+                    setOpenForm(form);
+                  }}
+                />
+              )}
               {actors.length > 0 && (
                 <button
                   class="button button-quiet button-small"
