@@ -670,6 +670,23 @@ Single and batch apply keep their own page state and
 write orchestration; neither imports the other's implementation to interpret
 an assignment.
 
+Both flows apply what a repository gets from all of its profiles, never from
+the applied one alone. `assignedProfilesAround` gives the repository's whole
+list, without profiles that were deleted, when the applied profile is in it,
+and the engine leaves out what a later one overrides. `comparison.ts` turns
+each into a greyed row. A one-time apply of a profile outside the list, or one
+that adds it, has nothing after it and applies whole.
+
+`ApplyAfterSave` (`src/app/repositories/apply-after-save.ts`) compares what
+each repository gets before and after a save in the profile editor, and
+offers the review through the same `reviewProfiles` as the repository list's
+notice. It reads every repository, not only those in view, so
+`recordNothingToApply` keeps a hidden one's status right too, and asks only
+about those in view. The question names repositories once and is not kept:
+repositories own their profiles, so a profile's page has no list of them.
+[State machines](state-machines.md#web-applying-a-saved-change) lists the
+transitions.
+
 `Apply` uses saved ownership when its source list matches the assignment;
 an explicit ownership argument overrides it for that apply. `BatchApply`
 writes each assignment's ownership to its own staged file before planning.

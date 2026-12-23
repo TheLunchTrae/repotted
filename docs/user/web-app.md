@@ -300,8 +300,9 @@ From there you can:
 - Click **Review changes** to review the current one-off edits without
   changing the profile. It waits while an edit isn't valid.
 - Click **Save edits to profile** to write the one-off edits into the
-  profile, which then sets them itself. A value that the repository's own
-  settings also set can't be saved there, since they would override it. An
+  profile, which then sets them itself. A value that a later profile or the
+  repository's own settings also set can't be saved there, since they would
+  override it. An
   apply that starts from own settings alone has no profile to save to, so it
   doesn't offer this. An apply of the
   [built-in protection](#protect-the-config-repository) has no profile to
@@ -342,6 +343,11 @@ it off when the apply changes that one, and last in its section otherwise,
 as when the repository's own value turns it off. Click its **Edit** to go
 back to the edits at it.
 
+A setting that another of the repository's profiles overrides shows greyed
+out too, with the value it leaves alone and the profile the repository gets
+it from. It sits under what the later profile changes that setting to, if
+anything. See [Profiles that override each other](#profiles-that-override-each-other).
+
 A change GitHub would refuse says what it needs, as on a comparison.
 **Apply** waits until no such change is left: leave it out, or click
 **Review App access**, grant what it needs, and click **Review again**.
@@ -366,8 +372,8 @@ stay saved. Writes already under way finish even if you leave the page.
 
 **Apply now** adds each repository to a queue, which writes to one
 repository at a time. The apply's page shows how far it is. Once everything is
-written, it returns you to the repositories, or to Settings for an apply
-started there, with a confirmation. If
+written, it returns you to the repositories, or to Settings or the profiles
+for an apply started there, with a confirmation. If
 something wasn't written, the page stays and says why.
 
 You can keep working while the queue runs. On any other page, a card in the
@@ -454,6 +460,26 @@ The repository's panel lists its profiles under **Profiles**. Click
 changes only the list: nothing is applied until you review an apply. Click
 **Review apply** to apply them all together, in their order.
 
+#### Profiles that override each other
+
+A repository gets each setting from the last profile in its list that sets
+it. A folder's profiles come before the repository's own list, and its own
+settings come after both. Every apply goes by all of them. When you apply one
+profile to a repository that uses it, what a later one sets to another value
+is left alone, and shows greyed out in the review, as in **Not applied: this
+repository gets it from docs, which applies after base.** A ruleset,
+environment, label or list is set as a whole, so a later profile that has one
+of the same name overrides all of it. A one-off edit still applies, since it
+is made for that apply.
+
+A profile the repository doesn't use has no place in its list, so all it sets
+applies, except what the repository's own settings set. **Add** puts it last
+in the list, where it overrides the others. Applied once, without adding it,
+it can change what the repository's profiles set, and their next apply changes
+that back.
+
+#### When a profile changes
+
 Repotted remembers which version of each profile was last applied. When a
 profile changes, or one is added, removed or moved, the row says
 **Profile changed** and the panel says what changed, with **Review apply**.
@@ -463,6 +489,25 @@ of the list says how many, with **Review apply to N repositories** to review
 them all together: one review for one repository, one batch for more. Hidden
 repositories aren't counted. A profile that was deleted or can't be read
 shows as **Missing profile**; remove it or put it back before applying.
+
+You don't need to go back to the repositories to apply a change you save
+yourself. When you save a profile or a reusable definition, Repotted asks
+whether to apply the change to the repositories it reaches, through their own
+profiles or their folder's. It lists only the repositories that get something
+new from it, and names each setting that stays as it is because a later
+profile sets it. **Review apply** opens the usual review, where nothing is
+written until you click **Apply now**. **Not now** leaves the repositories as
+they are, with **Profile changed** on their rows.
+
+When a save gives a repository nothing new, because later profiles override
+all of what changed, there is nothing new to apply. A message names the profile
+the repository gets it from, and a repository that was up to date stays so
+rather than showing **Profile changed**. The same goes for a setting you take
+out of a profile: it stays on GitHub as it is, unless the repository has full
+ownership of its section. **Save as draft** never asks, since a draft doesn't
+apply.
+
+#### Own whole sections
 
 In **Edit**, choose **Full section ownership** to keep ownership for this
 repository. It covers the folder's profiles, the repository's own profiles,
@@ -555,10 +600,15 @@ keeps it, and **Put back everywhere** undoes it.
 
 Under it, each repository shows its status: how many changes, **Already in
 line**, **Needs access** for a change GitHub would refuse, or **Couldn't
-compare** with why, and then its changes, each with **Leave out**. Deselect
-**In this batch** to leave a repository out; its apply stays, and selecting it
-puts it back. **Remove from batch**, on a repository that is left out or
-couldn't be compared, takes it and its pending apply out of the batch.
+compare** with why, and then its changes, each with **Leave out**. A setting
+the repository gets from another of its profiles is greyed out under that
+repository and left alone there, while the others get it. When its other
+profiles can't be read, the repository is left out of the batch, with why. A
+batch doesn't start while the own settings of one of its repositories can't be
+read. Deselect **In this batch** to leave a repository out; its apply stays,
+and selecting it puts it back. **Remove from batch**, on a repository that is
+left out or couldn't be compared, takes it and its pending apply out of the
+batch.
 
 Click **Apply to N repositories** to confirm the list of repositories that
 will change, and then **Apply now** to write them, one repository at a time.
@@ -709,7 +759,10 @@ from:
   method on file. When a permission of the App would, **Review on GitHub**
   opens the App's installation settings, where an owner accepts it.
 
-When there are folders, **Folder** chooses where the profile goes. Under
+When there are folders with profiles in them, **Folder** chooses where the
+profile goes, and **None** keeps it out of them. **New ruleset** and the
+other libraries offer only the folders inside that library, and **None**
+puts the new item in the library itself, such as `definitions/ruleset`. Under
 **For repositories owned by**, choose **Personal accounts**,
 **Organizations**, or **Any owner**. A captured profile has the repository's
 owner type.
@@ -1017,14 +1070,14 @@ asks how to keep them:
   makes the profile for that type, as using it did.
 
 The file then opens on its own page, marked **Not saved yet**, with the
-usual settings and their problems. Choose its **Name** and **Folder** and
-change anything you want. **Save** adds it, with any drafts it has
-applying, as **Save** does on any profile. **Save as draft** adds it with
-your changes kept as a draft and its own drafts left as drafts. Either
-returns to the list it was imported from. Nothing is added until then,
-and leaving the page asks before it discards the import. Repotted never
-replaces a file that is already there. You don't wait for GitHub after
-**Save**: the import is listed at once and
+usual settings and their problems. Choose its **Name** and change anything
+you want. **Folder** shows when there are folders to choose from, and starts
+on **None**. **Save** adds it, with any drafts it has applying, as **Save**
+does on any profile. **Save as draft** adds it with your changes kept as a
+draft and its own drafts left as drafts. Either returns to the list it was
+imported from. Nothing is added until then, and leaving the page asks before
+it discards the import. Repotted never replaces a file that is already there.
+You don't wait for GitHub after **Save**: the import is listed at once and
 [saved to GitHub in the background](#saves-to-github).
 
 #### Choose for whoever imports the file

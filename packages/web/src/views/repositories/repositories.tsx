@@ -788,7 +788,9 @@ function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormPro
           <p class="muted small">
             {profiles.listed.value
               ? 'Make a profile first, on the Profiles page.'
-              : 'Your profiles are still being read.'}
+              : profiles.listingError.value === undefined
+                ? 'Your profiles are still being read.'
+                : "Your profiles couldn't be read."}
           </p>
         </>
       ) : (

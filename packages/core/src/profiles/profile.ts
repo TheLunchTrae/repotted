@@ -182,6 +182,8 @@ export interface Layer<Read extends LayerRead> {
   readonly noun: string;
   readonly schema: LayerSchema<Read>;
   readonly ownTopLevelKeys: ReadonlySet<string>;
+  /** Finishes a read that depends on files it doesn't build on, named from the file's folder. */
+  readonly settle?: (read: Read, folder: string, listedProfiles: readonly string[]) => Promise<Read>;
   /** What a file that doesn't exist reads as; without it, a missing file is refused. */
   readonly textWhenMissing?: string;
   /** Runs on every save, after the edits, so a save leaves the whole file tidy. */
@@ -1224,7 +1226,8 @@ export async function resolveLayer<Read extends LayerRead>(
   kind: Layer<Read>,
   replacementText?: string,
 ): Promise<ResolvedLayer<Read>> {
-  const { head, links, listedProfiles } = await readChain(file, kind, replacementText);
+  const { head: read, links, listedProfiles } = await readChain(file, kind, replacementText);
+  const head = (await kind.settle?.(read, path.dirname(links[0].file), listedProfiles)) ?? read;
   return {
     head,
     ...resolveChain(links, path.resolve(file), head.adjust),
@@ -1682,17 +1685,18 @@ async function editChain<Read extends LayerRead>(
   const { links, listedProfiles } = await readChain(own.file, layer, document.toString({ lineWidth: 0 }));
   const [, ...base] = links;
   const indent = /^( +)\S/mu.exec(original)?.[1]?.length ?? 2;
-  const resolveEdited = () => {
+  const resolveEdited = async (): Promise<ResolvedLayer<Read>> => {
     const edited = parseLayer(document.toString({ lineWidth: 0, indent }), own.file, layer);
     const editedLinks = [{ file: own.file, parsed: edited.own, drafts: edited.drafts, listedAt: undefined }, ...base];
+    const head = (await layer.settle?.(edited.read, path.dirname(own.file), listedProfiles)) ?? edited.read;
     return {
-      head: edited.read,
-      ...resolveChain(editedLinks, own.file, edited.read.adjust),
+      head,
+      ...resolveChain(editedLinks, own.file, head.adjust),
       listedProfiles,
       overrideWarnings: removalWarnings(editedLinks),
     };
   };
-  let result = resolveEdited();
+  let result = await resolveEdited();
   let removed = false;
   for (const section of settingsSections) {
     const settings = result.resolved.profile[section];
@@ -1709,7 +1713,7 @@ async function editChain<Read extends LayerRead>(
     }
   }
   if (removed) {
-    result = resolveEdited();
+    result = await resolveEdited();
   }
   layer.check(result);
   return {

@@ -402,6 +402,39 @@ test('an apply finished after a reload records it, and one whose repository prof
   });
 });
 
+test.each([
+  { listed: ['web.yaml', 'added.yaml', 'own.yaml'], finishes: true },
+  { listed: ['added.yaml', 'web.yaml', 'own.yaml'], finishes: false },
+])('an apply cut off after the profile it adds was saved finishes only with it last: $listed', async (reloaded) => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  let profiles = ['web.yaml', 'own.yaml'];
+  const assignments: ProfileAssignments = {
+    ...noAssignments,
+    profilesOf: () => profiles,
+    ownSettingsOf: () => ['own.yaml'],
+  };
+  const fleet = await closedTab(
+    [app],
+    0,
+    [
+      await requestFor(app, {
+        assignmentKey: assignmentKey(assignments, app.fullName),
+        record: { kind: 'added', profile: 'added.yaml', version: 'reviewed', notify: false },
+      }),
+    ],
+    assignments,
+  );
+  profiles = reloaded.listed;
+
+  const { queue } = queueFor(fleet, { assignments });
+  await queue.load();
+  await vi.waitFor(() => {
+    expect(statuses(queue)).toEqual(reloaded.finishes ? [] : ['lunch/app failed']);
+  });
+
+  expect(writes(app).length > 0).toBe(reloaded.finishes);
+});
+
 test('signing out discards everything the queue holds', async () => {
   const app = new FakeGitHub({}, 'lunch/app');
   const fleet = await closedTab([app], 0);

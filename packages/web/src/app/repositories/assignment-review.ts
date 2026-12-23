@@ -1,5 +1,6 @@
-import type { AuthoritativeSection, Plan, StagedApply } from '@repotted/core';
+import { type AuthoritativeSection, type Plan, repositoryOfOwnSettingsPath, type StagedApply } from '@repotted/core';
 
+import type { LinkedReviewNote } from '../apply/comparison.js';
 import { ownSettingsName, profileName, profileVersion } from './repository-profiles.js';
 import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
@@ -17,6 +18,8 @@ export interface ProfileAssignments {
   /** Undefined when they can be applied, or there are none. */
   ownSettingsProblemOf(repository: string): string | undefined;
   authoritativeOf(repository: string): readonly AuthoritativeSection[];
+  /** Whether a profile a repository uses isn't in the profiles folder, as when it was deleted. */
+  isMissing(profilePath: string): boolean;
   fileOf(profilePath: string): string;
   /** Undefined for a profile kept outside the profiles folder. */
   pathOf(file: string): string | undefined;
@@ -40,11 +43,16 @@ export const noAssignments: ProfileAssignments = {
   ownSettingsOf: () => [],
   ownSettingsProblemOf: () => undefined,
   authoritativeOf: () => [],
+  isMissing: () => false,
   fileOf: (path) => path,
   pathOf: () => undefined,
   recordApplied: () => Promise.resolve(true),
   recordAdded: () => Promise.resolve(true),
 };
+
+export function ownSettingsFilesOf(assignments: ProfileAssignments, repository: string): readonly string[] {
+  return assignments.ownSettingsOf(repository).map((path) => assignments.fileOf(path));
+}
 
 /** A repository's own settings apply over whatever profiles are applied to it. */
 export function withOwnSettings<Source extends { readonly file: string; readonly name: string }>(
@@ -61,6 +69,16 @@ export function withOwnSettings<Source extends { readonly file: string; readonly
   ];
 }
 
+/** Own settings that a sync brought in or took away since the apply started, which `files` were made without. */
+export function ownSettingsDifferFrom(
+  assignments: ProfileAssignments,
+  repository: string,
+  files: readonly string[],
+): boolean {
+  const started = files.filter((file) => repositoryOfOwnSettingsPath(assignments.pathOf(file) ?? '') !== undefined);
+  return !isSameList(started, ownSettingsFilesOf(assignments, repository));
+}
+
 /** A profile applied without them could undo what they set. */
 export function refuseUnreadableOwnSettings(assignments: ProfileAssignments, repository: string): void {
   const problem = assignments.ownSettingsProblemOf(repository);
@@ -69,8 +87,53 @@ export function refuseUnreadableOwnSettings(assignments: ProfileAssignments, rep
   }
 }
 
-export function assignmentKey(assignments: ProfileAssignments, repository: string): string {
-  return JSON.stringify([assignments.profilesOf(repository), [...assignments.authoritativeOf(repository)].toSorted()]);
+/**
+ * The files of every profile the repository uses, in the order they apply,
+ * when `files` are only some of them, so an apply of those can leave out what
+ * the others override. None when they are all of them, or when one isn't the
+ * repository's: a profile applied to a repository that doesn't use it applies
+ * as a whole, since it goes after the others if it is added to them.
+ */
+export function assignedProfilesAround(
+  assignments: ProfileAssignments,
+  repository: string,
+  files: readonly string[],
+): readonly string[] {
+  const assigned = assignments
+    .profilesOf(repository)
+    .filter((path) => !assignments.isMissing(path))
+    .map((path) => assignments.fileOf(path));
+  return files.length > 0 && files.length < assigned.length && files.every((file) => assigned.includes(file))
+    ? assigned
+    : [];
+}
+
+/** Nobody can say what a profile that isn't here would override, so an apply of another one says that it didn't. */
+export function missingProfileNotes(
+  assignments: ProfileAssignments,
+  repository: string,
+  files: readonly string[],
+): LinkedReviewNote[] {
+  const assigned = assignments.profilesOf(repository);
+  const places = files.map((file) => assigned.findIndex((path) => assignments.fileOf(path) === file));
+  return places.length > 0 && !places.includes(-1)
+    ? assigned
+        .slice(Math.min(...places) + 1)
+        .filter((path) => assignments.isMissing(path))
+        .map((path) => ({
+          text: `${profileName(path)} isn't in your profiles, so this apply can't leave out what it would override.`,
+          about: undefined,
+        }))
+    : [];
+}
+
+/** `withoutLast` is left out when it is the last of the profiles, which only the repository's own settings follow. */
+export function assignmentKey(assignments: ProfileAssignments, repository: string, withoutLast?: string): string {
+  const ownSettings = assignments.ownSettingsOf(repository);
+  const all = assignments.profilesOf(repository);
+  const last = all.findLastIndex((profilePath) => !ownSettings.includes(profilePath));
+  const profiles = withoutLast !== undefined && all[last] === withoutLast ? all.toSpliced(last, 1) : all;
+  return JSON.stringify([profiles, [...assignments.authoritativeOf(repository)].toSorted()]);
 }
 
 function profilesApplyFully(staged: StagedApply, plan: Plan): boolean {

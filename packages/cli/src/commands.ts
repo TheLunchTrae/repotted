@@ -415,6 +415,7 @@ async function plan(io: Io, args: string[]): Promise<number> {
               exclude: stagedPlan.staged.exclude,
             },
             exclusions: stagedPlan.exclusions,
+            overridden: stagedPlan.overridden,
           },
     );
     return 0;

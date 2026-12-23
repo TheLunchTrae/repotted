@@ -2,6 +2,7 @@ import { computed, signal } from '@preact/signals';
 import {
   ApplyError,
   type AuthoritativeSection,
+  type Batch,
   type BatchPlan,
   copyEditsEverywhere,
   createBatch,
@@ -27,10 +28,14 @@ import { isSignedOut } from '../account/account.js';
 import { messageOf } from '../failure.js';
 import { ProfileEditor } from '../profile-editor/profile-editor.js';
 import {
+  assignedProfilesAround,
   assignmentKey,
   assignmentSource,
   canRecordAssignment,
+  missingProfileNotes,
   noAssignments,
+  ownSettingsDifferFrom,
+  ownSettingsFilesOf,
   refuseUnreadableOwnSettings,
   type ProfileAssignments,
   reviewedProfileVersions,
@@ -87,6 +92,8 @@ export type BatchState =
       readonly members: readonly BatchMemberView[];
       /** What a change everywhere couldn't do in some repository, as when its own edits set the value. */
       readonly refused: readonly string[];
+      /** The repositories that can't be applied with the other profiles they use, each with why. */
+      readonly leftOutReasons: readonly string[];
       readonly appliedVersions: ReadonlyMap<string, readonly AppliedVersion[]>;
       /**
        * By repository, the one profile its apply is of that it doesn't use yet,
@@ -143,16 +150,29 @@ function failureOf(repository: string, error: unknown): BatchResult {
 }
 
 function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined): BatchMemberView[] {
-  const planned = plan.plans.map((member): BatchMemberView => ({
-    repository: member.repository,
-    profiles: member.staged.profiles.map((file) => shownProfileName(assignments?.pathOf(file) ?? basename(file))),
-    authoritative: member.authoritative ?? [],
-    status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
-    changes: member.changes.length,
-    comparisonFailureMessage: undefined,
-    ...reviewOfPlan(member, new Map(member.locks.map((lock) => [lock.change, lock.reason])), member.exclusions),
-    leftOut: member.staged.exclude,
-  }));
+  const planned = plan.plans.map((member): BatchMemberView => {
+    const review = reviewOfPlan(
+      member,
+      new Map(member.locks.map((lock) => [lock.change, lock.reason])),
+      member.exclusions,
+      { files: ownSettingsFilesOf(assignments ?? noAssignments, member.repository) },
+      member.overridden,
+    );
+    return {
+      repository: member.repository,
+      profiles: member.staged.profiles.map((file) => shownProfileName(assignments?.pathOf(file) ?? basename(file))),
+      authoritative: member.authoritative ?? [],
+      status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
+      changes: member.changes.length,
+      comparisonFailureMessage: undefined,
+      ...review,
+      warnings: [
+        ...review.warnings,
+        ...missingProfileNotes(assignments ?? noAssignments, member.repository, member.staged.profiles),
+      ],
+      leftOut: member.staged.exclude,
+    };
+  });
   const rest = (repository: string, status: 'failed' | 'left-out', message: string | undefined): BatchMemberView => ({
     repository,
     profiles: [],
@@ -181,6 +201,20 @@ function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined)
   ];
 }
 
+/** What a batch keeps of its repositories between reviews. */
+interface MembersOfBatch {
+  /** The repositories its apply gives all of their profiles, with their saved ownership. */
+  readonly usingAllProfiles: Set<string>;
+  /** By repository, the profiles and ownership its apply was made by. */
+  readonly reviewedAssignments: Map<string, string>;
+  /** By repository, why it can't be applied with the other profiles it uses. */
+  readonly leftOutReasons: Map<string, string>;
+}
+
+function noMembers(): MembersOfBatch {
+  return { usingAllProfiles: new Set(), reviewedAssignments: new Map(), leftOutReasons: new Map() };
+}
+
 /**
  * The engine's batch holds this page's review in temporary files, discarded
  * when the page is left. Nothing is
@@ -206,7 +240,7 @@ export class BatchApply {
   #turn = 0;
   /** The repositories of the batch being applied. */
   #folder: string | undefined;
-  #assigned = new Map<string, string>();
+  #members = noMembers();
   /**
    * The staged apply that holds a batch's one-off edits, beside the batch,
    * copied into every repository's own before each review.
@@ -319,7 +353,7 @@ export class BatchApply {
     const closing = this.#moveOn();
     this.imported.value = imported;
     this.addToRepositoryProfiles.value = true;
-    this.#assigned = new Map();
+    this.#members = noMembers();
     const folder = `/apply/${crypto.randomUUID()}/batch`;
     const edits = `${dirname(folder)}/edits.yaml`;
     this.#folder = folder;
@@ -439,13 +473,13 @@ export class BatchApply {
     }
     const closing = this.#moveOn();
     this.addToRepositoryProfiles.value = true;
-    const snapshots = new Map<string, string>();
+    this.#members = noMembers();
     for (const input of repositories) {
       if (typeof input !== 'string' && input.authoritative !== undefined && this.#assignments !== undefined) {
-        snapshots.set(input.repository, assignmentKey(this.#assignments, input.repository));
+        this.#members.usingAllProfiles.add(input.repository);
+        this.#members.reviewedAssignments.set(input.repository, assignmentKey(this.#assignments, input.repository));
       }
     }
-    this.#assigned = snapshots;
     this.#folder = `/apply/${crypto.randomUUID()}/batch`;
     await this.#work(profileName, [], async (folder) => {
       await closing;
@@ -464,6 +498,43 @@ export class BatchApply {
       }
       return this.#review(folder, []);
     });
+  }
+
+  /**
+   * For a batch of one profile, by the profiles each repository uses now. A
+   * repository whose other profiles can't be read is left out and named,
+   * since nobody can say what of this apply they override. Each review tries
+   * again, so one put back into the batch is never applied without them.
+   */
+  async #leaveToOtherProfiles(
+    batch: Batch,
+    { usingAllProfiles, reviewedAssignments, leftOutReasons }: MembersOfBatch,
+  ): Promise<void> {
+    const assignments = this.#assignments;
+    if (assignments === undefined) {
+      return;
+    }
+    for (const member of batch.members) {
+      const key = assignmentKey(assignments, member.repository);
+      const profiles = member.profiles ?? batch.profiles;
+      if (member.left_out || profiles.length === 0 || usingAllProfiles.has(member.repository)) {
+        continue;
+      }
+      try {
+        refuseUnreadableOwnSettings(assignments, member.repository);
+        if (ownSettingsDifferFrom(assignments, member.repository, profiles)) {
+          throw new Error('Its own settings changed since this batch started. Start a new one to apply to it.');
+        }
+        await editStagedApply(member.file, [
+          { assignedProfiles: assignedProfilesAround(assignments, member.repository, profiles) },
+        ]);
+        reviewedAssignments.set(member.repository, key);
+        leftOutReasons.delete(member.repository);
+      } catch (error) {
+        await leaveOut(batch.folder, [member.repository], true);
+        leftOutReasons.set(member.repository, cleaned(messageOf(error)));
+      }
+    }
   }
 
   /** Not after a batch that ended, or that never started. */
@@ -706,7 +777,7 @@ export class BatchApply {
     this.#edits = undefined;
     this.editor.value = undefined;
     this.imported.value = undefined;
-    this.#assigned = new Map();
+    this.#members = noMembers();
     this.state.value = { kind: 'idle' };
     return folder;
   }
@@ -720,7 +791,14 @@ export class BatchApply {
   }
 
   async #review(folder: string, refused: readonly string[]): Promise<BatchState> {
-    const reviewedAssignments = new Map(this.#assigned);
+    // Another batch may have started by now, and this one's review is then dropped.
+    const members = folder === this.#folder ? this.#members : noMembers();
+    await this.#leaveToOtherProfiles(await readBatch(folder), members);
+    const batch = await readBatch(folder);
+    const included = new Set(batch.members.filter((member) => !member.left_out).map((member) => member.repository));
+    const reviewedAssignments = new Map(
+      [...members.reviewedAssignments].filter(([repository]) => included.has(repository)),
+    );
     const checkAssignments = (): void => {
       for (const [repository, reviewed] of reviewedAssignments) {
         if (this.#assignments !== undefined && reviewed !== assignmentKey(this.#assignments, repository)) {
@@ -729,7 +807,6 @@ export class BatchApply {
       }
     };
     checkAssignments();
-    const batch = await readBatch(folder);
     const sourceFiles = [...new Set(batch.members.flatMap((member) => member.profiles ?? batch.profiles))];
     const sourceVersions = new Map(
       await Promise.all(
@@ -798,6 +875,10 @@ export class BatchApply {
       plan,
       members: membersOf(plan, assignments),
       refused,
+      leftOutReasons: batch.members.flatMap(({ repository, left_out: leftOut }) => {
+        const problem = members.leftOutReasons.get(repository);
+        return leftOut && problem !== undefined ? [`${repository}: ${problem}`] : [];
+      }),
       appliedVersions,
       additions,
       assignments: reviewedAssignments,

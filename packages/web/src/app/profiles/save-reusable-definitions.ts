@@ -8,7 +8,7 @@ import {
 
 import { mkdir, rm, writeFile } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
-import { definitionTypes } from './definition-types.js';
+import { definitionTypes, libraryFolder } from './definition-types.js';
 import { entriesIn } from './profile-files.js';
 import { profileNameProblem } from './profile-name.js';
 
@@ -47,7 +47,7 @@ export async function saveReusableDefinitions(
     if (library === undefined) {
       throw new Error(`Cannot save a reusable definition for ${definition.section}.`);
     }
-    const destination = join(folder, 'definitions', library.kind);
+    const destination = join(folder, libraryFolder(library.kind));
     const path = join(destination, `${definition.name.trim()}.yaml`);
     const existing = await entriesIn(destination);
     if (

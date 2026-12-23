@@ -7,6 +7,7 @@ import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import type { BranchPreview } from '../../app/profiles/branch-preview.js';
 import type { ProfileAssignee, ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
+import type { ApplyAfterSave, SettingsByRepository } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
 import { Link } from '../layout/link.js';
@@ -603,11 +604,12 @@ interface ProfileProps {
   readonly standalone?: boolean;
   readonly listing: ProfileListing;
   readonly profiles: Profiles;
+  readonly applyAfterSave: ApplyAfterSave;
   /** After a save that went through and leaves nothing to edit next, which goes back to the list it was opened from. */
   readonly onSaved: () => void;
 }
 
-export function Profile({ listing, profiles, router, standalone, onSaved }: ProfileProps): JSX.Element {
+export function Profile({ listing, profiles, applyAfterSave, router, standalone, onSaved }: ProfileProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const [showYaml, setShowYaml] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -630,12 +632,19 @@ export function Profile({ listing, profiles, router, standalone, onSaved }: Prof
       repair !== undefined ||
       current.referencesChanged.value ||
       current.reusableDefinitions.value.length > 0;
-    await profiles.save(mode);
+    let repositoriesBefore: SettingsByRepository | undefined;
+    await profiles.save(mode, async () => {
+      // A draft changes nothing that applies.
+      repositoriesBefore = mode === 'draft' ? undefined : await applyAfterSave.readRepositories();
+    });
     if (current.saveError.value === undefined && repair?.saveError.value === undefined) {
       confirm(`${listing.name} saved${mode === 'draft' ? ' as a draft' : ''}.`);
       // Unless another profile, or another page, was opened while the save ran.
       if (!editingGoesOn && profiles.selected.peek()?.file === listing.file) {
         onSaved();
+      }
+      if (repositoriesBefore !== undefined) {
+        await applyAfterSave.offerApply(listing.name, repositoriesBefore);
       }
     }
   };
@@ -832,6 +841,7 @@ export function Profile({ listing, profiles, router, standalone, onSaved }: Prof
 interface ProfilesProps {
   readonly profiles: Profiles;
   readonly repositories: Repositories;
+  readonly applyAfterSave: ApplyAfterSave;
   readonly router: Router;
   readonly preview: BranchPreview;
   readonly newProfileForm: { readonly repository: string | undefined } | undefined;
@@ -897,7 +907,14 @@ export function Banners({ profiles }: { readonly profiles: Profiles }): JSX.Elem
   );
 }
 
-export function ProfilesPage({ profiles, repositories, router, preview, newProfileForm }: ProfilesProps): JSX.Element {
+export function ProfilesPage({
+  profiles,
+  repositories,
+  applyAfterSave,
+  router,
+  preview,
+  newProfileForm,
+}: ProfilesProps): JSX.Element {
   const source = profiles.source.value;
   const tree = profiles.tree.value;
   const selected = profiles.selected.value?.kind === undefined ? profiles.selected.value : undefined;
@@ -1036,6 +1053,7 @@ export function ProfilesPage({ profiles, repositories, router, preview, newProfi
               key={selected.file}
               listing={selected}
               profiles={profiles}
+              applyAfterSave={applyAfterSave}
               router={router}
               onSaved={() => {
                 run(profiles.select(undefined));

@@ -20,6 +20,7 @@ import { browserPreferences } from '../../src/app/preferences/preferences.js';
 import { browserFiles, keepFiles } from '../../src/app/storage/kept-files.js';
 import { mkdir, writeFile } from '../../src/engine/files.js';
 import { browserFolders } from '../../src/engine/local-folders.js';
+import { dirname } from '../../src/engine/path.js';
 import { App } from '../../src/views/app.js';
 import { run } from '../../src/views/layout/run.js';
 
@@ -179,7 +180,8 @@ window.addEventListener('hold-github', holdRequests);
 window.addEventListener('write-profile-file', (event) => {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- only the layout test dispatches this event, always with this detail
   const { path, text } = (event as CustomEvent<{ path: string; text: string }>).detail;
-  run(writeFile(`/profiles/browser/${path}`, text));
+  const file = `/profiles/browser/${path}`;
+  run(mkdir(dirname(file), { recursive: true }).then(() => writeFile(file, text)));
 });
 const github: GitHub = signedOut
   ? { request: () => Promise.reject(answered(401, 'Bad credentials')) }

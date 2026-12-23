@@ -11,6 +11,7 @@ import { parse } from 'yaml';
 import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { dirname, join, relative, resolve } from '../../engine/path.js';
 import { sameValue } from '../profile-editor/same-value.js';
+import { libraryFolder } from './definition-types.js';
 import { entriesIn } from './profile-files.js';
 import { profileNameProblem } from './profile-name.js';
 
@@ -58,7 +59,7 @@ function reRooted(text: string, from: string, to: string, move: (target: string)
 }
 
 async function placed(folder: string, bundled: BundledDefinition, name: string): Promise<ImportedDefinition> {
-  const library = join(folder, 'definitions', bundled.kind);
+  const library = join(folder, libraryFolder(bundled.kind));
   const existing = (await entriesIn(library)).find(
     (entry) => !entry.isDirectory() && entry.name.replace(/\.ya?ml$/iu, '').toLowerCase() === name.trim().toLowerCase(),
   );

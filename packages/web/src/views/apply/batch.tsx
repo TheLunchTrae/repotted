@@ -109,7 +109,7 @@ function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisab
             section.rows.map((row) =>
               row.kind === 'skipped' ? (
                 <SkippedSetting
-                  key={`${section.section} skipped ${row.key}`}
+                  key={`${section.section} skipped ${row.label} ${row.key} ${row.reason}`}
                   row={row}
                   onEdit={onEdit}
                   editDisabled={editDisabled}
@@ -231,6 +231,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
   const reviewingOrApplying = state.kind === 'reviewing' || state.kind === 'applying';
   const members = batch.members.value;
   const refused = state.kind === 'reviewed' ? state.refused : [];
+  const leftOutReasons = state.kind === 'reviewed' ? state.leftOutReasons : [];
   const repositories = (amount: number): string => (amount === 1 ? '1 repository' : `${amount} repositories`);
   const discard = (
     <button
@@ -351,6 +352,16 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                 </p>
                 <ul>
                   {refused.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {leftOutReasons.length > 0 && (
+              <div class="notice notice-drift" role="status">
+                <p>Some repositories are left out of this batch:</p>
+                <ul>
+                  {leftOutReasons.map((item) => (
                     <li key={item}>{item}</li>
                   ))}
                 </ul>

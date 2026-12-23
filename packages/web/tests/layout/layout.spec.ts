@@ -52,6 +52,22 @@ async function importFile(page: Page, name: string, text: string): Promise<void>
     .setInputFiles({ name, mimeType: 'application/yaml', buffer: Buffer.from(text) });
 }
 
+async function keptFilesUnder(page: Page, path: string): Promise<number> {
+  return page.evaluate(
+    (under) =>
+      new Promise<number>((resolve) => {
+        const opening = indexedDB.open('repotted');
+        opening.addEventListener('success', () => {
+          const keys = opening.result.transaction('files').objectStore('files').getAllKeys();
+          keys.addEventListener('success', () => {
+            resolve(keys.result.filter((key) => typeof key === 'string' && key.startsWith(under)).length);
+          });
+        });
+      }),
+    path,
+  );
+}
+
 async function openFolderProfiles(page: Page): Promise<void> {
   await page.getByLabel('Edit Work', { exact: true }).click();
   await page.getByRole('button', { name: 'Profiles', exact: true }).click();
@@ -81,6 +97,23 @@ async function assignBaseProfileWidely(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+async function leaveSavedChangeUnapplied(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Not now', exact: true }).click();
+  await expect(page.locator('dialog')).toHaveCount(0);
+}
+
+/** The website profile turns projects off after base in every repository of the harness that uses both. */
+async function saveBaseWithSettings(page: Page, settings: Readonly<Record<string, 'On' | 'Off'>>): Promise<void> {
+  await page.getByText('base', { exact: true }).click();
+  for (const [setting, option] of Object.entries(settings)) {
+    await page
+      .getByRole('radiogroup', { name: setting, exact: true })
+      .getByRole('radio', { name: option, exact: true })
+      .check();
+  }
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
 }
 
 const screens: Readonly<Record<string, Screen>> = {
@@ -321,6 +354,11 @@ const screens: Readonly<Record<string, Screen>> = {
       await page.getByRole('button', { name: 'Delete profile', exact: true }).click();
     },
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Unassign and delete', exact: true }),
+  },
+  'applying a saved change': {
+    path: '/profiles',
+    reachFromPath: (page) => saveBaseWithSettings(page, { Wiki: 'On', Projects: 'On' }),
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Review apply', exact: true }),
   },
   'invalid profile repair': {
     path: '/profiles',
@@ -669,6 +707,7 @@ test("a skipped setting's Edit goes back to the edits at that setting", async ({
     .getByRole('radio', { name: 'On', exact: true })
     .check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await leaveSavedChangeUnapplied(page);
   await expect(page.getByText('base saved.', { exact: true })).toBeVisible();
   await openPage(page, 'Repositories');
   await page.getByRole('button', { name: /^Review apply/u }).click();
@@ -696,6 +735,7 @@ test('two saves of the same profile replace the live announcement', async ({ pag
   const description = page.getByRole('textbox', { name: 'Description', exact: true });
   await description.fill('First description');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await leaveSavedChangeUnapplied(page);
   const message = page.locator('.toasts [role="status"]');
   await expect(message).toHaveText('website saved.Available in this tab.');
   const first = await page.locator('.toast-copy').elementHandle();
@@ -959,22 +999,7 @@ test('a queued apply shows in the header away from its page and carries on after
   await expect(page.getByRole('checkbox', { name: 'Select lunch/api', exact: true })).toBeVisible();
   await expect(card).toContainText('1 of 1');
   // The browser has the entry once IndexedDB does, which is what a reload finds.
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          new Promise<number>((resolve) => {
-            const opening = indexedDB.open('repotted');
-            opening.addEventListener('success', () => {
-              const keys = opening.result.transaction('files').objectStore('files').getAllKeys();
-              keys.addEventListener('success', () => {
-                resolve(keys.result.filter((key) => typeof key === 'string' && key.startsWith('/queue/')).length);
-              });
-            });
-          }),
-      ),
-    )
-    .toBe(1);
+  await expect.poll(() => keptFilesUnder(page, '/queue/')).toBe(1);
 
   await page.reload();
 
@@ -1761,6 +1786,25 @@ test('deleting an assigned profile names what it is taken off, then takes it off
   expect(saved.join(' ')).not.toContain('base.yaml');
 });
 
+test('saving a profile offers to apply the change where the repositories get it', async ({ page }) => {
+  await page.goto('/profiles');
+  await saveBaseWithSettings(page, { Projects: 'On' });
+  const dialog = page.getByRole('dialog');
+  await expect(page.getByText("base saved. There's nothing new to apply.", { exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+
+  await saveBaseWithSettings(page, { Wiki: 'On' });
+  await expect(dialog.getByRole('heading', { name: 'Apply this change to 2 repositories?' })).toBeVisible();
+  await expect(dialog.getByRole('listitem')).toHaveCount(2);
+  await expect(dialog.getByRole('button', { name: 'Review apply', exact: true })).toBeFocused();
+  await leaveSavedChangeUnapplied(page);
+  await expect(page).toHaveURL('/profiles');
+
+  await saveBaseWithSettings(page, { Wiki: 'Off' });
+  await dialog.getByRole('button', { name: 'Review apply', exact: true }).click();
+  await expect(page).toHaveURL('/batch');
+});
+
 test('saved draft problems offer navigation without an ineffective Reset', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByText('unfinished', { exact: true }).click();
@@ -1829,6 +1873,48 @@ test('importing a profile with reusable items asks how to keep them', async ({ p
   await expect(page).toHaveURL('/profiles');
   await openPage(page, 'Rulesets');
   await expect(page.getByRole('link', { name: /^Main imported Used by 1 profile/u })).toBeVisible();
+});
+
+test('an import asks for no folder when its library has none', async ({ page }) => {
+  await page.goto('/rulesets');
+  await importFile(page, 'protect-main.yaml', 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n');
+  await expect(page.getByText('definitions/ruleset/protect-main.yaml', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Folder', exact: true })).toHaveCount(0);
+});
+
+test('an imported profile starts in no folder, and is offered those that hold profiles', async ({ page }) => {
+  const folder = page.getByRole('combobox', { name: 'Folder', exact: true });
+  await page.goto('/profiles');
+  await importFile(page, 'service.yaml', 'repository: { has_wiki: false }\n');
+  await expect(folder).toHaveValue('');
+  await expect(folder.locator('option')).toHaveText(['None', 'teams']);
+  await folder.selectOption('teams');
+  await expect(page.getByText('teams/service.yaml', { exact: true })).toBeVisible();
+});
+
+test('a library offers its own folders, by their names in it', async ({ page }) => {
+  await page.goto('/rulesets');
+  await page.getByRole('button', { name: 'Import', exact: true }).waitFor();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('write-profile-file', {
+        detail: {
+          path: 'definitions/ruleset/release/Tags.yaml',
+          text: 'kind: ruleset\nrulesets: [{ name: Tags, enforcement: active }]\n',
+        },
+      }),
+    ),
+  );
+  await expect.poll(() => keptFilesUnder(page, '/profiles/browser/definitions/ruleset/release/Tags.yaml')).toBe(1);
+  await page.reload();
+  await importFile(
+    page,
+    'protect-main.yaml',
+    'kind: ruleset\nrulesets: [{ name: Protect main, enforcement: active }]\n',
+  );
+  const folder = page.getByRole('combobox', { name: 'Folder', exact: true });
+  await expect(folder.locator('option:checked')).toHaveText('None');
+  await expect(folder.locator('option')).toHaveText(['None', 'release']);
 });
 
 test('an import file preselects how to keep its reusable items', async ({ page }) => {
@@ -2034,7 +2120,7 @@ test('named Actions policies edit workflow rules and link alongside general sett
   await page.getByRole('tab', { name: 'Actions policies', exact: true }).click();
   await page
     .getByRole('combobox', { name: 'Use a reusable Actions policy', exact: true })
-    .selectOption('Release workflows.yaml');
+    .selectOption('definitions/actions-policy/Release workflows.yaml');
   await save.click();
   await expect(save).toBeDisabled();
   const panel = page.getByRole('tabpanel');

@@ -367,6 +367,37 @@ test('a new profile starts empty, in the folder asked for, and opens', async () 
   expect(profiles.folders.value).toEqual(['', 'teams']);
 });
 
+test('a new file is offered only the folders of its own kind', async () => {
+  const ruleset = 'kind: ruleset\nrulesets: [{ name: Main }]\n';
+  await inBrowser({
+    'base.yaml': base,
+    'definitions/ruleset/Main.yaml': ruleset,
+    'definitions/ruleset/broken.yaml': 'kind: [',
+    'repositories/octo/api.yaml': 'kind: repository\napply_to: octo/api\n',
+    'repositories/octo/broken.yaml': 'kind: [',
+    'definitions/environment/prod.yaml': 'kind: environment\nenvironments: [{ name: prod }]\n',
+    'teams/Shared.yaml': ruleset,
+  });
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
+  await profiles.refresh();
+  expect(profiles.foldersFor(undefined)).toEqual([]);
+  expect(profiles.foldersFor('ruleset')).toEqual([]);
+
+  const start = { kind: 'empty' } as const;
+  await profiles.create({ name: 'web', folder: 'apps/public', start, ownerType: undefined });
+  await profiles.create({
+    name: 'Tags',
+    folder: 'definitions/ruleset/release/tags',
+    start,
+    ownerType: undefined,
+    definitionKind: 'ruleset',
+    targetName: 'Tags',
+  });
+  expect(profiles.foldersFor(undefined)).toEqual(['apps', 'apps/public']);
+  expect(profiles.foldersFor('ruleset')).toEqual(['definitions/ruleset/release', 'definitions/ruleset/release/tags']);
+  expect(profiles.foldersFor('environment')).toEqual([]);
+});
+
 test('a new profile never takes a name that is there, whatever its case, or one no file can have', async () => {
   await inBrowser({ 'Base.yaml': base, 'teams/web.yml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
@@ -755,6 +786,30 @@ test('unsaved changes outlast a look at another profile, hold a move back, and a
   expect(github.files()['profiles/base.yaml']).toBe('repository:\n  has_wiki: true\n');
   expect(profiles.unsaved.value.size).toBe(0);
   expect(profiles.opened.value?.text).toContain('has_wiki: true');
+});
+
+test('what runs before a save reads what its sync brought in, and the profile as it was', async () => {
+  const github = repository();
+  const profiles = await connected(github);
+  await profiles.select(profiles.listings.value.find((item) => item.name === 'base'));
+  const editor = profiles.editor.value;
+  const wiki = editor?.sections.value
+    .flatMap((section) => section.groups.flatMap((group) => group.rows))
+    .find((row) => row.field.key === 'has_wiki')?.field;
+  if (editor === undefined || wiki === undefined) {
+    throw new Error('The open profile should have an editor with a wiki setting.');
+  }
+  const before = await readFile(`${copy}/base.yaml`, 'utf8');
+  await editor.set(wiki, true);
+  github.write({ 'profiles/pulled.yaml': 'repository: { has_issues: true }\n' });
+  const read: string[] = [];
+
+  await profiles.save('applies', async () => {
+    read.push(await readFile(`${copy}/base.yaml`, 'utf8'), await readFile(`${copy}/pulled.yaml`, 'utf8'));
+  });
+
+  expect(read).toEqual([before, 'repository: { has_issues: true }\n']);
+  expect(github.files()['profiles/base.yaml']).toBe('repository:\n  has_wiki: true\n');
 });
 
 test('invalid profile corrections outlast navigation, hold a move back, and save through sync', async () => {
