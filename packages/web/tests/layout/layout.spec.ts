@@ -1645,6 +1645,26 @@ test('importing a profile with reusable items asks how to keep them', async ({ p
   await expect(page.getByRole('link', { name: /^Main imported Used by 1 profile/u })).toBeVisible();
 });
 
+test('an import file preselects how to keep its reusable items', async ({ page }) => {
+  await page.goto('/profiles');
+  await importFile(
+    page,
+    'service.yaml',
+    'keep_bundled: inside\nreferences: { rulesets: [../definitions/ruleset/Main.yaml] }\nbundled:\n  ../definitions/ruleset/Main.yaml: { kind: ruleset, rulesets: [{ name: Main, enforcement: disabled }] }\n',
+  );
+  const dialog = page.getByRole('dialog', { name: 'Save its reusable items separately?' });
+  const selectedByFile = dialog.getByText('Selected by the import file', { exact: true });
+  await expect(dialog.getByRole('radio', { name: /^Keep in the profile/u })).toBeChecked();
+  await expect(selectedByFile).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(selectedByFile).toHaveCount(0);
+  await dialog.getByRole('radio', { name: /^Keep in the profile/u }).check();
+  await expect(selectedByFile).toBeVisible();
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByText('Not saved yet.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/new reusable item/u)).toHaveCount(0);
+});
+
 test('a carried name a sync takes while the choice is open asks for another name', async ({ page }) => {
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();

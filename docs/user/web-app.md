@@ -920,6 +920,27 @@ asks how to keep them:
   and nothing is added to the libraries. A definition for one owner type
   makes the profile for that type, as using it did.
 
+**Save as reusable** is selected at first. A file you write or edit can
+select either one itself, with a top-level `keep_bundled` set to `reusable`
+for **Save as reusable** or `inside` for **Keep in the profile**. The choice
+is then marked **Selected by the import file**, and you can still change it:
+
+```yaml
+keep_bundled: reusable
+references:
+  rulesets:
+    - ../definitions/ruleset/Main.yaml
+bundled:
+  ../definitions/ruleset/Main.yaml:
+    kind: ruleset
+    rulesets:
+      - name: Main
+        enforcement: active
+```
+
+`keep_bundled` is only for the import: the saved profile doesn't have it, and
+**Export** doesn't write it.
+
 The file then opens on its own page, marked **Not saved yet**, with the
 usual settings and their problems. Choose its **Name** and **Folder** and
 change anything you want. **Save** adds it, with any drafts it has
@@ -939,12 +960,12 @@ environment, or a ruleset that GitHub exported.
 
 The file's settings open as the apply's one-off edits, under a note naming
 the file, and the apply goes on as any change of settings once does. A
-profile's included definitions are written in. Its drafts are left out, as
-every apply leaves drafts out. A file that names reusable definitions it
-doesn't include, whose settings aren't valid, or that is a definition setting
-more than its own section, is refused before the apply starts, with why. A
-file for one owner type, such as an organization profile, fails its review on
-a repository of the other type.
+profile's included definitions are written in, whatever its `keep_bundled`
+says. Its drafts are left out, as every apply leaves drafts out. A file that
+names reusable definitions it doesn't include, whose settings aren't valid, or
+that is a definition setting more than its own section, is refused before the
+apply starts, with why. A file for one owner type, such as an organization
+profile, fails its review on a repository of the other type.
 
 ### Delete a profile
 

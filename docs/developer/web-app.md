@@ -404,7 +404,10 @@ as the profile writes it (`exportProfile` in
 `packages/core/src/profiles/profile-export.ts`). No saved profile has that
 key: `readProfileImport` takes it out and checks each carried definition
 against its reference, and `withBundledInside` writes them into the profile
-so it resolves as it did with the references. Import also reads a ruleset
+so it resolves as it did with the references. A file can also set
+`keep_bundled` to the choice its import dialog starts on, which
+`readProfileImport` takes out as `keepBundled`; an export never sets it.
+Import also reads a ruleset
 in GitHub's export format, without GitHub's own fields.
 
 `app/profiles/profile-import.ts` stages an import under `/imports`, outside

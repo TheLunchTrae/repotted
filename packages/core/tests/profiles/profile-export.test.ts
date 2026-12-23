@@ -99,6 +99,10 @@ describe('an exported profile', () => {
     expect(await exportProfile(await write('plain.yaml', text))).toBe(text);
   });
 
+  test('names no choice for its definitions', async () => {
+    expect(readProfileImport(await exportProfile(consumer)).keepBundled).toBeUndefined();
+  });
+
   test('refuses a reference that cannot be read', async () => {
     const broken = await write('broken.yaml', 'references: { rulesets: [./missing.yaml] }\n');
     await expect(exportProfile(broken)).rejects.toThrow('Cannot read reusable definition ./missing.yaml');
@@ -154,6 +158,40 @@ describe('an imported file', () => {
     expect(() => readProfileImport('kind: ruleset\nrulesets: []\nbundled: {}\n')).toThrow('cannot carry others');
   });
 
+  const carrying =
+    'references: { environments: [./prod.yaml] }\nbundled:\n  ./prod.yaml: { kind: environment, environments: [{ name: prod }] }\n';
+
+  test.each(['reusable', 'inside'] as const)('can ask to keep its definitions %s', async (choice) => {
+    const imported = readProfileImport(`keep_bundled: ${choice}\n${carrying}`);
+    expect(imported.keepBundled).toBe(choice);
+    expect(imported.text).toBe(readProfileImport(carrying).text);
+    expect((await parseProfile(withBundledInside(imported), folder)).profile).toEqual({
+      environments: [{ name: 'prod' }],
+    });
+  });
+
+  test('asks for no choice when it names none', () => {
+    expect(readProfileImport(carrying).keepBundled).toBeUndefined();
+  });
+
+  test.each(['library', 'true', ''])('refuses a keep_bundled that is not a choice (%s)', (choice) => {
+    expect(() => readProfileImport(`keep_bundled: ${choice}\n${carrying}`)).toThrow(
+      "The file's keep_bundled must be one of reusable, inside",
+    );
+  });
+
+  test('that carries no definitions imports without its keep_bundled', () => {
+    const imported = readProfileImport('keep_bundled: reusable\nrepository: { has_wiki: false }\n');
+    expect(imported.text).toBe('repository: { has_wiki: false }\n');
+    expect(imported.bundled).toEqual([]);
+  });
+
+  test('refuses a definition with a keep_bundled', () => {
+    expect(() => readProfileImport('kind: ruleset\nrulesets: []\nkeep_bundled: inside\n')).toThrow(
+      'A reusable definition cannot set keep_bundled',
+    );
+  });
+
   test('reads a definition by its kind', () => {
     expect(readProfileImport('kind: environment\nenvironments: [{ name: prod }]\n').kind).toBe('environment');
   });
@@ -199,6 +237,13 @@ describe('the settings of an import for a one-time apply', () => {
     ]);
     expect(settings['environments']).toEqual([{ name: 'production', wait_timer: 15 }, { name: 'Staging' }]);
     expect(settings['actions_policies']).toEqual([expect.objectContaining({ name: 'Release', enforcement: 'active' })]);
+  });
+
+  test('leave out how the file asks to keep its definitions', async () => {
+    const exported = await exportProfile(consumer);
+    expect(oneTimeSettings(readProfileImport(`keep_bundled: reusable\n${exported}`))).toEqual(
+      oneTimeSettings(readProfileImport(exported)),
+    );
   });
 
   test('of a definition are its entries, without its kind', () => {

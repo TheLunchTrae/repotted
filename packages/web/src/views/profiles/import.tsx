@@ -1,4 +1,4 @@
-import type { DefinitionKind } from '@repotted/core';
+import type { BundledChoice, DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -7,7 +7,7 @@ import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import { definitionTypes } from '../../app/profiles/definition-types.js';
-import type { BundledChoice, ImportedDefinition } from '../../app/profiles/profile-import.js';
+import type { ImportedDefinition } from '../../app/profiles/profile-import.js';
 import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
@@ -58,11 +58,14 @@ export function ImportProblem({
   );
 }
 
+const selectedByFile = <span class="small">Selected by the import file</span>;
+
 function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; readonly onChosen: () => void }) {
   const dialog = useModal();
   const importing = profiles.importing.value;
   const bundled = importing?.imported.bundled ?? [];
-  const [choice, setChoice] = useState<BundledChoice>('reusable');
+  const choiceInFile = importing?.imported.keepBundled;
+  const [choice, setChoice] = useState<BundledChoice>(choiceInFile ?? 'reusable');
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const [placed, setPlaced] = useState<readonly ImportedDefinition[]>([]);
   // A name field stays while its name is typed, though the name it has is free once the first letter is.
@@ -153,14 +156,18 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
             help="Each one goes to its library, and the profile uses it from there, as other profiles can."
             checked={choice === 'reusable'}
             onPick={() => setChoice('reusable')}
-          />
+          >
+            {choiceInFile === 'reusable' && choice === 'reusable' && selectedByFile}
+          </RadioChoice>
           <RadioChoice
             name="bundled"
             title="Keep in the profile"
             help="Their settings are written into this profile, and nothing is added to the libraries."
             checked={choice === 'inside'}
             onPick={() => setChoice('inside')}
-          />
+          >
+            {choiceInFile === 'inside' && choice === 'inside' && selectedByFile}
+          </RadioChoice>
         </fieldset>
         {choice === 'reusable' && there.length > 0 && (
           <div class="notice small">
