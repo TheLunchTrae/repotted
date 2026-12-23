@@ -949,9 +949,9 @@ bundled:
         enforcement: active
 ```
 
-Any other value is refused, and it does nothing in a file that includes no
-reusable definitions. It is only for the import: the saved profile doesn't
-have it, and **Export** doesn't add it.
+Any other value is refused. In a file that includes no reusable definitions,
+`keep_bundled` does nothing. It is only for the import: the saved profile
+doesn't have it, and **Export** doesn't add it.
 
 ### Import settings once
 

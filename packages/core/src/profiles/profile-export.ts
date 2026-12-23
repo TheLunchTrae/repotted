@@ -298,7 +298,7 @@ export function withBundledInside(imported: ProfileImport): string {
       }
     }
     if (references.items.length === 0) {
-      document.delete('references');
+      removeTopLevelKey(document, 'references');
     }
   }
   return documentText(document, imported.text);

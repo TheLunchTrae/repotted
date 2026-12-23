@@ -106,9 +106,11 @@ export function removeTopLevelKey(document: Document, name: string): void {
   if (isMap(contents)) {
     const at = contents.items.findIndex((pair) => isScalar(pair.key) && pair.key.value === name);
     const key = contents.items[at]?.key;
-    const next = contents.items[at + 1]?.key;
-    if (isScalar(key) && isScalar(next)) {
-      moveLeadingCommentAndBlankLine(key, next);
+    const next = contents.items[at + 1];
+    if (isScalar(key) && next !== undefined) {
+      const nextKey = isNode(next.key) ? next.key : document.createNode(next.key);
+      next.key = nextKey;
+      moveLeadingCommentAndBlankLine(key, nextKey);
     }
   }
   document.delete(name);

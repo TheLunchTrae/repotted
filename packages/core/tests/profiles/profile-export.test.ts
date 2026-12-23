@@ -181,7 +181,9 @@ describe('an imported file', () => {
       '    - ./prod.yaml',
       '',
     ].join(lineEnd);
-    expect(readProfileImport(text).text).toBe(
+    const imported = readProfileImport(text);
+    expect(withBundledInside(imported)).toMatch(/^# Shared by every app\r?\nenvironments:/u);
+    expect(imported.text).toBe(
       ['# Shared by every app', 'references:', '  environments:', '    - ./prod.yaml', ''].join(lineEnd),
     );
   });

@@ -103,6 +103,10 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
   }, [profiles, names, listings]);
   const there = placed.filter((item) => item.state !== 'new' || renaming.current.has(item.bundled.reference));
   const taken = placed.some((item) => item.state === 'taken');
+  const pick = (picked: BundledChoice): void => {
+    setChoice(picked);
+    setChoosingProblem(undefined);
+  };
   const problem = choice === 'reusable' ? (placingProblem ?? choosingProblem) : choosingProblem;
   return (
     <dialog
@@ -134,7 +138,8 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
                 markRenaming(found);
                 setPlaced(found);
               }
-              setChoosingProblem(found?.some((item) => item.state === 'taken') === true ? undefined : failure);
+              const asksForName = choice === 'reusable' && found?.some((item) => item.state === 'taken') === true;
+              setChoosingProblem(asksForName ? undefined : failure);
             }),
           );
         }}
@@ -158,7 +163,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
             title="Save as reusable"
             help="Each one goes to its library, and the profile uses it from there, as other profiles can."
             checked={choice === 'reusable'}
-            onPick={() => setChoice('reusable')}
+            onPick={() => pick('reusable')}
           >
             {choiceInFile === 'reusable' && choice === 'reusable' && selectedByFile}
           </RadioChoice>
@@ -167,7 +172,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
             title="Keep in the profile"
             help="Their settings are written into this profile, and nothing is added to the libraries."
             checked={choice === 'inside'}
-            onPick={() => setChoice('inside')}
+            onPick={() => pick('inside')}
           >
             {choiceInFile === 'inside' && choice === 'inside' && selectedByFile}
           </RadioChoice>

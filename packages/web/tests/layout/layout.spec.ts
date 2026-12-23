@@ -1665,6 +1665,34 @@ test('an import file preselects how to keep its reusable items', async ({ page }
   await expect(page.getByText(/new reusable item/u)).toHaveCount(0);
 });
 
+test('a problem with one way to keep reusable items leaves the other one open', async ({ page }) => {
+  await page.goto('/profiles');
+  await importFile(
+    page,
+    'service.yaml',
+    [
+      'keep_bundled: inside',
+      'references: { rulesets: [./personal.yaml, "./a:b.yaml"] }',
+      'bundled:',
+      '  ./personal.yaml: { kind: ruleset, owner_type: user, rulesets: [{ name: Personal, enforcement: active }] }',
+      '  "./a:b.yaml": { kind: ruleset, owner_type: organization, rulesets: [{ name: Team, enforcement: active }] }',
+      '',
+    ].join('\n'),
+  );
+  const dialog = page.getByRole('dialog', { name: 'Save its reusable items separately?' });
+  const continuing = dialog.getByRole('button', { name: 'Continue', exact: true });
+  const problem = dialog.getByRole('alert');
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(problem).toBeVisible();
+  await expect(continuing).toBeDisabled();
+  await dialog.getByRole('radio', { name: /^Keep in the profile/u }).check();
+  await expect(problem).toHaveCount(0);
+  await continuing.click();
+  await expect(problem).toHaveText("The profile's reusable definitions are for different owner types");
+  await dialog.getByRole('radio', { name: /^Save as reusable/u }).check();
+  await expect(problem).not.toHaveText(/different owner types/u);
+});
+
 test('a carried name a sync takes while the choice is open asks for another name', async ({ page }) => {
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
