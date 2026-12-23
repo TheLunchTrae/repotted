@@ -5,6 +5,11 @@ import { run } from '../layout/run.js';
 
 const mostRows = 20;
 
+/** An apply is over by the time its record is saved, unlike the setting to apply profiles on a move. */
+function nameOfChange(words: string): string {
+  return words.replace(/^Apply (?=profiles? )(?!profiles on move )/u, 'Record applying ');
+}
+
 /** The changes to folders, assignments and what is hidden that the config repository doesn't have yet. */
 export function ListSavesStatus({
   saves,
@@ -56,10 +61,7 @@ export function ListSavesStatus({
       )}
       <ul class="queue-list">
         {changes.slice(0, mostRows).map(({ action, noun, nounQualifier, name }) => {
-          // An apply is over by the time its record is saved.
-          const what = [action === 'Apply' ? 'Record applying' : action, noun, nounQualifier]
-            .filter((part) => part !== undefined)
-            .join(' ');
+          const what = nameOfChange([action, noun, nounQualifier].filter((part) => part !== undefined).join(' '));
           return (
             <li key={`${what}: ${name}`} class="queue-row">
               <strong>{name}</strong>
