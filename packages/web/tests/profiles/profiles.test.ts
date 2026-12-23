@@ -373,6 +373,8 @@ test('a new file is offered only the folders of its own kind', async () => {
     'base.yaml': base,
     'definitions/ruleset/Main.yaml': ruleset,
     'definitions/ruleset/broken.yaml': 'kind: [',
+    'repositories/octo/api.yaml': 'kind: repository\napply_to: octo/api\n',
+    'repositories/octo/broken.yaml': 'kind: [',
     'definitions/environment/prod.yaml': 'kind: environment\nenvironments: [{ name: prod }]\n',
     'teams/Shared.yaml': ruleset,
   });

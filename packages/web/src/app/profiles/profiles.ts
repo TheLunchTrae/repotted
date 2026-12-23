@@ -670,7 +670,10 @@ export class Profiles {
       this.listings.value
         .filter((listing) => listing.kind === undefined)
         .map((listing) => listing.folder)
-        .filter((folder) => !libraries.some((library) => `${folder}/`.startsWith(library))),
+        .filter(
+          (folder) =>
+            folderProblem(folder) === undefined && !libraries.some((library) => `${folder}/`.startsWith(library)),
+        ),
     );
   }
 
