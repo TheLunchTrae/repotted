@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { listProfiles } from '@repotted/core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
@@ -288,6 +288,12 @@ describe('a profile picked for a repository with own settings', () => {
 
 const added = 'actions.selected_actions.additional_patterns_allowed';
 
+async function reachedGitHub(profiles: Profiles): Promise<void> {
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value).toBeUndefined();
+  });
+}
+
 describe('the editor of own settings', () => {
   const copy = '/profiles/github/lunch/config/@profiles';
   const under = (): string[] => [`${copy}/Lockdown.yaml`];
@@ -329,6 +335,7 @@ describe('the editor of own settings', () => {
     expect(rowOf(profiles.ownSettingsEditor('lunch/app'), added)).toMatchObject({ unsaved: true });
 
     await profiles.saveOwnSettings('lunch/app');
+    await reachedGitHub(profiles);
     expect(editor.saveError.value).toBeUndefined();
     expect(github.files()[`profiles/${place}`]).toBe(
       'kind: repository\napply_to: lunch/app\nactions:\n  selected_actions:\n    additional_patterns_allowed:\n      - octo/build@*\n',
@@ -339,6 +346,7 @@ describe('the editor of own settings', () => {
 
     await editor.set(field, undefined);
     await profiles.saveOwnSettings('lunch/app');
+    await reachedGitHub(profiles);
     expect(github.files()[`profiles/${place}`]).toBeUndefined();
     expect(editor.loaded.value).toBe(true);
   });
@@ -355,6 +363,7 @@ describe('the editor of own settings', () => {
 
     await editor.set(field, false);
     await profiles.saveOwnSettings('lunch/app');
+    await reachedGitHub(profiles);
 
     expect(editor.saveError.value).toBeUndefined();
     expect(github.files()[`profiles/${place}`]).toContain('has_wiki: false');
@@ -377,6 +386,7 @@ describe('the editor of own settings', () => {
     expect(editor?.repair.value?.canSave.value).toBe(false);
     await editor?.repair.value?.type(geode);
     await profiles.saveOwnSettings('lunch/app');
+    await reachedGitHub(profiles);
 
     expect(github.files()[`profiles/${place}`]).toContain('octo/build@*');
     expect(editor?.repair.value).toBeUndefined();
@@ -405,6 +415,7 @@ describe('the editor of own settings', () => {
     await editor.set(squash, true);
     expect(editor.configurationProblems.value).toEqual([]);
     await profiles.saveOwnSettings('lunch/app');
+    await reachedGitHub(profiles);
     expect(editor.saveError.value).toBeUndefined();
     expect(github.files()[`profiles/${place}`]).toContain('allow_squash_merge: true');
     expect(github.files()[`profiles/${place}`]).toContain('has_wiki: false');

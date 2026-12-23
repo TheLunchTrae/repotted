@@ -1449,7 +1449,7 @@ function identity(value: unknown): string | undefined {
  * comments. A scalar keeps its comment when only its value changes, and a list
  * keeps the items it still holds.
  */
-function updateMap(document: Document, map: YAMLMap, value: Readonly<Record<string, unknown>>): void {
+export function updateMap(document: Document, map: YAMLMap, value: Readonly<Record<string, unknown>>): void {
   // A list reuses each item that is the same, then each known by the same
   // name, so those keep their comments wherever they move.
   const updateSeq = (seq: YAMLSeq, items: readonly unknown[]): void => {
@@ -1887,6 +1887,12 @@ export function assertOwnSettings(text: string, repository: string): void {
   if (file['drafts'] !== undefined || hasDraftEntry) {
     throw new ProfileError(ownSettingsHoldNoDrafts);
   }
+}
+
+/** Throws when the text by itself, whatever it references, is not a profile, a definition or own settings. */
+export function assertProfileText(text: string, source: string): void {
+  const { own, drafts } = parseLayer(text, source, profileLayer);
+  resolveChain([{ file: source, parsed: own, drafts, listedAt: undefined }], source);
 }
 
 /** A file that doesn't exist yet reads as own settings that set nothing. */

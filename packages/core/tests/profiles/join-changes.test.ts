@@ -1,0 +1,149 @@
+import { expect, test } from 'vitest';
+
+import { joinProfileChanges } from '../../src/profiles/join-changes.js';
+
+const before = `# Shared by every service
+owner_type: organization
+references:
+  rulesets:
+    - ../definitions/ruleset/Main.yaml
+repository:
+  # Docs live in the site
+  has_wiki: false
+  has_issues: true
+actions:
+  allowed_actions: selected
+  selected_actions:
+    verified_allowed: false
+rulesets:
+  - name: Release
+    enforcement: active
+    target: tag
+labels:
+  - name: bug
+    color: d73a4a
+  - name: old
+    color: ffffff
+`;
+
+function join(ours: (text: string) => string, theirs: (text: string) => string, from = before): string | undefined {
+  return joinProfileChanges({ before: from, ours: ours(from), theirs: theirs(from) });
+}
+
+function replacing(...changes: readonly (readonly [string, string])[]): (text: string) => string {
+  return (text) =>
+    changes.reduce((changed, [from, to]) => {
+      expect(changed).toContain(from);
+      return changed.replace(from, to);
+    }, text);
+}
+
+const same = (text: string): string => text;
+
+test('settings changed on each side are all kept, with the comments of the file they go into', () => {
+  expect(
+    join(
+      replacing(['has_wiki: false', 'has_wiki: true'], ['verified_allowed: false', 'github_owned_allowed: true']),
+      replacing(['has_issues: true', 'has_issues: false # moved to Linear'], ['  # Docs live', '  # The docs live']),
+    ),
+  ).toBe(
+    replacing(
+      ['has_wiki: false', 'has_wiki: true'],
+      ['has_issues: true', 'has_issues: false # moved to Linear'],
+      ['  # Docs live', '  # The docs live'],
+      ['verified_allowed: false', 'github_owned_allowed: true'],
+    )(before),
+  );
+});
+
+test('a section emptied here goes, unless a setting in it changed there', () => {
+  const withoutActions = replacing([
+    'actions:\n  allowed_actions: selected\n  selected_actions:\n    verified_allowed: false\n',
+    '',
+  ]);
+  expect(join(withoutActions, replacing(['has_wiki: false', 'has_wiki: true']))).toBe(
+    replacing(['has_wiki: false', 'has_wiki: true'])(withoutActions(before)),
+  );
+  expect(join(withoutActions, replacing(['verified_allowed: false', 'verified_allowed: true']))).toBeUndefined();
+});
+
+test('entries added, changed and removed on each side are all kept', () => {
+  const joined = join(
+    replacing(
+      ['color: d73a4a', 'color: "000000"'],
+      ['  - name: old\n    color: ffffff\n', '  - name: ours\n    color: "111111"\n'],
+    ),
+    (text) =>
+      `${replacing(['enforcement: active', 'enforcement: disabled'])(text)}  - name: theirs\n    color: "222222"\n`,
+  );
+  expect(joined).toContain('enforcement: disabled');
+  expect(joined?.slice(joined.indexOf('labels:'))).toBe(
+    'labels:\n  - name: bug\n    color: "000000"\n  - name: theirs\n    color: "222222"\n  - name: ours\n    color: "111111"\n',
+  );
+});
+
+test('a draft of an entry is another entry than the one that applies', () => {
+  const draft = '  - name: Release\n    draft: true\n    enforcement: evaluate\nlabels:\n';
+  const joined = join(
+    replacing(['labels:\n', draft]),
+    replacing(['enforcement: active\n    target: tag', 'enforcement: disabled\n    target: tag']),
+  );
+  expect(joined).toContain('enforcement: disabled');
+  expect(joined).toContain('draft: true');
+});
+
+test('references added on both sides are all kept', () => {
+  const main = '    - ../definitions/ruleset/Main.yaml\n';
+  expect(
+    join(
+      replacing([main, `${main}    - ../definitions/ruleset/Ours.yaml\n`]),
+      replacing([main, '    - ../definitions/ruleset/Theirs.yaml\n']),
+    ),
+  ).toBe(
+    replacing([main, '    - ../definitions/ruleset/Theirs.yaml\n    - ../definitions/ruleset/Ours.yaml\n'])(before),
+  );
+});
+
+test('the same change on both sides is no conflict, and a file changed on one side is that side', () => {
+  const change = replacing(['has_wiki: false', 'has_wiki: true']);
+  expect(join(change, change)).toBe(change(before));
+  expect(join(same, change)).toBe(change(before));
+  expect(join(change, same)).toBe(change(before));
+});
+
+test.each([
+  ['a setting', replacing(['has_wiki: false', 'has_wiki: true']), replacing(['  has_wiki: false\n', ''])],
+  ['an entry', replacing(['color: d73a4a', 'color: "000000"']), replacing(['color: d73a4a', 'color: "111111"'])],
+  [
+    'an entry removed here',
+    replacing(['  - name: old\n    color: ffffff\n', '']),
+    replacing(['color: ffffff', 'color: "111111"']),
+  ],
+  [
+    'an entry of the same name added',
+    (text: string) => `${text}  - name: new\n    color: "000000"\n`,
+    (text: string) => `${text}  - name: New\n    color: "111111"\n`,
+  ],
+])('%s changed differently on both sides can not be joined', (_name, ours, theirs) => {
+  expect(join(ours, theirs)).toBeUndefined();
+});
+
+test('settings that are right on each side and wrong together can not be joined', () => {
+  const merging = 'merge:\n  allow_squash_merge: true\n  allow_merge_commit: true\n  allow_rebase_merge: false\n';
+  expect(
+    join(
+      replacing(['allow_squash_merge: true', 'allow_squash_merge: false']),
+      replacing(['allow_merge_commit: true', 'allow_merge_commit: false']),
+      merging,
+    ),
+  ).toBeUndefined();
+});
+
+test('a file that is not valid YAML, or that shares parts of itself, can not be joined', () => {
+  const change = replacing(['has_wiki: false', 'has_wiki: true']);
+  expect(join(change, () => 'repository: [\n')).toBeUndefined();
+  expect(join(() => 'repository: [\n', change)).toBeUndefined();
+  expect(
+    join(change, replacing(['actions:\n', 'actions: &shared\n'], ['has_issues: true', 'has_issues: false'])),
+  ).toBeUndefined();
+});

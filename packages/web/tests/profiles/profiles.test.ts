@@ -309,12 +309,12 @@ test('keeping one side settles only the conflicts that were shown', async () => 
   expect(profiles.conflicts.value).toEqual(['base.yaml']);
   // Another profile changes in both places before the user answers.
   await writeFile(`${copy}/teams/web.yaml`, base);
-  github.write({ 'profiles/teams/web.yaml': 'repository:\n  has_issues: false\n' });
+  github.write({ 'profiles/teams/web.yaml': 'repository:\n  has_wiki: true\n' });
 
   await profiles.keep('local');
 
   expect(profiles.conflicts.value).toEqual(['teams/web.yaml']);
-  expect(github.files()['profiles/teams/web.yaml']).toBe('repository:\n  has_issues: false\n');
+  expect(github.files()['profiles/teams/web.yaml']).toBe('repository:\n  has_wiki: true\n');
 });
 
 test('a remembered repository whose working copy the browser lost starts over as a first sync', async () => {
@@ -783,12 +783,14 @@ test('unsaved changes outlast a look at another profile, hold a move back, and a
   expect(editor.dirty.value).toBe(true);
 
   await profiles.save();
-  expect(github.files()['profiles/base.yaml']).toBe('repository:\n  has_wiki: true\n');
+  await vi.waitFor(() => {
+    expect(github.files()['profiles/base.yaml']).toBe('repository:\n  has_wiki: true\n');
+  });
   expect(profiles.unsaved.value.size).toBe(0);
   expect(profiles.opened.value?.text).toContain('has_wiki: true');
 });
 
-test('what runs before a save reads what its sync brought in, and the profile as it was', async () => {
+test('what runs before a save reads the profile as it was', async () => {
   const github = repository();
   const profiles = await connected(github);
   await profiles.select(profiles.listings.value.find((item) => item.name === 'base'));
@@ -801,15 +803,14 @@ test('what runs before a save reads what its sync brought in, and the profile as
   }
   const before = await readFile(`${copy}/base.yaml`, 'utf8');
   await editor.set(wiki, true);
-  github.write({ 'profiles/pulled.yaml': 'repository: { has_issues: true }\n' });
   const read: string[] = [];
 
   await profiles.save('applies', async () => {
-    read.push(await readFile(`${copy}/base.yaml`, 'utf8'), await readFile(`${copy}/pulled.yaml`, 'utf8'));
+    read.push(await readFile(`${copy}/base.yaml`, 'utf8'));
   });
 
-  expect(read).toEqual([before, 'repository: { has_issues: true }\n']);
-  expect(github.files()['profiles/base.yaml']).toBe('repository:\n  has_wiki: true\n');
+  expect(read).toEqual([before]);
+  expect(await readFile(`${copy}/base.yaml`, 'utf8')).toBe('repository:\n  has_wiki: true\n');
 });
 
 test('invalid profile corrections outlast navigation, hold a move back, and save through sync', async () => {
@@ -839,7 +840,7 @@ test('invalid profile corrections outlast navigation, hold a move back, and save
   expect(profiles.selected.value?.problem).toBeNull();
 });
 
-test('sync before a repair save refuses to overwrite remote changes and keeps corrections until discarded', async () => {
+test('a repair saved while GitHub has another correction is a choice between the two', async () => {
   const github = repository();
   github.write({ 'profiles/repair.yaml': 'repository: [\n' });
   const profiles = await connected(github);
@@ -851,14 +852,14 @@ test('sync before a repair save refuses to overwrite remote changes and keeps co
   await repair.type('repository:\n  has_wiki: true\n');
   const changed = 'repository:\n  description: A remote correction\n';
   github.write({ 'profiles/repair.yaml': changed });
-  expect(await profiles.saveAll()).toBe('unsaved');
-  expect(repair.saveError.value).toContain('changed elsewhere');
-  expect(repair.text.value).toBe('repository:\n  has_wiki: true\n');
+  expect(await profiles.saveAll()).toBe('unsynced');
+  expect(repair.saveError.value).toBeUndefined();
+  expect(profiles.conflicts.value).toEqual(['repair.yaml']);
   expect(github.files()['profiles/repair.yaml']).toBe(changed);
-  expect(await readFile(`${copy}/repair.yaml`, 'utf8')).toBe(changed);
+  expect(await readFile(`${copy}/repair.yaml`, 'utf8')).toBe('repository:\n  has_wiki: true\n');
 
-  await profiles.discardAll();
-  expect(profiles.unsavedNames.value).toEqual([]);
+  await profiles.keep('remote');
+  expect(await readFile(`${copy}/repair.yaml`, 'utf8')).toBe(changed);
   expect(profiles.editor.value?.repair.value).toBeUndefined();
   expect(profiles.editor.value?.loaded.value).toBe(true);
 });
@@ -953,7 +954,7 @@ test('saving every profile leaves one with a draft unsaved, and says when the sy
   await profiles.discardAll();
 
   await change('base');
-  github.fail(answered(500, 'Server Error'), 2);
+  github.fail(answered(500, 'Server Error'), 1);
   expect(await profiles.saveAll()).toBe('unsynced');
   expect(profiles.unsavedNames.value).toEqual([]);
   expect(github.files()['profiles/base.yaml']).toBe(base);

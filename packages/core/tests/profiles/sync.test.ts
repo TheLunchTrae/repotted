@@ -296,6 +296,74 @@ describe('syncFolder', () => {
     expect(github.files()['base.yaml']).toBe('# theirs\n');
   });
 
+  test('joins a file changed on both sides when asked, and sends what it made', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    await writeFile(path.join(directory, 'base.yaml'), `${base}  has_issues: true\n`);
+    github.write({ 'base.yaml': `# Theirs\n${base}${app}` });
+
+    const result = await syncFolder(github, directory, { joinsChanges: true });
+
+    const joined = `# Theirs\n${base}  has_issues: true\n${app}`;
+    expect(result).toMatchObject({ pulled: ['base.yaml'], pushed: ['base.yaml'], conflicts: [] });
+    expect(github.files()['base.yaml']).toBe(joined);
+    expect(await text(path.join(directory, 'base.yaml'))).toBe(joined);
+    expect(await profilesChangedSinceSync(directory)).toEqual([]);
+  });
+
+  test('a joined file whose push is refused is left as a change made here', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    await writeFile(path.join(directory, 'base.yaml'), `${base}  has_issues: true\n`);
+    github.write({ 'base.yaml': `${base}${app}` });
+    const refusing = {
+      request: async (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
+        if (args[0] === 'PATCH') {
+          throw new Error("GitHub can't be reached.");
+        }
+        return github.request(...args);
+      },
+    };
+
+    await syncFailureMessage(syncFolder(refusing, directory, { joinsChanges: true }));
+    expect(await profilesChangedSinceSync(directory)).toEqual([{ file: 'base.yaml', kind: 'update' }]);
+    github.write({ 'base.yaml': `${base}${app}actions:\n  enabled: true\n` });
+
+    expect((await syncFolder(github, directory, { joinsChanges: true })).conflicts).toEqual([]);
+    expect(github.files()['base.yaml']).toBe(`${base}  has_issues: true\n${app}actions:\n  enabled: true\n`);
+  });
+
+  test('a file changed again while its changes are joined waits for the next sync', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    const file = path.join(directory, 'base.yaml');
+    await writeFile(file, `${base}  has_issues: true\n`);
+    github.write({ 'base.yaml': `${base}${app}` });
+    const again = `${base}  has_issues: true\n  has_projects: true\n`;
+    const editing = {
+      request: async (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
+        if (args[1].includes('/git/blobs/')) {
+          writeFileSync(file, again);
+        }
+        return github.request(...args);
+      },
+    };
+
+    const result = await syncFolder(editing, directory, { joinsChanges: true });
+    expect(result).toMatchObject({ pulled: [], pushed: [], conflicts: [] });
+    expect(await text(file)).toBe(again);
+
+    await syncFolder(github, directory, { joinsChanges: true });
+    expect(github.files()['base.yaml']).toBe(`${again}${app}`);
+    expect(await text(file)).toBe(`${again}${app}`);
+  });
+
   test('a commit that lands during the sync is not mistaken for a conflict', async () => {
     const github = new FakeGitRepository();
     github.write({ 'a.yaml': '# v1\n', 'b.yaml': base });

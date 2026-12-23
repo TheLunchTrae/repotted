@@ -949,27 +949,20 @@ test("the header's sync says once why it failed, on a page that doesn't say it i
   await expect(problem).toHaveCount(0);
 });
 
-test('an ordinary save does not mark an untouched owner-type action busy', async ({ page }) => {
+test('a saved profile gives way to the list while GitHub still answers', async ({ page }) => {
   await moveProfilesToGitHub(page);
-  if (!(await page.getByRole('link', { name: 'Profiles', exact: true }).isVisible())) {
-    await page.locator('.account-menu > summary').click();
-  }
-  await page.getByRole('link', { name: 'Profiles', exact: true }).click();
+  await openPage(page, 'Profiles');
   await page.getByText('website', { exact: true }).click();
   await page.getByRole('textbox', { name: /^Default branch/u }).fill('develop');
-  await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
-  const save = page.getByRole('button', { name: 'Save', exact: true });
-  const before = await save.boundingBox();
-  await save.click();
-  await expect(save).toHaveAttribute('aria-busy', 'true');
-  await expect(save).toHaveAccessibleName('Save');
-  await expect(save.locator('.pending-spinner')).toBeVisible();
-  expect(await save.boundingBox()).toMatchObject({ width: before?.width, height: before?.height });
-  await page.getByRole('button', { name: 'Change who the profile is for', exact: true }).click();
-  const change = page.getByRole('dialog').getByRole('button', { name: 'Change to any owner', exact: true });
-  await expect(change).toBeDisabled();
-  await expect(change).not.toHaveAttribute('aria-busy', 'true');
-  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('button.row[data-profile$="website.yaml"]')).toBeFocused();
+  await expect(page.locator('.toasts [role="status"]')).toHaveText(
+    'website saved.Saving to trae/repotted-config in the background.',
+  );
+  await expect(page.locator('.queue-menu > summary')).toHaveAccessibleName('Saving 1 change');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
+  await expect(page.locator('.queue-menu')).toHaveCount(0);
 });
 
 test('a batch keeps its reviewed action width while applying', async ({ page }) => {

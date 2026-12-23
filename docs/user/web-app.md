@@ -415,10 +415,11 @@ queue.
 
 ### Saves to GitHub
 
-When your profiles are kept on GitHub, an import and a new profile are in
-the list at once, in this browser, and go to the repository in the
-background. You can open them, assign them, apply them or import the next
-one meanwhile.
+When your profiles are kept on GitHub, you don't wait for it when you import
+or make a profile, save one you edit, or save a repository's own settings.
+The change is in this browser at once, and goes to the repository in the
+background. You can assign or apply the profile, edit it again or import the
+next one meanwhile.
 
 While they are on their way, the card in the header says **Saving N
 changes**, or **Saving** on a phone. Click it to see each one. It is the same card that shows
@@ -430,8 +431,10 @@ If GitHub can't be reached or refuses the commit, the card turns red and says
 browser, also after a reload. **Try again** sends them again, as does the
 next change or sync, or opening Repotted again.
 
-If another browser made a profile of the same name in the meantime, neither
-replaces the other. The card says **Changed both here and on GitHub**, and
+If the profile changed on GitHub in the meantime, such as from another browser,
+both changes are kept: your changes go into the version that is there. When
+both changed the same setting, ruleset, environment or label, or both made a
+profile of the same name, neither replaces the other. The card says **Changed both here and on GitHub**, and
 **Choose a version** goes to the **Profiles** page to pick one. To keep both,
 duplicate yours under another name first.
 
@@ -440,8 +443,7 @@ something isn't on GitHub. If you move your profiles elsewhere while
 something isn't, **Settings** names it: this browser keeps it, and sends it
 when you use that repository again.
 
-Other changes to a profile, such as **Save** on one you edit or on a
-repository's own settings, a move or a deletion, still wait for GitHub on their own page.
+Captures, moves and deletions still wait for GitHub on their own page.
 
 ### Keep a repository's profiles
 
@@ -927,9 +929,9 @@ repository that follows the profile. Choosing it takes out the profile's
 other Pages settings, and setting any of them takes it out again.
 
 The bar under the settings saves them. **Save** writes your changes to the
-profile. When profiles are kept on GitHub, it first brings in what changed
-there and then commits yours; only the settings you changed are written, so
-a change made elsewhere to another setting stays. If the changes can't make a valid profile, such as one with every
+profile. Only the settings you changed are written. When profiles are kept on
+GitHub, they are [saved there in the background](#saves-to-github), where a
+change made elsewhere to another setting stays. If the changes can't make a valid profile, such as one with every
 merge method off, the bar's list of things to fix says why and **Save** waits. **Reset** in the bar
 puts the whole profile back as it was saved.
 
@@ -1156,7 +1158,7 @@ App must be installed on the repository with the Contents permission.
 
 From then on, [**Sync**](#sync-and-refresh), at the top of every page, brings
 in changes made elsewhere and commits yours to the repository's default branch.
-If a profile changed both in the browser and on GitHub since the last sync, a
+If the same setting of a profile changed both in the browser and on GitHub since the last sync, a
 banner asks which version to keep: **Keep mine** commits yours, and **Use
 GitHub's** takes the repository's. If a sync fails, a banner on the
 **Profiles** page says why, and Settings says so too. A ruleset that requires
