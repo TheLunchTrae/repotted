@@ -592,7 +592,9 @@ test('making and deleting a profile kept on GitHub commits each', async () => {
   const profiles = await connected(github);
 
   await profiles.create({ name: 'mine', folder: 'teams', start: { kind: 'empty' }, ownerType: 'organization' });
-  expect(github.files()['profiles/teams/mine.yaml']).toBe('owner_type: organization\n');
+  await vi.waitFor(() => {
+    expect(github.files()['profiles/teams/mine.yaml']).toBe('owner_type: organization\n');
+  });
 
   const mine = profiles.selected.value;
   if (mine === undefined) {
@@ -703,7 +705,9 @@ test('a profile made while GitHub is out of reach is kept here for the next sync
   expect(
     await profiles.create({ name: 'mine', folder: '', start: { kind: 'empty' }, ownerType: undefined }),
   ).toBeUndefined();
-  expect(profiles.sync.value).toEqual({ status: 'failed', message: 'GitHub is having a moment' });
+  await vi.waitFor(() => {
+    expect(profiles.sync.value).toEqual({ status: 'failed', message: 'GitHub is having a moment' });
+  });
   expect(profiles.selected.value?.name).toBe('mine');
   expect(github.files()['profiles/mine.yaml']).toBeUndefined();
 

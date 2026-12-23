@@ -11,6 +11,10 @@ export function useNotifications(): Notifications | undefined {
 }
 
 export function profileConfirmation(profiles: Profiles, message: string): Confirmation | undefined {
+  const source = profiles.source.value;
+  if (source.kind === 'repository' && profiles.syncUnderWay.value && profiles.listingError.value === undefined) {
+    return { message, detail: `Saving to ${source.repository} in the background.` };
+  }
   if (
     profiles.sync.value.status === 'failed' ||
     profiles.conflicts.value.length > 0 ||
@@ -18,7 +22,6 @@ export function profileConfirmation(profiles: Profiles, message: string): Confir
   ) {
     return undefined;
   }
-  const source = profiles.source.value;
   return {
     message,
     detail:

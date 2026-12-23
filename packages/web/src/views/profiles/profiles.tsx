@@ -1129,8 +1129,8 @@ export function ProfilesPage({
         )}
         <Banners profiles={profiles} />
 
-        {busy && profiles.listed.value && total > 0 && <Loading>Updating profiles…</Loading>}
-        {!profiles.listed.value ||
+        {busy && profiles.hasList.value && total > 0 && <Loading>Updating profiles…</Loading>}
+        {!profiles.hasList.value ||
         (total === 0 &&
           (busy || profiles.listingError.value !== undefined || profiles.sync.value.status === 'failed')) ? (
           (busy || (profiles.listingError.value === undefined && profiles.sync.value.status !== 'failed')) && (

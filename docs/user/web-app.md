@@ -13,7 +13,8 @@ in another one, so that two tabs can't save over each other's profiles;
 close the first and click **Reload**.
 
 Successful saves, moves, connections, and explicit refreshes show a brief
-confirmation. It closes after five seconds; hovering it or focusing its
+confirmation. One for a change that is
+[still on its way to GitHub](#saves-to-github) says so. It closes after five seconds; hovering it or focusing its
 **Dismiss** button pauses the countdown. Errors, sync conflicts, capture
 omissions, and apply results stay with the action that produced them.
 Batch actions show one confirmation for the whole action. A successful batch
@@ -411,6 +412,36 @@ Signing out discards the queue. If GitHub stops accepting your sign-in
 while the queue runs, what is left waits, and the header offers to continue
 once you sign in again. The card then says that the sign-in stopped the
 queue.
+
+### Saves to GitHub
+
+When your profiles are kept on GitHub, an import and a new profile are in
+the list at once, in this browser, and go to the repository in the
+background. You can open them, assign them, apply them or import the next
+one meanwhile.
+
+While they are on their way, the card in the header says **Saving N
+changes**, or **Saving** on a phone. Click it to see each one. It is the same card that shows
+[queued applies](#queued-applies), and lists both when both are under way.
+The card goes away once GitHub has everything.
+
+If GitHub can't be reached or refuses the commit, the card turns red and says
+**N changes not saved**, on every page, with why. The changes stay in this
+browser, also after a reload. **Try again** sends them again, as does the
+next change or sync, or opening Repotted again.
+
+If another browser made a profile of the same name in the meantime, neither
+replaces the other. The card says **Changed both here and on GitHub**, and
+**Choose a version** goes to the **Profiles** page to pick one. To keep both,
+duplicate yours under another name first.
+
+Signing out waits until a save under way has finished, and asks first when
+something isn't on GitHub. If you move your profiles elsewhere while
+something isn't, **Settings** names it: this browser keeps it, and sends it
+when you use that repository again.
+
+Other changes to a profile, such as **Save** on one you edit or on a
+repository's own settings, a move or a deletion, still wait for GitHub on their own page.
 
 ### Keep a repository's profiles
 
@@ -1052,6 +1083,8 @@ does on any profile. **Save as draft** adds it with your changes kept as a
 draft and its own drafts left as drafts. Either returns to the list it was
 imported from. Nothing is added until then, and leaving the page asks before
 it discards the import. Repotted never replaces a file that is already there.
+You don't wait for GitHub after **Save**: the import is listed at once and
+[saved to GitHub in the background](#saves-to-github).
 
 #### Choose for whoever imports the file
 

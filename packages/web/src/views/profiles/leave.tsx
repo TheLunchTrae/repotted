@@ -8,16 +8,18 @@ import { useModal } from '../layout/shell.js';
 
 interface LeaveProps {
   readonly profiles: Profiles;
+  /** Whether this browser still has the profiles after a reload. */
+  readonly keepsFiles: boolean;
   readonly onLeave: () => void;
   readonly onClose: () => void;
 }
 
-export function SignOutQuestion({ profiles, onLeave, onClose }: LeaveProps): JSX.Element {
+export function SignOutQuestion({ profiles, keepsFiles, onLeave, onClose }: LeaveProps): JSX.Element {
   const dialog = useModal();
   const [working, setWorking] = useState(false);
   const [saving, setSaving] = useState(true);
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const [savedButNotSynced, setSavedButNotSynced] = useState(false);
+  const [savedButNotSynced, setSavedButNotSynced] = useState(profiles.unsaved.value.size === 0);
   const names = profiles.unsavedNames.value;
   const signOut = (): void => {
     dialog.current?.close();
@@ -45,6 +47,10 @@ export function SignOutQuestion({ profiles, onLeave, onClose }: LeaveProps): JSX
         }
       } else {
         await profiles.discardAll();
+        if (profiles.savesToGitHub.value !== undefined) {
+          setSavedButNotSynced(true);
+          return;
+        }
       }
       // A question put away while this ran, as a second Escape can, is an answer to stay.
       if (dialog.current?.open === true) {
@@ -72,9 +78,11 @@ export function SignOutQuestion({ profiles, onLeave, onClose }: LeaveProps): JSX
         <>
           <h2 id="leave-heading">Sign out before your changes are synced?</h2>
           <p>
-            Your changes are saved in this browser, but the last sync didn't finish or left a profile changed in both
-            places, so where your profiles are kept doesn't have them all. Stay signed in to sort that out on the
-            Profiles page.
+            {keepsFiles
+              ? 'Your changes are saved in this browser, but'
+              : 'Your changes last only until this tab closes, and'}{' '}
+            the last sync didn't finish or left a profile changed in both places, so where your profiles are kept
+            doesn't have them all. Stay signed in to sort that out on the Profiles page.
           </p>
         </>
       ) : (

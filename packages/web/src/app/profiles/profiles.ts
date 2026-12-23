@@ -1,4 +1,4 @@
-import { computed, signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import {
   type BundledChoice,
   captureProfile,
@@ -13,23 +13,30 @@ import {
   findActions,
   findGitHubApp,
   type GitHub,
+  keepOnNextSync,
   listProfiles,
   assertOwnSettings,
   editOwnSettings,
+  ownSettingsPath,
   type OwnerType,
   type OwnSettings,
   parseRepo,
+  profileDisplayName,
   previewOwnSettings,
   type ProfileImport,
+  profilesChangedSinceSync,
   readInstallationSettingsUrl,
   readProfileForEditing,
   readProfileImport,
   ProfileError,
+  repositoryOfOwnSettingsPath,
   resolveOwnSettings,
   resolveProfilesTogether,
   exportProfile,
   stringifyProfile,
   syncFolder,
+  type SyncOptions,
+  type UnsyncedProfile,
 } from '@repotted/core';
 import * as z from 'zod/mini';
 
@@ -199,6 +206,23 @@ export interface ImportInProgress {
   readonly editor?: ProfileEditor;
 }
 
+/** What was changed here and the config repository doesn't have. */
+export interface SavesToGitHub {
+  readonly repository: string;
+  /** On their way there, or waiting for a sync that works. */
+  readonly changes: readonly UnsyncedProfile[];
+  /** Why the last sync failed, until the next one starts. */
+  readonly problem: string | undefined;
+  /** Changed on GitHub too, by path in the profiles folder, so the user has to choose a version. */
+  readonly conflicts: readonly string[];
+}
+
+/** By its path in the profiles folder without `.yaml`, or as the repository's whose own settings it holds. */
+export function shownFileName(profilePath: string): string {
+  const repository = repositoryOfOwnSettingsPath(profilePath);
+  return repository === undefined ? profileDisplayName(profilePath) : `${repository}'s own settings`;
+}
+
 /** `profilesUnder` gives the files of the profiles they apply over, as the assignments have them at each read. */
 function ownSettingsStore(folder: string, repository: string, profilesUnder: () => readonly string[]): EditorStore {
   const own = (file: string): OwnSettings => ({ file, repository, profiles: profilesUnder() });
@@ -243,7 +267,12 @@ function ownSettingsStore(folder: string, repository: string, profilesUnder: () 
   };
 }
 
-/** Syncs and changes to the folder take turns, so a sync never reads a folder that is being changed. */
+/**
+ * Changes to the folder take turns, so nothing reads it while it is being
+ * changed. A sync with GitHub that runs behind other work takes a turn only
+ * for the parts that touch the folder, so a change made meanwhile never
+ * waits for GitHub.
+ */
 export class Profiles {
   readonly source = signal<ProfilesSource>({ kind: 'browser' });
   readonly sync = signal<SyncState>({ status: 'none' });
@@ -252,14 +281,17 @@ export class Profiles {
   readonly listings = signal<readonly ProfileListing[]>([]);
   readonly definitions = computed(() => this.listings.value.filter((listing) => listing.kind !== undefined));
   readonly listingError = signal<string | undefined>(undefined);
+  /** Listed after the first sync. What an earlier visit left can miss own settings that were added elsewhere. */
   readonly listed = signal(false);
+  /** There is a list to show and to add to, though it may be what an earlier visit left. */
+  readonly hasList = signal(false);
   readonly profileWorkUnderWay = signal(false);
   readonly search = signal('');
   /** Until the next change of where profiles are kept. */
   readonly connectError = signal<string | undefined>(undefined);
   /** Whether this browser has a choice of where profiles are kept, saved now or on an earlier visit. */
   readonly chosen = signal(false);
-  /** Why the config repository's topic or marker couldn't be set, so a new browser may not find it; until the next move. */
+  /** What a move of where profiles are kept left undone, such as the config repository's topic or marker; until the next move. */
   readonly markProblem = signal<string | undefined>(undefined);
   /** The browser wants the user's leave again on each visit before the folder on this computer can be used. */
   readonly needsFolderAccess = signal(false);
@@ -274,7 +306,11 @@ export class Profiles {
   readonly #github: GitHub;
   readonly #preferences: Preferences;
   readonly #onSignedOut: () => void;
-  readonly #queue = new SerialQueue();
+  readonly #folderTurns = new SerialQueue();
+  /** Syncs, and the work that holds the folder while it syncs, run one at a time. Joined before a turn, never from inside one. */
+  readonly #syncs = new SerialQueue();
+  readonly #syncQueued = signal(false);
+  readonly #changedSinceSync = signal<readonly UnsyncedProfile[]>([]);
   readonly #closedFolders = signal<ReadonlySet<string>>(new Set());
   readonly #selectedFile = signal<string | undefined>(undefined);
   /** One for each profile opened since profiles were last moved, so unsaved changes outlast a look at another profile. */
@@ -335,7 +371,7 @@ export class Profiles {
       .map((editor) =>
         editor.ownSettingsOf === undefined
           ? relative(this.folder.value, editor.file).replace(/\.ya?ml$/iu, '')
-          : `${editor.ownSettingsOf}'s own settings`,
+          : shownFileName(ownSettingsPath(editor.ownSettingsOf)),
       ),
   );
 
@@ -388,12 +424,112 @@ export class Profiles {
     return build('');
   });
 
+  readonly savesToGitHub = computed<SavesToGitHub | undefined>(() => {
+    const source = this.source.value;
+    const conflicts = this.conflicts.value;
+    const changes = this.#changedSinceSync.value.filter(({ file }) => !conflicts.includes(file));
+    return source.kind !== 'repository' || (changes.length === 0 && conflicts.length === 0)
+      ? undefined
+      : {
+          repository: source.repository,
+          changes,
+          problem: changes.length === 0 || this.syncUnderWay.value ? undefined : this.#whyNotSynced(),
+          conflicts,
+        };
+  });
+
+  readonly syncUnderWay = computed(() => this.#syncQueued.value || this.sync.value.status === 'syncing');
+
+  #whyNotSynced(): string {
+    return this.sync.value.status === 'failed' ? this.sync.value.message : 'The changes wait for the next sync.';
+  }
+
+  /** Changes made here are on their way to GitHub, and what failed before is not known to fail again. */
+  readonly savingToGitHub = computed(
+    () => this.syncUnderWay.value && (this.savesToGitHub.value?.changes.length ?? 0) > 0,
+  );
+
   get foldersSupported(): boolean {
     return this.#folders?.supported ?? false;
   }
 
   refresh(): Promise<void> {
-    return this.#work(() => this.#syncAndList());
+    return this.#syncs.run(() =>
+      this.#whileWorkShows(async () => {
+        const synced = this.source.value.kind === 'repository' && (await exists(join(this.folder.value, syncRecord)));
+        if (synced && !this.hasList.value) {
+          this.sync.value = { status: 'syncing' };
+          // What an earlier visit left shows while GitHub is read.
+          await this.#folderTurns.run(() => this.#list());
+        }
+        await this.#syncBesideChanges();
+        await this.#folderTurns.run(() => this.#list());
+      }),
+    );
+  }
+
+  /** A folder on this computer answers at once, so its sync holds the turn to the end. */
+  #syncBesideChanges(): Promise<void> {
+    return this.source.value.kind === 'repository'
+      ? this.#sync({ inTurn: (work) => this.#folderTurns.run(work) })
+      : this.#folderTurns.run(() => this.#sync({}));
+  }
+
+  /** The sync that takes the changes made so far to GitHub, for no one to wait on. One that is still to start takes them all. */
+  #syncBehind(): void {
+    if (this.#syncQueued.value) {
+      return;
+    }
+    this.#syncQueued.value = true;
+    this.#syncs
+      .run(async () => {
+        this.#syncQueued.value = false;
+        await this.#syncBesideChanges();
+        const sync = this.sync.value;
+        // Reading an open profile again drops its Undo and its selected entries, so only what brought something in does.
+        if (sync.status !== 'synced' || sync.pulled > 0) {
+          await this.#folderTurns.run(() => this.#list());
+        }
+      })
+      // The sync and the list each say why they failed.
+      .catch(() => undefined);
+  }
+
+  /** For files a change here needs, which a delete made on GitHub meanwhile would otherwise take. */
+  async #keepOnNextSync(files: readonly string[]): Promise<void> {
+    if (this.source.value.kind === 'repository') {
+      const paths = files.map((file) => relative(this.folder.value, file));
+      // A record that can't be read fails the sync, which says why.
+      await keepOnNextSync(this.folder.value, paths).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Makes a change in the folder without waiting for GitHub, and answers why
+   * it couldn't. A name GitHub has meanwhile taken shows as a conflict after
+   * the sync that follows. A folder on this computer is read first instead,
+   * since it answers at once, and so is a repository this browser has no
+   * profiles of yet, whose every name could be taken.
+   */
+  async #changeAndSyncBehind(change: () => Promise<string | undefined>): Promise<string | undefined> {
+    if (this.source.value.kind === 'folder' || !this.hasList.value) {
+      return this.#work(async () => {
+        await this.#syncAndList();
+        const problem = await change();
+        await this.#syncAndList();
+        return problem;
+      });
+    }
+    const problem = await this.#folderTurns.run(async () => {
+      const refused = await change();
+      if (refused === undefined && this.source.value.kind !== 'browser') {
+        // Queued before the list says what GitHub lacks, so it reads as saving from the start.
+        this.#syncBehind();
+      }
+      await this.#list();
+      return refused;
+    });
+    return problem;
   }
 
   /**
@@ -421,7 +557,12 @@ export class Profiles {
     }
     const picked = folder;
     return this.#work(async () => {
-      this.connectError.value = this.unsaved.value.size > 0 ? unsavedFirst : await this.#useFolder(picked, addLocal);
+      const unsaved = this.unsaved.value.size > 0;
+      if (!unsaved && this.savesToGitHub.value !== undefined) {
+        // As when moving anywhere else, the repository gets what it lacks first, when it can.
+        await this.#syncAndList();
+      }
+      this.connectError.value = unsaved ? unsavedFirst : await this.#useFolder(picked, addLocal);
       return this.connectError.value;
     });
   }
@@ -493,17 +634,25 @@ export class Profiles {
 
   /**
    * Why profiles can't move elsewhere yet: unsaved changes, or a folder on
-   * this computer that lacks changes made here.
+   * this computer that lacks changes made here. A repository that can't take
+   * them holds nothing back, since it may never again: its copy here keeps
+   * them, and `#moveMark` says so.
    */
   async #heldBack(): Promise<string | undefined> {
     if (this.unsaved.value.size > 0) {
       return unsavedFirst;
     }
-    if (this.source.value.kind !== 'folder') {
+    if (
+      this.source.value.kind === 'browser' ||
+      (this.source.value.kind === 'repository' && this.savesToGitHub.value === undefined)
+    ) {
       return undefined;
     }
-    // A last sync gives the folder on this computer what it lacks, when it can.
-    await this.#sync({});
+    // A last sync gives the place they are kept now what it lacks, when it can. It shows here should they stay.
+    await this.#syncAndList();
+    if (this.source.value.kind === 'repository') {
+      return undefined;
+    }
     return (await unsyncedFiles(this.folder.value)).size > 0 ? unsyncedFirst : undefined;
   }
 
@@ -621,6 +770,14 @@ export class Profiles {
   async #moveMark(previous: ProfilesSource): Promise<void> {
     const current = this.source.value;
     const problems: string[] = [];
+    if (previous.kind === 'repository' && folderOf(previous) !== this.folder.value) {
+      const leftBehind = await profilesChangedSinceSync(folderOf(previous)).catch(() => []);
+      if (leftBehind.length > 0) {
+        problems.push(
+          `${previous.repository} never received ${leftBehind.length === 1 ? '1 change' : `${leftBehind.length} changes`} made here: ${leftBehind.map(({ file }) => shownFileName(file)).join(', ')}. This browser keeps ${leftBehind.length === 1 ? 'it' : 'them'} and tries again when you use that repository again.`,
+        );
+      }
+    }
     const sameRepository =
       previous.kind === 'repository' &&
       current.kind === 'repository' &&
@@ -767,7 +924,7 @@ export class Profiles {
           ? owner
           : `kind: ${definition.kind}\n${owner}${stringifyProfile({ [definition.section]: [{ name: targetName }] })}`;
     }
-    return this.#work(async () => {
+    const failure = await this.#changeAndSyncBehind(async () => {
       // A capture whose form closed makes nothing. A profile asked for outright is made even so.
       if (profile.start.kind === 'repository' && signal?.aborted === true) {
         return undefined;
@@ -775,10 +932,6 @@ export class Profiles {
       // Where profiles are kept may have changed while this waited or GitHub was read.
       if (this.folder.value !== folder) {
         return 'Where profiles are kept changed, so the profile was not made.';
-      }
-      // A file a tool put in the folder on this computer since the last sync counts too.
-      if (this.source.value.kind === 'folder') {
-        await this.#syncAndList();
       }
       // The list is as the turns before this one left it, such as a sync that pulled a profile of that name.
       const taken = this.nameProblem(profile.name, profile.folder);
@@ -800,13 +953,14 @@ export class Profiles {
         const exists = error instanceof Error && 'code' in error && error.code === 'EEXIST';
         return exists ? `${basename(file)} is already there.` : messageOf(error);
       }
-      await this.#syncAndList();
+      await this.#keepOnNextSync([file]);
       this.settingsCaptureCouldNotRead.value = uncaptured.count > 0 ? { file, uncaptured } : undefined;
-      if (signal?.aborted !== true) {
-        await this.select(this.listings.value.find((listing) => listing.file === file));
-      }
       return undefined;
     });
+    if (failure === undefined && signal?.aborted !== true) {
+      await this.select(this.listings.value.find((listing) => listing.file === file));
+    }
+    return failure;
   }
 
   /** The profiles that stop loading without these definitions, counting the unsaved references of open editors. */
@@ -910,9 +1064,9 @@ export class Profiles {
       const commit = (assignments?: CompanionFile): Promise<void> =>
         commitProfileDeletes(this.#github, folder, paths, assignments);
       await (this.#profileUse?.unassignInCommit(files, confirmed, source, commit) ?? commit());
-    } else {
-      await this.#profileUse?.unassign(files, confirmed);
+      return;
     }
+    await this.#profileUse?.unassign(files, confirmed);
     for (const file of files) {
       await rm(file, { force: true });
     }
@@ -1216,7 +1370,7 @@ export class Profiles {
       const library = definitionTypes.find((item) => item.kind === importing.imported.kind);
       let staged: StagedImport;
       try {
-        staged = await this.#work(() => {
+        staged = await this.#folderTurns.run(() => {
           const folder = this.folder.value;
           return stageProfileImport({
             folder,
@@ -1273,19 +1427,22 @@ export class Profiles {
         ? 'Fix the problems shown, or save it as a draft.'
         : 'Fix the problems shown.';
     }
-    let failed: string | undefined;
-    await this.write(async () => {
-      // After the sync, which may have brought in a profile of that name, or with the profiles kept elsewhere.
-      failed =
+    const failed = await this.#changeAndSyncBehind(async () => {
+      // A turn before this one may have brought in a profile of that name, or left the profiles kept elsewhere.
+      const refused =
         this.importing.peek() !== importing
           ? 'The import was cancelled.'
           : this.folder.value === staged.folder
             ? (this.nameProblem(name, folder) ?? folderProblem(folder))
             : 'Where profiles are kept changed, so the import was not added.';
-      if (failed === undefined) {
-        await saveStagedImport(staged, this.#fileOf(name.trim(), folder)).catch((error: unknown) => {
-          failed = messageOf(error);
-        });
+      if (refused !== undefined) {
+        return refused;
+      }
+      try {
+        await this.#keepOnNextSync(await saveStagedImport(staged, this.#fileOf(name.trim(), folder)));
+        return undefined;
+      } catch (error) {
+        return messageOf(error);
       }
     });
     if (failed === undefined && this.importing.value === importing) {
@@ -1350,7 +1507,7 @@ export class Profiles {
     }
   }
 
-  /** Once the profiles are listed the first time, or couldn't be. */
+  /** Once the profiles are listed after the first sync, or couldn't be. */
   get firstListing(): Promise<unknown> {
     return this.#firstListing.promise;
   }
@@ -1412,7 +1569,7 @@ export class Profiles {
   async readFolderWithoutSyncing<Result>(
     work: (folder: string, source: ProfilesSource) => Promise<Result>,
   ): Promise<Result> {
-    return this.#work(() => work(this.folder.value, this.source.value));
+    return this.#folderTurns.run(() => work(this.folder.value, this.source.value));
   }
 
   async changeOwnerType(type: OwnerChoice): Promise<void> {
@@ -1461,6 +1618,8 @@ export class Profiles {
       }
     }
     this.listed.value = false;
+    this.hasList.value = false;
+    this.#changedSinceSync.value = [];
     this.source.value = source;
     this.#preferences.write(sourceKey, source);
     this.chosen.value = true;
@@ -1474,15 +1633,18 @@ export class Profiles {
     this.importing.value = undefined;
   }
 
+  /** Holds the folder until `work` ends, any sync in it included. */
   async #work<Result>(work: () => Promise<Result>): Promise<Result> {
-    return this.#queue.run(async () => {
-      this.profileWorkUnderWay.value = true;
-      try {
-        return await work();
-      } finally {
-        this.profileWorkUnderWay.value = false;
-      }
-    });
+    return this.#syncs.run(() => this.#whileWorkShows(() => this.#folderTurns.run(work)));
+  }
+
+  async #whileWorkShows<Result>(work: () => Promise<Result>): Promise<Result> {
+    this.profileWorkUnderWay.value = true;
+    try {
+      return await work();
+    } finally {
+      this.profileWorkUnderWay.value = false;
+    }
   }
 
   /** The marker's commit moves the default branch on, so the copy here syncs to it again, adding to what was synced. */
@@ -1510,7 +1672,7 @@ export class Profiles {
     await this.#list();
   }
 
-  async #sync(options: { readonly prefer?: 'local' | 'remote'; readonly only?: readonly string[] }): Promise<void> {
+  async #sync(options: Pick<SyncOptions, 'prefer' | 'only' | 'inTurn'>): Promise<void> {
     const source = this.source.value;
     if (source.kind === 'folder') {
       await this.#syncFolder(options);
@@ -1520,6 +1682,8 @@ export class Profiles {
       return;
     }
     this.sync.value = { status: 'syncing' };
+    let ended: SyncState;
+    let conflicts = this.conflicts.value;
     try {
       // Named each time, so a working copy the browser lost starts over as a first sync.
       const result = await syncFolder(this.#github, this.folder.value, {
@@ -1527,11 +1691,20 @@ export class Profiles {
         path: source.path,
         ...options,
       });
-      this.sync.value = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };
-      this.conflicts.value = result.conflicts;
+      ended = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };
+      conflicts = result.conflicts;
     } catch (error) {
-      this.sync.value = { status: 'failed', message: failureMessage(error, this.#onSignedOut) };
+      ended = { status: 'failed', message: failureMessage(error, this.#onSignedOut) };
     }
+    const show = async (): Promise<void> => {
+      const changed = await this.#readChangesSinceSync();
+      batch(() => {
+        this.sync.value = ended;
+        this.conflicts.value = conflicts;
+        this.#changedSinceSync.value = changed;
+      });
+    };
+    await (options.inTurn === undefined ? show() : options.inTurn(show));
   }
 
   async #syncFolder(options: {
@@ -1571,16 +1744,27 @@ export class Profiles {
     }
   }
 
+  async #readChangesSinceSync(): Promise<readonly UnsyncedProfile[]> {
+    return this.source.value.kind === 'repository'
+      ? // A record that can't be read fails the sync, which says why.
+        profilesChangedSinceSync(this.folder.value).catch(() => [])
+      : [];
+  }
+
   async #list(): Promise<void> {
     try {
       await mkdir(this.folder.value, { recursive: true });
       this.listings.value = await listProfiles(this.folder.value);
       this.listingError.value = undefined;
-      this.listed.value = true;
+      this.hasList.value = true;
+      this.listed.value ||= this.sync.value.status !== 'syncing';
     } catch (error) {
       this.listingError.value = messageOf(error);
     }
-    this.#firstListing.resolve(undefined);
+    this.#changedSinceSync.value = await this.#readChangesSinceSync();
+    if (this.sync.value.status !== 'syncing') {
+      this.#firstListing.resolve(undefined);
+    }
     // Each editor reads its profile again, since a sync may have changed it or a definition it references,
     // and lays its unsaved changes over what it finds. An editor whose profile is gone goes too.
     const listed = new Set(this.listings.value.map((listing) => listing.file));

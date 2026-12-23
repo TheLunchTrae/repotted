@@ -148,9 +148,13 @@ export async function stageProfileImport(options: {
  * staged for: new definitions first, then the file, with references to staged
  * files pointed at where they now are. Nothing it writes is replaced, and a
  * failed write takes back what it wrote. The staging folder goes once all
- * of it is written.
+ * of it is written. Answers every file the import needs there, those it
+ * found included.
  */
-export async function saveStagedImport(staged: StagedImport, destination = staged.destination): Promise<void> {
+export async function saveStagedImport(
+  staged: StagedImport,
+  destination = staged.destination,
+): Promise<readonly string[]> {
   // Placed again, since a sync may have brought in a definition of the same name since the import was staged.
   const definitions = await Promise.all(
     staged.definitions.map((item) => placed(staged.folder, item.bundled, item.name).then((now) => ({ item, now }))),
@@ -203,4 +207,5 @@ export async function saveStagedImport(staged: StagedImport, destination = stage
     throw exists ? new Error(`${relative(staged.folder, writing)} is already there.`) : error;
   }
   await rm(staged.staging, { recursive: true, force: true });
+  return [destination, ...definitions.map(({ now }) => now.file)];
 }

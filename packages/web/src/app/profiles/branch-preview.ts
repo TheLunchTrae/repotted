@@ -4,6 +4,7 @@ import {
   type GitHub,
   listBranches,
   listProfiles,
+  profilesChangedSinceSync,
   readBranchChanges,
   resolveProfile,
 } from '@repotted/core';
@@ -116,49 +117,13 @@ async function copyVisibleProfiles(from: string, to: string): Promise<void> {
   }
 }
 
-async function lastSyncedCommitAndBlobIds(
-  folder: string,
-): Promise<{ commit: string | undefined; blobIdByProfilePath: Map<string, string> }> {
+async function lastSyncedCommitOf(folder: string): Promise<string | undefined> {
   try {
     const record: unknown = JSON.parse(await readFile(join(folder, syncRecord), 'utf8'));
-    const files = isRecord(record) && isRecord(record['files']) ? record['files'] : {};
-    return {
-      commit: isRecord(record) && typeof record['commit'] === 'string' ? record['commit'] : undefined,
-      blobIdByProfilePath: new Map(
-        Object.entries(files).flatMap(([file, id]) => (typeof id === 'string' ? [[file, id] as const] : [])),
-      ),
-    };
+    return isRecord(record) && typeof record['commit'] === 'string' ? record['commit'] : undefined;
   } catch {
-    return { commit: undefined, blobIdByProfilePath: new Map() };
+    return undefined;
   }
-}
-
-async function gitBlobId(content: Uint8Array): Promise<string> {
-  const header = new TextEncoder().encode(`blob ${content.byteLength}\0`);
-  const whole = new Uint8Array(header.length + content.byteLength);
-  whole.set(header);
-  whole.set(content, header.length);
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', whole));
-  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-async function profilePathsChangedSinceLastSync(
-  folder: string,
-  synced: ReadonlyMap<string, string>,
-): Promise<string[]> {
-  const changed = new Set<string>();
-  const here = await profilePaths(folder);
-  for (const path of here) {
-    if (synced.get(path) !== (await gitBlobId(await readFile(join(folder, path))))) {
-      changed.add(path);
-    }
-  }
-  for (const path of synced.keys()) {
-    if (!here.includes(path)) {
-      changed.add(path);
-    }
-  }
-  return [...changed].sort();
 }
 
 async function layBranchChangesOver(folder: string, changes: BranchChanges): Promise<void> {
@@ -489,11 +454,10 @@ export class BranchPreview {
           }
           await copyVisibleProfiles(profiles, roots.before);
           await copyVisibleProfiles(profiles, roots.after);
-          const record = await lastSyncedCommitAndBlobIds(profiles);
           return {
             source: from,
-            lastSyncedCommit: record.commit,
-            profilesChangedSinceLastSync: await profilePathsChangedSinceLastSync(profiles, record.blobIdByProfilePath),
+            lastSyncedCommit: await lastSyncedCommitOf(profiles),
+            profilesChangedSinceLastSync: (await profilesChangedSinceSync(profiles)).map(({ file }) => file),
           };
         },
       );

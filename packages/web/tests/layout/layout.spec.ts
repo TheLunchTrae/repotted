@@ -30,6 +30,15 @@ async function keepProfilesOnGitHub(page: Page): Promise<void> {
   );
 }
 
+async function moveProfilesToGitHub(page: Page): Promise<void> {
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
+  await page.getByRole('combobox', { name: /^Repository Any repository/u }).fill('trae/repotted-config');
+  await page.getByRole('checkbox', { name: /^Add the .* from this browser/u }).check();
+  await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
+}
+
 async function newRepositoryFolder(page: Page, name = 'Work'): Promise<void> {
   await page.getByRole('button', { name: 'New folder', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
@@ -466,27 +475,103 @@ test('creation confirms across navigation and closes after five seconds', async 
   await expect(confirmation.getByRole('button', { name: 'Dismiss confirmation' })).toHaveCount(0);
 });
 
-test('ordinary creation confirms after the form closes while sync is pending', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
-  await page.getByRole('combobox', { name: /^Repository Any repository/u }).fill('trae/repotted-config');
-  await page.getByRole('checkbox', { name: /^Add the .* from this browser/u }).check();
-  await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
-  if (!(await page.getByRole('link', { name: 'Profiles', exact: true }).isVisible())) {
-    await page.locator('.account-menu > summary').click();
+function elementsPastViewportEdges(): string[] {
+  const width = document.documentElement.clientWidth;
+  const found: string[] = [];
+  for (const element of document.body.querySelectorAll('*')) {
+    const box = element.getBoundingClientRect();
+    if (
+      box.width === 0 ||
+      (box.right <= width + 1 && box.left >= -1) ||
+      !element.checkVisibility({ visibilityProperty: true })
+    ) {
+      continue;
+    }
+    // The page itself doesn't count: clipping it hides what sticks out rather than fitting it.
+    let held = false;
+    for (
+      let parent = element.parentElement;
+      parent !== document.body && parent !== null && !held;
+      parent = parent.parentElement
+    ) {
+      held = getComputedStyle(parent).overflowX !== 'visible';
+    }
+    if (!held) {
+      const name = (element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 40);
+      found.push(
+        `<${element.localName} class="${element.getAttribute('class') ?? ''}"> ${name} spans ${Math.round(box.left)} to ${Math.round(box.right)}`,
+      );
+    }
   }
-  await page.getByRole('link', { name: 'Profiles', exact: true }).click();
+  return found;
+}
+
+test('a new profile and an import are listed while GitHub still answers, and the header says they are saving', async ({
+  page,
+}) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Profiles');
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
   await page.getByRole('link', { name: 'New profile', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('completed-later');
-  await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('made-here');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Create', exact: true })).toHaveAttribute('aria-busy', 'true');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page).toHaveURL('/profiles');
-  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
-  await expect(page.locator('.toasts').getByText('completed-later created.', { exact: true })).toBeVisible();
-  await expect(page).toHaveURL('/profiles');
+  const confirmation = page.locator('.toasts');
+  await expect(confirmation.getByText('made-here created.', { exact: true })).toBeVisible();
+  await expect(confirmation).toContainText('Saving to trae/repotted-config in the background.');
+  await openPage(page, 'Profiles');
+  await importFile(page, 'service.yaml', 'repository: { has_wiki: true }\n');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('button.row[data-profile$="/service.yaml"]')).toBeVisible();
+  await expect(page.locator('button.row[data-profile$="/made-here.yaml"]')).toBeVisible();
+
+  await openPage(page, 'Settings');
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toHaveAccessibleName('Saving 2 changes');
+  await card.click();
+  const saves = page.getByRole('region', { name: 'Saves to GitHub', exact: true });
+  await expect(saves.getByRole('listitem')).toHaveText(['made-hereNew', 'serviceNew']);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+
+  await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
+  await expect(card).toHaveCount(0);
+});
+
+test('a save GitHub refuses stays in the header on every page until it is tried again', async ({ page }) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Profiles');
+  await importFile(page, 'service.yaml', 'repository: { has_wiki: true }\n');
+  await page.evaluate(() => window.dispatchEvent(new Event('refuse-config')));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toHaveAccessibleName('1 change not saved');
+  await openPage(page, 'Repositories');
+  await card.click();
+  const saves = page.getByRole('region', { name: 'Saves to GitHub', exact: true });
+  await expect(saves).toContainText('Not saved to trae/repotted-config. Config unavailable.');
+  await expect(saves.getByRole('listitem')).toHaveText(['serviceNew']);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-config')));
+  await saves.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.account-menu > summary')).toBeFocused();
+});
+
+test('signing out waits for a save that is under way', async ({ page }) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Profiles');
+  await importFile(page, 'service.yaml', 'repository: { has_wiki: true }\n');
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.queue-menu')).toBeVisible();
+  await page.locator('.account-menu > summary').click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const blocked = page.getByText('Changes are being written to GitHub. Sign out once the save has finished.', {
+    exact: true,
+  });
+  await expect(blocked).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
+  await expect(blocked).toHaveCount(0);
 });
 
 test('a save confirmation clears the current height of the save bar', async ({ page }) => {
@@ -865,12 +950,7 @@ test("the header's sync says once why it failed, on a page that doesn't say it i
 });
 
 test('an ordinary save does not mark an untouched owner-type action busy', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
-  await page.getByRole('combobox', { name: /^Repository Any repository/u }).fill('trae/repotted-config');
-  await page.getByRole('checkbox', { name: /^Add the .* from this browser/u }).check();
-  await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
+  await moveProfilesToGitHub(page);
   if (!(await page.getByRole('link', { name: 'Profiles', exact: true }).isVisible())) {
     await page.locator('.account-menu > summary').click();
   }
@@ -934,37 +1014,6 @@ test('a queued apply shows in the header away from its page and carries on after
   await expect(page.getByText('Applied to 1 repository.', { exact: true })).toBeVisible();
   await expect(card).toHaveCount(0);
 });
-
-function elementsPastViewportEdges(): string[] {
-  const width = document.documentElement.clientWidth;
-  const found: string[] = [];
-  for (const element of document.body.querySelectorAll('*')) {
-    const box = element.getBoundingClientRect();
-    if (
-      box.width === 0 ||
-      (box.right <= width + 1 && box.left >= -1) ||
-      !element.checkVisibility({ visibilityProperty: true })
-    ) {
-      continue;
-    }
-    // The page itself doesn't count: clipping it hides what sticks out rather than fitting it.
-    let held = false;
-    for (
-      let parent = element.parentElement;
-      parent !== document.body && parent !== null && !held;
-      parent = parent.parentElement
-    ) {
-      held = getComputedStyle(parent).overflowX !== 'visible';
-    }
-    if (!held) {
-      const name = (element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 40);
-      found.push(
-        `<${element.localName} class="${element.getAttribute('class') ?? ''}"> ${name} spans ${Math.round(box.left)} to ${Math.round(box.right)}`,
-      );
-    }
-  }
-  return found;
-}
 
 for (const [name, screen] of Object.entries(screens)) {
   test(`${name} fits the screen`, async ({ page }, testInfo) => {

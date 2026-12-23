@@ -147,7 +147,11 @@ window.addEventListener('push-config-file', (event) => {
 });
 
 const signedOut = new URLSearchParams(location.search).has('signed-out');
-const configReads = { fail: new URLSearchParams(location.search).has('fail-first-sync'), pending: Promise.resolve() };
+const configReads = {
+  fail: new URLSearchParams(location.search).has('fail-first-sync'),
+  refuse: false,
+  pending: Promise.resolve(),
+};
 window.addEventListener('fail-next-sync', () => {
   configReads.fail = true;
 });
@@ -155,6 +159,12 @@ window.addEventListener('hold-config', () => {
   configReads.pending = new Promise<void>((resolve) =>
     window.addEventListener('release-config', () => resolve(), { once: true }),
   );
+});
+window.addEventListener('refuse-config', () => {
+  configReads.refuse = true;
+});
+window.addEventListener('accept-config', () => {
+  configReads.refuse = false;
 });
 const pendingRead = { value: Promise.resolve() };
 const holdRequests = (): void => {
@@ -180,6 +190,9 @@ const github: GitHub = signedOut
         if (path.startsWith(`/repos/${configName}`)) {
           if (configReads.fail && path === `/repos/${configName}`) {
             configReads.fail = false;
+            throw new Error('Config unavailable');
+          }
+          if (configReads.refuse) {
             throw new Error('Config unavailable');
           }
           await configReads.pending;
