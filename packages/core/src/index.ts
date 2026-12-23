@@ -35,6 +35,8 @@ export {
   settingValueProblems,
   stringifyProfile,
 } from './profiles/profile.js';
+export { layerSettings, settingsByKey } from './profiles/layered-settings.js';
+export type { LayeredSettings, OverriddenSetting, SettingsByKey } from './profiles/layered-settings.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
 export { tidiedProfileText } from './profiles/profile-fields.js';

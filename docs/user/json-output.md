@@ -51,8 +51,12 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   null for a whole ruleset, environment, label, autolink or Pages site, and `key`
   is what `stage --exclude` takes. A field inside an object of settings gives
   the whole object, which GitHub writes at once. `edited` is true when the
-  value is a one-off edit, which you undo rather than exclude. The file
-  `--out` saves leaves `staged` and `exclusions` out.
+  value is a one-off edit, which you undo rather than exclude. It also has
+  `overridden`, as `{ key, value, profile, overridden_by }`, for what one of
+  the staged apply's profiles sets and a later one overrides: `key` is as in
+  `exclusions`, `value` what the earlier `profile` sets, and `overridden_by`
+  the later file. The file `--out` saves leaves `staged`, `exclusions` and
+  `overridden` out.
   With `--staged` and a batch folder, `plan` prints
   `{ batch, id, profiles, plans, left_out, failures }`, the same document
   `--out` saves. `batch` is the folder's real path, `id` tells the batch from

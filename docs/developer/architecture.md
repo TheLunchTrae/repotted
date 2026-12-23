@@ -501,6 +501,19 @@ came in with, so `removalWarnings` can name a later profile whose
 `absent: true` removes what an earlier one adds. This is how a repository's ordered list of profiles is
 planned and applied.
 
+A repository gets a setting from the last of its profiles that sets it, and
+`layerSettings` (`packages/core/src/profiles/layered-settings.ts`) is the one
+place that works out which that is. A staged apply of some of a repository's
+profiles can name all of them, in order, in `assigned_profiles`. The profile
+chain then settles the merged profile against them through `Layer.settle`:
+what a later profile sets to another value is left out before the plan is
+made, and `StagedPlan.overridden` names each with its later profile. It
+applies only when the profiles the apply starts from are in that list, since
+one that isn't has no later profile. One-off edits stay, as they are made for
+the apply. A fully owned section keeps the entries the other profiles supply,
+which would otherwise read as unlisted. What was left out is part of what
+apply plans again from, so a later profile that changes makes the plan stale.
+
 `planStagedApply` also names the exclusion that leaves out each change of the
 plan, so a program can offer to leave out a row without knowing how plan
 fields map to profile keys. A change to a list entry maps to the entry its

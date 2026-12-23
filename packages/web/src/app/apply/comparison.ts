@@ -4,6 +4,7 @@ import {
   type GitHub,
   lockChanges,
   OwnerMismatchError,
+  type OverriddenSetting,
   parseRepo,
   type Plan,
   readAccess,
@@ -18,6 +19,7 @@ import { isSignedOut } from '../account/account.js';
 import { messageOf } from '../failure.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
 import { searchWords } from '../profile-editor/setting-search.js';
+import { profileName, profileNameBeside } from '../repositories/repository-profiles.js';
 
 type Change = Plan['changes'][number];
 type Warning = Plan['warnings'][number];
@@ -44,7 +46,7 @@ export interface CompareRow {
 
 /** Which file sets each value of an apply, and which of those files hold the repository's own settings. */
 export interface OwnSettingSources {
-  readonly sources: StagedApply['sources'];
+  readonly sources?: StagedApply['sources'];
   readonly files: readonly string[];
 }
 
@@ -454,11 +456,12 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
 }
 
 function isOwnSetting(change: Change, row: CompareRow, own: OwnSettingSources | undefined): boolean {
-  if (own === undefined || own.files.length === 0) {
+  if (own?.sources === undefined || own.files.length === 0) {
     return false;
   }
+  const { files } = own;
   const sources = own.sources[change.section];
-  const setBy = (key: string): boolean => own.files.includes(sources[key] ?? '');
+  const setBy = (key: string): boolean => files.includes(sources[key] ?? '');
   if (change.entry !== undefined) {
     return setBy(change.entry.name);
   }
@@ -535,9 +538,10 @@ function settingValuesByPath(path: string, values: Readonly<Record<string, unkno
 }
 
 /**
- * A setting the profile sets that the plan skips because another setting
- * turns it off on GitHub, which the review shows greyed out in its section
- * rather than as a note.
+ * A setting or entry the profile sets that the plan skips, because another
+ * setting turns it off on GitHub or another of the repository's profiles
+ * overrides it, which the review shows greyed out in its section rather than
+ * as a note.
  */
 export interface SkippedSettingRow {
   readonly kind: 'skipped';
@@ -548,9 +552,9 @@ export interface SkippedSettingRow {
   /** The value the profile sets, which the apply doesn't write. */
   readonly value: string;
   readonly reason: string;
-  /** The key of the row it follows: the nearest setting above it that turns it off, where the plan changes that one. */
+  /** The key of the row it follows, where the plan changes that one: the nearest setting above it that turns it off, or its own from a later profile. */
   readonly after: string | undefined;
-  /** The setting it is, as a review note's **Edit** goes to it. */
+  /** The setting or entry it is, as a review note's **Edit** goes to it. */
   readonly about: { readonly section: string; readonly key: string };
 }
 
@@ -633,12 +637,50 @@ export function reviewOfWarnings(
   return { skipped: skipped.toSorted((one, other) => shownAt(one) - shownAt(other)), notes };
 }
 
+function overriddenRow(
+  { key, value, profile, overridden_by: overriding }: OverriddenSetting,
+  byOwnSettings: boolean,
+): SkippedSettingRow {
+  const reason = byOwnSettings
+    ? `Not applied: this repository's own settings set it, over ${profileName(profile)}.`
+    : `Not applied: this repository gets it from ${profileNameBeside(overriding, profile)}, which applies after ${profileNameBeside(profile, overriding)}.`;
+  const slash = key.indexOf('/');
+  if (slash === -1) {
+    const section = key.slice(0, key.indexOf('.'));
+    const { label, named } = settingNames(key);
+    return {
+      kind: 'skipped',
+      section,
+      label,
+      key,
+      value: named(value),
+      reason,
+      after: key,
+      about: { section, key: key.slice(section.length + 1) },
+    };
+  }
+  const section = key.slice(0, slash);
+  const entry = isRecord(value) ? value : {};
+  const named = entry['name'] ?? entry['key_prefix'];
+  const name = typeof named === 'string' ? named : key.slice(slash + 1);
+  return {
+    kind: 'skipped',
+    section,
+    label: name,
+    key: entryNounByList[section] ?? 'entry',
+    value: entry['absent'] === true ? 'Removed' : `Set by ${profileNameBeside(profile, overriding)}`,
+    reason,
+    after: undefined,
+    about: { section, key: name },
+  };
+}
+
 /** What a review shows of one repository's plan, besides what the apply leaves out of it. */
 export interface PlanReview {
   readonly sections: readonly CompareSection[];
   readonly skippedDrafts: readonly string[];
   readonly warnings: readonly LinkedReviewNote[];
-  /** The settings the plan skips because another setting turns them off, which the review shows in their sections. */
+  /** What the profiles set and the plan skips for another setting or profile, which the review shows in its sections. */
   readonly skippedSettings: readonly SkippedSettingRow[];
 }
 
@@ -647,10 +689,19 @@ export function reviewOfPlan(
   locks: ReadonlyMap<number, string>,
   exclusions: readonly RowExclusion[],
   own?: OwnSettingSources,
+  overridden: readonly OverriddenSetting[] = [],
 ): PlanReview {
   const sections = compareSections(plan, locks, exclusions, own);
   const { skipped, notes } = reviewOfWarnings(plan, sections);
-  return { sections, skippedDrafts: plan.skipped.map(draftNote), warnings: notes, skippedSettings: skipped };
+  return {
+    sections,
+    skippedDrafts: plan.skipped.map(draftNote),
+    warnings: notes,
+    skippedSettings: [
+      ...skipped,
+      ...overridden.map((setting) => overriddenRow(setting, own?.files.includes(setting.overridden_by) === true)),
+    ],
+  };
 }
 
 export interface ReviewSection {

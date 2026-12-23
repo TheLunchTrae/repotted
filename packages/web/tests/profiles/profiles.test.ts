@@ -753,6 +753,30 @@ test('unsaved changes outlast a look at another profile, hold a move back, and a
   expect(profiles.opened.value?.text).toContain('has_wiki: true');
 });
 
+test('what runs before a save reads what its sync brought in, and the profile as it was', async () => {
+  const github = repository();
+  const profiles = await connected(github);
+  await profiles.select(profiles.listings.value.find((item) => item.name === 'base'));
+  const editor = profiles.editor.value;
+  const wiki = editor?.sections.value
+    .flatMap((section) => section.groups.flatMap((group) => group.rows))
+    .find((row) => row.field.key === 'has_wiki')?.field;
+  if (editor === undefined || wiki === undefined) {
+    throw new Error('The open profile should have an editor with a wiki setting.');
+  }
+  const before = await readFile(`${copy}/base.yaml`, 'utf8');
+  await editor.set(wiki, true);
+  github.write({ 'profiles/pulled.yaml': 'repository: { has_issues: true }\n' });
+  const read: string[] = [];
+
+  await profiles.save('applies', async () => {
+    read.push(await readFile(`${copy}/base.yaml`, 'utf8'), await readFile(`${copy}/pulled.yaml`, 'utf8'));
+  });
+
+  expect(read).toEqual([before, 'repository: { has_issues: true }\n']);
+  expect(github.files()['profiles/base.yaml']).toBe('repository:\n  has_wiki: true\n');
+});
+
 test('invalid profile corrections outlast navigation, hold a move back, and save through sync', async () => {
   const github = repository();
   github.write({ 'profiles/repair.yaml': 'repository: [\n' });

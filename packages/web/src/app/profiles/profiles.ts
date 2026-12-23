@@ -1360,10 +1360,17 @@ export class Profiles {
   /**
    * When profiles are kept on GitHub, a sync first brings in what changed
    * there, so the save lands on the file as it is now, and a sync after
-   * commits it.
+   * commits it. `beforeWriting` runs between that first sync and the save.
    */
-  async save(mode: SaveMode = 'applies'): Promise<void> {
-    await this.editor.value?.save((write) => this.write(write), mode);
+  async save(mode: SaveMode = 'applies', beforeWriting?: () => Promise<void>): Promise<void> {
+    await this.editor.value?.save(
+      (write) =>
+        this.write(async () => {
+          await beforeWriting?.();
+          await write();
+        }),
+      mode,
+    );
   }
 
   /**
