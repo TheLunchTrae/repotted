@@ -1,6 +1,6 @@
 import type { AuthoritativeSection, Plan, StagedApply } from '@repotted/core';
 
-import { profileName, profileVersion } from './repository-profiles.js';
+import { ownSettingsName, profileName, profileVersion } from './repository-profiles.js';
 import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
 type AssignableProfiles = { readonly kind: 'own' } | { readonly kind: 'add'; readonly profileName: string };
@@ -12,6 +12,8 @@ export type AssignmentOffer = { readonly kind: 'none' } | (AssignableProfiles & 
 
 export interface ProfileAssignments {
   profilesOf(repository: string): readonly string[];
+  /** The files of the repository's own settings, which are the last of its profiles. */
+  ownSettingsOf(repository: string): readonly string[];
   authoritativeOf(repository: string): readonly AuthoritativeSection[];
   fileOf(profilePath: string): string;
   /** Undefined for a profile kept outside the profiles folder. */
@@ -22,17 +24,39 @@ export interface ProfileAssignments {
     authoritative: readonly AuthoritativeSection[],
     notify?: boolean,
   ): Promise<boolean>;
-  recordAdded(repository: string, profilePath: string, version: string | undefined, notify?: boolean): Promise<boolean>;
+  recordAdded(
+    repository: string,
+    profilePath: string,
+    version: string | undefined,
+    ownSettings?: readonly AppliedVersion[],
+    notify?: boolean,
+  ): Promise<boolean>;
 }
 
 export const noAssignments: ProfileAssignments = {
   profilesOf: () => [],
+  ownSettingsOf: () => [],
   authoritativeOf: () => [],
   fileOf: (path) => path,
   pathOf: () => undefined,
   recordApplied: () => Promise.resolve(true),
   recordAdded: () => Promise.resolve(true),
 };
+
+/** A repository's own settings apply over whatever profiles are applied to it. */
+export function withOwnSettings<Source extends { readonly file: string; readonly name: string }>(
+  assignments: ProfileAssignments,
+  repository: string,
+  profiles: readonly Source[],
+): readonly (Source | { readonly file: string; readonly name: string })[] {
+  return [
+    ...profiles,
+    ...assignments
+      .ownSettingsOf(repository)
+      .map((path) => ({ file: assignments.fileOf(path), name: ownSettingsName }))
+      .filter((own) => !profiles.some((profile) => profile.file === own.file)),
+  ];
+}
 
 export function assignmentKey(assignments: ProfileAssignments, repository: string): string {
   return JSON.stringify([assignments.profilesOf(repository), [...assignments.authoritativeOf(repository)].toSorted()]);
@@ -59,10 +83,11 @@ export function assignmentSource(
     return { kind: 'none' };
   }
   const own = assignments.profilesOf(repository);
-  const [only] = inFolder;
+  const ownSettings = assignments.ownSettingsOf(repository);
+  const [only, ...others] = inFolder.filter((path) => !ownSettings.includes(path));
   return isSameList(inFolder, own)
     ? { kind: 'own' }
-    : inFolder.length === 1 && only !== undefined && !own.includes(only)
+    : others.length === 0 && only !== undefined && !own.includes(only)
       ? { kind: 'add', profileName: profileName(only) }
       : { kind: 'none' };
 }

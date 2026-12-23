@@ -867,6 +867,7 @@ interface StartHandlers {
     text: string,
   ) => Promise<string | undefined>;
   readonly onReviewProfiles: (repositories: readonly string[]) => void;
+  readonly onEditOwnSettings: (repository: string) => void;
 }
 
 interface PanelProps {
@@ -874,7 +875,10 @@ interface PanelProps {
   readonly repositories: Repositories;
   readonly onDialog: (dialog: FolderDialog) => void;
   readonly profiles: Profiles;
-  readonly handlers: Pick<StartHandlers, 'onCapture' | 'onCompare' | 'onApply' | 'onApplyImport' | 'onApplyProfiles'>;
+  readonly handlers: Pick<
+    StartHandlers,
+    'onCapture' | 'onCompare' | 'onApply' | 'onApplyImport' | 'onApplyProfiles' | 'onEditOwnSettings'
+  >;
   readonly assignments: RepositoryProfiles;
   /** Goes back to the list, given when the panel is a screen of its own, as on a phone. */
   readonly onBack?: (() => void) | undefined;
@@ -941,6 +945,9 @@ function RepositoryPanel({
         onApplyProfiles={handlers.onApplyProfiles}
         onEdit={() => {
           setEditingProfiles(true);
+        }}
+        onEditOwnSettings={() => {
+          handlers.onEditOwnSettings(repository.full_name);
         }}
       />
       {editingProfiles && (

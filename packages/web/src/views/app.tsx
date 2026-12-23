@@ -8,7 +8,7 @@ import { ApplyQueue } from '../app/apply/apply-queue.js';
 import { Apply } from '../app/apply/apply.js';
 import { BatchApply } from '../app/apply/batch-apply.js';
 import { Comparison } from '../app/apply/comparison.js';
-import { AddressedRepository } from '../app/navigation/addressed-repository.js';
+import { AddressedRepository, ownSettingsAddress, ownSettingsPage } from '../app/navigation/addressed-repository.js';
 import type { Router } from '../app/navigation/router.js';
 import { Notifications } from '../app/notifications.js';
 import { repositoryFoldersKey } from '../app/preferences/preference-changes.js';
@@ -41,6 +41,7 @@ import { DefinitionsPage } from './profiles/definitions.js';
 import { FoundConfig } from './profiles/found-config.js';
 import { SignOutQuestion } from './profiles/leave.js';
 import { ProfilesPage } from './profiles/profiles.js';
+import { OwnSettingsPage } from './repositories/own-settings.js';
 import { RepositoriesPage } from './repositories/repositories.js';
 import { SettingsPage } from './settings/settings.js';
 
@@ -52,6 +53,7 @@ const titles: Readonly<Record<string, string>> = {
   '/compare': 'Compare',
   '/apply': 'Apply',
   '/batch': 'Apply to several',
+  [ownSettingsPage]: 'Own settings',
 };
 
 interface AppProps {
@@ -122,7 +124,8 @@ function SignedIn({
       assignments: assigned,
       now: Date.now,
       filesKept,
-      assignmentsLoaded: sharedRead,
+      // Its own settings are among what a repository uses, and only the list of profiles tells of them.
+      assignmentsLoaded: Promise.all([sharedRead, kept.firstListing]).then(() => undefined),
       onApplied: sayApplied,
     });
     // An apply that is written whole has nothing left to show, so its page gives way to its section's top page.
@@ -400,12 +403,17 @@ function SignedIn({
                 router.go('/apply');
               },
               onReviewProfiles: reviewProfiles,
+              onEditOwnSettings: (repository) => {
+                router.go(ownSettingsAddress(repository));
+              },
               onCompare: (repository, profile) => {
                 run(comparison.compare(repository, profile));
                 router.go('/compare');
               },
             }}
           />
+        ) : path === ownSettingsPage ? (
+          <OwnSettingsPage repositories={repositories} profiles={profiles} assignments={assignments} router={router} />
         ) : path === '/batch' ? (
           <BatchPage batch={batch} router={router} earlierApplies={queue.earlierThan(batch)} />
         ) : path === '/apply' ? (

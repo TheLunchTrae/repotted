@@ -35,8 +35,10 @@ import {
   noAssignments,
   type ProfileAssignments,
   reviewedProfileVersions,
+  withOwnSettings,
 } from '../repositories/assignment-review.js';
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
+import { ownSettingsName } from '../repositories/repository-profiles.js';
 import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
@@ -106,8 +108,11 @@ function cleaned(message: string, file: string): string {
     .replaceAll(`${builtInFolder}/`, '');
 }
 
-function profileNameOfApply(profiles: readonly string[]): string {
-  return profiles.map((profile) => basename(profile).replace(/\.ya?ml$/u, '')).join(', ');
+function profileNameOfApply(assignments: ProfileAssignments, repository: string, profiles: readonly string[]): string {
+  const ownSettings = new Set(assignments.ownSettingsOf(repository).map((path) => assignments.fileOf(path)));
+  return profiles
+    .map((profile) => (ownSettings.has(profile) ? ownSettingsName : basename(profile).replace(/\.ya?ml$/u, '')))
+    .join(', ');
 }
 
 /** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */
@@ -224,7 +229,7 @@ export class Apply {
     if (profiles.length === 0 && (authoritative ?? this.#assignments.authoritativeOf(repository)).length === 0) {
       return;
     }
-    await this.#start(repository, profiles, false, authoritative);
+    await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles), false, authoritative);
   }
 
   async startReview(
@@ -233,7 +238,7 @@ export class Apply {
     authoritative?: readonly AuthoritativeSection[],
   ): Promise<void> {
     if (profiles.length > 0 || (authoritative ?? this.#assignments.authoritativeOf(repository)).length > 0) {
-      await this.#start(repository, profiles, true, authoritative);
+      await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles), true, authoritative);
     }
   }
 
@@ -392,7 +397,7 @@ export class Apply {
     return {
       kind: 'editing',
       repository,
-      profileName: profileNameOfApply(staged.profiles),
+      profileName: profileNameOfApply(this.#assignments, repository, staged.profiles),
       fromProfile: staged.profiles.length > 0,
       builtIn: staged.profiles.some((profile) => profile.startsWith(`${builtInFolder}/`)),
       leftOut: staged.exclude,
@@ -556,7 +561,7 @@ export class Apply {
   }
 
   #request(state: Reviewed & Target, plan: Plan) {
-    const [added] = state.appliedVersions;
+    const [added, ...ownSettings] = state.appliedVersions;
     const record: AssignmentRecord | undefined =
       state.assignment.kind === 'own' && state.assignment.recordsVersions
         ? { kind: 'applied', versions: [...state.appliedVersions], notify: true }
@@ -565,6 +570,7 @@ export class Apply {
               kind: 'added',
               profile: added.profile,
               version: state.assignment.recordsVersions ? added.version : undefined,
+              ownSettings,
               notify: true,
             }
           : undefined;
@@ -627,7 +633,7 @@ export class Apply {
     if (turn === this.#turn && file === this.#file) {
       this.#lastAppAccessRead = { repository, app: access.app };
     }
-    const profile = profileNameOfApply(staged.staged.profiles);
+    const profile = profileNameOfApply(this.#assignments, repository, staged.staged.profiles);
     const locks = new Map(lockChanges(access, staged.plan.changes).map((lock) => [lock.change, lock.reason]));
     const source = assignmentSource(
       this.#assignments,
@@ -656,7 +662,10 @@ export class Apply {
       profileName: profile,
       plan: staged.plan,
       lockedChangeCount: locks.size,
-      ...reviewOfPlan(staged.plan, locks, staged.exclusions),
+      ...reviewOfPlan(staged.plan, locks, staged.exclusions, {
+        sources: staged.staged.sources,
+        files: this.#assignments.ownSettingsOf(repository).map((path) => this.#assignments.fileOf(path)),
+      }),
       fromProfile: staged.staged.profiles.length > 0,
       leftOut: staged.staged.exclude,
       appAccess:

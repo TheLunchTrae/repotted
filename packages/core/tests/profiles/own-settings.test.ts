@@ -8,6 +8,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { applyPlan } from '../../src/plan/apply.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
+import { ownSettingsPath, repositoryOfOwnSettingsPath } from '../../src/profiles/own-settings-path.js';
 import { oneTimeSettings, readProfileImport } from '../../src/profiles/profile-export.js';
 import {
   editOwnSettings,
@@ -182,12 +183,19 @@ describe("a repository's own settings", () => {
   });
 });
 
+test('own settings have one place for each repository', () => {
+  expect(repositoryOfOwnSettingsPath(ownSettingsPath('Lunch/app.js'))).toBe('Lunch/app.js');
+  expect(repositoryOfOwnSettingsPath('Apps/repositories/lunch/app.yaml')).toBeUndefined();
+});
+
 describe('editing own settings', () => {
   test('shows each value over the profiles and writes only the file', async () => {
     const profile = await write(`${lockdown}repository: { has_wiki: false }\n`);
     const settings = await write('# Kept\nkind: repository\napply_to: lunch/app\n');
 
-    const before = await resolveOwnSettings(settings, [profile]);
+    const target = { file: settings, repository: 'lunch/app', profiles: [profile] };
+
+    const before = await resolveOwnSettings(target);
     expect(before.profile.repository).toEqual({ has_wiki: false });
     expect(before.sources.repository).toEqual({ has_wiki: profile });
 
@@ -195,14 +203,13 @@ describe('editing own settings', () => {
       { path: ['actions', 'selected_actions', 'additional_patterns_allowed'], value: ['octo/build@*'] },
       { path: ['repository', 'has_wiki'], value: true },
     ];
-    const preview = await previewOwnSettings(settings, [profile], edits);
-    expect(preview.before.profile.repository).toEqual({ has_wiki: false });
-    expect(preview.after.profile.actions?.selected_actions).toMatchObject({
+    const preview = await previewOwnSettings(target, edits);
+    expect(preview.profile.actions?.selected_actions).toMatchObject({
       patterns_allowed: ['jdx/mise-action@*'],
       additional_patterns_allowed: ['octo/build@*'],
     });
 
-    const after = await editOwnSettings(settings, [profile], edits);
+    const after = await editOwnSettings(target, edits);
     expect(after.chain).toEqual([settings, profile]);
     expect(await readFile(settings, 'utf8')).toBe(`# Kept
 kind: repository
@@ -215,5 +222,27 @@ repository:
   has_wiki: true
 `);
     expect(await readFile(profile, 'utf8')).toContain('has_wiki: false');
+  });
+
+  test('makes the file with its first setting and takes it away with its last', async () => {
+    const file = path.join(directory, 'made', ownSettingsPath('lunch/app'));
+    const settings = { file, repository: 'lunch/app', profiles: [] };
+    const wiki = (value: boolean | undefined) => [{ path: ['repository', 'has_wiki'], value }];
+
+    expect((await resolveOwnSettings(settings)).profile).toEqual({ apply_to: 'lunch/app' });
+    await previewOwnSettings(settings, wiki(true));
+    await expect(readFile(file)).rejects.toThrow('ENOENT');
+
+    await editOwnSettings(settings, wiki(true));
+    expect(await readFile(file, 'utf8')).toBe('kind: repository\napply_to: lunch/app\nrepository:\n  has_wiki: true\n');
+
+    await editOwnSettings(settings, wiki(undefined));
+    await expect(readFile(file)).rejects.toThrow('ENOENT');
+  });
+
+  test("refuses another repository's file", async () => {
+    await expect(
+      resolveOwnSettings({ file: await write(own), repository: 'lunch/site', profiles: [] }),
+    ).rejects.toThrow("not for lunch/site's own settings");
   });
 });

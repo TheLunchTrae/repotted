@@ -20,6 +20,7 @@ export const searchSynonymsBySettingPath: Readonly<Record<string, readonly strin
   'actions.enabled': ['workflows', 'ci', 'github actions'],
   'actions.allowed_actions': ['allowlist', 'third-party', 'marketplace'],
   'actions.selected_actions.patterns_allowed': ['allowlist', 'blocklist', 'patterns', 'wildcard'],
+  'actions.selected_actions.additional_patterns_allowed': ['allowlist', 'extra', 'patterns', 'wildcard'],
   'actions.sha_pinning_required': ['pin', 'pinned', 'supply chain'],
   'actions.default_workflow_permissions': ['github_token', 'token permissions', 'contents write'],
   'actions.can_approve_pull_request_reviews': ['github_token', 'bot approvals'],

@@ -11,7 +11,7 @@ interface InvalidProfileProps {
 export function InvalidProfile({ editor, onGoTo }: InvalidProfileProps): JSX.Element {
   return (
     <div class="notice notice-problem" role="alert">
-      <p>This profile isn't valid:</p>
+      <p>{editor.ownSettingsOf === undefined ? "This profile isn't valid:" : "These settings aren't valid:"}</p>
       <ul>
         {editor.configurationProblems.value.map((problem) => {
           const place = editor.placeOfConfigurationProblem(problem);

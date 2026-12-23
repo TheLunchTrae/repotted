@@ -1,0 +1,270 @@
+import { signal } from '@preact/signals';
+import { listProfiles } from '@repotted/core';
+import { afterEach, describe, expect, test } from 'vitest';
+
+import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
+import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { Apply } from '../../src/app/apply/apply.js';
+import { BatchApply } from '../../src/app/apply/batch-apply.js';
+import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
+import type { Change } from '../../src/app/preferences/shared-preferences.js';
+import type { ProfileEditor, SettingRow } from '../../src/app/profile-editor/profile-editor.js';
+import { Profiles } from '../../src/app/profiles/profiles.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
+import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
+import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
+import { dirname } from '../../src/engine/path.js';
+import { statusSentence } from '../../src/views/repositories/repository-profiles.js';
+
+afterEach(async () => {
+  await rm('/', { recursive: true });
+});
+
+const folder = '/profiles';
+const place = 'repositories/lunch/app.yaml';
+const lockdown = `actions:
+  allowed_actions: selected
+  selected_actions: { patterns_allowed: ['jdx/mise-action@*'] }
+`;
+const geode = `kind: repository
+apply_to: lunch/app
+actions:
+  selected_actions: { additional_patterns_allowed: ['octo/build@*'] }
+`;
+
+function store(start: Record<string, unknown> = {}) {
+  const values = signal(start);
+  return {
+    read: (key: string) => values.value[key],
+    save: (key: string, change: Change) => {
+      values.value = { ...values.value, [key]: change(values.value[key]) };
+      return Promise.resolve(true);
+    },
+  };
+}
+
+async function using(texts: Readonly<Record<string, string>>, start?: Record<string, unknown>) {
+  const listings = signal<Awaited<ReturnType<typeof listProfiles>>>([]);
+  const write = async (more: Readonly<Record<string, string>>): Promise<void> => {
+    for (const [name, text] of Object.entries(more)) {
+      await mkdir(dirname(`${folder}/${name}`), { recursive: true });
+      await writeFile(`${folder}/${name}`, text);
+    }
+    listings.value = await listProfiles(folder);
+  };
+  await write(texts);
+  const listed = signal(true);
+  const preferences = store(start);
+  const assignments = new RepositoryProfiles(preferences, { listings, listed, folder: signal(folder) });
+  await assignments.check();
+  return { assignments, preferences, listed, write };
+}
+
+const profileFile = (name: string) => ({ file: `${folder}/${name}`, name, folder });
+
+describe('own settings among what a repository uses', () => {
+  test('come last, after its folder and its own profiles, whatever the case of its name', async () => {
+    const { assignments } = await using(
+      { 'base.yaml': '', 'web.yaml': '', [place]: geode.replace('lunch/app', 'Lunch/App') },
+      {
+        [repositoryFoldersKey]: [{ name: 'Apps', repositories: ['lunch/app'], profiles: ['base.yaml'] }],
+        [repositoryProfilesKey]: { 'lunch/app': { profiles: ['web.yaml'] } },
+      },
+    );
+
+    expect(assignments.profilesOf('lunch/app')).toEqual(['base.yaml', 'web.yaml', place]);
+    expect(assignments.profilesUnderOwnSettingsOf('lunch/app')).toEqual(['base.yaml', 'web.yaml']);
+    expect(assignments.profilesOf('lunch/api')).toEqual([]);
+    expect(assignments.tagOf(place)).toBe('own');
+    expect([...assignments.tags.value.keys()]).toEqual(['base.yaml', 'web.yaml']);
+    expect(assignments.repositoriesWithProfiles.value).toEqual(['lunch/app']);
+  });
+
+  test('stop an apply when their file is broken, rather than being passed over', async () => {
+    const { assignments } = await using({ [place]: 'kind: repository\napply_to: [\n' });
+
+    expect(assignments.status('lunch/app')).toEqual({ kind: 'missing', missing: [], unreadable: [place] });
+    expect(statusSentence(assignments.status('lunch/app'))).toContain("Own settings can't be read");
+  });
+
+  test('are waited for while the profiles are not listed yet', async () => {
+    const { assignments, listed } = await using({ [place]: geode });
+    listed.value = false;
+
+    expect(assignments.status('lunch/app')).toEqual({ kind: 'checking' });
+  });
+
+  test('apply alone with full ownership, are recorded, and count as changed after an edit', async () => {
+    const github = new FakeGitHub({
+      rulesets: ['Mine', 'Stray'].map((name, id) => ({
+        id: id + 1,
+        name,
+        target: 'branch',
+        enforcement: 'active',
+        bypass_actors: [],
+        rules: [{ type: 'deletion' }],
+      })),
+    });
+    const mine =
+      'kind: repository\napply_to: lunch/app\nrulesets: [{ name: Mine, target: branch, enforcement: active, bypass_actors: [], rules: [{ type: deletion }] }]\n';
+    const { assignments, write } = await using({ [place]: mine });
+    assignments.setProfiles('lunch/app', [], ['rulesets']);
+    const apply = new Apply(github, () => undefined, undefined, assignments);
+
+    await apply.startReview('lunch/app', [profileFile(place)]);
+    const reviewed = apply.state.value;
+    expect(reviewed).toMatchObject({ kind: 'reviewed', profileName: 'Own settings', assignment: { kind: 'own' } });
+    expect(reviewed.kind === 'reviewed' ? reviewed.plan.changes.map((change) => change.target) : []).toEqual(['Stray']);
+    await apply.apply();
+    expect(github.state.rulesets.map((ruleset) => ruleset.name)).toEqual(['Mine']);
+    expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
+
+    await write({ [place]: `${mine}repository: { has_wiki: false }\n` });
+    await assignments.check();
+    expect(assignments.status('lunch/app')).toMatchObject({ kind: 'changed', changed: [place] });
+    expect(statusSentence(assignments.status('lunch/app'))).toBe('Own settings changed since the last apply.');
+  });
+
+  test('keep their record without a list of profiles', async () => {
+    const { assignments, preferences } = await using({ [place]: geode });
+
+    await assignments.recordApplied('lunch/app', [{ profile: place, version: 'one' }]);
+    assignments.setProfiles('lunch/app', []);
+
+    expect(preferences.read(repositoryProfilesKey)).toEqual({
+      'lunch/app': { profiles: [], applied: [{ profile: place, version: 'one' }] },
+    });
+  });
+});
+
+describe('a profile picked for a repository with own settings', () => {
+  test('applies under them and is added before them', async () => {
+    const github = new FakeGitHub();
+    const { assignments } = await using({ 'Lockdown.yaml': lockdown, [place]: geode });
+    const apply = new Apply(github, () => undefined, undefined, assignments);
+
+    await apply.start('lunch/app', profileFile('Lockdown.yaml'));
+    await apply.review();
+    const reviewed = apply.state.value;
+    expect(reviewed).toMatchObject({
+      profileName: 'Lockdown, Own settings',
+      assignment: { kind: 'add', profileName: 'Lockdown', recordsVersions: true },
+    });
+    const rows = reviewed.kind === 'reviewed' ? reviewed.sections.flatMap((section) => section.rows) : [];
+    expect(rows.map((row) => [row.label, row.wanted, row.ownSetting === true])).toEqual([
+      ['Allowed actions', 'Selected', false],
+      ['Allowed action patterns', 'jdx/mise-action@*, octo/build@*', true],
+    ]);
+    await apply.apply();
+    await assignments.check();
+
+    expect(assignments.profilesOf('lunch/app')).toEqual(['Lockdown.yaml', place]);
+    expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
+
+    await apply.start('lunch/app', profileFile('Lockdown.yaml'));
+    await apply.review();
+    expect(apply.state.value).toMatchObject({ kind: 'reviewed', assignment: { kind: 'own' } });
+  });
+
+  test('does the same in a batch, only where there are any', async () => {
+    const fakes = [new FakeGitHub({}, 'lunch/app'), new FakeGitHub({}, 'lunch/api')];
+    const { assignments } = await using({ 'Lockdown.yaml': lockdown, [place]: geode });
+    const batch = new BatchApply(new FakeFleet(fakes), () => undefined, assignments);
+
+    await batch.start(['lunch/app', 'lunch/api'], profileFile('Lockdown.yaml'));
+    expect(batch.members.value.map((member) => member.profiles)).toEqual([['Lockdown', 'Own settings'], ['Lockdown']]);
+    expect(batch.state.value).toMatchObject({ kind: 'reviewed', profileName: 'Lockdown' });
+    await batch.apply();
+    await assignments.check();
+
+    expect(
+      fakes.map((fake) => fake.writes.find((write) => write.path.endsWith('/selected-actions'))?.body),
+    ).toMatchObject([
+      { patterns_allowed: ['jdx/mise-action@*', 'octo/build@*'] },
+      { patterns_allowed: ['jdx/mise-action@*'] },
+    ]);
+    expect(['lunch/app', 'lunch/api'].map((name) => assignments.status(name).kind)).toEqual(['current', 'current']);
+  });
+});
+
+function rowOf(editor: ProfileEditor | undefined, key: string): SettingRow | undefined {
+  return editor?.sections.value
+    .flatMap((section) => section.groups.flatMap((group) => group.rows))
+    .find((row) => row.field.path.join('.') === key);
+}
+
+const added = 'actions.selected_actions.additional_patterns_allowed';
+
+describe('the editor of own settings', () => {
+  const copy = '/profiles/github/lunch/config/@profiles';
+  const under = (): string[] => [`${copy}/Lockdown.yaml`];
+
+  async function opened(files: Readonly<Record<string, string>> = {}) {
+    const github = new FakeGitRepository();
+    github.write({ 'profiles/Lockdown.yaml': lockdown, ...files });
+    const kept: Record<string, unknown> = {};
+    const profiles = new Profiles(
+      github,
+      {
+        read: (key) => kept[key],
+        write: (key, value) => {
+          kept[key] = value;
+        },
+      },
+      () => undefined,
+    );
+    expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
+    await profiles.openOwnSettings('lunch/app', `${copy}/${place}`, under);
+    return { github, profiles, editor: profiles.ownSettingsEditor('lunch/app') };
+  }
+
+  test('shows the profiles under them, and its first save makes and commits the file', async () => {
+    const { github, profiles, editor } = await opened();
+    expect(rowOf(editor, 'actions.selected_actions.patterns_allowed')).toMatchObject({
+      value: ['jdx/mise-action@*'],
+      source: 'Lockdown.yaml',
+    });
+    const field = rowOf(editor, added)?.field;
+    if (editor === undefined || field === undefined) {
+      throw new Error('The editor has no row for added patterns');
+    }
+
+    await editor.type(field, 'octo/build@*');
+    expect([...profiles.unsaved.value]).toEqual([`${copy}/${place}`]);
+    expect(profiles.unsavedNames.value).toEqual(["lunch/app's own settings"]);
+    await profiles.refresh();
+    expect(rowOf(profiles.ownSettingsEditor('lunch/app'), added)).toMatchObject({ unsaved: true });
+
+    await profiles.saveOwnSettings('lunch/app');
+    expect(editor.saveError.value).toBeUndefined();
+    expect(github.files()[`profiles/${place}`]).toBe(
+      'kind: repository\napply_to: lunch/app\nactions:\n  selected_actions:\n    additional_patterns_allowed:\n      - octo/build@*\n',
+    );
+    expect(github.log()[0]).toBe('Create own settings: lunch/app');
+    expect(profiles.listings.value.find((listing) => listing.repository === 'lunch/app')?.problem).toBeNull();
+    expect(rowOf(editor, added)).toMatchObject({ source: 'here', unsaved: false });
+
+    await editor.set(field, undefined);
+    await profiles.saveOwnSettings('lunch/app');
+    expect(github.files()[`profiles/${place}`]).toBeUndefined();
+    expect(editor.loaded.value).toBe(true);
+  });
+
+  test('opens a file with a value that is not valid, and saves once it is put right', async () => {
+    const { github, profiles, editor } = await opened({
+      [`profiles/${place}`]: 'kind: repository\napply_to: lunch/app\nrepository: { has_wiki: broken }\n',
+    });
+    const field = rowOf(editor, 'repository.has_wiki')?.field;
+    expect(editor?.configurationProblems.value).toHaveLength(1);
+    if (editor === undefined || field === undefined) {
+      throw new Error('The editor has no row for the wiki');
+    }
+
+    await editor.set(field, false);
+    await profiles.saveOwnSettings('lunch/app');
+
+    expect(editor.saveError.value).toBeUndefined();
+    expect(github.files()[`profiles/${place}`]).toContain('has_wiki: false');
+    expect(await readFile(`${copy}/${place}`, 'utf8')).toContain('has_wiki: false');
+  });
+});

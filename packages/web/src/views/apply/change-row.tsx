@@ -32,6 +32,7 @@ export function ChangeRow({ row, wantedIntro, onLeaveOut, leaveOutDisabled, forW
         <span class={row.kind === 'removes' ? 'compare-removed' : 'compare-wanted'}>{row.wanted}</span>
       </span>
       {row.lockReason !== undefined && <span class="pill pill-remove">{row.lockReason}</span>}
+      {row.ownSetting === true && <span class="pill pill-owner">Own setting</span>}
       {row.oneOff === true && <span class="pill pill-drift">One-off edit</span>}
       {leaveOut !== undefined && onLeaveOut !== undefined && (
         <button
