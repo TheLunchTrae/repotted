@@ -5,7 +5,8 @@
   // The engine imports these as node:fs/promises and node:path, which the web
   // build maps to them (packages/web/aliases.ts), so Knip misses those uses.
   "ignoreIssues": {
-    "packages/web/src/engine/{files,path}.ts": ["exports", "duplicates"],
+    "packages/web/src/engine/files.ts": ["exports", "duplicates"],
+    "packages/web/src/engine/path.ts": ["exports"],
   },
   "workspaces": {
     ".": {
