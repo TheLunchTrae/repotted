@@ -185,7 +185,9 @@ without losing focus, and reduced motion keeps their indicator static.
 
 `SyncButton` (`packages/web/src/views/layout/sync-button.tsx`) starts
 `Profiles.refresh` and `Repositories.refresh` together, as opening the app
-does. Repositories owns the wait, so a page change keeps it.
+does. Repositories owns the wait, so a page change keeps it. A wait for
+GitHub's rate limit leaves the button on when profiles are kept in a folder on
+this computer, and a press then syncs the folder alone.
 
 | Button  | Event                                                         | Next                                                    |
 | ------- | ------------------------------------------------------------- | ------------------------------------------------------- |
@@ -198,7 +200,7 @@ does. Repositories owns the wait, so a page change keeps it.
 | Waiting | The wait runs out                                             | Ready.                                                  |
 
 A press that ends with nothing wrong shows one confirmation. Otherwise what
-went wrong shows on the page it ended on, once: in the page's own notice, or
+went wrong shows on the page open when it ends, once: in the page's own notice, or
 in the shell's when the page has none. The shell's goes when the problem does
 or the page is left.
 

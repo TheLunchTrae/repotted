@@ -21,6 +21,15 @@ interface Screen {
   readonly overflowsAt?: readonly string[];
 }
 
+async function keepProfilesOnGitHub(page: Page): Promise<void> {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'repotted:profiles-source',
+      JSON.stringify({ kind: 'repository', repository: 'trae/repotted-config', path: '' }),
+    ),
+  );
+}
+
 async function newRepositoryFolder(page: Page, name = 'Work'): Promise<void> {
   await page.getByRole('button', { name: 'New folder', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
@@ -723,14 +732,37 @@ test("the header's refresh keeps its name, size, and focus while it works and co
   expect(await refresh.boundingBox()).toEqual(before);
 });
 
-async function keepProfilesOnGitHub(page: Page): Promise<void> {
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      'repotted:profiles-source',
-      JSON.stringify({ kind: 'repository', repository: 'trae/repotted-config', path: '' }),
-    ),
-  );
-}
+test('a failed sync shows in Settings while its repository form is open', async ({ page }) => {
+  await keepProfilesOnGitHub(page);
+  await page.goto('/settings');
+  await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Change repository…', exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('fail-next-sync')));
+  await page.getByRole('button', { name: 'Sync', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Config unavailable' })).toHaveCount(1);
+});
+
+test('the header fits long queue and account names at every width between a phone and a desktop', async ({ page }) => {
+  await page.goto('/?queued-applies');
+  await expect(page.locator('.queue-menu')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [381, 481, 519, 541, 761, 1100, 1101, 1130, 1251]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.locator('.shell-bar > nav')).toHaveCount(width > 1100 ? 1 : 0);
+    const overflow = await page.evaluate(() => {
+      if (innerWidth > 480) {
+        document.querySelector('.queue-summary-text')!.textContent = 'Continue with 12 changes';
+      }
+      const account = document.querySelector('.account-menu > summary > span');
+      if (account !== null) {
+        account.textContent = 'TheLunchTrae';
+      }
+      const bar = document.querySelector('.shell-bar')!;
+      return bar.scrollWidth - bar.clientWidth;
+    });
+    expect(overflow, `pixels past the header at ${width}px`).toBeLessThanOrEqual(0);
+  }
+});
 
 test("the header's sync brings in a reusable ruleset pushed from elsewhere", async ({ page }) => {
   await keepProfilesOnGitHub(page);

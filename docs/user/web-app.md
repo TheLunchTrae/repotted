@@ -49,12 +49,14 @@ it.
 The button beside your account, at the top of every page, brings in what
 changed elsewhere. It says **Sync** when your profiles are kept in a GitHub
 repository or a folder on this computer, and **Refresh** when they're kept in
-this browser. A small phone shows its icon alone. One press does all of this:
+this browser. Where the header has little room, such as on a phone, it is an
+icon alone. One press does all of this:
 
 - Syncs your profiles, rulesets, environments, and Actions policies with where
   they're kept, both ways: changes made elsewhere come in, and saved changes
   that haven't been synced go out. Changes you haven't saved stay in the
-  editor, and nothing is applied to a repository.
+  editor, unless the profile was deleted elsewhere, which closes it and drops
+  them. Nothing is applied to a repository.
 - Reads the list of repositories again, with your folders and hidden
   repositories. A change to those that couldn't be saved earlier is saved too.
 
@@ -63,7 +65,8 @@ a save started. After a press, the button waits 15 seconds before it can be
 used again, and counts down while it waits, so that pressing it repeatedly
 doesn't use up your GitHub requests. When GitHub answers with its rate limit,
 the button waits until GitHub says the next request can go through, or a
-minute when GitHub doesn't say.
+minute when GitHub doesn't say. A folder on this computer can still be synced
+meanwhile.
 
 If something fails, or a profile changed in both places, a notice says so on
 the page you're on.

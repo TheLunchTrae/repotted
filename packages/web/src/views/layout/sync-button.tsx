@@ -39,7 +39,9 @@ export function SyncButton({ profiles, repositories, onFinished }: SyncButtonPro
   const source = profiles.source.value;
   const name = source.kind === 'browser' ? 'Refresh' : 'Sync';
   const busy = syncing || repositories.loading.value || profiles.sync.value.status === 'syncing';
-  const wait = busy ? undefined : repositories.refreshWait.value;
+  const refreshWait = repositories.refreshWait.value;
+  // A folder on this computer syncs without GitHub, so GitHub's rate limit, which can last an hour, doesn't hold it up.
+  const wait = busy || (source.kind === 'folder' && refreshWait?.rateLimited === true) ? undefined : refreshWait;
   const off = busy || wait !== undefined;
 
   const syncProfilesAndRepositories = async (): Promise<void> => {

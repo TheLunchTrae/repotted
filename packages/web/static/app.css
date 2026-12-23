@@ -899,7 +899,7 @@ input[type='checkbox']:disabled {
 }
 
 /* Where the header has room for the icon alone, the countdown takes its place. */
-@media (max-width: 480px), (min-width: 1101px) and (max-width: 1250px) {
+@media (max-width: 540px), (min-width: 1101px) and (max-width: 1250px) {
   .sync-button {
     gap: 0;
     width: 44px;
@@ -910,6 +910,20 @@ input[type='checkbox']:disabled {
   .sync-button-name,
   .sync-button-waiting .sync-icon {
     display: none;
+  }
+}
+
+@media (min-width: 1101px) and (max-width: 1250px) {
+  .shell-bar {
+    gap: 16px;
+  }
+
+  .shell-bar > nav {
+    gap: 0;
+  }
+
+  .shell-bar .nav-link {
+    padding-inline: 10px;
   }
 }
 
