@@ -45,7 +45,7 @@ export function ApplyPage({ apply, router, earlierApplies }: ApplyProps): JSX.El
     return {
       kind: 'one-off-edits',
       repositories: [current.repository],
-      savable: current.kind === 'editing' && current.fromProfile && !current.builtIn,
+      savable: current.kind === 'editing' && current.hasProfileToSaveTo && !current.builtIn,
     };
   });
   const editor = apply.editor.value;
@@ -185,7 +185,7 @@ export function ApplyPage({ apply, router, earlierApplies }: ApplyProps): JSX.El
                 extraBarActions: (
                   <>
                     {discard}
-                    {state.fromProfile && !state.builtIn && (
+                    {state.hasProfileToSaveTo && !state.builtIn && (
                       <PendingButton
                         pending={savingProfile}
                         class="button"

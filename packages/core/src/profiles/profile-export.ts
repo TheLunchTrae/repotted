@@ -140,6 +140,11 @@ export function readProfileImport(text: string): ProfileImport {
   }
   const kindRead = definitionKind.safeParse(value?.['kind']);
   const kind = value?.['kind'] === undefined ? undefined : kindRead.data;
+  if (value?.['kind'] === 'repository') {
+    throw new ProfileError(
+      "The file holds one repository's own settings. Open that repository to change them, or take out kind and apply_to to import them as a profile.",
+    );
+  }
   if (value?.['kind'] !== undefined && kind === undefined) {
     throw new ProfileError(`The file's kind must be one of ${definitionKind.options.join(', ')}`);
   }

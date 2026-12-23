@@ -120,7 +120,11 @@ export function SavePreviewDialog({ name, editor, saving, preview }: SavePreview
         }}
       >
         <h2 id="preview-heading">Preview changes to {name}</h2>
-        <p class="muted small">{message(preview)}</p>
+        <p class="muted small">
+          {editor.ownSettingsOf === undefined
+            ? message(preview)
+            : 'What an apply gives now, profiles included, against what it gives once you save.'}
+        </p>
         {(preview.reusableDefinitions?.length ?? 0) > 0 && (
           <p class="muted small">
             Saving creates and links reusable definitions:{' '}
@@ -128,7 +132,11 @@ export function SavePreviewDialog({ name, editor, saving, preview }: SavePreview
           </p>
         )}
         {preview.changedLineCount === 0 ? (
-          <p class="notice">Saving applies nothing new: what the profile applies stays as it is.</p>
+          <p class="notice">
+            {editor.ownSettingsOf === undefined
+              ? 'Saving applies nothing new: what the profile applies stays as it is.'
+              : 'Saving applies nothing new: its profiles already give the same.'}
+          </p>
         ) : (
           <Diff lines={preview.lines} />
         )}
@@ -152,9 +160,11 @@ export function SavePreviewDialog({ name, editor, saving, preview }: SavePreview
           >
             Close
           </button>
-          <button class="button" type="submit" value="draft" disabled={!editor.canSaveAsDraft.value}>
-            Save as draft
-          </button>
+          {editor.canHoldDrafts && (
+            <button class="button" type="submit" value="draft" disabled={!editor.canSaveAsDraft.value}>
+              Save as draft
+            </button>
+          )}
           <button class="button button-primary" type="submit" value="applies" disabled={!editor.canSave.value}>
             Save
           </button>

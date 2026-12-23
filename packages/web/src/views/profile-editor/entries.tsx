@@ -1095,9 +1095,7 @@ function EntryForm({
                 : row.source === 'here'
                   ? single === true
                     ? 'Set in this definition.'
-                    : editor.canHoldDrafts
-                      ? 'Set in this profile.'
-                      : 'Set in this apply.'
+                    : `Set in ${editor.placeInProse}.`
                   : `From ${row.source}. Changing it here overrides it.`}
         </span>
         {row.unsaved && row.savedName !== undefined && (
@@ -1120,7 +1118,7 @@ function EntryForm({
               onBack();
             }}
           >
-            Take out of profile
+            {editor.ownSettingsOf === undefined ? 'Take out of profile' : 'Take out of its own settings'}
           </button>
         )}
       </div>

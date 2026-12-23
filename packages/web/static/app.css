@@ -2335,6 +2335,12 @@ select.field {
   .folder-icon {
     display: none;
   }
+
+  .batch-actions .button {
+    padding-block: 4px;
+    line-height: 1.2;
+    white-space: normal;
+  }
 }
 
 .row-owner {

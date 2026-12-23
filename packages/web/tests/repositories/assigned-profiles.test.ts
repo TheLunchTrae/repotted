@@ -139,6 +139,19 @@ test('deleting an assigned profile kept in the browser takes it off its reposito
   expect(profiles.listings.value.map((listing) => listing.name)).toEqual(['web']);
 });
 
+test('a repository keeps its own settings, and what was applied, when its last profile is deleted', async () => {
+  const browser = memory({ [repositoryProfilesKey]: { 'lunch/site': { profiles: ['base.yaml'], applied } } });
+  const ownSettings = '/profiles/browser/repositories/lunch/site.yaml';
+  await mkdir('/profiles/browser/repositories/lunch', { recursive: true });
+  await writeFile(ownSettings, 'kind: repository\napply_to: lunch/site\nrepository: { has_wiki: true }\n');
+  const { profiles, listed } = await openBrowser(browser);
+
+  expect(await profiles.remove([listed('base')], profiles.assigneesOf([listed('base')]))).toBeUndefined();
+
+  expect(browser.kept).toEqual({ [repositoryProfilesKey]: { 'lunch/site': { profiles: [], applied } } });
+  expect(profiles.listings.value.map((listing) => listing.file)).toContain(ownSettings);
+});
+
 test('a browser that cannot save the assignments keeps the profile', async () => {
   const browser = memory(settings);
   const { profiles, listed } = await openBrowser(browser);

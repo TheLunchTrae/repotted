@@ -38,6 +38,8 @@ const savedRecord = z.discriminatedUnion('kind', [
     kind: z.literal('added'),
     profile: z.string(),
     version: z.optional(z.string()),
+    /** The versions of the repository's own settings that applied with it. */
+    ownSettings: z.optional(z.array(z.object({ profile: z.string(), version: z.string() }))),
     notify: z.boolean(),
   }),
 ]);
@@ -542,7 +544,7 @@ export class ApplyQueue {
     try {
       return await (record.kind === 'applied'
         ? assignments.recordApplied(repository, record.versions, entry.plan.authoritative ?? [], record.notify)
-        : assignments.recordAdded(repository, record.profile, record.version, record.notify));
+        : assignments.recordAdded(repository, record.profile, record.version, record.ownSettings, record.notify));
     } catch {
       return false;
     }

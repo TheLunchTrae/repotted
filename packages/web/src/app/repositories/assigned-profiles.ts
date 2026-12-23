@@ -52,12 +52,13 @@ function foldersWithout(folders: readonly Folder[], profilePaths: readonly strin
  * What was applied stays recorded, so a repository still shows that what it
  * was given came from a profile it no longer uses. One left with nothing of
  * its own and nothing from its folder is forgotten, as when its last profile
- * is taken off by hand.
+ * is taken off by hand. Its own settings are something of its own.
  */
 function assignmentsWithout(
   assignments: Readonly<Record<string, Assignment>>,
   folders: readonly Folder[],
   profilePaths: readonly string[],
+  hasOwnSettings: (repository: string) => boolean,
 ): Record<string, Assignment> | undefined {
   const inheritsProfiles = (repository: string): boolean =>
     folders.some(
@@ -69,14 +70,20 @@ function assignmentsWithout(
       profiles.length === 0 &&
       assignment.profiles.length > 0 &&
       (assignment.authoritative ?? []).length === 0 &&
-      !inheritsProfiles(repository);
+      !inheritsProfiles(repository) &&
+      !hasOwnSettings(repository);
     return isForgotten ? [] : [[repository, { ...assignment, profiles }]];
   });
   return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 }
 
 /** Throws when a repository or folder uses one of the profiles without that having been confirmed. */
-function valuesWithout(values: Values, profilePaths: readonly string[], confirmed: readonly ProfileAssignee[]): Values {
+function valuesWithout(
+  values: Values,
+  profilePaths: readonly string[],
+  confirmed: readonly ProfileAssignee[],
+  hasOwnSettings: (repository: string) => boolean,
+): Values {
   const assignees = assigneesIn(values, profilePaths);
   if (!assignees.every((assignee) => isConfirmed(assignee, confirmed))) {
     throw new AssignmentsChangedError();
@@ -92,6 +99,7 @@ function valuesWithout(values: Values, profilePaths: readonly string[], confirme
             assignmentsIn(values[repositoryProfilesKey]),
             folders,
             profilePaths,
+            hasOwnSettings,
           ),
         }
       : {}),
@@ -120,7 +128,7 @@ export class AssignedProfiles implements ProfileUse {
 
   async unassign(files: readonly string[], confirmed: readonly ProfileAssignee[]): Promise<void> {
     const before = this.#savedValues();
-    const after = valuesWithout(before, this.#pathsOf(files), confirmed);
+    const after = valuesWithout(before, this.#pathsOf(files), confirmed, this.#hasOwnSettings);
     for (const key of [repositoryProfilesKey, repositoryFoldersKey]) {
       if (after[key] !== before[key] && !(await this.#preferences.save(key, () => after[key], false))) {
         throw new Error("This browser couldn't save the change to the assignments.");
@@ -135,8 +143,14 @@ export class AssignedProfiles implements ProfileUse {
     commit: (preferences: CompanionFile) => Promise<void>,
   ): Promise<void> {
     const paths = this.#pathsOf(files);
-    return this.#preferences.saveInCommit(source, (values) => valuesWithout(values, paths, confirmed), commit);
+    return this.#preferences.saveInCommit(
+      source,
+      (values) => valuesWithout(values, paths, confirmed, this.#hasOwnSettings),
+      commit,
+    );
   }
+
+  readonly #hasOwnSettings = (repository: string): boolean => this.#assignments.ownSettingsOf(repository).length > 0;
 
   #savedValues(): Values {
     return {

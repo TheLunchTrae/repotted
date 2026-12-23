@@ -16,6 +16,16 @@ export function repositoryAddress(name: string): string {
   return `/${queryFor(name)}`;
 }
 
+export const ownSettingsPage = '/own-settings';
+
+export function ownSettingsAddress(repository: string): string {
+  return `${ownSettingsPage}${queryFor(repository)}`;
+}
+
+export function repositoryInAddress(search: string): string | undefined {
+  return new URLSearchParams(search).get(key) ?? undefined;
+}
+
 /**
  * The opened repository stays where it is kept; the address follows it,
  * except on arrival and after a back or forward, when the opened repository
@@ -41,7 +51,7 @@ export class AddressedRepository {
   }
 
   get named(): string | undefined {
-    return new URLSearchParams(this.#router.search.value).get(key) ?? undefined;
+    return repositoryInAddress(this.#router.search.value);
   }
 
   /**

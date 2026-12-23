@@ -20,6 +20,12 @@ function subjectOf(message: string): string {
   return message.split('\n')[0] ?? '';
 }
 
+test("names a repository's own settings by the repository", () => {
+  expect(configCommitMessage(profileFileChanges([{ file: 'repositories/octo/app.yaml', kind: 'update' }]))).toBe(
+    'Update own settings: octo/app',
+  );
+});
+
 describe('configCommitMessage', () => {
   test('names one change in the subject alone', () => {
     expect(configCommitMessage([createProfile('web/base')])).toBe('Create profile: web/base');

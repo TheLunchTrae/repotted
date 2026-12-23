@@ -33,10 +33,12 @@ import {
   canRecordAssignment,
   type AssignmentOffer,
   noAssignments,
+  refuseUnreadableOwnSettings,
   type ProfileAssignments,
   reviewedProfileVersions,
+  withOwnSettings,
 } from '../repositories/assignment-review.js';
-import { profileName, profileVersion } from '../repositories/repository-profiles.js';
+import { ownSettingsName, profileName, profileVersion } from '../repositories/repository-profiles.js';
 import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
@@ -87,6 +89,8 @@ export type ApplyState =
   | ({
       readonly kind: 'editing';
       readonly fromProfile: boolean;
+      /** False when it starts from the repository's own settings alone, or from the repository as it is. */
+      readonly hasProfileToSaveTo: boolean;
       /** Edits can't be saved to a profile built into Repotted. */
       readonly builtIn: boolean;
       /** What this apply leaves out, which can't be edited here until it is put back. */
@@ -106,8 +110,15 @@ function cleaned(message: string, file: string): string {
     .replaceAll(`${builtInFolder}/`, '');
 }
 
-function profileNameOfApply(profiles: readonly string[]): string {
-  return profiles.map((profile) => basename(profile).replace(/\.ya?ml$/u, '')).join(', ');
+function ownSettingsFilesOf(assignments: ProfileAssignments, repository: string): readonly string[] {
+  return assignments.ownSettingsOf(repository).map((path) => assignments.fileOf(path));
+}
+
+function profileNameOfApply(assignments: ProfileAssignments, repository: string, profiles: readonly string[]): string {
+  const ownSettings = ownSettingsFilesOf(assignments, repository);
+  return profiles
+    .map((profile) => (ownSettings.includes(profile) ? ownSettingsName : basename(profile).replace(/\.ya?ml$/u, '')))
+    .join(', ');
 }
 
 /** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */
@@ -224,7 +235,7 @@ export class Apply {
     if (profiles.length === 0 && (authoritative ?? this.#assignments.authoritativeOf(repository)).length === 0) {
       return;
     }
-    await this.#start(repository, profiles, false, authoritative);
+    await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles), false, authoritative);
   }
 
   async startReview(
@@ -233,7 +244,7 @@ export class Apply {
     authoritative?: readonly AuthoritativeSection[],
   ): Promise<void> {
     if (profiles.length > 0 || (authoritative ?? this.#assignments.authoritativeOf(repository)).length > 0) {
-      await this.#start(repository, profiles, true, authoritative);
+      await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles), true, authoritative);
     }
   }
 
@@ -292,6 +303,9 @@ export class Apply {
     const name = profiles.map((profile) => profile.name).join(', ');
     await this.#work({ repository, profileName: name }, 'reviewing', async (current) => {
       await closing;
+      if (profiles.length > 0) {
+        refuseUnreadableOwnSettings(this.#assignments, repository);
+      }
       await mkdir(dirname(file), { recursive: true });
       try {
         await createStagedApply(
@@ -349,7 +363,7 @@ export class Apply {
     if (
       state.kind !== 'editing' ||
       file === undefined ||
-      !state.fromProfile ||
+      !state.hasProfileToSaveTo ||
       state.builtIn ||
       !(await saveOneOffEdits(this.editor.value)) ||
       this.state.value !== state
@@ -389,11 +403,13 @@ export class Apply {
       this.#turnOffWhatTheInstallationLacks(editor, repository);
     }
     this.editError.value = undefined;
+    const ownSettings = ownSettingsFilesOf(this.#assignments, repository);
     return {
       kind: 'editing',
       repository,
-      profileName: profileNameOfApply(staged.profiles),
+      profileName: profileNameOfApply(this.#assignments, repository, staged.profiles),
       fromProfile: staged.profiles.length > 0,
+      hasProfileToSaveTo: staged.profiles.some((profile) => !ownSettings.includes(profile)),
       builtIn: staged.profiles.some((profile) => profile.startsWith(`${builtInFolder}/`)),
       leftOut: staged.exclude,
       authoritative: staged.authoritative,
@@ -556,7 +572,7 @@ export class Apply {
   }
 
   #request(state: Reviewed & Target, plan: Plan) {
-    const [added] = state.appliedVersions;
+    const [added, ...ownSettings] = state.appliedVersions;
     const record: AssignmentRecord | undefined =
       state.assignment.kind === 'own' && state.assignment.recordsVersions
         ? { kind: 'applied', versions: [...state.appliedVersions], notify: true }
@@ -565,6 +581,7 @@ export class Apply {
               kind: 'added',
               profile: added.profile,
               version: state.assignment.recordsVersions ? added.version : undefined,
+              ownSettings,
               notify: true,
             }
           : undefined;
@@ -627,7 +644,7 @@ export class Apply {
     if (turn === this.#turn && file === this.#file) {
       this.#lastAppAccessRead = { repository, app: access.app };
     }
-    const profile = profileNameOfApply(staged.staged.profiles);
+    const profile = profileNameOfApply(this.#assignments, repository, staged.staged.profiles);
     const locks = new Map(lockChanges(access, staged.plan.changes).map((lock) => [lock.change, lock.reason]));
     const source = assignmentSource(
       this.#assignments,
@@ -656,7 +673,10 @@ export class Apply {
       profileName: profile,
       plan: staged.plan,
       lockedChangeCount: locks.size,
-      ...reviewOfPlan(staged.plan, locks, staged.exclusions),
+      ...reviewOfPlan(staged.plan, locks, staged.exclusions, {
+        sources: staged.staged.sources,
+        files: ownSettingsFilesOf(this.#assignments, repository),
+      }),
       fromProfile: staged.staged.profiles.length > 0,
       leftOut: staged.staged.exclude,
       appAccess:

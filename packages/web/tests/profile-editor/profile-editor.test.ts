@@ -459,6 +459,12 @@ test('every setting the editor offers, with every choice it gives, is one the en
         : [item.kind === 'number' ? 5 : item.kind === 'list' ? ['octo-org/*'] : 'main'];
     for (const value of values) {
       const editor = await opened({ 'probe.yaml': '' }, 'probe.yaml');
+      if (item.key === 'selected_actions.additional_patterns_allowed') {
+        expect(editor.sections.value.flatMap(({ groups }) => groups.flatMap(({ rows }) => rows))).not.toContainEqual(
+          expect.objectContaining({ field: item }),
+        );
+        continue;
+      }
       await editor.set(item, value);
       expect(editor.unsavedChangesProblem.value, `${item.path.join('.')}: ${JSON.stringify(value)}`).toBeUndefined();
       expect(row(editor, item.path.join('.')), item.path.join('.')).toMatchObject({ value, unsaved: true });

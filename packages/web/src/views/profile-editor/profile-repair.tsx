@@ -16,15 +16,16 @@ export function RepairProfile({
   if (repair === undefined) {
     return null;
   }
+  const ownSettings = editor.ownSettingsOf !== undefined;
   return (
     <section class="groups" aria-labelledby="repair-heading">
       <div class="form-field">
-        <h2 id="repair-heading">Fix the profile</h2>
+        <h2 id="repair-heading">{ownSettings ? 'Fix its own settings' : 'Fix the profile'}</h2>
         <p class="muted">
-          Correct the YAML syntax below. Configuration errors can be fixed in the settings after saving. Your
-          corrections stay here when you visit another page in this tab.
+          {ownSettings ? 'Correct the YAML below.' : 'Correct the YAML syntax below.'} Configuration errors can be fixed
+          in the settings after saving. Your corrections stay here when you visit another page in this tab.
         </p>
-        <label for="repair-yaml">Profile YAML</label>
+        <label for="repair-yaml">{ownSettings ? 'Own settings YAML' : 'Profile YAML'}</label>
         <textarea
           id="repair-yaml"
           class="field field-lines mono"
@@ -53,7 +54,9 @@ export function RepairProfile({
             ? 'Saving…'
             : editor.dirty.value
               ? 'You have changes that are not saved.'
-              : 'Correct the profile before saving.'}
+              : ownSettings
+                ? 'Correct the YAML before saving.'
+                : 'Correct the profile before saving.'}
         </span>
         <BarActions
           mainAction={

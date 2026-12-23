@@ -762,7 +762,9 @@ interface ProfileFormProps {
 
 /** Picks one of the profiles that can be read, or says to make one first. */
 function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormProps): JSX.Element {
-  const listings = profiles.listings.value.filter((listing) => listing.problem === null);
+  const listings = profiles.listings.value.filter(
+    (listing) => listing.problem === null && listing.kind !== 'repository',
+  );
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const listing = listings.find((listed) => listed.file === picked) ?? listings[0];
   const nameOf = (listed: (typeof listings)[number]): string => profiles.pathOf(listed).replace(/\.ya?ml$/u, '');
@@ -826,6 +828,7 @@ interface StartHandlers {
     text: string,
   ) => Promise<string | undefined>;
   readonly onReviewProfiles: (repositories: readonly string[]) => void;
+  readonly onEditOwnSettings: (repository: string) => void;
 }
 
 interface PanelProps {
@@ -833,7 +836,10 @@ interface PanelProps {
   readonly repositories: Repositories;
   readonly onDialog: (dialog: FolderDialog) => void;
   readonly profiles: Profiles;
-  readonly handlers: Pick<StartHandlers, 'onCapture' | 'onCompare' | 'onApply' | 'onApplyImport' | 'onApplyProfiles'>;
+  readonly handlers: Pick<
+    StartHandlers,
+    'onCapture' | 'onCompare' | 'onApply' | 'onApplyImport' | 'onApplyProfiles' | 'onEditOwnSettings'
+  >;
   readonly assignments: RepositoryProfiles;
   /** Goes back to the list, given when the panel is a screen of its own, as on a phone. */
   readonly onBack?: (() => void) | undefined;
@@ -900,6 +906,9 @@ function RepositoryPanel({
         onApplyProfiles={handlers.onApplyProfiles}
         onEdit={() => {
           setEditingProfiles(true);
+        }}
+        onEditOwnSettings={() => {
+          handlers.onEditOwnSettings(repository.full_name);
         }}
       />
       {editingProfiles && (
