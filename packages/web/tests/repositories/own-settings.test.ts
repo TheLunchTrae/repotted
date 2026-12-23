@@ -145,7 +145,7 @@ describe('own settings among what a repository uses', () => {
 
     await apply.startReview('lunch/app', [profileFile(place)]);
     const reviewed = apply.state.value;
-    expect(reviewed).toMatchObject({ kind: 'reviewed', profileName: 'Own settings', assignment: { kind: 'own' } });
+    expect(reviewed).toMatchObject({ kind: 'reviewed', profileNames: ['Own settings'], assignment: { kind: 'own' } });
     expect(reviewed.kind === 'reviewed' ? reviewed.plan.changes.map((change) => change.target) : []).toEqual(['Stray']);
     await apply.apply();
     expect(github.state.rulesets.map((ruleset) => ruleset.name)).toEqual(['Mine']);
@@ -179,7 +179,7 @@ describe('a profile picked for a repository with own settings', () => {
     await apply.review();
     const reviewed = apply.state.value;
     expect(reviewed).toMatchObject({
-      profileName: 'Lockdown, Own settings',
+      profileNames: ['Lockdown', 'Own settings'],
       assignment: { kind: 'add', profileName: 'Lockdown', recordsVersions: true },
     });
     const rows = reviewed.kind === 'reviewed' ? reviewed.sections.flatMap((section) => section.rows) : [];

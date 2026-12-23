@@ -78,7 +78,8 @@ export type ImportStart =
 
 interface Target {
   readonly repository: string;
-  readonly profileName: string;
+  /** In the order they apply, with the repository's own settings as `ownSettingsName`. */
+  readonly profileNames: readonly string[];
 }
 
 /** An apply's one-off edits are read, previewed, and written as its staged apply, which holds no drafts. */
@@ -115,11 +116,15 @@ function cleaned(message: string, file: string): string {
     .replaceAll(`${builtInFolder}/`, '');
 }
 
-function profileNameOfApply(assignments: ProfileAssignments, repository: string, profiles: readonly string[]): string {
+function profileNamesOfApply(
+  assignments: ProfileAssignments,
+  repository: string,
+  profiles: readonly string[],
+): readonly string[] {
   const ownSettings = ownSettingsFilesOf(assignments, repository);
-  return profiles
-    .map((profile) => (ownSettings.includes(profile) ? ownSettingsName : basename(profile).replace(/\.ya?ml$/u, '')))
-    .join(', ');
+  return profiles.map((profile) =>
+    ownSettings.includes(profile) ? ownSettingsName : basename(profile).replace(/\.ya?ml$/u, ''),
+  );
 }
 
 /** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */
@@ -305,8 +310,8 @@ export class Apply {
     const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
     this.#file = file;
     this.addToRepositoryProfiles.value = true;
-    const name = profiles.map((profile) => profile.name).join(', ');
-    await this.#work({ repository, profileName: name }, 'reviewing', async (current) => {
+    const profileNames = profiles.map((profile) => profile.name);
+    await this.#work({ repository, profileNames }, 'reviewing', async (current) => {
       await closing;
       if (profiles.length > 0) {
         refuseUnreadableOwnSettings(this.#assignments, repository);
@@ -430,7 +435,7 @@ export class Apply {
     return {
       kind: 'editing',
       repository,
-      profileName: profileNameOfApply(this.#assignments, repository, staged.profiles),
+      profileNames: profileNamesOfApply(this.#assignments, repository, staged.profiles),
       fromProfile: staged.profiles.length > 0,
       hasProfileToSaveTo: staged.profiles.some((profile) => !ownSettings.includes(profile)),
       builtIn: staged.profiles.some((profile) => profile.startsWith(`${builtInFolder}/`)),
@@ -560,7 +565,7 @@ export class Apply {
         return {
           kind: 'applied',
           repository: state.repository,
-          profileName: state.profileName,
+          profileNames: state.profileNames,
           changes: written.applied.length,
         };
       } catch (error) {
@@ -608,7 +613,7 @@ export class Apply {
         throw error;
       }
       await rm(dirname(file), { recursive: true, force: true });
-      return { kind: 'applied', repository: state.repository, profileName: state.profileName, changes: 0 };
+      return { kind: 'applied', repository: state.repository, profileNames: state.profileNames, changes: 0 };
     });
   }
 
@@ -628,7 +633,7 @@ export class Apply {
           : undefined;
     return {
       repository: state.repository,
-      profileName: state.profileName,
+      profileName: state.profileNames.join(', '),
       plan,
       assignmentKey: state.assignmentKey,
       record,
@@ -691,7 +696,7 @@ export class Apply {
     if (turn === this.#turn && file === this.#file) {
       this.#lastAppAccessRead = { repository, app: access.app };
     }
-    const profile = profileNameOfApply(this.#assignments, repository, staged.staged.profiles);
+    const profileNames = profileNamesOfApply(this.#assignments, repository, staged.staged.profiles);
     const locks = new Map(lockChanges(access, staged.plan.changes).map((lock) => [lock.change, lock.reason]));
     const source = assignmentSource(
       this.#assignments,
@@ -724,7 +729,7 @@ export class Apply {
       assignmentKey: reviewedAssignment,
       kind: 'reviewed',
       repository,
-      profileName: profile,
+      profileNames,
       plan: staged.plan,
       lockedChangeCount: locks.size,
       ...review,
@@ -743,7 +748,7 @@ export class Apply {
 
   /** One piece of work counts at a time. */
   async #work(
-    { repository, profileName }: Target,
+    { repository, profileNames }: Target,
     kind: 'reviewing' | 'applying',
     work: (current: () => boolean, file: string) => Promise<ApplyState>,
   ): Promise<void> {
@@ -752,7 +757,7 @@ export class Apply {
       return;
     }
     const turn = (this.#turn += 1);
-    this.state.value = { kind, repository, profileName };
+    this.state.value = { kind, repository, profileNames };
     try {
       const next = await work(() => turn === this.#turn, file);
       if (turn === this.#turn) {
@@ -770,7 +775,7 @@ export class Apply {
         this.#onSignedOut();
       }
       if (turn === this.#turn) {
-        this.state.value = { kind: 'failed', repository, profileName, message: cleaned(messageOf(error), file) };
+        this.state.value = { kind: 'failed', repository, profileNames, message: cleaned(messageOf(error), file) };
         if (kind === 'applying') {
           await this.#queue.shownBy(this);
         }

@@ -9,11 +9,13 @@ import type { Apply } from '../../app/apply/apply.js';
 import { type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
+import type { Repositories } from '../../app/repositories/repositories.js';
 import { BarActions } from '../layout/action-bar.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
 import { run } from '../layout/run.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
+import { AppliedProfiles } from './applied-profiles.js';
 import { ChangeRow } from './change-row.js';
 import { ConfirmApply } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
@@ -21,6 +23,7 @@ import { ReviewNotes, SkippedSetting } from './review-notes.js';
 
 interface ApplyProps {
   readonly apply: Apply;
+  readonly repositories: Repositories;
   readonly router: Router;
   /** How many queued applies are written before this page's. */
   readonly earlierApplies: number;
@@ -31,7 +34,7 @@ export function waitingForEarlier(earlier: number): string {
   return `Waiting for ${earlier === 1 ? '1 earlier apply' : `${earlier} earlier applies`} to finish. Then this one is written.`;
 }
 
-export function ApplyPage({ apply, router, earlierApplies }: ApplyProps): JSX.Element {
+export function ApplyPage({ apply, repositories, router, earlierApplies }: ApplyProps): JSX.Element {
   const [reviewingAgain, reviewAgain] = usePendingAction();
   const [savingProfile, saveProfile] = usePendingAction();
   const [reviewing, review] = usePendingAction();
@@ -97,10 +100,10 @@ export function ApplyPage({ apply, router, earlierApplies }: ApplyProps): JSX.El
         <p>{back}</p>
         <div class="page-heading">
           <div>
-            <h1 id="apply-title">
-              Apply {state.profileName === '' ? '' : `${state.profileName} `}to{' '}
-              <span class="mono">{state.repository}</span>
+            <h1 id="apply-title" aria-label={`Apply to ${state.repository}`}>
+              Apply to <span class="mono">{repositories.shortNameOf(state.repository)}</span>
             </h1>
+            <AppliedProfiles names={state.profileNames} />
             <p class="muted" role="status">
               {(state.kind === 'reviewing' || state.kind === 'applying') && <Spinner />}
               {state.kind === 'editing'
@@ -170,7 +173,7 @@ export function ApplyPage({ apply, router, earlierApplies }: ApplyProps): JSX.El
             />
             <ProfileSettings
               key={editor.file}
-              name={state.profileName}
+              name={state.profileNames.join(', ')}
               editor={editor}
               landOn={landOn}
               onLanded={() => {

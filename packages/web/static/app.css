@@ -412,6 +412,7 @@ input[type='checkbox']:disabled {
   .tree-item,
   .account-menu > summary,
   .notice .uncaptured summary,
+  details.applied-profiles summary,
   .check,
   .owner-choices label,
   .diff-fold,
@@ -444,6 +445,10 @@ input[type='checkbox']:disabled {
   button.link {
     padding-block: 12px;
     margin-block: -12px;
+  }
+
+  details.applied-profiles summary {
+    margin-block: -8px;
   }
 
   /* Two links in one paragraph can wrap onto lines next to each other, where
@@ -2506,6 +2511,51 @@ select.field {
   gap: 4px 8px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.applied-profiles {
+  font-size: 15px;
+}
+
+.applied-profiles summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  min-height: 28px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.applied-profiles summary:hover {
+  color: var(--fg);
+}
+
+.applied-profiles summary::-webkit-details-marker {
+  display: none;
+}
+
+.applied-profiles summary::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-block-start: -3px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+
+.applied-profiles[open] summary::after {
+  margin-block-start: 5px;
+  rotate: 225deg;
+}
+
+.applied-profiles ol {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 6px;
+  padding-inline-start: 22px;
 }
 
 .batch-repositories {

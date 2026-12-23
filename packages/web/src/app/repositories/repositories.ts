@@ -89,6 +89,10 @@ function ownerOf(repository: Repository): string {
   return repository.full_name.split('/')[0] ?? repository.full_name;
 }
 
+function nameWithoutOwner(fullName: string): string {
+  return fullName.slice(fullName.indexOf('/') + 1);
+}
+
 const sameOwner = sameName;
 
 /**
@@ -290,6 +294,16 @@ export class Repositories {
       ];
     });
   });
+
+  /** Without its owner, unless another listed repository has the same name or the list isn't read yet. */
+  shortNameOf(fullName: string): string {
+    const { repositories: listed } = this.list.value ?? {};
+    const name = nameWithoutOwner(fullName);
+    return listed === undefined ||
+      listed.some(({ full_name: other }) => sameName(nameWithoutOwner(other), name) && !sameName(other, fullName))
+      ? fullName
+      : name;
+  }
 
   folderOf(repository: Pick<Repository, 'full_name'>): string | undefined {
     return this.#folders.value.find((folder) =>

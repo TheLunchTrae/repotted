@@ -12,6 +12,7 @@ import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
 import { run } from '../layout/run.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
+import { AppliedProfiles } from './applied-profiles.js';
 import { waitingForEarlier } from './apply.js';
 import { ChangeRow } from './change-row.js';
 import { ConfirmApply } from './confirm-apply.js';
@@ -257,10 +258,8 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
         <p>{back}</p>
         <div class="page-heading">
           <div>
-            <h1 id="batch-title">
-              Apply{' '}
-              {state.profileName === '' ? 'to several repositories' : `${state.profileName} to several repositories`}
-            </h1>
+            <h1 id="batch-title">Apply to several repositories</h1>
+            <AppliedProfiles names={state.profileName === '' ? [] : [state.profileName]} />
             <p class="muted" role="status">
               {(state.kind === 'reviewing' || state.kind === 'applying') && <Spinner />}
               {state.kind === 'editing'

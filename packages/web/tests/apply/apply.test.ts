@@ -69,7 +69,7 @@ test('an apply is reviewed first, writes nothing until asked, and then writes wh
   expect(apply.counts.value).toEqual({ changes: 2, locked: 0 });
   await apply.apply();
 
-  expect(apply.state.value).toEqual({ kind: 'applied', repository: 'lunch/app', profileName: 'web', changes: 2 });
+  expect(apply.state.value).toEqual({ kind: 'applied', repository: 'lunch/app', profileNames: ['web'], changes: 2 });
   expect(writes(github)).toEqual(['PATCH /repos/lunch/app', 'POST /repos/lunch/app/labels']);
   expect(github.state.repository).toMatchObject({ has_wiki: false, has_projects: false });
   expect(await pending()).toEqual([]);
@@ -373,7 +373,7 @@ test('an apply opens on its one-off edits, which change this apply only and can 
     kind: 'editing',
     authoritative: [],
     repository: 'lunch/app',
-    profileName: 'web',
+    profileNames: ['web'],
     fromProfile: true,
     hasProfileToSaveTo: true,
     builtIn: false,
@@ -428,7 +428,7 @@ test('settings are changed once, with no profile, from the repository as it is',
     kind: 'editing',
     authoritative: [],
     repository: 'lunch/app',
-    profileName: '',
+    profileNames: [],
     fromProfile: false,
     hasProfileToSaveTo: false,
     builtIn: false,
@@ -715,7 +715,7 @@ test('a failed review retried as another apply starts cannot take over that new 
   const starting = apply.start('lunch/other', { file: '/profiles/other.yaml', name: 'other', folder: '/profiles' });
   await Promise.all([retry, starting]);
 
-  expect(apply.state.value).toMatchObject({ kind: 'editing', repository: 'lunch/other', profileName: 'other' });
+  expect(apply.state.value).toMatchObject({ kind: 'editing', repository: 'lunch/other', profileNames: ['other'] });
   await apply.review();
   await apply.apply();
   expect(writes(app)).toEqual([]);
@@ -807,7 +807,7 @@ test('an imported file is applied once, as the edits of an apply with no profile
   );
 
   expect(start).toEqual({ kind: 'started' });
-  expect(apply.state.value).toMatchObject({ kind: 'editing', fromProfile: false, profileName: '' });
+  expect(apply.state.value).toMatchObject({ kind: 'editing', fromProfile: false, profileNames: [] });
   expect(apply.imported.value).toEqual({ file: 'web.yaml', leftOutDrafts: true });
   await apply.review();
   expect(rows(apply)).toEqual(['repository.has_wiki', 'new label']);

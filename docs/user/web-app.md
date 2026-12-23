@@ -290,6 +290,13 @@ To start one, open a repository and either:
   a profile, or **Import** to apply what a file sets, also without a profile
   ([import once](#import-settings-once))
 
+The page's title names the repository, with its owner only when you have
+another repository of the same name. The confirmation before anything is
+written always names both. Under the title is what the apply is of: a
+profile's name, or a line such as **5 profiles and own settings**, which
+opens on the profiles in the order they apply. A batch of one profile names
+it there too.
+
 An apply has two steps, and opens on the first.
 
 The first step shows the one-off edits, in the same editor as a profile.

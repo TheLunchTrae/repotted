@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { answered, type FakeAccount, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { hiddenOwnersKey } from '../../src/app/preferences/preference-changes.js';
 import type { BrowserPreferences } from '../../src/app/preferences/preferences.js';
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { refreshPause, Repositories, type Repository } from '../../src/app/repositories/repositories.js';
@@ -77,6 +78,19 @@ test('groups the list by owner, the signed-in account first, whatever the case o
   ]);
   expect(repositories.countLabel.value).toBe('All 4');
   expect(repositories.ownersLabel.value).toBe('All owners');
+});
+
+test('shortens a repository to its name unless another owner has one of that name, hidden or not', async () => {
+  const github = new FakeGitHub({ account: account([...everyone, 'zeta/API']) });
+  const unread = new Repositories(github, user, inBrowser(github), memory(), () => undefined);
+  expect(unread.shortNameOf('trae/dotfiles')).toBe('trae/dotfiles');
+
+  const repositories = await opened(github, memory({ [hiddenOwnersKey]: ['zeta'] }));
+  expect(repositories.shortNameOf('trae/dotfiles')).toBe('dotfiles');
+  expect(repositories.shortNameOf('Trae/Dotfiles')).toBe('Dotfiles');
+  expect(repositories.shortNameOf('Acme/api')).toBe('Acme/api');
+  expect(repositories.shortNameOf('trae/not-listed')).toBe('not-listed');
+  expect(repositories.shortNameOf('trae/web')).toBe('trae/web');
 });
 
 test('a search or a hidden owner that takes the opened repository out of view closes it', async () => {

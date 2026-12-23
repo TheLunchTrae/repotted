@@ -305,6 +305,14 @@ const screens: Readonly<Record<string, Screen>> = {
     },
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Leave out Wiki, repository.has_wiki', exact: true }),
   },
+  'apply edits with the list of profiles open': {
+    path: '/?repository=lunch/a_repository_name_with_no_hyphens_in_it_at_all',
+    reachFromPath: async (page) => {
+      await page.locator('.panel-profiles').getByRole('button', { name: 'Review apply', exact: true }).click();
+      await page.getByText('2 profiles', { exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('list', { name: 'Profiles, in the order they apply', exact: true }),
+  },
   'batch apply review': {
     path: '/',
     reachFromPath: async (page) => {
@@ -994,8 +1002,16 @@ test("a repository's own settings go over its profiles from its panel to its rev
   const layers = page.locator('.panel-profiles .layers');
   await expect(layers.getByRole('listitem').last()).toContainText('Own settings');
   await page.locator('.panel-profiles').getByRole('button', { name: 'Review apply', exact: true }).click();
+  const title = page.getByRole('heading', { level: 1 });
+  await expect(title).toHaveText('Apply to a_repository_name_with_no_hyphens_in_it_at_all');
+  await expect(title).toHaveAccessibleName('Apply to lunch/a_repository_name_with_no_hyphens_in_it_at_all');
+  const applied = page.getByRole('list', { name: 'Profiles, in the order they apply', exact: true });
+  await expect(applied).toHaveCount(0);
+  await page.locator('summary', { hasText: '2 profiles and own settings' }).press('Enter');
+  await expect(applied.getByRole('listitem')).toHaveText(['base', 'website', 'Own settings']);
   await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'repository.has_issues' })).toContainText('Own setting');
+  await expect(applied).toBeVisible();
 });
 
 test('shared changes reach profile forms and related tabs save relative references', async ({ page }) => {

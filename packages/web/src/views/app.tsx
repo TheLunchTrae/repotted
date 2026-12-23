@@ -472,7 +472,12 @@ function SignedIn({
         ) : path === '/batch' ? (
           <BatchPage batch={batch} router={router} earlierApplies={queue.earlierThan(batch)} />
         ) : path === '/apply' ? (
-          <ApplyPage apply={apply} router={router} earlierApplies={queue.earlierThan(apply)} />
+          <ApplyPage
+            apply={apply}
+            repositories={repositories}
+            router={router}
+            earlierApplies={queue.earlierThan(apply)}
+          />
         ) : path === '/compare' ? (
           <ComparePage comparison={comparison} router={router} />
         ) : previewedBranch !== '' ? (
