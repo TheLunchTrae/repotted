@@ -211,8 +211,8 @@ export class SharedPreferences implements Preferences {
   /**
    * Makes a change that has to land in one commit with something else, which
    * `commit` makes with the file it is given. Unlike `save`, a commit that
-   * fails leaves nothing to try again, and throws; what it read of the file
-   * shows either way. The changes still waiting to be saved go with it.
+   * fails leaves nothing to try again, and throws; the file shows as it is
+   * then. The changes still waiting to be saved go with it.
    */
   saveInCommit(
     source: ProfilesSource,
@@ -240,8 +240,15 @@ export class SharedPreferences implements Preferences {
           },
         });
       } catch (error) {
-        if (read !== undefined && samePlace(this.#place, place)) {
-          this.#fileAsLastReadOrSaved = read;
+        // Read again, since a commit whose answer was lost may have landed.
+        const now = isSignedOut(error)
+          ? read
+          : await this.#fetch(place).then(
+              ({ values }) => values,
+              () => read,
+            );
+        if (now !== undefined && samePlace(this.#place, place)) {
+          this.#fileAsLastReadOrSaved = now;
           this.#changed();
         }
         throw error;

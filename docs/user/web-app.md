@@ -959,7 +959,9 @@ deletes it. When your profiles are kept on GitHub, both are in the same
 commit. If GitHub can't be reached or refuses the commit, nothing is deleted
 or unassigned, and the question says why. Settings that were already applied to the
 repositories stay as they are. If the profile was assigned to anything else
-since the question opened, Repotted adds it to the list and asks again.
+since the question opened, Repotted adds it to the list and asks again. A
+profile that changed on GitHub since the last sync is brought in first, so you
+can look at it before you delete it.
 
 ### Keep profiles on GitHub
 

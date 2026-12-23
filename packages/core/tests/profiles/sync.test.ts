@@ -470,6 +470,16 @@ describe('commitProfileDeletes', () => {
     expect(github.files()).toEqual({ 'profiles/.settings.json': ' web' });
   });
 
+  test('deletes a version the folder holds, though the sync that pulled it failed before recording it', async () => {
+    const { github, directory } = await synced({ 'profiles/base.yaml': base, 'profiles/.settings.json': 'base' });
+    github.write({ 'profiles/base.yaml': app });
+    await writeFile(path.join(directory, 'base.yaml'), app);
+
+    await commitProfileDeletes(github, directory, ['base.yaml'], taking('base'));
+
+    expect(github.files()).toEqual({ 'profiles/.settings.json': '' });
+  });
+
   test('commits nothing when a profile changed on GitHub, the file refuses the change, or GitHub refuses the commit', async () => {
     const { github, directory } = await synced({ 'profiles/base.yaml': base, 'profiles/.settings.json': 'base' });
     const refusing: CompanionFile = {

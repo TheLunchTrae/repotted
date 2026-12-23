@@ -700,11 +700,14 @@ export async function commitProfileDeletes(
         throw new SyncError(`${saved.repository} has no commits any more. Sync again.`);
       }
       const onBranch = files.filter((file) => remote.files.has(file));
-      const changed = onBranch.find((file) => remote.files.get(file)?.id !== saved.files[file]);
-      if (changed !== undefined) {
-        throw new SyncError(
-          `${changed} changed on GitHub since the last sync, so nothing was deleted. Review it, and choose a version if you are asked to, then delete it again.`,
-        );
+      for (const file of onBranch) {
+        const remoteId = remote.files.get(file)?.id;
+        // A sync that failed partway may have pulled it without recording it.
+        if (remoteId !== saved.files[file] && remoteId !== (await gitBlobIdOnDisk(path.join(folder, file), file))) {
+          throw new SyncError(
+            `${file} changed on GitHub since the last sync, so nothing was deleted. Review it, and choose a version if you are asked to, then delete it again.`,
+          );
+        }
       }
       const treeChanges: TreeChange[] = onBranch.map((file) => ({
         path: pathInRepository(saved.path, file),

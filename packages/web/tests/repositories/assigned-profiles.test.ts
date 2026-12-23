@@ -305,3 +305,22 @@ test('unsaved changes to an assigned profile go with it, as with any other', asy
 
   expect(profiles.unsaved.value.size).toBe(0);
 });
+
+test('a delete whose commit landed but whose answer was lost shows what GitHub holds', async () => {
+  const github = onGitHub();
+  const { profiles, preferences, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  const request = github.request.bind(github);
+  github.request = async (method, path, body) => {
+    const answer = await request(method, path, body);
+    if (method === 'PATCH') {
+      github.request = request;
+      throw new Error('Failed to fetch');
+    }
+    return answer;
+  };
+
+  expect(await profiles.remove([listed('base')], profiles.assigneesOf([listed('base')]))).toBe('Failed to fetch');
+
+  expect(profiles.listings.value.map((listing) => listing.name)).toEqual(['web']);
+  expect(preferences.read(repositoryFoldersKey)).toEqual(settingsWithoutBase[repositoryFoldersKey]);
+});
