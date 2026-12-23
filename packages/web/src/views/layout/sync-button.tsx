@@ -17,9 +17,13 @@ function whatItDoes(source: ProfilesSource): string {
   return `Sync your profiles with ${source.kind === 'repository' ? source.repository : source.name} and refresh your repositories.`;
 }
 
+function timeOf(date: Date): string {
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
 function whyItWaits(wait: RefreshWait): string {
   return wait.rateLimited
-    ? `GitHub's rate limit holds this until ${wait.until.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`
+    ? `GitHub's rate limit holds this until ${timeOf(wait.until)}.`
     : `This waits ${refreshPause / 1000} seconds between reads.`;
 }
 
@@ -41,7 +45,8 @@ export function SyncButton({ profiles, repositories, onFinished }: SyncButtonPro
   const busy = syncing || repositories.loading.value || profiles.sync.value.status === 'syncing';
   const refreshWait = repositories.refreshWait.value;
   // A folder on this computer syncs without GitHub, so GitHub's rate limit, which can last an hour, doesn't hold it up.
-  const wait = busy || (source.kind === 'folder' && refreshWait?.rateLimited === true) ? undefined : refreshWait;
+  const onlyTheFolderCanSync = source.kind === 'folder' && refreshWait?.rateLimited === true;
+  const wait = busy || onlyTheFolderCanSync ? undefined : refreshWait;
   const off = busy || wait !== undefined;
 
   const syncProfilesAndRepositories = async (): Promise<void> => {
@@ -57,6 +62,16 @@ export function SyncButton({ profiles, repositories, onFinished }: SyncButtonPro
     }
   };
 
+  const syncFolderAlone = async (): Promise<void> => {
+    await profiles.refresh();
+    const confirmation = profileConfirmation(profiles, 'Profiles synced.');
+    if (confirmation === undefined) {
+      onFinished();
+    } else {
+      notifications?.show(confirmation);
+    }
+  };
+
   return (
     <button
       class={wait === undefined ? 'button sync-button' : 'button sync-button sync-button-waiting'}
@@ -64,10 +79,16 @@ export function SyncButton({ profiles, repositories, onFinished }: SyncButtonPro
       aria-label={name}
       aria-busy={busy || undefined}
       aria-disabled={off || undefined}
-      title={wait === undefined ? whatItDoes(source) : whyItWaits(wait)}
+      title={
+        onlyTheFolderCanSync
+          ? `Sync your profiles with ${source.name}. GitHub's rate limit holds your repositories until ${timeOf(refreshWait.until)}.`
+          : wait === undefined
+            ? whatItDoes(source)
+            : whyItWaits(wait)
+      }
       onClick={() => {
         if (!off) {
-          run(sync(syncProfilesAndRepositories));
+          run(sync(onlyTheFolderCanSync ? syncFolderAlone : syncProfilesAndRepositories));
         }
       }}
     >

@@ -736,6 +736,8 @@ test('a failed sync shows in Settings while its repository form is open', async 
   await keepProfilesOnGitHub(page);
   await page.goto('/settings');
   await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeEnabled();
+  // The protection check reads the same repository, so it ends first or it would take the failure.
+  await expect(page.getByText(/^(?:Not protected|Protected)/u)).toBeVisible();
   await page.getByRole('button', { name: 'Change repository…', exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new Event('fail-next-sync')));
   await page.getByRole('button', { name: 'Sync', exact: true }).click();
