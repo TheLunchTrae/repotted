@@ -1728,12 +1728,12 @@ export class Profiles {
       this.listings.value = await listProfiles(this.folder.value);
       this.listingError.value = undefined;
       this.hasList.value = true;
+      this.listed.value ||= this.sync.value.status !== 'syncing';
     } catch (error) {
       this.listingError.value = messageOf(error);
     }
     this.#changedSinceSync.value = await this.#readChangesSinceSync();
     if (this.sync.value.status !== 'syncing') {
-      this.listed.value = this.hasList.value;
       this.#firstListing.resolve(undefined);
     }
     // Each editor reads its profile again, since a sync may have changed it or a definition it references,
