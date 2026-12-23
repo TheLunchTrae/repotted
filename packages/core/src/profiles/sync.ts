@@ -12,6 +12,8 @@ import {
   type ProfileFileChange,
   profileFileChanges,
 } from './commit-messages.js';
+import { joinProfileChanges } from './join-changes.js';
+import { repositoryOfOwnSettingsPath } from './own-settings-path.js';
 
 // JSON, so profile listings skip it.
 export const syncStateFile = '.repotted-sync.json';
@@ -43,6 +45,15 @@ export interface SyncOptions {
   readonly only?: readonly string[];
   /** Repotted writes a commit message from the files when left out. */
   readonly message?: string;
+  /**
+   * Joins a file changed on both sides when no setting or entry of it was,
+   * rather than reporting a conflict, and has `prefer` settle only those that
+   * were, where the rest fits together. A file changed here again while the
+   * sync runs is then left for the next one.
+   */
+  readonly joinsChanges?: boolean;
+  /** Told each file that takes in GitHub's version here, which is then no conflict even when a push fails after it. */
+  readonly onTakenIn?: (file: string) => void;
   /**
    * Runs each part of the sync that reads or writes the profiles, none of
    * which waits for GitHub, so something else that changes the folder
@@ -344,6 +355,43 @@ async function readBlob(github: GitHub, repo: RepoRef, id: string): Promise<Uint
   return fromBase64(blob.content);
 }
 
+/** Undefined when the changes can't be joined, or GitHub no longer has the file as both sides last agreed on it. */
+async function joinedContent(
+  github: GitHub,
+  repo: RepoRef,
+  {
+    baseId,
+    ours,
+    remoteId,
+    prefer,
+  }: {
+    /** Undefined for a file made on both sides, which joins as if both started from an empty one. */
+    readonly baseId: string | undefined;
+    readonly ours: Uint8Array;
+    readonly remoteId: string;
+    readonly prefer: SyncOptions['prefer'];
+  },
+): Promise<Uint8Array | undefined> {
+  const text = (content: Uint8Array): string => new TextDecoder().decode(content);
+  let before: Uint8Array = new Uint8Array();
+  try {
+    if (baseId !== undefined) {
+      before = await readBlob(github, repo, baseId);
+    }
+  } catch (error) {
+    if (error instanceof GitHubError && error.status === 404) {
+      return undefined;
+    }
+    throw error;
+  }
+  const theirs = await readBlob(github, repo, remoteId);
+  const joined = joinProfileChanges(
+    { before: text(before), ours: text(ours), theirs: text(theirs) },
+    prefer === undefined ? undefined : prefer === 'local' ? 'ours' : 'theirs',
+  );
+  return joined === undefined ? undefined : new TextEncoder().encode(joined);
+}
+
 interface TreeChange {
   /** From the repository's root. */
   readonly path: string;
@@ -521,21 +569,43 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     const files = [...new Set([...base.keys(), ...localIds.keys(), ...remote.files.keys()])].sort();
     const toPush: string[] = [];
     const toPull: { file: string; remoteId: string | undefined }[] = [];
+    const toJoin: { file: string; remoteId: string; content: Uint8Array }[] = [];
     const conflicts: string[] = [];
     const next = new Map<string, string>();
-    const keep = (file: string): void => {
-      conflicts.push(file);
+    const leaveForNextSync = (file: string): void => {
       const kept = base.get(file);
       if (kept !== undefined) {
         next.set(file, kept);
       }
     };
+    const keep = (file: string): void => {
+      conflicts.push(file);
+      leaveForNextSync(file);
+    };
+    const changedMeanwhile = options.joinsChanges === true ? leaveForNextSync : keep;
 
     for (const file of files) {
       const remoteId = remote.files.get(file)?.id;
       const localId = localIds.get(file);
       const prefer = options.only === undefined || options.only.includes(file) ? options.prefer : undefined;
-      const action = decide(base.get(file), localId, remoteId, prefer);
+      const baseId = base.get(file);
+      const ours = local.get(file);
+      if (
+        options.joinsChanges === true &&
+        ours !== undefined &&
+        remoteId !== undefined &&
+        // Two files of one name are otherwise two profiles, but a repository has its own settings once.
+        (baseId !== undefined ||
+          (saved?.files[file] === undefined && repositoryOfOwnSettingsPath(file) !== undefined)) &&
+        decide(baseId, localId, remoteId, undefined) === 'conflict'
+      ) {
+        const content = await joinedContent(github, repo, { baseId, ours, remoteId, prefer });
+        if (content !== undefined) {
+          toJoin.push({ file, remoteId, content });
+          continue;
+        }
+      }
+      const action = decide(baseId, localId, remoteId, prefer);
       if (action === 'same') {
         // Both sides agree, which a retry builds on.
         if (localId === undefined) {
@@ -571,22 +641,20 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         remoteId === undefined ? { file } : { file, remoteId, content: await readBlob(github, repo, remoteId) },
       );
     }
+    const takenIn: string[] = [];
     await inTurn(async () => {
       const neededNow = await readNeeded();
       for (const { file, remoteId, content } of pulls) {
         if (remoteId === undefined && Object.hasOwn(neededNow, file)) {
           // Needed since this pass read the folder, so the next sync sends it.
-          const kept = base.get(file);
-          if (kept !== undefined) {
-            next.set(file, kept);
-          }
+          leaveForNextSync(file);
           continue;
         }
         const target = await pullTarget(folder, file);
         // A file edited here since the sync read it, such as by a save while
-        // it ran, keeps the edit and waits as a conflict.
+        // it ran, keeps the edit and waits, as a conflict or for the next sync.
         if ((await gitBlobIdOnDisk(target, file)) !== localIds.get(file)) {
-          keep(file);
+          changedMeanwhile(file);
           continue;
         }
         if (remoteId === undefined || content === undefined) {
@@ -599,6 +667,25 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
           base.set(file, remoteId);
         }
         pulled.add(file);
+        takenIn.push(file);
+      }
+      for (const { file, remoteId, content } of toJoin) {
+        const target = await pullTarget(folder, file);
+        if ((await gitBlobIdOnDisk(target, file)) !== localIds.get(file)) {
+          changedMeanwhile(file);
+          continue;
+        }
+        await replaceFile(target, content);
+        const id = await gitBlobId(content);
+        local.set(file, content);
+        localIds.set(file, id);
+        base.set(file, remoteId);
+        next.set(file, remoteId);
+        pulled.add(file);
+        takenIn.push(file);
+        if (id !== remoteId) {
+          toPush.push(file);
+        }
       }
       // GitHub can still refuse the push, which must not make what both sides already agree on look changed here.
       const agreed = new Map(next);
@@ -612,6 +699,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         await record(remote.head?.commit ?? null, agreed, neededNow);
       }
     });
+    takenIn.forEach((file) => options.onTakenIn?.(file));
     for (const file of toPush) {
       const other = [...remote.files.keys()].find(
         (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !toPush.includes(name),

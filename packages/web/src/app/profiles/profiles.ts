@@ -12,6 +12,7 @@ import {
   type DefinitionKind,
   parseProfile,
   withRewrittenReferences,
+  declaredReferences,
   findActions,
   findGitHubApp,
   type GitHub,
@@ -310,6 +311,18 @@ export function shownFileName(profilePath: string): string {
   return repository === undefined ? profileDisplayName(profilePath) : `${repository}'s own settings`;
 }
 
+/** None for a file that isn't there or isn't valid YAML. */
+async function referencedFiles(file: string | undefined): Promise<readonly string[]> {
+  if (file === undefined) {
+    return [];
+  }
+  try {
+    return declaredReferences(await readFile(file, 'utf8')).map((reference) => join(dirname(file), reference));
+  } catch {
+    return [];
+  }
+}
+
 /** `profilesUnder` gives the files of the profiles they apply over, as the assignments have them at each read. */
 function ownSettingsStore(folder: string, repository: string, profilesUnder: () => readonly string[]): EditorStore {
   const own = (file: string): OwnSettings => ({ file, repository, profiles: profilesUnder() });
@@ -472,11 +485,12 @@ export class Profiles {
    */
   async saveAll(): Promise<'saved' | 'unsaved' | 'unsynced'> {
     for (const editor of this.#editors.value.filter((item) => item.dirty.value && item.draftCount.value === 0)) {
-      await editor.save((write) => this.write(write));
+      await editor.save((write) => this.write(write, editor.file));
     }
     if (this.unsaved.value.size > 0) {
       return 'unsaved';
     }
+    await this.#syncsSoFar();
     return this.sync.value.status === 'failed' || this.conflicts.value.length > 0 ? 'unsynced' : 'saved';
   }
 
@@ -603,6 +617,11 @@ export class Profiles {
       : this.#folderTurns.run(() => this.#sync({}));
   }
 
+  /** Ends with the syncs that are under way or queued. */
+  #syncsSoFar(): Promise<void> {
+    return this.#syncs.run(() => Promise.resolve());
+  }
+
   /** The sync that takes the changes made so far to GitHub, for no one to wait on. One that is still to start takes them all. */
   #syncBehind(): void {
     if (this.#syncQueued.value) {
@@ -615,7 +634,7 @@ export class Profiles {
         await this.#syncBesideChanges();
         const sync = this.sync.value;
         // Reading an open profile again drops its Undo and its selected entries, so only what brought something in does.
-        if (sync.status !== 'synced' || sync.pulled > 0) {
+        if (sync.status !== 'synced' || sync.pulled > 0 || !this.listed.value) {
           await this.#folderTurns.run(() => this.#list());
         }
       })
@@ -1872,35 +1891,49 @@ export class Profiles {
   }
 
   async saveOwnSettings(repository: string): Promise<void> {
-    await this.ownSettingsEditor(repository)?.save((write) => this.write(write));
+    const editor = this.ownSettingsEditor(repository);
+    await editor?.save((write) => this.write(write, editor.file));
   }
 
-  /**
-   * When profiles are kept on GitHub, a sync first brings in what changed
-   * there, so the save lands on the file as it is now, and a sync after
-   * commits it. `beforeWriting` runs between that first sync and the save.
-   */
+  /** `beforeWriting` runs right before the save, in its turn, so nothing changes the folder between them. */
   async save(mode: SaveMode = 'applies', beforeWriting?: () => Promise<void>): Promise<void> {
-    await this.editor.value?.save(
+    const editor = this.editor.value;
+    await editor?.save(
       (write) =>
         this.write(async () => {
           await beforeWriting?.();
           await write();
-        }),
+        }, editor.file),
       mode,
     );
   }
 
   /**
-   * Gives a write to a profile's file, from its editor or from outside it,
-   * its turn among syncs: what changed on GitHub comes in first, the write
-   * is committed after, and the list and the editors are read again.
+   * Gives a write to `file`, from its editor or from outside it, its turn in
+   * the folder, after which the list and the editors are read again. GitHub
+   * gets it behind the page, where the sync joins it with what changed there
+   * meanwhile. A folder on this computer is synced with first instead, since
+   * it answers at once, and so is a repository no sync has ended for yet,
+   * whose own settings may be missing here.
    */
-  async write(work: () => Promise<void>): Promise<void> {
-    await this.#work(async () => {
-      await this.#sync({});
+  async write(work: () => Promise<void>, file?: string): Promise<void> {
+    if (this.source.value.kind === 'folder' || !this.listed.value) {
+      await this.#work(async () => {
+        await this.#sync({});
+        await work();
+        await this.#syncAndList();
+      });
+      return;
+    }
+    await this.#folderTurns.run(async () => {
+      const before = await referencedFiles(file);
       await work();
-      await this.#syncAndList();
+      if (this.source.value.kind !== 'browser') {
+        const added = (await referencedFiles(file)).filter((path) => !before.includes(path));
+        await this.#keepOnNextSync(added);
+        this.#syncBehind();
+      }
+      await this.#list();
     });
   }
 
@@ -2035,6 +2068,10 @@ export class Profiles {
       const result = await syncFolder(this.#github, this.folder.value, {
         repository: source.repository,
         path: source.path,
+        joinsChanges: true,
+        onTakenIn: (file) => {
+          conflicts = conflicts.filter((conflict) => conflict !== file);
+        },
         ...options,
       });
       ended = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };

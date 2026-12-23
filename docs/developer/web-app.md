@@ -327,16 +327,22 @@ engine's in-memory files, in one of three folders:
 - `/profiles/github/<owner>/<name>/@<folder>`, a working copy of a folder in
   a config repository, with the engine's sync record in it. `syncFolder`
   brings it and the repository in line through GitHub's API, as it does a
-  folder on disk for the CLI, so conflicts and first syncs follow
+  folder on disk for the CLI, so first syncs follow
   [the CLI's rules](../user/cli.md#sync-profiles-with-a-github-repository).
 
 Changes to the folder take turns in one queue (`#folderTurns`), so nothing
 reads it while it is being changed. Syncs run one at a time in a second queue
-(`#syncs`), which is joined before a turn and never from inside one. Saving a
-profile that is there, deletions, moves, and changes of where profiles are kept hold
-both to the end, their syncs included. An import and a new profile take only a
-turn: they are written and listed here, and a sync behind them
-(`#syncBehind`) takes them to GitHub. That sync gives `syncFolder` an `inTurn`
+(`#syncs`), which is joined before a turn and never from inside one. Deletions, moves, and
+changes of where profiles are kept hold both to the end, their syncs included.
+Imports, new profiles and saves (`Profiles.write`) take only a turn: they are
+written and listed here, and a sync behind them (`#syncBehind`) takes them to
+GitHub. A save therefore no longer lands on the file as GitHub has it. The sync
+joins the two instead (`joinProfileChanges` in the engine, which `syncFolder`
+uses when it is given `joinsChanges`, as the CLI doesn't), and reports a
+conflict when both sides changed the same setting or entry, or the two make no
+valid file together. The version then chosen settles only what clashes, and is
+taken whole when the rest doesn't fit with it. A repository's own settings made
+on both sides are joined as well, since they are about the same repository. That sync gives `syncFolder` an `inTurn`
 hook, so it takes a turn only to read the folder and to write what it pulled,
 never while it waits for GitHub, and a change made meanwhile goes with the
 next sync. Nothing about a save is queued as such: what GitHub lacks is

@@ -85,6 +85,23 @@ function names(profiles: Profiles): string[] {
   return profiles.listings.value.map((listing) => listing.name);
 }
 
+async function edit(profiles: Profiles, setting: string, value: unknown): Promise<void> {
+  const editor = profiles.editor.value;
+  const field = editor?.sections.value
+    .flatMap((section) => section.groups.flatMap((group) => group.rows))
+    .find((row) => row.field.path.join('.') === setting)?.field;
+  if (editor === undefined || field === undefined) {
+    throw new Error(`The editor has no row for ${setting}.`);
+  }
+  await editor.set(field, value);
+}
+
+async function openedForEditing(): Promise<{ github: SlowRepository; profiles: Profiles }> {
+  const { github, profiles } = await opened();
+  await profiles.select(profiles.listings.value.find(({ name }) => name === 'base'));
+  return { github, profiles };
+}
+
 function called(profiles: Profiles, name: string): ProfileListing[] {
   return profiles.listings.value.filter((listing) => listing.name === name);
 }
@@ -523,7 +540,7 @@ test('what other work sends to GitHub is no longer shown as saving', async () =>
   };
 
   await failToSave('service');
-  await expect(profiles.write(() => Promise.reject(new Error('Changed elsewhere.')))).rejects.toThrow();
+  await profiles.refresh();
   expect(profiles.savesToGitHub.value).toBeUndefined();
 
   await failToSave('site');
@@ -588,6 +605,146 @@ test("a repository's own settings that GitHub never received are named as such",
   expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'repositories/lunch/app.yaml', kind: 'create' }]);
   await profiles.keepInBrowser();
   expect(profiles.markProblem.value).toContain("lunch/app's own settings");
+});
+
+test('a save ends while GitHub is still answering, and what changed there meanwhile is kept with it', async () => {
+  const { github, profiles } = await openedForEditing();
+  github.write({ 'profiles/base.yaml': 'repository: { has_wiki: false, has_issues: true }\n' });
+  github.hold();
+  await edit(profiles, 'repository.has_projects', false);
+
+  await profiles.save();
+
+  expect(profiles.editor.value?.dirty.value).toBe(false);
+  expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'base.yaml', kind: 'update' }]);
+  expect(profiles.savingToGitHub.value).toBe(true);
+
+  github.release();
+  await saved(profiles);
+  const joined = 'repository: { has_wiki: false, has_issues: true, has_projects: false }\n';
+  expect(github.files()['profiles/base.yaml']).toBe(joined);
+  expect(profiles.opened.value?.text).toBe(joined);
+  expect(profiles.conflicts.value).toEqual([]);
+});
+
+test('changes made while a save is on its way stay unsaved, and are saved after it', async () => {
+  const { github, profiles } = await openedForEditing();
+  github.hold();
+  await edit(profiles, 'repository.has_projects', false);
+  await profiles.save();
+  await edit(profiles, 'repository.has_issues', true);
+  github.release();
+  await saved(profiles);
+  expect(profiles.editor.value?.dirty.value).toBe(true);
+
+  await profiles.save();
+  await saved(profiles);
+  expect(github.files()['profiles/base.yaml']).toBe(
+    'repository: { has_wiki: false, has_projects: false, has_issues: true }\n',
+  );
+});
+
+test('the same setting saved here and on GitHub is a choice between the two', async () => {
+  const { github, profiles } = await openedForEditing();
+  const theirs = 'repository: { has_wiki: false, description: Theirs, has_issues: true }\n';
+  github.write({ 'profiles/base.yaml': theirs });
+  await edit(profiles, 'repository.description', 'Ours');
+  await profiles.save();
+  await vi.waitFor(() => {
+    expect(profiles.conflicts.value).toEqual(['base.yaml']);
+  });
+  expect(github.files()['profiles/base.yaml']).toBe(theirs);
+
+  await profiles.keep('local');
+  expect(github.files()['profiles/base.yaml']).toBe(
+    'repository: { has_wiki: false, description: Ours, has_issues: true }\n',
+  );
+});
+
+test.each([
+  ['local', 'Ours'],
+  ['remote', 'Theirs'],
+] as const)('a choice for the %s version that GitHub refuses waits as a change to save', async (side, chosen) => {
+  const { github, profiles } = await openedForEditing();
+  github.write({ 'profiles/base.yaml': 'repository: { has_wiki: false, description: Theirs }\n' });
+  await edit(profiles, 'repository.description', 'Ours');
+  await edit(profiles, 'repository.has_projects', false);
+  await profiles.save();
+  await vi.waitFor(() => {
+    expect(profiles.conflicts.value).toEqual(['base.yaml']);
+  });
+  github.refuse(new Error("GitHub can't be reached."), 'PATCH');
+  await profiles.keep(side);
+  expect(profiles.conflicts.value).toEqual([]);
+  expect(profiles.savesToGitHub.value).toMatchObject({
+    changes: [{ file: 'base.yaml', kind: 'update' }],
+    problem: "GitHub can't be reached.",
+  });
+
+  github.refuse(undefined);
+  await profiles.refresh();
+  expect(github.files()['profiles/base.yaml']).toBe(
+    `repository: { has_wiki: false, description: ${chosen}, has_projects: false }\n`,
+  );
+});
+
+test("GitHub's version, chosen for a whole file, is no longer asked about when another change is refused", async () => {
+  const { github, profiles } = await opened();
+  github.write({ 'profiles/service.yaml': noWiki });
+  await importAs(profiles, 'service');
+  await vi.waitFor(() => {
+    expect(profiles.conflicts.value).toEqual(['service.yaml']);
+  });
+  github.refuse(new Error("GitHub can't be reached."), 'PATCH');
+  await importAs(profiles, 'site');
+  await profiles.keep('remote');
+
+  expect(profiles.conflicts.value).toEqual([]);
+  expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'site.yaml', kind: 'create' }]);
+  expect(await files.readFile(`${profiles.folder.value}/service.yaml`, 'utf8')).toBe(noWiki);
+});
+
+test("a repository's first own settings, saved here and on GitHub, are joined", async () => {
+  const { github, profiles } = await opened();
+  await profiles.openOwnSettings('lunch/app', `${profiles.folder.value}/repositories/lunch/app.yaml`, () => []);
+  const editor = profiles.ownSettingsEditor('lunch/app');
+  const wiki = editor?.sections.value
+    .flatMap((section) => section.groups.flatMap((group) => group.rows))
+    .find((row) => row.field.path.join('.') === 'repository.has_wiki');
+  if (editor === undefined || wiki === undefined) {
+    throw new Error('The editor has no row for the wiki.');
+  }
+  await editor.set(wiki.field, true);
+  github.write({
+    'profiles/repositories/lunch/app.yaml': 'kind: repository\napply_to: lunch/app\nrepository:\n  has_issues: true\n',
+  });
+  await profiles.saveOwnSettings('lunch/app');
+  await saved(profiles);
+  expect(github.files()['profiles/repositories/lunch/app.yaml']).toBe(
+    'kind: repository\napply_to: lunch/app\nrepository:\n  has_issues: true\n  has_wiki: true\n',
+  );
+});
+
+test('a save GitHub refuses keeps the change here, and a reload saves it', async () => {
+  const { github, profiles } = await openedForEditing();
+  github.refuse(new Error("GitHub can't be reached."));
+  await edit(profiles, 'repository.has_projects', false);
+  await profiles.save();
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value?.problem).toBe("GitHub can't be reached.");
+  });
+  expect(profiles.editor.value?.saveError.value).toBeUndefined();
+
+  github.refuse(undefined);
+  await visit(github).refresh();
+  expect(github.files()['profiles/base.yaml']).toContain('has_projects: false');
+});
+
+test('saving before a sign-out waits for GitHub to have it', async () => {
+  const { github, profiles } = await openedForEditing();
+  await edit(profiles, 'repository.has_projects', false);
+  expect(await profiles.saveAll()).toBe('saved');
+  expect(github.files()['profiles/base.yaml']).toContain('has_projects: false');
 });
 
 test('profiles kept in the browser alone are saved nowhere else', async () => {

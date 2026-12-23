@@ -527,6 +527,8 @@ export function Banners({ profiles }: { readonly profiles: Profiles }): JSX.Elem
               ? `${conflicts[0]} changed both here and ${elsewhere} since the last sync.`
               : `${conflicts.length} profiles changed both here and ${elsewhere} since the last sync: ${conflicts.join(', ')}.`}{' '}
             Which version do you want to keep?
+            {source.kind === 'repository' &&
+              ' Where both changed the settings of a profile, your choice settles only what clashes.'}
           </p>
           <div class="notice-actions">
             <PendingButton
