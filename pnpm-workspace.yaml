@@ -18,11 +18,6 @@ audit:
   ignore:
     - GHSA-fc5q-39xc-vjpf
 
-# eslint, which the regexp lint plugin needs, still asks for minimatch 10, and
-# minimatch below 11.0.1 has GHSA-g3hv-75wg-m249. No eslint release asks for 11.
-overrides:
-  minimatch: ^11.0.3
-
 # Dependency install scripts stay off. esbuild's and workerd's only check
 # their binaries, which pnpm already installs from their platform packages.
 allowBuilds:
