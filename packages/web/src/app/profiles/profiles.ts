@@ -58,7 +58,7 @@ import type { ResolvedProfile } from '../profile-editor/own-drafts.js';
 import { type EditorStore, type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
 import { SerialQueue } from '../storage/serial-queue.js';
 import { BackgroundChanges, type ChangeOfPlaces, type ChangingFolder } from './background-changes.js';
-import { BackgroundWork } from './background-work.js';
+import { BackgroundWork, type BackgroundWorkItem } from './background-work.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
 import { definitionTypes, libraryFolder } from './definition-types.js';
 import {
@@ -127,11 +127,18 @@ export interface NewProfile {
   readonly ownerType: OwnerType | undefined;
 }
 
-/** A repository being read for a new profile, or for a definition of `kind`. */
+/** A repository being read for a new profile or definition. */
 interface Capture {
   readonly repository: string;
-  readonly name: string;
-  readonly kind: DefinitionKind | undefined;
+  readonly profile: Omit<NewProfile, 'start'>;
+  /** Its file is there, so it is too late to stop it. */
+  readonly isMade: boolean;
+}
+
+interface AskedCreate {
+  readonly profile: NewProfile;
+  readonly signal: AbortSignal | undefined;
+  readonly onWritten: (() => void) | undefined;
 }
 
 /** A folder is one that holds profiles, or a new one under the profiles folder, never a way out of it. */
@@ -451,8 +458,8 @@ export class Profiles {
   /** One for each profile opened since profiles were last moved, so unsaved changes outlast a look at another profile. */
   readonly #editors = signal<readonly ProfileEditor[]>([]);
   readonly #firstListing = Promise.withResolvers<undefined>();
-  /** The files that captures under way will make, so no other new profile takes their names. */
-  readonly #capturing = new Set<string>();
+  /** The files that captures under way will make, each with its capture, so no other new profile takes their names. */
+  readonly #namesHeld = new Map<string, AskedCreate>();
   readonly #folders: LocalFolders | undefined;
   readonly #profileUse = signal<ProfileUse | undefined>(undefined);
   #moveUnderWay: Promise<unknown> | undefined;
@@ -697,7 +704,10 @@ export class Profiles {
    * since it answers at once, and so is a repository this browser has no
    * profiles of yet, whose every name could be taken.
    */
-  async #changeAndSyncBehind(change: () => Promise<string | undefined>): Promise<string | undefined> {
+  async #changeAndSyncBehind(
+    changed: ReadonlySet<string>,
+    change: () => Promise<string | undefined>,
+  ): Promise<string | undefined> {
     if (this.source.value.kind === 'folder' || !this.hasList.value) {
       return this.#work(async () => {
         await this.#syncAndList();
@@ -712,7 +722,7 @@ export class Profiles {
         // Queued before the list says what GitHub lacks, so it reads as saving from the start.
         this.#syncBehind();
       }
-      await this.#list();
+      await this.#list({ changed });
       return refused;
     });
     return problem;
@@ -1010,7 +1020,7 @@ export class Profiles {
     return foldersOfLibrary(this.listings.value, this.#savedFolders, kind);
   }
 
-  nameProblem(name: string, folder: string): string | undefined {
+  nameProblem(name: string, folder: string, holder?: AskedCreate): string | undefined {
     const trimmed = name.trim();
     const problem = profileNameProblem(name);
     if (problem !== undefined) {
@@ -1022,9 +1032,8 @@ export class Profiles {
     if (taken !== undefined) {
       return `${basename(taken.file)} is already in ${placeInWords(folder)}.`;
     }
-    return this.#capturing.has(this.#fileOf(trimmed, folder).toLowerCase())
-      ? `Another capture is making ${trimmed}.yaml.`
-      : undefined;
+    const heldBy = this.#namesHeld.get(this.#fileOf(trimmed, folder).toLowerCase());
+    return heldBy !== undefined && heldBy !== holder ? `Another capture is making ${trimmed}.yaml.` : undefined;
   }
 
   #createRefused({ name, folder, definitionKind, targetName, start }: NewProfile): string | undefined {
@@ -1044,11 +1053,16 @@ export class Profiles {
     const stopped = new AbortController();
     this.captures
       .start(
-        { repository, name: profile.name.trim(), kind: profile.definitionKind },
+        { repository, profile, isMade: false },
         {
           make: (begins) => {
             begins();
-            return this.create(asked, stopped.signal, { opens: false });
+            return this.create(asked, stopped.signal, {
+              opens: false,
+              onWritten: () => {
+                begins({ isMade: true });
+              },
+            });
           },
           onMade,
           onStop: () => {
@@ -1061,23 +1075,51 @@ export class Profiles {
     return undefined;
   }
 
+  /** A capture that failed, for the new-profile form to take over with what was entered. */
+  readonly captureToChange = signal<BackgroundWorkItem<Capture> | undefined>(undefined);
+
   /**
    * Never replaces a file that is there. A capture reads GitHub first,
-   * outside the queue, and holds its name meanwhile; a `signal` aborted
-   * before it ends leaves nothing behind. It answers why it couldn't.
+   * outside the queue, and holds its name until it is made; a `signal`
+   * aborted before it is written leaves nothing behind. It answers why it
+   * couldn't.
    */
   async create(
     profile: NewProfile,
     signal?: AbortSignal,
-    { opens = true }: { readonly opens?: boolean } = {},
+    { opens = true, onWritten }: { readonly opens?: boolean; readonly onWritten?: () => void } = {},
   ): Promise<string | undefined> {
-    const definition = definitionTypes.find((item) => item.kind === profile.definitionKind);
-    const targetName = profile.targetName?.trim();
     const problem = this.#createRefused(profile);
     if (problem !== undefined) {
       return problem;
     }
     const file = this.#fileOf(profile.name.trim(), profile.folder);
+    const asked: AskedCreate = { profile, signal, onWritten };
+    const heldName = file.toLowerCase();
+    const release = (): void => {
+      if (this.#namesHeld.get(heldName) === asked) {
+        this.#namesHeld.delete(heldName);
+      }
+    };
+    if (profile.start.kind === 'repository') {
+      this.#namesHeld.set(heldName, asked);
+      signal?.addEventListener('abort', release, { once: true });
+    }
+    try {
+      const failure = await this.#create(file, asked);
+      if (failure === undefined && opens && signal?.aborted !== true) {
+        await this.select(this.listings.value.find((listing) => listing.file === file));
+      }
+      return failure;
+    } finally {
+      release();
+    }
+  }
+
+  async #create(file: string, asked: AskedCreate): Promise<string | undefined> {
+    const { profile, signal, onWritten } = asked;
+    const definition = definitionTypes.find((item) => item.kind === profile.definitionKind);
+    const targetName = profile.targetName?.trim();
     const folder = this.folder.value;
     let text: string;
     let uncaptured: UncapturedSettings = {
@@ -1087,7 +1129,6 @@ export class Profiles {
       installationSettingsUrl: null,
     };
     if (profile.start.kind === 'repository') {
-      this.#capturing.add(file.toLowerCase());
       try {
         const repository = parseRepo(profile.start.repository);
         const captured =
@@ -1110,8 +1151,9 @@ export class Profiles {
         }
       } catch (error) {
         return failureMessage(error, this.#onSignedOut);
-      } finally {
-        this.#capturing.delete(file.toLowerCase());
+      }
+      if (signal?.aborted === true) {
+        return undefined;
       }
     } else if (profile.start.kind === 'duplicate') {
       try {
@@ -1130,8 +1172,8 @@ export class Profiles {
           ? owner
           : `kind: ${definition.kind}\n${owner}${stringifyProfile({ [definition.section]: [{ name: targetName }] })}`;
     }
-    const failure = await this.#changeAndSyncBehind(async () => {
-      // A capture whose form closed makes nothing. A profile asked for outright is made even so.
+    return this.#changeAndSyncBehind(new Set([file]), async () => {
+      // A capture that was stopped makes nothing. A profile asked for outright is made even so.
       if (profile.start.kind === 'repository' && signal?.aborted === true) {
         return undefined;
       }
@@ -1140,13 +1182,20 @@ export class Profiles {
         return 'Where profiles are kept changed, so the profile was not made.';
       }
       // The list is as the turns before this one left it, such as a sync that pulled a profile of that name.
-      const taken = this.nameProblem(profile.name, profile.folder);
+      const taken = this.nameProblem(profile.name, profile.folder, asked);
       if (taken !== undefined) {
         return taken;
       }
       const unusableFolder = folderProblem(profile.folder);
       if (unusableFolder !== undefined) {
         return unusableFolder;
+      }
+      if (
+        profile.start.kind === 'repository' &&
+        shownFolder(profile.folder) !== '' &&
+        !this.foldersIn(profile.definitionKind).includes(profile.folder)
+      ) {
+        return `The folder ${shownFolder(profile.folder)} is no longer there. Choose another.`;
       }
       try {
         const parsed = await parseProfile(text, dirname(file));
@@ -1159,16 +1208,13 @@ export class Profiles {
         const exists = error instanceof Error && 'code' in error && error.code === 'EEXIST';
         return exists ? `${basename(file)} is already there.` : messageOf(error);
       }
+      onWritten?.();
       await this.#keepOnNextSync([file]);
-      if (uncaptured.count > 0) {
-        this.settingsCaptureCouldNotRead.value = new Map(this.settingsCaptureCouldNotRead.value).set(file, uncaptured);
-      }
+      const notices = new Map(this.settingsCaptureCouldNotRead.value);
+      notices.delete(file);
+      this.settingsCaptureCouldNotRead.value = uncaptured.count > 0 ? notices.set(file, uncaptured) : notices;
       return undefined;
     });
-    if (failure === undefined && opens && signal?.aborted !== true) {
-      await this.select(this.listings.value.find((listing) => listing.file === file));
-    }
-    return failure;
   }
 
   /** The profiles that stop loading without these definitions, counting the unsaved references of open editors. */
@@ -2087,7 +2133,7 @@ export class Profiles {
     if (folderChanging !== undefined) {
       return folderChanging;
     }
-    const failed = await this.#changeAndSyncBehind(async () => {
+    const failed = await this.#changeAndSyncBehind(new Set(), async () => {
       // A turn before this one may have brought in a profile of that name, or left the profiles kept elsewhere.
       const refused =
         this.importing.peek() !== importing

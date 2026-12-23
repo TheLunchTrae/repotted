@@ -52,10 +52,10 @@ export function CapturesUnderWay({
   return (
     <>
       {profiles.captures.underWay.value
-        .filter((capture) => capture.kind === kind)
-        .map(({ id, repository, name }) => (
+        .filter(({ profile }) => profile.definitionKind === kind)
+        .map(({ id, repository, profile }) => (
           <Loading key={id}>
-            Capturing {repository} as {name}…
+            Capturing {repository} as {profile.name.trim()}…
           </Loading>
         ))}
     </>

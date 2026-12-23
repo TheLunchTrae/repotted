@@ -30,27 +30,32 @@ interface NewProfileProps {
   readonly repositoryToCapture: string | undefined;
 }
 
-export function NewProfileForm({
+type CaptureToChange = NonNullable<Profiles['captureToChange']['value']>;
+
+function EmptyOrAskedForm({
   profiles,
   repositories,
   router,
   repositoryToCapture,
   definitionKind,
-}: NewProfileProps): JSX.Element {
+  asked,
+}: NewProfileProps & { readonly asked: CaptureToChange | undefined }): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const listings = profiles.listings.value.filter(
     (listing) => listing.problem === null && listing.kind === definitionKind,
   );
   const captured = repositories.list.value?.repositories ?? [];
   const library = definitionTypes.find((item) => item.kind === definitionKind);
-  const [targetName, setTargetName] = useState('');
-  const [name, setName] = useState('');
-  const [pickedFolder, setPickedFolder] = useState<string | undefined>(undefined);
+  const [targetName, setTargetName] = useState(asked?.profile.targetName ?? '');
+  const [name, setName] = useState(asked?.profile.name ?? '');
+  const [pickedFolder, setPickedFolder] = useState(asked?.profile.folder);
   const folders = profiles.foldersIn(definitionKind);
   const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(definitionKind);
-  const [kind, setKind] = useState<NewProfileStart['kind']>(repositoryToCapture === undefined ? 'empty' : 'repository');
+  const [kind, setKind] = useState<NewProfileStart['kind']>(
+    (asked?.repository ?? repositoryToCapture) === undefined ? 'empty' : 'repository',
+  );
   const [pickedSource, setSourceFile] = useState<string | undefined>(undefined);
-  const [pickedFrom, setFrom] = useState(repositoryToCapture);
+  const [pickedFrom, setFrom] = useState(asked?.repository ?? repositoryToCapture);
   const [owner, setOwner] = useState<OwnerChoice>('any');
   const [creating, createProfile] = usePendingAction();
   const working = creating;
@@ -104,7 +109,7 @@ export function NewProfileForm({
       });
       setError(refused);
       if (refused === undefined) {
-        router.go(library?.path ?? '/profiles', { withoutAsking: true });
+        router.go(library?.path ?? '/profiles', { withoutAsking: true, landOnTop: true });
       }
       return;
     }
@@ -317,4 +322,21 @@ export function NewProfileForm({
       </div>
     </form>
   );
+}
+
+export function NewProfileForm(props: NewProfileProps): JSX.Element {
+  const { captures, captureToChange } = props.profiles;
+  const asked =
+    captureToChange.value?.profile.definitionKind === props.definitionKind ? captureToChange.value : undefined;
+  const shown = useRef(asked);
+  if (asked !== undefined) {
+    shown.current = asked;
+  }
+  useEffect(() => {
+    if (asked !== undefined) {
+      captures.dismiss(asked.id);
+      captureToChange.value = undefined;
+    }
+  }, [asked]);
+  return <EmptyOrAskedForm key={shown.current?.id} {...props} asked={shown.current} />;
 }

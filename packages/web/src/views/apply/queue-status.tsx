@@ -4,6 +4,7 @@ import { useLayoutEffect } from 'preact/hooks';
 import type { ApplyQueue, QueuedApply } from '../../app/apply/apply-queue.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
+import { definitionTypes } from '../../app/profiles/definition-types.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { Link } from '../layout/link.js';
 import { Spinner } from '../layout/loading.js';
@@ -181,7 +182,8 @@ export function QueueStatus({
             ]
           : capturing
             ? [
-                ['Capturing', false],
+                // The narrowest header has no room for the longer word.
+                [narrow ? 'Reading' : 'Capturing', false],
                 [` ${count(capturesUnderWay.value.length, 'repository', 'repositories')}`, true],
               ]
             : problems > 0
@@ -320,9 +322,14 @@ export function QueueStatus({
               <BackgroundWorkStatus
                 title="Captures"
                 work={profiles.captures}
-                nameOf={({ repository, name }) => `${repository} as ${name}`}
+                nameOf={({ repository, profile }) => `${repository} as ${profile.name.trim()}`}
                 doing="Reading from GitHub"
-                canStop
+                canStop={({ isMade }) => !isMade}
+                onChange={(capture) => {
+                  profiles.captureToChange.value = capture;
+                  const library = definitionTypes.find((item) => item.kind === capture.profile.definitionKind);
+                  router.go(library === undefined ? '/profiles/new' : `${library.path}?new`);
+                }}
                 onAct={closePanel}
               >
                 You can keep working in this tab. Closing it stops them.
@@ -334,7 +341,7 @@ export function QueueStatus({
                 work={profiles.backgroundChanges}
                 nameOf={({ name }) => name}
                 doing="Writing"
-                canStop={false}
+                canStop={() => false}
                 onAct={closePanel}
               >
                 You can keep working in this tab. Closing it stops those that are still waiting.

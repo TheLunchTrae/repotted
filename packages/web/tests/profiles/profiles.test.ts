@@ -596,7 +596,7 @@ test('captures go on behind the page, together, and open nothing when they are m
   expect(capture('one')).toBeUndefined();
   expect(capture('two')).toBeUndefined();
   expect(capture('one')).toBe('Another capture is making one.yaml.');
-  expect(profiles.captures.underWay.value.map(({ name }) => name)).toEqual(['one', 'two']);
+  expect(profiles.captures.underWay.value.map(({ profile }) => profile.name)).toEqual(['one', 'two']);
 
   await vi.waitFor(() => {
     expect(profiles.captures.list.value).toEqual([]);
@@ -626,12 +626,47 @@ test('a capture that failed is made when it is tried again, and one that is stop
   profiles.capture('trae/site', { name: 'other', folder: '', ownerType: undefined }, onMade);
   profiles.captures.stopAll();
   expect(profiles.captures.list.value).toEqual([]);
-  await vi.waitFor(() => {
-    expect(profiles.nameProblem('other', '')).toBeUndefined();
-  });
+  expect(profiles.nameProblem('other', '')).toBeUndefined();
   await profiles.refresh();
   expect(onMade).toHaveBeenCalledOnce();
   expect(drawn(profiles.tree.value)).toEqual(['site']);
+});
+
+test('a capture whose folder went meanwhile makes nothing, and says to choose another', async () => {
+  await inBrowser({ 'teams/web.yaml': web });
+  const github = new FakeGitHub({}, 'trae/site');
+  const profiles = new Profiles(github, memory(), () => undefined);
+  await profiles.refresh();
+
+  profiles.capture('trae/site', { name: 'site', folder: 'teams', ownerType: undefined }, () => undefined);
+  await profiles.renameFolder('teams', 'apps');
+  await vi.waitFor(() => {
+    expect(profiles.captures.list.value[0]?.progress).toEqual({
+      status: 'failed',
+      problem: 'The folder teams is no longer there. Choose another.',
+    });
+  });
+
+  expect(drawn(profiles.tree.value)).toEqual(['apps/ 1', '  web']);
+});
+
+test('a capture that lands leaves the Undo of the profile that is open', async () => {
+  await inBrowser({ 'web.yaml': web });
+  const profiles = new Profiles(new FakeGitHub({}, 'trae/site'), memory(), () => undefined);
+  await profiles.refresh();
+  await profiles.select(listed(profiles, 'web'));
+  await profiles.editor.value?.setReferences({ rulesets: ['main.yaml'] });
+  await profiles.editor.value?.resetAll({ offerUndo: true });
+  expect(profiles.editor.value?.batchDone.value).toBeDefined();
+  const onMade = vi.fn<() => void>();
+
+  profiles.capture('trae/site', { name: 'site', folder: '', ownerType: undefined }, onMade);
+  await vi.waitFor(() => {
+    expect(onMade).toHaveBeenCalledOnce();
+  });
+
+  expect(drawn(profiles.tree.value)).toEqual(['site', 'web']);
+  expect(profiles.editor.value?.batchDone.value).toBeDefined();
 });
 
 test('making and deleting a profile kept on GitHub commits each', async () => {

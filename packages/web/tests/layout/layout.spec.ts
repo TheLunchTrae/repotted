@@ -649,19 +649,39 @@ test('a capture reads on behind the page, and can be stopped from the header', a
   await capture('dropped');
 
   const card = page.locator('.queue-menu > summary');
-  await expect(card).toHaveAccessibleName('Capturing 2 repositories');
+  await expect(card).toHaveAccessibleName(/^(?:Capturing|Reading) 2 repositories$/u);
   await card.click();
   const captures = page.getByRole('region', { name: 'Captures', exact: true });
   await expect(captures.getByRole('listitem')).toHaveCount(2);
   expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
   await captures.getByRole('button', { name: 'Stop: trae/dotfiles as dropped', exact: true }).click();
-  await expect(card).toHaveAccessibleName('Capturing 1 repository');
+  await expect(card).toHaveAccessibleName(/^(?:Capturing|Reading) 1 repository$/u);
 
   await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
   await expect(page.getByText('kept captured from trae/dotfiles.', { exact: true })).toBeVisible();
   await expect(card).toHaveCount(0);
   await expect(page.locator('button.row[data-profile$="/kept.yaml"]')).toBeVisible();
   await expect(page.locator('button.row[data-profile$="/dropped.yaml"]')).toHaveCount(0);
+});
+
+test('a capture that failed opens its form again with what was entered', async ({ page }) => {
+  await page.goto('/rulesets?new');
+  await page.getByRole('textbox', { name: /^Target name/u }).fill('Not there');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('mine');
+  await page.getByRole('radio', { name: /^A repository/u }).check();
+  await page.getByRole('combobox', { name: 'Repository to capture' }).selectOption('trae/dotfiles');
+  await page.getByRole('button', { name: 'Capture', exact: true }).click();
+
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toHaveAccessibleName('1 capture not finished');
+  await card.click();
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await page.getByRole('button', { name: 'Change: trae/dotfiles as mine', exact: true }).click();
+
+  await expect(page.getByRole('textbox', { name: /^Target name/u })).toHaveValue('Not there');
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('mine');
+  await expect(page.getByRole('combobox', { name: 'Repository to capture' })).toHaveValue('trae/dotfiles');
+  await expect(card).toHaveCount(0);
 });
 
 test('a move GitHub refuses can be tried again from the header', async ({ page }) => {
