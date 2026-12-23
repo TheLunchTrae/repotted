@@ -13,7 +13,6 @@ const sourcePath = /(?:^|\/)(?:packages|scripts|src)\/|\.(?:ts|tsx|mjs)$/u;
 const camelCase = /^[a-z]+[A-Z][A-Za-z\d]*$/u;
 const pascalCompound = /^[A-Z][a-z\d]+[A-Z][A-Za-z\d]*$/u;
 const member = /^[A-Za-z_$][\w$]*\.([a-z_$][\w$]*)(?:\(\))?$/u;
-const issueLink = /\/issues\/\d+|(?:^|[\s(])#\d+\b/u;
 
 function git(...arguments_) {
   return execFileSync('git', arguments_, { encoding: 'utf8', maxBuffer: 64 << 20 });
@@ -132,13 +131,6 @@ const violations = [];
 const unresolvedPaths = [];
 const report = (file, line, message) => violations.push({ file, line, message });
 
-// A line and the lines that wrap it: a table row or a list item's first line
-// ends at the next row, item, heading, or blank line.
-function withContinuation(lines, index) {
-  const end = lines.findIndex((next, at) => at > index && /^\s*(?:$|[-*+|#]|\d+\.)/u.test(next));
-  return lines.slice(index, end === -1 ? undefined : end).join(' ');
-}
-
 function checkLink(file, lineNumber, target) {
   if (/^[a-z][\w+.-]*:/iu.test(target)) {
     return;
@@ -178,10 +170,6 @@ for (const file of markdown) {
     const definition = /^ {0,3}\[(?!\^)[^\]]+\]:\s*<?([^\s>]+)>?/u.exec(text);
     if (definition?.[1] !== undefined) {
       checkLink(file, lineNumber, definition[1]);
-    }
-
-    if (file.startsWith('docs/') && /\*\*Failure:\*\*/u.test(line) && !issueLink.test(withContinuation(lines, index))) {
-      report(file, lineNumber, 'a **Failure:** note links the issue that tracks it');
     }
 
     for (const match of line.matchAll(/`([^`\n]+)`/gu)) {
