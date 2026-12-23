@@ -680,7 +680,8 @@ from:
 
 When there are folders with profiles in them, **Folder** chooses where the
 profile goes, and **None** keeps it out of them. **New ruleset** and the
-other libraries offer only the folders inside that library. Under
+other libraries offer only the folders inside that library, and **None**
+puts the new item in the library itself, such as `definitions/ruleset`. Under
 **For repositories owned by**, choose **Personal accounts**,
 **Organizations**, or **Any owner**. A captured profile has the repository's
 owner type.

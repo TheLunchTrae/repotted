@@ -44,7 +44,7 @@ export function NewProfileForm({
   const library = definitionTypes.find((item) => item.kind === definitionKind);
   const [targetName, setTargetName] = useState('');
   const [name, setName] = useState('');
-  const [pickedFolder, setPickedFolder] = useState(profiles.selected.value?.folder);
+  const [pickedFolder, setPickedFolder] = useState<string | undefined>(undefined);
   const folders = profiles.foldersFor(definitionKind);
   const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(definitionKind);
   const [kind, setKind] = useState<NewProfileStart['kind']>(repositoryToCapture === undefined ? 'empty' : 'repository');

@@ -2028,7 +2028,7 @@ test('named Actions policies edit workflow rules and link alongside general sett
   await page.getByRole('tab', { name: 'Actions policies', exact: true }).click();
   await page
     .getByRole('combobox', { name: 'Use a reusable Actions policy', exact: true })
-    .selectOption('Release workflows.yaml');
+    .selectOption('definitions/actions-policy/Release workflows.yaml');
   await save.click();
   await expect(save).toBeDisabled();
   const panel = page.getByRole('tabpanel');
