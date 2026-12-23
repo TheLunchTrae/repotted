@@ -214,9 +214,11 @@ test('what waits for the profiles waits past the list an earlier visit left', as
   });
   await new Promise((resolve) => setTimeout(resolve));
   expect(isKnown).toBe(false);
+  expect([profiles.hasList.value, profiles.listed.value]).toEqual([true, false]);
 
   github.release();
   await known;
+  expect(profiles.listed.value).toBe(true);
   expect(names(profiles)).toEqual(['base', 'app']);
   await refreshed;
 });

@@ -30,6 +30,15 @@ async function keepProfilesOnGitHub(page: Page): Promise<void> {
   );
 }
 
+async function moveProfilesToGitHub(page: Page): Promise<void> {
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
+  await page.getByRole('combobox', { name: /^Repository Any repository/u }).fill('trae/repotted-config');
+  await page.getByRole('checkbox', { name: /^Add the .* from this browser/u }).check();
+  await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
+}
+
 async function newRepositoryFolder(page: Page, name = 'Work'): Promise<void> {
   await page.getByRole('button', { name: 'New folder', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
@@ -454,7 +463,7 @@ function elementsPastViewportEdges(): string[] {
 test('a new profile and an import are listed while GitHub still answers, and the header says they are saving', async ({
   page,
 }) => {
-  await keepProfilesOnGitHub(page);
+  await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
   await page.getByRole('link', { name: 'New profile', exact: true }).click();
@@ -482,7 +491,7 @@ test('a new profile and an import are listed while GitHub still answers, and the
 });
 
 test('a save GitHub refuses stays in the header on every page until it is tried again', async ({ page }) => {
-  await keepProfilesOnGitHub(page);
+  await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');
   await importFile(page, 'service.yaml', 'repository: { has_wiki: true }\n');
   await page.evaluate(() => window.dispatchEvent(new Event('refuse-config')));
@@ -503,7 +512,7 @@ test('a save GitHub refuses stays in the header on every page until it is tried 
 });
 
 test('signing out waits for a save that is under way', async ({ page }) => {
-  await keepProfilesOnGitHub(page);
+  await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');
   await importFile(page, 'service.yaml', 'repository: { has_wiki: true }\n');
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
@@ -893,7 +902,7 @@ test("the header's sync says once why it failed, on a page that doesn't say it i
 });
 
 test('an ordinary save does not mark an untouched owner-type action busy', async ({ page }) => {
-  await keepProfilesOnGitHub(page);
+  await moveProfilesToGitHub(page);
   if (!(await page.getByRole('link', { name: 'Profiles', exact: true }).isVisible())) {
     await page.locator('.account-menu > summary').click();
   }

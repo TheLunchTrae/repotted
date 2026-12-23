@@ -762,9 +762,10 @@ interface ProfileFormProps {
 
 /** Picks one of the profiles that can be read, or says to make one first. */
 function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormProps): JSX.Element {
-  const listings = profiles.listings.value.filter(
-    (listing) => listing.problem === null && listing.kind !== 'repository',
-  );
+  // An apply puts the repository's own settings over the profile, and only the list after the sync tells of them all.
+  const listings = profiles.listed.value
+    ? profiles.listings.value.filter((listing) => listing.problem === null && listing.kind !== 'repository')
+    : [];
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const listing = listings.find((listed) => listed.file === picked) ?? listings[0];
   const nameOf = (listed: (typeof listings)[number]): string => profiles.pathOf(listed).replace(/\.ya?ml$/u, '');
@@ -784,7 +785,11 @@ function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormPro
       {profile === undefined ? (
         <>
           <strong>{label}</strong>
-          <p class="muted small">Make a profile first, on the Profiles page.</p>
+          <p class="muted small">
+            {profiles.listed.value
+              ? 'Make a profile first, on the Profiles page.'
+              : 'Your profiles are still being read.'}
+          </p>
         </>
       ) : (
         <>

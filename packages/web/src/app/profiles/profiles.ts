@@ -272,7 +272,10 @@ export class Profiles {
   readonly listings = signal<readonly ProfileListing[]>([]);
   readonly definitions = computed(() => this.listings.value.filter((listing) => listing.kind !== undefined));
   readonly listingError = signal<string | undefined>(undefined);
+  /** Listed after the first sync. What an earlier visit left can miss own settings that were added elsewhere. */
   readonly listed = signal(false);
+  /** There is a list to show and to add to, though it may be what an earlier visit left. */
+  readonly hasList = signal(false);
   readonly profileWorkUnderWay = signal(false);
   readonly search = signal('');
   /** Until the next change of where profiles are kept. */
@@ -445,7 +448,7 @@ export class Profiles {
     return this.#syncs.run(() =>
       this.#whileWorkShows(async () => {
         const synced = this.source.value.kind === 'repository' && (await exists(join(this.folder.value, syncRecord)));
-        if (synced && !this.listed.value) {
+        if (synced && !this.hasList.value) {
           this.sync.value = { status: 'syncing' };
           // What an earlier visit left shows while GitHub is read.
           await this.#folderTurns.run(() => this.#list());
@@ -500,7 +503,7 @@ export class Profiles {
    * profiles of yet, whose every name could be taken.
    */
   async #changeAndSyncBehind(change: () => Promise<string | undefined>): Promise<string | undefined> {
-    if (this.source.value.kind === 'folder' || !this.listed.value) {
+    if (this.source.value.kind === 'folder' || !this.hasList.value) {
       return this.#work(async () => {
         await this.#syncAndList();
         const problem = await change();
@@ -1586,6 +1589,7 @@ export class Profiles {
       }
     }
     this.listed.value = false;
+    this.hasList.value = false;
     this.#changedSinceSync.value = [];
     this.source.value = source;
     this.#preferences.write(sourceKey, source);
@@ -1723,13 +1727,13 @@ export class Profiles {
       await mkdir(this.folder.value, { recursive: true });
       this.listings.value = await listProfiles(this.folder.value);
       this.listingError.value = undefined;
-      this.listed.value = true;
+      this.hasList.value = true;
     } catch (error) {
       this.listingError.value = messageOf(error);
     }
     this.#changedSinceSync.value = await this.#readChangesSinceSync();
-    // What an earlier visit left can miss a repository's own settings that were added elsewhere.
     if (this.sync.value.status !== 'syncing') {
+      this.listed.value = this.hasList.value;
       this.#firstListing.resolve(undefined);
     }
     // Each editor reads its profile again, since a sync may have changed it or a definition it references,
