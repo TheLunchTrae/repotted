@@ -551,6 +551,33 @@ test('the same setting saved here and on GitHub is a choice between the two', as
   );
 });
 
+test.each([
+  ['local', 'Ours'],
+  ['remote', 'Theirs'],
+] as const)('a choice for the %s version that GitHub refuses waits as a change to save', async (side, chosen) => {
+  const { github, profiles } = await openedForEditing();
+  github.write({ 'profiles/base.yaml': 'repository: { has_wiki: false, description: Theirs }\n' });
+  await edit(profiles, 'repository.description', 'Ours');
+  await edit(profiles, 'repository.has_projects', false);
+  await profiles.save();
+  await vi.waitFor(() => {
+    expect(profiles.conflicts.value).toEqual(['base.yaml']);
+  });
+  github.refuse(new Error("GitHub can't be reached."), 'PATCH');
+  await profiles.keep(side);
+  expect(profiles.conflicts.value).toEqual([]);
+  expect(profiles.savesToGitHub.value).toMatchObject({
+    changes: [{ file: 'base.yaml', kind: 'update' }],
+    problem: "GitHub can't be reached.",
+  });
+
+  github.refuse(undefined);
+  await profiles.refresh();
+  expect(github.files()['profiles/base.yaml']).toBe(
+    `repository: { has_wiki: false, description: ${chosen}, has_projects: false }\n`,
+  );
+});
+
 test("a repository's first own settings, saved here and on GitHub, are joined", async () => {
   const { github, profiles } = await opened();
   await profiles.openOwnSettings('lunch/app', `${profiles.folder.value}/repositories/lunch/app.yaml`, () => []);

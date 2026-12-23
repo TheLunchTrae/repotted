@@ -1723,6 +1723,9 @@ export class Profiles {
         repository: source.repository,
         path: source.path,
         joinsChanges: true,
+        onJoined: (file) => {
+          conflicts = conflicts.filter((conflict) => conflict !== file);
+        },
         ...options,
       });
       ended = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };

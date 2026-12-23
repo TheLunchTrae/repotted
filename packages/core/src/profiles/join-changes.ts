@@ -18,8 +18,17 @@ interface Versions<Value = unknown> {
   readonly theirs: Value | undefined;
 }
 
-/** Answers what to take of a value that both sides changed, or throws. */
-type Settle = (versions: Versions) => unknown;
+type Side = 'ours' | 'theirs';
+
+/** Which side to take where both changed something. */
+type Prefer = Side | undefined;
+
+function settle<Value>(versions: Versions<Value>, prefer: Prefer): Value | undefined {
+  if (prefer === undefined) {
+    throw new ChangedOnBothSides();
+  }
+  return versions[prefer];
+}
 
 function mapVersions<Value, Mapped>(
   { before, ours, theirs }: Versions<Value>,
@@ -28,12 +37,12 @@ function mapVersions<Value, Mapped>(
   return { before: map(before), ours: map(ours), theirs: map(theirs) };
 }
 
-function joinValue(versions: Versions, joinBoth: Settle): unknown {
+function joinValue(versions: Versions, joinBoth: () => unknown): unknown {
   const { before, ours, theirs } = versions;
   if (isDeepEqual(ours, theirs) || isDeepEqual(ours, before)) {
     return theirs;
   }
-  return isDeepEqual(theirs, before) ? ours : joinBoth(versions);
+  return isDeepEqual(theirs, before) ? ours : joinBoth();
 }
 
 /** A place whose keys are settings of their own, as opposed to one setting whose value is a map. */
@@ -76,44 +85,57 @@ function itemsByKey(
   return byKey;
 }
 
-function joinLists(versions: Versions, keyOf: (item: unknown) => string | undefined, settle: Settle): unknown {
-  const { before, ours, theirs } = mapVersions(versions, (value) => itemsByKey(value, keyOf));
+function joinLists(versions: Versions, keyOf: (item: unknown) => string | undefined, prefer: Prefer): unknown {
+  const { before, ...sides } = mapVersions(versions, (value) => itemsByKey(value, keyOf));
+  const { ours, theirs } = sides;
   if (before === undefined || ours === undefined || theirs === undefined) {
-    return settle(versions);
+    return settle(versions, prefer);
   }
-  const bothRemovedOne = [...before.keys()].some((key) => !ours.has(key) && !theirs.has(key));
-  const addsItsOwn = (side: ReadonlyMap<string, unknown>, other: ReadonlyMap<string, unknown>): boolean =>
-    [...side.keys()].some((key) => !before.has(key) && !other.has(key));
-  // Most likely one item that each side gave another name, which would become two.
-  if (bothRemovedOne && addsItsOwn(ours, theirs) && addsItsOwn(theirs, ours)) {
-    return settle(versions);
+  const added = mapVersions({ before, ours, theirs }, (side) =>
+    [...(side ?? [])].flatMap(([key]) => (before.has(key) ? [] : [key])),
+  );
+  // Taking an item away and adding another is most likely giving it a new name. When the other side did
+  // something else with that item, keeping both sides' would make two of it.
+  const renamesWhatOtherChanged = (side: Side, other: Side): boolean =>
+    added[side].some((key) => !added[other].includes(key)) &&
+    [...before].some(([key, item]) => sides[side]?.has(key) !== true && !isDeepEqual(sides[other]?.get(key), item));
+  const leftOut = new Set<string>();
+  if (renamesWhatOtherChanged('ours', 'theirs') || renamesWhatOtherChanged('theirs', 'ours')) {
+    const kept = settle(added, prefer) ?? [];
+    for (const key of [...added.ours, ...added.theirs].filter((each) => !kept.includes(each))) {
+      leftOut.add(key);
+    }
   }
   const joined = [...new Set([...theirs.keys(), ...ours.keys()])].flatMap((key) => {
-    const item = joinValue({ before: before.get(key), ours: ours.get(key), theirs: theirs.get(key) }, settle);
-    return item === undefined ? [] : [item];
+    const item = mapVersions({ before, ours, theirs }, (side) => side?.get(key));
+    const value = leftOut.has(key) ? undefined : joinValue(item, () => settle(item, prefer));
+    return value === undefined ? [] : [value];
   });
   return joined.length === 0 ? undefined : joined;
 }
 
-function joinAt(versions: Versions, place: readonly string[], settle: Settle): unknown {
+function joinAt(versions: Versions, place: readonly string[], prefer: Prefer): unknown {
   return joinValue(versions, () => {
     const [first = ''] = place;
     if (place.length === 1 && isListSection(first)) {
-      return joinLists(versions, (entry) => entryKey(first, entry), settle);
+      return joinLists(versions, (entry) => entryKey(first, entry), prefer);
     }
     if (place.length === 2 && first === 'references') {
-      return joinLists(versions, (reference) => path.join(String(reference)), settle);
+      return joinLists(versions, (reference) => path.join(String(reference)), prefer);
+    }
+    if (place.length === 2 && first === 'drafts' && place[1] === 'unset') {
+      return joinLists(versions, String, prefer);
     }
     const { before, ours, theirs } = mapVersions(versions, (value) => value ?? {});
     if (!holdsSettings(place) || !isRecord(before) || !isRecord(ours) || !isRecord(theirs)) {
-      return settle(versions);
+      return settle(versions, prefer);
     }
     const joined = Object.fromEntries(
       [...new Set([...Object.keys(theirs), ...Object.keys(ours)])].flatMap((key) => {
         const setting = mapVersions({ before, ours, theirs }, (side) =>
           side !== undefined && Object.hasOwn(side, key) ? side[key] : undefined,
         );
-        const value = joinAt(setting, [...place, key], settle);
+        const value = joinAt(setting, [...place, key], prefer);
         return value === undefined ? [] : [[key, value]];
       }),
     );
@@ -141,7 +163,7 @@ function sharesParts(document: Document): boolean {
  */
 export function joinProfileChanges(
   texts: { readonly before: string; readonly ours: string; readonly theirs: string },
-  prefer?: 'ours' | 'theirs',
+  prefer?: Side,
 ): string | undefined {
   const { before, ours, theirs } = mapVersions(texts, (text = '') => parseDocument(text));
   if (
@@ -150,14 +172,12 @@ export function joinProfileChanges(
   ) {
     return undefined;
   }
-  const settle: Settle = (versions) => {
-    if (prefer === undefined) {
-      throw new ChangedOnBothSides();
-    }
-    return versions[prefer];
-  };
   try {
-    const joined = joinAt({ before: before.toJS(), ours: ours.toJS(), theirs: theirs.toJS() }, [], settle);
+    const values = mapVersions({ before, ours, theirs }, (document): unknown => document?.toJS());
+    const joined = joinAt(values, [], prefer);
+    if (isDeepEqual(joined ?? {}, values.theirs)) {
+      return texts.theirs;
+    }
     updateMap(theirs, theirs.contents, isRecord(joined) ? joined : {});
     const text = documentText(theirs, texts.theirs);
     assertProfileText(text, 'the joined file');

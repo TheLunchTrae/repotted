@@ -177,6 +177,40 @@ test('one entry given two names is a choice between them', () => {
   expect(join(ours, theirs, before, 'ours')).toBe(ours(before));
 });
 
+test('an entry given another name on one side and changed on the other does not become two', () => {
+  const ours = replacing(['name: Release', 'name: Release tags']);
+  const theirs = (text: string): string =>
+    replacing(
+      ['enforcement: active', 'enforcement: disabled'],
+      ['labels:\n', '  - name: Main\n    enforcement: active\nlabels:\n'],
+      ['has_wiki: false', 'has_wiki: true'],
+    )(text);
+  expect(join(ours, theirs)).toBeUndefined();
+
+  const keepingTheirs = join(ours, theirs, before, 'theirs');
+  expect(keepingTheirs).toBe(theirs(before));
+  const keepingOurs = join(ours, theirs, before, 'ours');
+  expect(keepingOurs).toContain('has_wiki: true');
+  expect(keepingOurs?.match(/^ {2}- name: Release.*$/gmu)).toEqual(['  - name: Release tags']);
+});
+
+test('settings that a draft takes out on each side are all kept', () => {
+  const drafted =
+    'repository:\n  has_wiki: false\n  has_issues: true\n  has_projects: true\ndrafts:\n  unset:\n    - repository.has_wiki\n';
+  const added = (key: string) => (text: string) => `${text}    - repository.${key}\n`;
+  expect(join(added('has_issues'), added('has_projects'), drafted)).toBe(
+    `${drafted}    - repository.has_projects\n    - repository.has_issues\n`,
+  );
+});
+
+test('a file that ends as GitHub has it keeps its formatting', () => {
+  const theirs = replacing(
+    ['has_wiki: false', 'has_wiki:   true'],
+    ['  - name: bug\n    color: d73a4a', '  - {name: bug,   color: d73a4a}'],
+  );
+  expect(join(replacing(['has_wiki: false', 'has_wiki: true # yes']), theirs)).toBe(theirs(before));
+});
+
 test('a reference spelled another way is not added twice', () => {
   const main = '    - ../definitions/ruleset/Main.yaml\n';
   const joined = join(
