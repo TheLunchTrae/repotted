@@ -143,14 +143,14 @@ jobs:
           name: repotted-cli
           path: release
       - name: Install Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           package-manager-cache: false
       # Trusted publishing needs npm 11.5.1 or later. Provenance comes with it;
       # NPM_CONFIG_PROVENANCE makes the publish fail if it cannot be made.
       - name: Install an npm that supports trusted publishing
-        run: npm install --global npm@11.9.0 --ignore-scripts --no-audit --no-fund
+        run: npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
       # npm may have taken an earlier attempt that still failed, such as one
       # that timed out after the upload, so a re-run that finds this exact
       # tarball there goes on to the release.

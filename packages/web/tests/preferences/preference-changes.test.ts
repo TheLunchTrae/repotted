@@ -7,6 +7,7 @@ import {
   preferenceChanges,
   repositoryFoldersKey,
 } from '../../src/app/preferences/preference-changes.js';
+import { profileFoldersKey } from '../../src/app/profiles/profile-folders.js';
 
 function message(before: Record<string, unknown>, after: Record<string, unknown>): string {
   return configCommitMessage(preferenceChanges(before, after));
@@ -165,6 +166,15 @@ test('an empty folder renamed is a rename', () => {
   ).toBe('Rename folder: Later to Someday');
 });
 
+test('names the folders of profiles and libraries by their page', () => {
+  expect(
+    message(
+      { [profileFoldersKey]: [{ path: 'Old' }] },
+      { [profileFoldersKey]: [{ path: 'definitions/actions-policy/Tags' }] },
+    ),
+  ).toBe('Create Actions policy folder: Tags; delete profile folder: Old');
+});
+
 test('a batch too long for the subject counts each kind and lists every change', () => {
   const hidden = Array.from({ length: 12 }, (_, index) => `lunchbox-labs/repository-${index + 1}`);
   const lines = message(
@@ -180,4 +190,15 @@ test('a batch too long for the subject counts each kind and lists every change',
     ...hidden.map((name) => `- Hide repository: ${name}`),
     ...hidden.map((name) => `- Move repository to folder Archive: ${name}`),
   ]);
+});
+
+test('names a folder put in another order, and not one that only gains or loses a repository', () => {
+  const folder = (repositories: readonly string[], ordered?: boolean): Record<string, unknown> => ({
+    [repositoryFoldersKey]: [{ name: 'Work', repositories, ...(ordered === undefined ? {} : { ordered }) }],
+  });
+
+  expect(message(folder(['octo/a', 'octo/b']), folder(['octo/b', 'octo/a'], true))).toBe('Reorder folder: Work');
+  expect(message(folder(['octo/a', 'octo/b'], true), folder(['octo/b', 'octo/a'], true))).toBe('Reorder folder: Work');
+  expect(message(folder(['octo/a'], true), folder(['octo/a']))).toBe('Reorder folder: Work');
+  expect(message(folder(['octo/a', 'octo/b'], true), folder(['octo/b', 'octo/c'], true))).not.toContain('Reorder');
 });

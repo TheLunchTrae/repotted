@@ -78,6 +78,23 @@ test('a definition already there with the same settings is used rather than copi
   });
 });
 
+test("a definition with the same settings in one of the library's folders is used, and one with others is in no way", async () => {
+  const same = 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n';
+  const other = 'kind: ruleset\nrulesets: [{ name: Main, enforcement: disabled }]\n';
+  await write('/profiles/definitions/ruleset/branches/main.yaml', other);
+  expect((await stage('reusable')).definitions.map((item) => [item.state, item.file])).toEqual([
+    ['new', '/profiles/definitions/ruleset/main.yaml'],
+  ]);
+
+  await write('/profiles/definitions/ruleset/shared/Main.yaml', same);
+  await saveStagedImport(await stage('reusable'));
+
+  expect(await files.readFile('/profiles/apps/service.yaml', 'utf8')).toContain(
+    '../definitions/ruleset/shared/Main.yaml',
+  );
+  await expect(files.readFile('/profiles/definitions/ruleset/main.yaml', 'utf8')).rejects.toThrow('ENOENT');
+});
+
 test('a definition used at staging that is renamed in case before save is referenced by its new name', async () => {
   await write(
     '/profiles/definitions/ruleset/Main.yaml',

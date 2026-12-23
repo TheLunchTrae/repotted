@@ -178,6 +178,14 @@ repositories back under their owners, and nothing changes on GitHub. A
 search looks in folders too, and a folder whose name matches shows
 everything in it.
 
+A folder lists its repositories by name. To put them in an order of your
+own, choose **Reorder** in its **Edit** menu, move each with **↑** and
+**↓**, and click **Save order**. A repository added later goes to the end.
+**Sort A to Z** in the same dialog goes back to listing them by name. The
+order is saved with the folder, and shows while **Sort** is **Name, A to
+Z**; any other sort covers it until you switch back. It changes nothing but
+the list: the order that profiles apply in is the one under **Profiles**.
+
 Choose **Profiles** in a folder's **Edit** menu to give it profiles in the
 order they apply. Each repository in the folder starts with those profiles,
 then its own; later profiles override earlier ones, and a profile reached
@@ -445,7 +453,8 @@ something isn't on GitHub. If you move your profiles elsewhere while
 something isn't, **Settings** names it: this browser keeps it, and sends it
 when you use that repository again.
 
-Captures, moves and deletions still wait for GitHub on their own page.
+Captures, moves, deletions and changes to folders still wait for GitHub on
+their own page.
 
 ### Keep a repository's profiles
 
@@ -683,19 +692,36 @@ covers is selected. **Deselect all** in the panel clears the selection. The
 selection stays in this tab, while you open profiles or other pages, until
 you reload the page.
 
-To move the selected profiles into a folder, choose it under **Move to a
-folder** in the panel and click **Move**. **No folder** takes them out of
-every folder, and **New folder…** asks for a name first; give a path such as
-`apps/desktop` for a folder inside another. The list shows a folder only
-while a profile is in it, so a new folder starts with the profiles you move
-into it. To rename a folder, use its **Edit** menu; every profile in it, and
-in the folders inside it, moves with it.
+Folders work as they do for repositories. Click **New folder** beside the
+count and name it; give a path such as `apps/desktop` for a folder inside
+another. With profiles selected, leave the box that puts them in it checked
+to fill it at once. To move profiles later, select them, choose the folder
+under **Move to a folder** in the panel and click **Move**. **No folder**
+takes them out of every folder. A folder stays in the list with nothing in
+it until you delete it.
 
-A move changes where the profiles' files are. Every reference to a moved
+A folder lists its profiles by name until you choose **Reorder** in its
+**Edit** menu and put them in an order of your own, as for repositories. A
+profile that is moved in or added later follows the ones you ordered.
+Folders inside a folder stay above them, by name. This is only how the list
+shows. The order that a repository's profiles apply in is set on the
+repository, and doesn't change.
+
+Use a folder's **Edit** menu, or **⋯** on a phone, to rename or delete it.
+Every profile in it, with the folders inside it, moves along with a rename.
+Deleting a folder deletes no profile: what it held goes to the folder it was
+in, or out of every folder.
+
+A profile's folder is where its file is, so each of these moves files. The
+repositories and folders of repositories that use a moved profile keep using
+it, with its tag, and a move asks for no new apply. Every reference to a moved
 reusable definition, and every reference a moved profile makes, is pointed at
 the new place in the same change, so nothing stops loading. When your
-profiles are kept on GitHub, the move is one commit, and the files keep their
-names and the rest of their text. Repotted says why and moves nothing when a
+profiles are kept on GitHub, all of it is one commit, named after what you
+did, such as `Rename profile folder: Apps to Services`, and the files keep
+their names and the rest of their text. Folders with nothing in them are kept
+in `.repotted-preferences.json`, since Git has none. A profile that an unfinished
+apply uses moves once that apply is finished or discarded. Repotted says why and moves nothing when a
 profile doesn't load, since what it references is unknown; when a profile
 that would move or be pointed elsewhere has changes that aren't saved; when a profile of
 the same name, in any case, is already where one would go; when a folder's
@@ -749,8 +775,16 @@ it, and it is [unassigned from them](#delete-a-profile). See
 [Manage reusable definitions](profiles.md#manage-reusable-definitions-in-the-web-app)
 for creation, capture, duplication, and storage, and
 [Import and export](#import-and-export) for moving them between places.
-Select definitions in a library to move them to another folder. Their
-references are updated, and selections on other pages stay separate.
+
+Each library has folders of its own, which work as
+[folders of profiles](#organize-profiles) do: **New folder** beside the
+count makes one, each folder's **Edit** menu renames or deletes it, and
+selected definitions go into one with **Move to a folder**. Profiles that
+reference a definition, and repositories it is assigned to, keep using it
+after a move. Selections on other pages stay separate. A definition's file
+is in `definitions` in your profiles folder, under its library and its
+folder, such as `definitions/ruleset/Branches/main.yaml`. One kept anywhere
+else shows under **Not in a folder**.
 
 ### Make a profile
 
@@ -769,8 +803,8 @@ from:
   method on file. When a permission of the App would, **Review on GitHub**
   opens the App's installation settings, where an owner accepts it.
 
-When there are folders with profiles in them, **Folder** chooses where the
-profile goes, and **None** keeps it out of them. **New ruleset** and the
+When there are folders, **Folder** chooses which one the profile goes in, and
+**None** keeps it out of them. **New ruleset** and the
 other libraries offer only the folders inside that library, and **None**
 puts the new item in the library itself, such as `definitions/ruleset`. Under
 **For repositories owned by**, choose **Personal accounts**,

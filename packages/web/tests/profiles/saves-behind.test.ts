@@ -1,7 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { Profiles } from '../../src/app/profiles/profiles.js';
+import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
+import { type ProfileListing, Profiles } from '../../src/app/profiles/profiles.js';
+import { AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import * as files from '../../src/engine/files.js';
 
 afterEach(async () => {
@@ -97,6 +100,10 @@ async function openedForEditing(): Promise<{ github: SlowRepository; profiles: P
   const { github, profiles } = await opened();
   await profiles.select(profiles.listings.value.find(({ name }) => name === 'base'));
   return { github, profiles };
+}
+
+function called(profiles: Profiles, name: string): ProfileListing[] {
+  return profiles.listings.value.filter((listing) => listing.name === name);
 }
 
 async function saved(profiles: Profiles): Promise<void> {
@@ -351,16 +358,16 @@ test('an import that uses the definition already here saves only itself, and tak
   expect(github.files()[definition]).toBe(edited);
 });
 
-test('a profile moved and imported again while GitHub is out of reach is no conflict', async () => {
+test('a profile moved can be imported again under its old name, though the sync after the move failed', async () => {
   const { github, profiles } = await opened();
   await importAs(profiles, 'service');
   await saved(profiles);
-  github.refuse(new Error("GitHub can't be reached."));
-  await profiles.move(
-    profiles.listings.value.filter((listing) => listing.name === 'service'),
-    'apps',
-  );
-  await importAs(profiles, 'service', noWiki);
+  github.loseConnectionAfterNextCommit = true;
+  expect(await profiles.move(called(profiles, 'service'), 'apps')).toBeUndefined();
+  expect(profiles.sync.value.status).toBe('failed');
+  expect(profiles.savesToGitHub.value).toBeUndefined();
+
+  expect(await importAs(profiles, 'service', noWiki)).toBeUndefined();
   await vi.waitFor(() => {
     expect(profiles.savesToGitHub.value?.problem).toBeDefined();
   });
@@ -369,6 +376,109 @@ test('a profile moved and imported again while GitHub is out of reach is no conf
   await profiles.refresh();
   expect(profiles.conflicts.value).toEqual([]);
   expect(github.files()['profiles/service.yaml']).toBe(noWiki);
+  expect(github.files()['profiles/apps/service.yaml']).toBe(issues);
+});
+
+async function openedWithFolder(): Promise<{
+  github: SlowRepository;
+  profiles: Profiles;
+  folders: () => unknown;
+}> {
+  const github = new SlowRepository();
+  github.write({ 'profiles/base.yaml': noWiki });
+  const profiles = visit(github);
+  const preferences = new SharedPreferences(
+    github,
+    { read: (key) => (key === 'profiles-source' ? kept['profiles-source'] : undefined), write: () => true },
+    () => undefined,
+  );
+  profiles.trackUse(
+    new AssignedProfiles(preferences, new RepositoryProfiles(preferences, profiles), { unfinishedWith: () => [] }),
+  );
+  await preferences.use(profiles.source.value);
+  await profiles.refresh();
+  expect(await profiles.createFolder(undefined, 'apps')).toBeUndefined();
+  return {
+    github,
+    profiles,
+    folders: () => preferences.read('profile-folders'),
+  };
+}
+
+test.each([
+  {
+    change: 'renamed',
+    work: (profiles: Profiles) => profiles.renameFolder('apps', 'services'),
+    shown: ['services'],
+    savedFolders: [{ path: 'services' }],
+    file: 'profiles/services/service.yaml',
+  },
+  {
+    change: 'deleted',
+    work: (profiles: Profiles) => profiles.deleteFolder('apps'),
+    shown: [],
+    savedFolders: undefined,
+    file: 'profiles/service.yaml',
+  },
+])(
+  'a folder $change while an import into it is being saved takes the import along once it is',
+  async ({ work, shown, savedFolders, file }) => {
+    const { github, profiles, folders } = await openedWithFolder();
+    github.hold();
+    expect(await profiles.startImport('service.yaml', issues)).toBeUndefined();
+    expect(await profiles.saveImport('service', 'apps')).toBeUndefined();
+    expect(profiles.savingToGitHub.value).toBe(true);
+
+    const changing = work(profiles);
+    github.release();
+
+    expect(await changing).toBeUndefined();
+    expect(profiles.savesToGitHub.value).toBeUndefined();
+    expect(profiles.foldersIn(undefined)).toEqual(shown);
+    expect(folders()).toEqual(savedFolders);
+    expect(Object.keys(github.files()).filter((name) => name.endsWith('.yaml'))).toEqual(
+      ['profiles/base.yaml', file].sort(),
+    );
+    expect(github.files()[file]).toBe(issues);
+  },
+);
+
+test('a folder whose import GitHub refused stays as it is, import included, until GitHub takes both', async () => {
+  const { github, profiles } = await openedWithFolder();
+  github.refuse(new Error('Refused.'), 'PATCH');
+  await profiles.startImport('service.yaml', issues);
+  await profiles.saveImport('service', 'apps');
+
+  expect(await profiles.renameFolder('apps', 'services')).toBe('Refused.');
+  expect(await profiles.deleteFolder('apps')).toBe('Refused.');
+  expect(profiles.foldersIn(undefined)).toEqual(['apps']);
+  expect(profiles.savesToGitHub.value).toMatchObject({
+    changes: [{ file: 'apps/service.yaml', kind: 'create' }],
+    problem: 'Refused.',
+  });
+
+  github.refuse(undefined);
+  expect(await profiles.renameFolder('apps', 'services')).toBeUndefined();
+  expect(profiles.savesToGitHub.value).toBeUndefined();
+  expect(github.files()['profiles/services/service.yaml']).toBe(issues);
+  expect(github.files()['profiles/apps/service.yaml']).toBeUndefined();
+});
+
+test('an import saved while its folder is being renamed is still listed and saved, in the folder it named', async () => {
+  const { github, profiles } = await openedWithFolder();
+  await profiles.startImport('service.yaml', issues);
+  let saving: Promise<string | undefined> | undefined;
+  github.beforeAnsweringNextCommit = async () => {
+    saving = profiles.saveImport('service', 'apps');
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+
+  expect(await profiles.renameFolder('apps', 'services')).toBeUndefined();
+  expect(saving).toBeDefined();
+  expect(await saving).toBeUndefined();
+  await saved(profiles);
+  expect(names(profiles)).toEqual(['base', 'service']);
+  expect(profiles.foldersIn(undefined)).toEqual(['apps', 'services']);
   expect(github.files()['profiles/apps/service.yaml']).toBe(issues);
 });
 

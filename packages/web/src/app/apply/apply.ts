@@ -142,7 +142,7 @@ export function holdsOneOffEdits(kind: ApplyState['kind'], editor: ProfileEditor
 
 /** Saves one-off edits that aren't saved to their apply, and says whether nothing is left unsaved. */
 export async function saveOneOffEdits(editor: ProfileEditor | undefined): Promise<boolean> {
-  if (editor === undefined || !editor.dirty.value) {
+  if (editor?.dirty.value !== true) {
     return true;
   }
   if (!editor.canSave.value) {

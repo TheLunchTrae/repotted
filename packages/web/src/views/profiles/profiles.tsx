@@ -6,7 +6,7 @@ import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import type { BranchPreview } from '../../app/profiles/branch-preview.js';
-import type { ProfileAssignee, ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
+import type { ProfileAssignee, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import type { ApplyAfterSave, SettingsByRepository } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
@@ -15,11 +15,12 @@ import { Loading, LoadingList } from '../layout/loading.js';
 import { useNotifications, useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { run } from '../layout/run.js';
-import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
+import { CancelButton, useModal } from '../layout/shell.js';
 import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
 import { previewAddress, PreviewPicker } from './branch-preview.js';
+import { type FolderDialog, FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { exportListing, ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
 import { OwnerTypeDialog } from './owner-type.js';
@@ -30,27 +31,7 @@ const ownerTypes = {
   organization: 'For organizations',
 } as const;
 
-export type ProfilesDialog =
-  | { readonly kind: 'delete'; readonly listings: readonly ProfileListing[] }
-  | {
-      readonly kind: 'new-folder';
-      readonly listings: readonly ProfileListing[];
-    }
-  | { readonly kind: 'rename'; readonly path: string; readonly name: string };
-
-/** The profile's path in the profiles folder without its extension, which tells apart two of one name. */
-function nameOf(profiles: Profiles, listing: ProfileListing): string {
-  return profiles.pathOf(listing).replace(/\.ya?ml$/iu, '');
-}
-
-/** Those the list shows, in its order: its folders' first, then its own, leaving out closed folders. */
-function shownIn(node: ProfileFolderNode): readonly ProfileListing[] {
-  return node.open ? [...node.folders.flatMap(shownIn), ...node.profiles] : [];
-}
-
-function parentOf(path: string): string {
-  return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-}
+type ProfilesDialog = FolderDialog | { readonly kind: 'delete'; readonly listings: readonly ProfileListing[] };
 
 interface RowProps {
   readonly listing: ProfileListing;
@@ -64,7 +45,7 @@ function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
       <input
         class="select-box"
         type="checkbox"
-        aria-label={`Select ${nameOf(profiles, listing)}`}
+        aria-label={`Select ${profiles.shownPathOf(listing)}`}
         checked={profiles.isInBatch(listing)}
         onChange={(event) => {
           profiles.selectForBatch([listing], event.currentTarget.checked);
@@ -88,220 +69,6 @@ function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
         </span>
       </button>
     </li>
-  );
-}
-
-function FolderMenu({
-  node,
-  onDialog,
-}: {
-  readonly node: ProfileFolderNode;
-  readonly onDialog: (dialog: ProfilesDialog) => void;
-}): JSX.Element {
-  const menu = useDismissibleMenu();
-  return (
-    <details class="menu folder-menu" ref={menu}>
-      <summary class="button button-quiet button-small" aria-label={`Edit ${node.path}`}>
-        Edit
-      </summary>
-      <div class="menu-panel menu-panel-end">
-        <button
-          class="menu-item"
-          type="button"
-          onClick={() => {
-            if (menu.current !== null) {
-              menu.current.open = false;
-            }
-            onDialog({ kind: 'rename', path: node.path, name: node.name });
-          }}
-        >
-          Rename
-        </button>
-      </div>
-    </details>
-  );
-}
-
-interface FolderProps {
-  readonly node: ProfileFolderNode;
-  readonly profiles: Profiles;
-  readonly onOpen: (listing: ProfileListing) => void;
-  readonly onDialog: (dialog: ProfilesDialog) => void;
-}
-
-function FolderSection({ node, profiles, onOpen, onDialog }: FolderProps): JSX.Element {
-  const searching = profiles.search.value.trim() !== '';
-  const inside = shownIn(node);
-  const everyShownProfileSelected = inside.length > 0 && inside.every((listing) => profiles.isInBatch(listing));
-  const Title = node.path.includes('/') ? 'h3' : 'h2';
-  return (
-    <section class="folder" aria-label={node.path} data-folder={node.path}>
-      <div class="folder-heading">
-        <Title class="folder-title">
-          <button
-            class="folder-toggle"
-            type="button"
-            aria-expanded={node.open}
-            disabled={searching}
-            onClick={() => {
-              profiles.toggleFolder(node.path);
-            }}
-          >
-            <svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" />
-            </svg>
-            <span class="folder-name">{node.name}</span>
-            <span class="muted count">{node.count}</span>
-          </button>
-        </Title>
-        {node.open && inside.length > 0 && (
-          <button
-            class="button button-quiet button-small folder-select"
-            type="button"
-            aria-label={`${everyShownProfileSelected ? 'Deselect all in' : 'Select all in'} ${node.path}`}
-            onClick={() => {
-              profiles.selectForBatch(inside, !everyShownProfileSelected);
-            }}
-          >
-            {everyShownProfileSelected ? 'Deselect all' : 'Select all'}
-          </button>
-        )}
-        <FolderMenu node={node} onDialog={onDialog} />
-      </div>
-      {node.open && (
-        <div class="folder-body">
-          {node.folders.map((folder) => (
-            <FolderSection key={folder.path} node={folder} profiles={profiles} onOpen={onOpen} onDialog={onDialog} />
-          ))}
-          {node.profiles.length > 0 && (
-            <ul class="rows">
-              {node.profiles.map((listing) => (
-                <ProfileRow key={listing.file} listing={listing} profiles={profiles} onOpen={onOpen} />
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
-interface FolderNameProps {
-  readonly profiles: Profiles;
-  readonly dialog: Extract<ProfilesDialog, { kind: 'new-folder' | 'rename' }>;
-  /** With the folder the profiles are in now, once they moved. */
-  readonly onClose: (landed: string | undefined) => void;
-}
-
-export function FolderNameDialog({ profiles, dialog: asked, onClose }: FolderNameProps): JSX.Element {
-  const confirm = useProfileConfirmation(profiles);
-  const dialog = useModal();
-  const renaming = asked.kind === 'rename' ? asked : undefined;
-  const [name, setName] = useState(renaming?.name ?? '');
-  const [problem, setProblem] = useState<string | undefined>(undefined);
-  const landed = useRef<string | undefined>(undefined);
-  const [moving, setMoving] = useState(false);
-  const count = asked.kind === 'new-folder' ? asked.listings.length : 0;
-  const noun =
-    asked.kind === 'new-folder' && asked.listings.every((listing) => listing.kind !== undefined)
-      ? 'definition'
-      : 'profile';
-  return (
-    <dialog
-      class="dialog"
-      ref={dialog}
-      aria-labelledby="folder-name-heading"
-      onCancel={(event) => {
-        // Escape would hide why a move under way failed.
-        if (moving) {
-          event.preventDefault();
-        }
-      }}
-      onClose={() => {
-        onClose(landed.current);
-      }}
-    >
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (!(event.submitter instanceof HTMLButtonElement) || event.submitter.value !== 'save') {
-            return;
-          }
-          event.preventDefault();
-          const trimmed = name.trim();
-          if (asked.kind === 'new-folder' && trimmed === '') {
-            setProblem('Give the folder a name.');
-            return;
-          }
-          const folder =
-            renaming === undefined ? trimmed : [parentOf(renaming.path), trimmed].filter(Boolean).join('/');
-          setMoving(true);
-          run(
-            (renaming === undefined
-              ? profiles.move(asked.kind === 'new-folder' ? asked.listings : [], trimmed)
-              : profiles.renameFolder(renaming.path, trimmed)
-            )
-              .then((failure) => {
-                setProblem(failure);
-                if (failure === undefined) {
-                  confirm(
-                    renaming === undefined
-                      ? noun === 'definition'
-                        ? 'Definitions moved.'
-                        : 'Profiles moved.'
-                      : 'Folder renamed.',
-                  );
-                  landed.current = folder;
-                  dialog.current?.close();
-                }
-              })
-              .finally(() => {
-                setMoving(false);
-              }),
-          );
-        }}
-      >
-        <h2 id="folder-name-heading">{renaming === undefined ? 'New folder' : `Rename ${renaming.path}`}</h2>
-        <p class="muted">
-          {renaming === undefined
-            ? `${count === 1 ? `The selected ${noun} moves` : `The ${count} selected ${noun}s move`} into it. For a folder inside another, give both, as apps/desktop.`
-            : 'Every profile and definition in it moves with it.'}{' '}
-          Profiles that reference or extend them are pointed at the new place.
-        </p>
-        <div class="form-field">
-          <label for="folder-name">Name</label>
-          <input
-            id="folder-name"
-            class="field"
-            value={name}
-            autoComplete="off"
-            aria-invalid={problem !== undefined}
-            aria-describedby={problem === undefined ? undefined : 'folder-name-problem'}
-            onInput={(event) => {
-              setName(event.currentTarget.value);
-              setProblem(undefined);
-            }}
-          />
-          {problem !== undefined && (
-            <p id="folder-name-problem" class="problem small" role="alert">
-              {problem}
-            </p>
-          )}
-        </div>
-        <div class="form-actions">
-          <CancelButton dialog={dialog} disabled={moving} />
-          <PendingButton
-            pending={moving}
-            class="button button-primary"
-            type="submit"
-            value="save"
-            disabled={profiles.profileWorkUnderWay.value}
-          >
-            {renaming === undefined ? 'Create and move' : 'Rename folder'}
-          </PendingButton>
-        </div>
-      </form>
-    </dialog>
   );
 }
 
@@ -480,122 +247,6 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
         </div>
       </form>
     </dialog>
-  );
-}
-
-const unchosen = '\u0000unchosen';
-const newFolderChoice = '\u0000new';
-const noFolderChoice = '';
-
-interface SelectedProps {
-  readonly profiles: Profiles;
-  readonly selection: readonly ProfileListing[];
-  readonly onDialog: (dialog: ProfilesDialog) => void;
-  readonly onMoved: (folder: string) => void;
-  readonly onDeselectAll: () => void;
-}
-
-export function SelectedPanel({
-  profiles,
-  selection: batch,
-  onDialog,
-  onMoved,
-  onDeselectAll,
-}: SelectedProps): JSX.Element {
-  const confirm = useProfileConfirmation(profiles);
-  const [movingProfiles, moveProfiles] = usePendingAction();
-  const busy = profiles.profileWorkUnderWay.value;
-  const noun = batch.every((listing) => listing.kind !== undefined) ? 'definition' : 'profile';
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-  // A folder renamed away, or emptied by another move, is no longer a choice.
-  const target =
-    picked === undefined || picked === newFolderChoice || profiles.folders.value.includes(picked) ? picked : undefined;
-  const [problem, setProblem] = useState<string | undefined>(undefined);
-  return (
-    <aside class="panel" aria-label={`Selected ${noun}s`}>
-      <h2>{batch.length === 1 ? `1 ${noun} selected` : `${batch.length} ${noun}s selected`}</h2>
-      <ul class="muted small selected-names">
-        {batch.map((listing) => (
-          <li key={listing.file} class="mono">
-            {profiles.pathOf(listing)}
-          </li>
-        ))}
-      </ul>
-      <form
-        class="panel-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (target === newFolderChoice) {
-            onDialog({ kind: 'new-folder', listings: batch });
-          } else if (target !== undefined) {
-            run(
-              moveProfiles(() =>
-                profiles.move(batch, target).then((failure) => {
-                  setProblem(failure);
-                  if (failure === undefined) {
-                    confirm(noun === 'definition' ? 'Definitions moved.' : 'Profiles moved.');
-                    onMoved(target);
-                  }
-                }),
-              ),
-            );
-          }
-        }}
-      >
-        <label for="move-folder">Move to a folder</label>
-        <div class="move-row">
-          <select
-            id="move-folder"
-            class="field"
-            value={target ?? unchosen}
-            aria-describedby={problem === undefined ? undefined : 'move-problem'}
-            onChange={(event) => {
-              setPicked(event.currentTarget.value);
-              setProblem(undefined);
-            }}
-          >
-            {target === undefined && (
-              <option value={unchosen} disabled>
-                Choose a folder
-              </option>
-            )}
-            <option value={noFolderChoice}>No folder</option>
-            {profiles.folders.value
-              .filter((folder) => folder !== '')
-              .map((folder) => (
-                <option key={folder} value={folder}>
-                  {folder}
-                </option>
-              ))}
-            <option value={newFolderChoice}>New folder…</option>
-          </select>
-          <PendingButton pending={movingProfiles} class="button" type="submit" disabled={target === undefined || busy}>
-            {target === newFolderChoice ? 'New folder' : 'Move'}
-          </PendingButton>
-        </div>
-        {problem !== undefined && (
-          <p id="move-problem" class="problem small" role="alert">
-            {problem}
-          </p>
-        )}
-        <p class="muted small">Profiles that reference or extend them are pointed at the new place.</p>
-      </form>
-      <div class="panel-actions">
-        <button class="button button-quiet" type="button" onClick={onDeselectAll}>
-          Deselect all
-        </button>
-        <button
-          class="button button-quiet"
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            onDialog({ kind: 'delete', listings: batch });
-          }}
-        >
-          Delete
-        </button>
-      </div>
-    </aside>
   );
 }
 
@@ -923,6 +574,8 @@ export function ProfilesPage({
   const batch = profiles.batch.value.filter((listing) => listing.kind === undefined);
   const busy = profiles.profileWorkUnderWay.value;
   const total = profiles.listings.value.filter((listing) => listing.kind === undefined).length;
+  const searching = profiles.search.value.trim() !== '';
+  const nothingToList = total === 0 && profiles.foldersIn(undefined).length === 0;
   const shown = shownIn(tree);
   const everyShownProfileSelected = shown.length > 0 && shown.every((listing) => profiles.isInBatch(listing));
   const importing = new URLSearchParams(router.search.value).has('import');
@@ -966,15 +619,7 @@ export function ProfilesPage({
     router.go('/profiles');
     run(profiles.select(listing));
   };
-  /** Once the page has drawn it, on the folder's toggle, or on the heading for none. */
-  const focusFolder = (path: string): void => {
-    requestAnimationFrame(() => {
-      const section = [...document.querySelectorAll<HTMLElement>('section.folder')].find(
-        (found) => path !== '' && found.getAttribute('data-folder') === path,
-      );
-      (section?.querySelector<HTMLElement>('.folder-toggle:not(:disabled)') ?? heading.current)?.focus();
-    });
-  };
+  const focusFolder = useFolderFocus(heading);
   // The buttons that deselect go with the selection's panel.
   const deselectAll = (): void => {
     profiles.selectForBatch(batch, false);
@@ -992,20 +637,18 @@ export function ProfilesPage({
           onClose={(deleted) => {
             setDialog(undefined);
             if (deleted) {
-              focusFolder('');
+              focusFolder(undefined);
             }
           }}
         />
       )}
-      {(dialog?.kind === 'new-folder' || dialog?.kind === 'rename') && (
-        <FolderNameDialog
+      {dialog !== undefined && dialog.kind !== 'delete' && (
+        <FolderDialogs
           profiles={profiles}
           dialog={dialog}
-          onClose={(landed) => {
+          focusFolder={focusFolder}
+          onClose={() => {
             setDialog(undefined);
-            if (landed !== undefined) {
-              focusFolder(landed);
-            }
           }}
         />
       )}
@@ -1133,12 +776,12 @@ export function ProfilesPage({
 
         {busy && profiles.hasList.value && total > 0 && <Loading>Updating profiles…</Loading>}
         {!profiles.hasList.value ||
-        (total === 0 &&
+        (nothingToList &&
           (busy || profiles.listingError.value !== undefined || profiles.sync.value.status === 'failed')) ? (
           (busy || (profiles.listingError.value === undefined && profiles.sync.value.status !== 'failed')) && (
             <LoadingList>Reading your profiles…</LoadingList>
           )
-        ) : total === 0 ? (
+        ) : nothingToList ? (
           <div class="empty">
             <h2>No profiles yet</h2>
             {source.kind === 'folder' ? (
@@ -1201,8 +844,17 @@ export function ProfilesPage({
                   {everyShownProfileSelected ? 'Deselect all' : 'Select all'}
                 </button>
               )}
+              <button
+                class="button button-quiet"
+                type="button"
+                onClick={() => {
+                  setDialog({ kind: 'new-folder', library: undefined, listings: batch });
+                }}
+              >
+                New folder
+              </button>
             </div>
-            {shown.length === 0 && total > 0 ? (
+            {searching && tree.profiles.length + tree.folders.length === 0 ? (
               <div class="empty">
                 <h2>No profiles found</h2>
                 <p>No profile matches "{profiles.search.value.trim()}".</p>
@@ -1218,34 +870,31 @@ export function ProfilesPage({
                 </button>
               </div>
             ) : (
-              <div class="groups">
-                {tree.folders.map((folder) => (
-                  <FolderSection
-                    key={folder.path}
-                    node={folder}
-                    profiles={profiles}
-                    onOpen={openProfile}
-                    onDialog={setDialog}
-                  />
-                ))}
-                {tree.folders.length > 0 && tree.profiles.length > 0 && <p class="section-label">Not in a folder</p>}
-                {tree.profiles.length > 0 && (
-                  <ul class="rows">
-                    {tree.profiles.map((listing) => (
-                      <ProfileRow key={listing.file} listing={listing} profiles={profiles} onOpen={openProfile} />
-                    ))}
-                  </ul>
+              <FolderedList
+                tree={tree}
+                library={undefined}
+                profiles={profiles}
+                searching={searching}
+                onDialog={setDialog}
+                row={(listing) => (
+                  <ProfileRow key={listing.file} listing={listing} profiles={profiles} onOpen={openProfile} />
                 )}
-              </div>
+              />
             )}
           </>
         )}
       </section>
       {batch.length > 0 && (
         <SelectedPanel
+          library={undefined}
           profiles={profiles}
           selection={batch}
-          onDialog={setDialog}
+          onNewFolder={() => {
+            setDialog({ kind: 'new-folder', library: undefined, listings: batch });
+          }}
+          onDelete={() => {
+            setDialog({ kind: 'delete', listings: batch });
+          }}
           onMoved={focusFolder}
           onDeselectAll={deselectAll}
         />

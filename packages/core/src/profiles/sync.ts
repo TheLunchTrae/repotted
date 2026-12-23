@@ -867,17 +867,25 @@ export interface CompanionFile {
   ) => { readonly text: string; readonly changes: readonly ConfigChange[] } | undefined;
 }
 
+export interface ProfileCommit {
+  /** By path in the profiles folder, what each file holds after the commit, or null for one it deletes. */
+  readonly files: ReadonlyMap<string, string | null>;
+  /** What the commit is named after; the files themselves when left out. */
+  readonly changes?: readonly ConfigChange[];
+  readonly companion?: CompanionFile | undefined;
+}
+
 /**
- * Deletes profiles on the branch and changes the companion file, if any, in
- * one commit, so neither lands without the other, then takes the profiles out of
- * the synced folder and off its record. A profile GitHub holds another
- * version of than the last sync did is refused, and nothing is committed.
+ * Changes profiles on the branch and the companion file, if any, in one
+ * commit, so neither lands without the other, then the same profiles in the
+ * synced folder and its record. A profile GitHub holds another version of
+ * than the last sync did is refused, as is a new one whose name is taken
+ * there, and nothing is committed.
  */
-export async function commitProfileDeletes(
+export async function commitProfileChanges(
   github: GitHub,
   directory: string,
-  files: readonly string[],
-  companion?: CompanionFile,
+  { files, changes, companion }: ProfileCommit,
 ): Promise<void> {
   const folder = path.resolve(directory);
   const saved = await readState(folder);
@@ -885,14 +893,23 @@ export async function commitProfileDeletes(
     throw new SyncError(`${folder} has not synced with a repository yet.`);
   }
   const repo = parseRepo(saved.repository);
-  const removeHere = async (): Promise<void> => {
-    for (const file of files) {
-      await rm(path.join(folder, file), { force: true });
+  const changeHere = async (): Promise<void> => {
+    const synced = new Map(Object.entries(saved.files).filter(([file]) => !files.has(file)));
+    for (const [file, text] of files) {
+      const target = await pullTarget(folder, file);
+      if (text === null) {
+        await rm(target, { force: true });
+      } else {
+        const content = new TextEncoder().encode(text);
+        await mkdir(path.dirname(target), { recursive: true });
+        await replaceFile(target, content);
+        synced.set(file, await gitBlobId(content));
+      }
     }
     await writeState(folder, {
       ...saved,
-      files: Object.fromEntries(Object.entries(saved.files).filter(([file]) => !files.includes(file))),
-      needed: Object.fromEntries(Object.entries(saved.needed ?? {}).filter(([file]) => !files.includes(file))),
+      files: Object.fromEntries(synced),
+      needed: Object.fromEntries(Object.entries(saved.needed ?? {}).filter(([file]) => !files.has(file))),
     });
   };
   try {
@@ -906,20 +923,28 @@ export async function commitProfileDeletes(
       if (remote.head === null) {
         throw new SyncError(`${saved.repository} has no commits any more. Sync again.`);
       }
-      const onBranch = files.filter((file) => remote.files.has(file));
+      const onBranch = [...files.keys()].filter((file) => remote.files.has(file));
       for (const file of onBranch) {
         const remoteId = remote.files.get(file)?.id;
         // A sync that failed partway may have pulled it without recording it.
         if (remoteId !== saved.files[file] && remoteId !== (await gitBlobIdOnDisk(path.join(folder, file), file))) {
           throw new SyncError(
-            `${file} changed on GitHub since the last sync, so nothing was deleted. Review it, and choose a version if you are asked to, then delete it again.`,
+            `${file} changed on GitHub since the last sync, so nothing was committed. Review it, and choose a version if you are asked to, then try again.`,
           );
         }
       }
-      const treeChanges: TreeChange[] = onBranch.map((file) => ({
+      const arriving = new Set(
+        [...files].filter(([, content]) => content !== null).map(([file]) => file.toLowerCase()),
+      );
+      const taken = [...remote.files.keys()].find((file) => !files.has(file) && arriving.has(file.toLowerCase()));
+      if (taken !== undefined) {
+        throw new SyncError(`${taken} is already on GitHub, so nothing was committed. Sync, then try again.`);
+      }
+      const writes = [...files].filter(([file, content]) => content !== null || remote.files.has(file));
+      const treeChanges: TreeChange[] = writes.map(([file, content]) => ({
         path: pathInRepository(saved.path, file),
         mode: remote.files.get(file)?.mode ?? '100644',
-        content: null,
+        content: content === null ? null : new TextEncoder().encode(content),
       }));
       let companionChange: ReturnType<CompanionFile['change']>;
       if (companion !== undefined) {
@@ -937,16 +962,22 @@ export async function commitProfileDeletes(
         }
       }
       if (treeChanges.length === 0) {
-        await removeHere();
+        await changeHere();
         return;
       }
       const message = configCommitMessage(
-        profileFileChanges(onBranch.map((file) => ({ file, kind: 'delete' }))),
+        changes ??
+          profileFileChanges(
+            writes.map(([file, content]) => ({
+              file,
+              kind: content === null ? 'delete' : remote.files.has(file) ? 'update' : 'create',
+            })),
+          ),
         companionChange?.changes,
       );
       try {
         await commitToBranch(github, repo, branch, remote.head, treeChanges, message);
-        await removeHere();
+        await changeHere();
         return;
       } catch (error) {
         if (!branchMovedOn(error)) {
@@ -958,4 +989,13 @@ export async function commitProfileDeletes(
     throw explainSyncRefusal(error, saved.repository, saved.branch);
   }
   throw new SyncError(`${saved.repository} kept changing. Try again.`);
+}
+
+export function commitProfileDeletes(
+  github: GitHub,
+  directory: string,
+  files: readonly string[],
+  companion?: CompanionFile,
+): Promise<void> {
+  return commitProfileChanges(github, directory, { files: new Map(files.map((file) => [file, null])), companion });
 }

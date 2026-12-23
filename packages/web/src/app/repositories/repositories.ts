@@ -2,6 +2,7 @@ import { computed, signal } from '@preact/signals';
 import { type GitHub, GitHubError, listRepositories } from '@repotted/core';
 
 import { isSignedOut, type User } from '../account/account.js';
+import { inChosenOrder, reorderedAround } from '../chosen-order.js';
 import { messageOf } from '../failure.js';
 import {
   byFolderName,
@@ -96,9 +97,9 @@ function nameWithoutOwner(fullName: string): string {
 const sameOwner = sameName;
 
 /**
- * The repositories go to the end of the named folder, or out of every folder
- * with none named. A named folder that is missing, say deleted elsewhere
- * meanwhile, is made again, so the repositories aren't lost.
+ * The repositories go to the end of the named folder, unless they are in it,
+ * or out of every folder with none named. A named folder that is missing, say
+ * deleted elsewhere meanwhile, is made again, so the repositories aren't lost.
  */
 function withMoved(folders: readonly Folder[], repositories: readonly string[], name: string | undefined): Folder[] {
   const moving = (filed: string): boolean => repositories.some((repository) => sameName(repository, filed));
@@ -106,11 +107,22 @@ function withMoved(folders: readonly Folder[], repositories: readonly string[], 
     return [...withMoved(folders, repositories, undefined), { name, repositories: [...repositories] }];
   }
   return folders.map((folder) => {
-    const kept = folder.repositories.filter((filed) => !moving(filed));
-    return name !== undefined && sameName(folder.name, name)
-      ? { ...folder, repositories: [...kept, ...repositories] }
-      : { ...folder, repositories: kept };
+    if (name === undefined || !sameName(folder.name, name)) {
+      return { ...folder, repositories: folder.repositories.filter((filed) => !moving(filed)) };
+    }
+    const entering = repositories.filter(
+      (repository) => !folder.repositories.some((filed) => sameName(filed, repository)),
+    );
+    return { ...folder, repositories: [...folder.repositories, ...entering] };
   });
+}
+
+function inFolderOrder(repositories: readonly Repository[], folder: Folder): readonly Repository[] {
+  return inChosenOrder(
+    repositories,
+    folder.repositories.map((filed) => filed.toLowerCase()),
+    (repository) => repository.full_name.toLowerCase(),
+  );
 }
 
 /** Undefined deletes the key. */
@@ -298,12 +310,34 @@ export class Repositories {
         {
           name: folder.name,
           open: words !== '' || !this.#closedFolders.value.some((name) => sameName(name, folder.name)),
-          repositories: sorted(matching, this.sortOrder.value),
+          repositories: this.#inFolderOrder(folder, matching),
           holdsNoListedRepository: empty,
         },
       ];
     });
   });
+
+  /** The order chosen for the folder stands in for the default sort; any other sort is a look at the list, and covers it. */
+  #inFolderOrder(folder: Folder, repositories: readonly Repository[]): readonly Repository[] {
+    return folder.ordered === true && this.sortOrder.value === 'name-ascending'
+      ? inFolderOrder(repositories, folder)
+      : sorted(repositories, this.sortOrder.value);
+  }
+
+  /** What is in the folder, whatever a search, a filter or the sort shows: by name, and in the order chosen for it, if any. */
+  orderIn(name: string): {
+    readonly byName: readonly Repository[];
+    readonly chosen: readonly Repository[] | undefined;
+  } {
+    const folder = this.folder(name);
+    const byName = sorted(
+      this.repositoriesBeforeSearch.value.filter(
+        (repository) => folder?.repositories.some((filed) => sameName(filed, repository.full_name)) === true,
+      ),
+      'name-ascending',
+    );
+    return { byName, chosen: folder?.ordered === true ? inFolderOrder(byName, folder) : undefined };
+  }
 
   folderOf(repository: Pick<Repository, 'full_name'>): string | undefined {
     return this.#folders.value.find((folder) =>
@@ -763,6 +797,34 @@ export class Repositories {
     return undefined;
   }
 
+  /**
+   * Lists the folder's repositories in the order of `repositories`, or by
+   * name again with none. Those of the folder it leaves out, such as hidden
+   * ones, keep their places, and one that arrives later goes to the end.
+   * Resolves with whether it was saved.
+   */
+  reorderFolder(name: string, repositories: readonly Repository[] | undefined): Promise<boolean> {
+    return this.#saveFolders((folders) =>
+      folders.map((folder) => {
+        if (!sameName(folder.name, name)) {
+          return folder;
+        }
+        const { ordered: _ordered, ...byName } = folder;
+        if (repositories === undefined) {
+          return byName;
+        }
+        const placed = repositories
+          .map((repository) => folder.repositories.find((filed) => sameName(filed, repository.full_name)))
+          .filter((filed) => filed !== undefined);
+        return {
+          ...byName,
+          ordered: true,
+          repositories: reorderedAround(folder.repositories, placed),
+        };
+      }),
+    );
+  }
+
   deleteFolder(name: string): void {
     this.#updateFolders((folders) => folders.filter((folder) => !sameName(folder.name, name)));
     this.#updateClosed((closed) => closed.filter((folder) => !sameName(folder, name)));
@@ -815,7 +877,11 @@ export class Repositories {
 
   /** Changes the folders as they are when saved, so folders saved elsewhere, or not yet read, are kept. */
   #updateFolders(change: (folders: readonly Folder[]) => readonly Folder[]): void {
-    this.preferences.update(repositoryFoldersKey, (current) => {
+    this.#saveFolders(change).catch(() => undefined);
+  }
+
+  #saveFolders(change: (folders: readonly Folder[]) => readonly Folder[]): Promise<boolean> {
+    return this.preferences.save(repositoryFoldersKey, (current) => {
       const next = change(foldersIn(current));
       return next.length > 0 ? next.toSorted(byFolderName) : undefined;
     });

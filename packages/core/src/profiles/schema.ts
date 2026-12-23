@@ -304,7 +304,7 @@ function entryOf<Identity extends z.core.$ZodShape, Described extends z.core.$Zo
 
 export const autolink = z.object({
   key_prefix: z.string().min(1),
-  url_template: z.string().includes('<num>', { message: 'url_template needs <num>' }),
+  url_template: z.string().includes('<num>', { error: 'url_template needs <num>' }),
   is_alphanumeric: z.boolean().optional(),
 });
 
@@ -356,7 +356,7 @@ const ruleParameters: ReadonlyMap<string, z.ZodType> = new Map(
       .looseObject({
         allowed_merge_methods: z
           .array(z.enum(['merge', 'squash', 'rebase']))
-          .min(1, { message: 'allowed_merge_methods needs at least one merge method' }),
+          .min(1, { error: 'allowed_merge_methods needs at least one merge method' }),
         required_approving_review_count: z.number().int().min(0).max(10),
       })
       .partial(),
@@ -515,7 +515,7 @@ export const deploymentBranchPolicy = z
     custom_branch_policies: z.boolean(),
   })
   .refine((value) => value.protected_branches !== value.custom_branch_policies, {
-    message: 'Set exactly one of protected_branches and custom_branch_policies to true',
+    error: 'Set exactly one of protected_branches and custom_branch_policies to true',
   });
 
 export const branchPolicy = z.object({
