@@ -900,7 +900,7 @@ drafts:
       rulesets: [{ name: 'Main', enforcement: 'active' }],
     });
     expect(resolved.sources.rulesets).toEqual({ Main: base });
-    expect(resolved.sources.drafts['rulesets']).toEqual({ Main: own });
+    expect(resolved.sources.drafts.rulesets).toEqual({ Main: own });
   });
 
   test('merge with the drafts of an earlier profile, as settings and entries merge', async () => {

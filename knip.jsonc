@@ -2,6 +2,12 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
   "includeEntryExports": true,
+  // The engine imports these as node:fs/promises and node:path, which the web
+  // build maps to them (packages/web/aliases.ts), so Knip misses those uses.
+  "ignoreIssues": {
+    "packages/web/src/engine/files.ts": ["exports", "duplicates"],
+    "packages/web/src/engine/path.ts": ["exports"],
+  },
   "workspaces": {
     ".": {
       "entry": ["scripts/*.mjs"],
@@ -23,8 +29,6 @@
       "entry": ["src/worker.ts", "src/main.tsx", "build.ts", "tests/**/*.test.ts", "tests/layout/harness.tsx"],
       "project": ["*.ts", "src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
       "playwright": { "config": ["tests/layout/playwright.config.ts"] },
-      // cloudflare:sockets is a module of the Workers runtime, not a package.
-      "ignoreDependencies": ["cloudflare"],
     },
   },
 }

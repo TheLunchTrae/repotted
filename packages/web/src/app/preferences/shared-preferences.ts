@@ -173,13 +173,12 @@ export class SharedPreferences implements Preferences {
   }
 
   read(key: string): unknown {
-    // Read for its tracking: a computed that reads a preference runs again when one changes.
-    void this.#version.value;
+    this.#rerunReaderOnChange();
     return this.#place === undefined ? this.#browser.read(key) : this.#fileWithPendingChanges[key];
   }
 
   hasPending(key: string): boolean {
-    void this.#version.value;
+    this.#rerunReaderOnChange();
     return this.#pending.some((pending) => pending.key === key && samePlace(pending.place, this.#place));
   }
 
@@ -281,6 +280,11 @@ export class SharedPreferences implements Preferences {
         this.#onSaved?.(keys, 'repository');
       }
     }
+  }
+
+  /** Called while a computed reads a preference, so that computed runs again when one changes. */
+  #rerunReaderOnChange(): void {
+    this.#version.valueOf();
   }
 
   #changed(): void {
