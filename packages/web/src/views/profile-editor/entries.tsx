@@ -657,9 +657,11 @@ function RulesetForm({
   problemIn,
   ownerTypeHasPushRulesets,
   appLookup,
+  disabled,
 }: FormProps & {
   readonly ownerTypeHasPushRulesets: boolean;
   readonly appLookup: GitHubAppLookup | undefined;
+  readonly disabled: boolean;
 }): JSX.Element {
   const known = new Set(ruleKinds.map(([type]) => type));
   const others = items(entry['rules'])
@@ -694,6 +696,7 @@ function RulesetForm({
         change={change}
         appLookup={appLookup}
         organizationActorsOffered={ownerTypeHasPushRulesets}
+        disabled={disabled}
       />
       <Group
         title="Rules"
@@ -1061,6 +1064,7 @@ function EntryForm({
     run(editor.changeEntry(row, next));
   };
   const missingPermissions = editor.entryListMissingPermissions.value[row.list];
+  const turnedOff = missingPermissions.length > 0;
   const absent = entry['absent'] === true;
   const renamable = row.source === 'here' || row.source === undefined;
   const name = typeof entry['name'] === 'string' ? entry['name'] : '';
@@ -1145,10 +1149,10 @@ function EntryForm({
           </div>
         </div>
       )}
-      {missingPermissions.length > 0 && (
+      {turnedOff && (
         <MissingPermissionsNote permissions={missingPermissions} settingsUrl={editor.installationSettingsUrl.value} />
       )}
-      <fieldset class="entry-fields" disabled={missingPermissions.length > 0}>
+      <fieldset class="entry-fields" disabled={turnedOff}>
         <Group title={noun.title}>
           <TextBox
             label="Name"
@@ -1207,6 +1211,7 @@ function EntryForm({
             problemIn={problemIn}
             ownerTypeHasPushRulesets={ownerTypeHasPushRulesets}
             appLookup={editor.appLookup}
+            disabled={turnedOff}
           />
         )}
         {!absent && row.list === 'environments' && (
