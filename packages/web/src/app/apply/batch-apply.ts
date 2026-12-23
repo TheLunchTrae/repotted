@@ -31,6 +31,7 @@ import {
   assignmentSource,
   canRecordAssignment,
   noAssignments,
+  refuseUnreadableOwnSettings,
   type ProfileAssignments,
   reviewedProfileVersions,
   withOwnSettings,
@@ -448,6 +449,12 @@ export class BatchApply {
     this.#folder = `/apply/${crypto.randomUUID()}/batch`;
     await this.#work(profileName, [], async (folder) => {
       await closing;
+      for (const input of repositories) {
+        refuseUnreadableOwnSettings(
+          this.#assignments ?? noAssignments,
+          typeof input === 'string' ? input : input.repository,
+        );
+      }
       const batch = await createBatch(folder, { profiles, repositories });
       for (const member of batch.members) {
         const input = repositories.find((item) => typeof item !== 'string' && item.repository === member.repository);

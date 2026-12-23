@@ -144,9 +144,25 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
         ) : editor.repair.value !== undefined ? (
           <RepairProfile editor={editor} save={save} />
         ) : editor.loadError.value !== undefined ? (
-          <p class="notice notice-problem" role="alert">
-            {editor.loadError.value}
-          </p>
+          <>
+            <p class="notice notice-problem" role="alert">
+              {editor.loadError.value}
+            </p>
+            {editor.dirty.value && (
+              <p>
+                You have changes that are not saved. They come back once that is put right.{' '}
+                <button
+                  class="link"
+                  type="button"
+                  onClick={() => {
+                    run(editor.resetAll());
+                  }}
+                >
+                  Reset them
+                </button>
+              </p>
+            )}
+          </>
         ) : (
           <>
             {editor.configurationProblems.value.length > 0 && (

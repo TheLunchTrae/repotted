@@ -23,7 +23,9 @@ import {
   readInstallationSettingsUrl,
   readProfileForEditing,
   readProfileImport,
+  ProfileError,
   resolveOwnSettings,
+  resolveProfilesTogether,
   exportProfile,
   stringifyProfile,
   syncFolder,
@@ -41,6 +43,7 @@ import { GitHubAppLookup } from '../profile-editor/bypass-actors.js';
 import type { SaveMode } from '../profile-editor/entry-edits.js';
 import type { ResolvedProfile } from '../profile-editor/own-drafts.js';
 import { type EditorStore, type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
+import { reasonOf } from '../profile-editor/profile-repair.js';
 import { SerialQueue } from '../storage/serial-queue.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
 import { definitionTypes } from './definition-types.js';
@@ -207,6 +210,18 @@ function ownSettingsStore(folder: string, repository: string, profilesUnder: () 
       if (alone?.problems !== undefined && alone.problems.length > 0) {
         return alone;
       }
+      // Each can be read by itself and they conflict together, which a change here can settle.
+      const profilesCanBeRead = await resolveProfilesTogether(profilesUnder()).then(
+        () => true,
+        () => false,
+      );
+      if (alone !== undefined && profilesCanBeRead) {
+        const problems =
+          error instanceof ProfileError && error.problems.length > 0
+            ? error.problems
+            : [{ file, path: [], message: reasonOf(error, file) }];
+        return { ...alone, problems };
+      }
       throw new Error(messageOf(error).replaceAll(`${folder}/`, ''), { cause: error });
     }
   };
@@ -298,7 +313,11 @@ export class Profiles {
     }
   }
 
-  readonly editor = computed(() => this.#editors.value.find((editor) => editor.file === this.#selectedFile.value));
+  readonly editor = computed(() =>
+    this.#editors.value.find(
+      (editor) => editor.ownSettingsOf === undefined && editor.file === this.#selectedFile.value,
+    ),
+  );
 
   readonly unsaved = computed<ReadonlySet<string>>(
     () => new Set(this.#editors.value.filter((editor) => editor.dirty.value).map((editor) => editor.file)),
@@ -981,15 +1000,18 @@ export class Profiles {
       if (moves.size === 0) {
         return undefined;
       }
+      const ownSettings = [...moves.keys()]
+        .map((from) => listed.get(from)?.repository)
+        .find((name) => name !== undefined);
+      if (ownSettings !== undefined) {
+        return `The own settings of ${ownSettings} have to stay where they are.`;
+      }
       const assigned = this.#profileUse?.repositoriesUsing([...moves.keys()]) ?? [];
       if (assigned.length > 0) {
         return `Remove these sources from the assignments of ${assigned.join(', ')} before moving them.`;
       }
       for (const from of moves.keys()) {
         const listing = listed.get(from);
-        if (listing?.repository !== undefined) {
-          return `The own settings of ${listing.repository} have to stay where they are.`;
-        }
         if (listing?.problem !== null) {
           return `${listing?.name ?? basename(from)} doesn't load, so it can't be moved. Fix it first.`;
         }

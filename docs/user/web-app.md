@@ -468,7 +468,9 @@ replaces theirs.
 
 Every apply of a profile to the repository, alone or in a batch, puts its own
 settings on top. The review of a single apply marks what they set **Own
-setting**; **Leave out** skips it for that apply. **Change settings once** leaves them as they are.
+setting**; **Leave out** skips it for that apply. **Change settings once** and
+**Import** apply only what you change there, so with **Full section ownership** on they
+can delete what the repository's profiles and own settings hold; the review lists each deletion.
 **Compare** shows the profile you pick alone, without them.
 
 To turn a profile that only one repository uses into its own settings, add

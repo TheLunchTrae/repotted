@@ -185,21 +185,18 @@ describe("a repository's own settings", () => {
     ]);
   });
 
-  test.each(['app.yaml', 'repositories/lunch/ap.yaml', 'repositories/lunch/app.yml'])(
-    'have a problem at %s, which is not their place',
-    async (place) => {
-      const folder = path.join(directory, randomUUID());
-      await mkdir(path.dirname(path.join(folder, place)), { recursive: true });
-      await writeFile(path.join(folder, place), own);
+  test('list as any file with a problem when they name no repository', async () => {
+    const folder = path.join(directory, randomUUID());
+    await mkdir(folder);
+    await writeFile(path.join(folder, 'nobody.yaml'), 'kind: repository\nrepository: { has_wiki: true }\n');
+    await writeFile(path.join(folder, 'spaced.yaml'), own.replace('lunch/app', "'lunch/app '"));
 
-      expect(await listProfiles(folder)).toMatchObject([
-        {
-          repository: 'lunch/app',
-          problem: `${place} holds the own settings of lunch/app, so it must be at repositories/lunch/app.yaml`,
-        },
-      ]);
-    },
-  );
+    const [nobody, spaced] = await listProfiles(folder);
+    expect(nobody?.kind).toBeUndefined();
+    expect(nobody?.problem).toContain('must name the repository');
+    expect(spaced).toMatchObject({ kind: 'repository', repository: 'lunch/app' });
+    expect(spaced?.problem).not.toBeNull();
+  });
 });
 
 describe('saving the edits of an apply that has own settings to its profile', () => {
@@ -231,6 +228,18 @@ describe('saving the edits of an apply that has own settings to its profile', ()
     ]);
 
     await expect(saveStagedEdits(file)).rejects.toThrow('Cannot save repository.has_wiki, labels/bug to a profile');
+    expect(await readFile(profile, 'utf8')).toBe(lockdown);
+  });
+
+  test.each([
+    ['{ absent: true }', { path: ['pages', 'build_type'], value: 'workflow' }],
+    ['{ build_type: workflow }', { path: ['pages', 'absent'], value: true }],
+  ])('is refused between a Pages site and none, with %s in the own settings', async (pages, edit) => {
+    const profile = await write(lockdown);
+    const file = await apply([profile, await write(`${own}pages: ${pages}\n`)]);
+    await editStagedApply(file, [edit]);
+
+    await expect(saveStagedEdits(file)).rejects.toThrow(`Cannot save ${edit.path.join('.')} to a profile`);
     expect(await readFile(profile, 'utf8')).toBe(lockdown);
   });
 

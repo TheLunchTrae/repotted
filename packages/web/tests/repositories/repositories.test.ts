@@ -551,7 +551,7 @@ test('a refused move review keeps the move and explains how to review after the 
     inBrowser(github, browser),
     browser,
     () => undefined,
-    () => false,
+    () => 'An apply is writing to GitHub.',
   );
   await repositories.load();
   repositories.createFolder('Work');
@@ -594,7 +594,7 @@ test('quickly adding a folder profile keeps profiles and the move choice saved i
 test('reviewing folder profiles includes all members regardless of list visibility', async () => {
   const browser = memory();
   const github = new FakeGitHub({ account: account(everyone) });
-  const review = vi.fn(() => true);
+  const review = vi.fn(() => undefined);
   const repositories = new Repositories(github, user, inBrowser(github, browser), browser, () => undefined, review);
   await repositories.load();
   repositories.createFolder('Work', several(repositories, 'zeta/site', 'Acme/api', 'acme/web'));
@@ -611,7 +611,7 @@ test('reviewing folder profiles includes all members regardless of list visibili
 test('an empty folder or an active write cannot start a folder profile review', async () => {
   const browser = memory();
   const github = new FakeGitHub({ account: account(everyone) });
-  const review = vi.fn(() => false);
+  const review = vi.fn(() => 'An apply is writing to GitHub.');
   const repositories = new Repositories(github, user, inBrowser(github, browser), browser, () => undefined, review);
   await repositories.load();
   repositories.createFolder('Work');

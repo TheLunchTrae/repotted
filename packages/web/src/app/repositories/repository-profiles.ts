@@ -83,6 +83,14 @@ export function shownProfileName(profilePath: string): string {
     : ownSettingsName;
 }
 
+/** Its place says whose they are too, so a slip in either never changes which settings apply unnoticed. */
+function misplacedOwnSettingsProblem(profilePath: string, repository: string | undefined): string | null {
+  if (repository === undefined || keyOf(profilePath) === keyOf(ownSettingsPath(repository))) {
+    return null;
+  }
+  return `${profilePath} holds the own settings of ${repository}, so it must be at ${ownSettingsPath(repository)}`;
+}
+
 /**
  * A file with a problem counts for the repository it names and for the one its place names, which differ
  * after a slip in either, so it is never passed over: each can't be applied until it is put right.
@@ -169,11 +177,15 @@ export class RepositoryProfiles implements ProfileAssignments {
   readonly #tagOverrides = computed(() => tagOverridesIn(this.#preferences.read(profileTagsKey)));
   readonly #folders = computed(() => foldersIn(this.#preferences.read(repositoryFoldersKey)));
 
-  /** By path in the profiles folder, the profiles that can be read. */
+  /** By path in the profiles folder, every file listed there. Own settings outside their place have a problem. */
   readonly #listed = computed<ReadonlyMap<string, ProfileListing>>(
     () =>
       new Map(
-        this.#profiles.listings.value.map((listing) => [relative(this.#profiles.folder.value, listing.file), listing]),
+        this.#profiles.listings.value.map((listing) => {
+          const profilePath = relative(this.#profiles.folder.value, listing.file);
+          const problem = listing.problem ?? misplacedOwnSettingsProblem(profilePath, listing.repository);
+          return [profilePath, { ...listing, problem }];
+        }),
       ),
   );
 
@@ -248,6 +260,13 @@ export class RepositoryProfiles implements ProfileAssignments {
   /** Where the repository's own settings are, or will be once it has any. */
   ownSettingsFileOf(repository: string): string {
     return this.fileOf(this.editableOwnSettingsOf(repository) ?? ownSettingsPath(repository));
+  }
+
+  /** Why no profile can be applied to the repository: its own settings, which always apply too, can't be read. */
+  ownSettingsProblemOf(repository: string): string | undefined {
+    return this.ownSettingsOf(repository)
+      .map((profilePath) => this.problemOf(profilePath))
+      .find((problem) => problem !== undefined);
   }
 
   problemOf(profilePath: string): string | undefined {

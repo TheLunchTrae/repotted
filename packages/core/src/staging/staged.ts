@@ -510,7 +510,12 @@ function layerEdits(layer: ProfileFile, clear: boolean): ProfileEdit[] {
 function editsOverriddenBy(ownSettings: Profile, edits: readonly ProfileEdit[]): string[] {
   return edits.flatMap((edit) => {
     if ('path' in edit) {
-      return getIn(ownSettings, edit.path) === undefined ? [] : [edit.path.join('.')];
+      const [section, setting] = edit.path;
+      const replacesSite =
+        section === 'pages' &&
+        ownSettings.pages !== undefined &&
+        (ownSettings.pages.absent === true) !== (setting === 'absent');
+      return replacesSite || getIn(ownSettings, edit.path) !== undefined ? [edit.path.join('.')] : [];
     }
     const { key } = listSectionEntries[edit.list];
     return ownSettings[edit.list]?.some((entry) => key(entry.name) === key(edit.name)) === true

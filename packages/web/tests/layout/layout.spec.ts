@@ -858,13 +858,20 @@ test("a repository's own settings go over its profiles from its panel to its rev
   await expect(page.getByText(/over base, teams\/website\./u)).toBeVisible();
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await expect(page.getByText('From base.yaml.', { exact: true }).first()).toBeVisible();
-  await page.getByRole('radiogroup', { name: 'Wiki', exact: true }).getByText('On', { exact: true }).click();
-  await page.getByRole('radiogroup', { name: 'Issues', exact: true }).getByText('Off', { exact: true }).click();
+  await page
+    .getByRole('radiogroup', { name: 'Wiki', exact: true })
+    .getByRole('radio', { name: 'On', exact: true })
+    .check();
+  await page
+    .getByRole('radiogroup', { name: 'Issues', exact: true })
+    .getByRole('radio', { name: 'Off', exact: true })
+    .check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 
   const layers = page.locator('.panel-profiles .layers');
   await expect(layers.getByRole('listitem').last()).toContainText('Own settings');
   await page.locator('.panel-profiles').getByRole('button', { name: 'Review apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'repository.has_issues' })).toContainText('Own setting');
 });
 

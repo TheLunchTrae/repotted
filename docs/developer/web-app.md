@@ -563,7 +563,7 @@ Folders are flat and inherit all their layers; there is no per-layer opt-out.
 
 A repository's own settings are the last of its layers. `RepositoryProfiles`
 finds them in the profile listings by the repository each file names, which
-the listing checks against the file's place, never
+it checks against the file's place, never
 in the shared preferences, so `profilesOf`, status, versions, records, and
 the assignment snapshot cover them with no saved list to fall out of step. A
 file with a problem counts for the repository its place names too, so the

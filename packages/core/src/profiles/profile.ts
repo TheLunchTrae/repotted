@@ -18,11 +18,11 @@ import {
 } from 'yaml';
 import { z } from 'zod';
 
+import { repoPattern } from '../github/client.js';
 import { isDeepEqual } from '../shared/equal.js';
 import { errorCode, replaceFile } from '../shared/files.js';
 import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
-import { ownSettingsPath } from './own-settings-path.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
 import { documentText, moveLeadingCommentAndBlankLine, profileFields, tidyProfileDocument } from './profile-fields.js';
 import {
@@ -1275,7 +1275,7 @@ export interface ProfileListing {
 
 function repositoryNamedIn(value: unknown): string | undefined {
   const named = getIn(value, ['apply_to']);
-  return typeof named === 'string' ? named : undefined;
+  return typeof named === 'string' && repoPattern.test(named.trim()) ? named.trim() : undefined;
 }
 
 /** Reference paths are relative to the file that contains them. */
@@ -1293,19 +1293,11 @@ export function declaredReferences(text: string): string[] {
   );
 }
 
-/** Its place says whose they are too, so a file with another name or folder is never taken for settings that apply. */
-function misplacedOwnSettingsProblem(place: string, repository: string | undefined): string | null {
-  if (repository === undefined || place.toLowerCase() === ownSettingsPath(repository).toLowerCase()) {
-    return null;
-  }
-  return `${place} holds the own settings of ${repository}, so it must be at ${ownSettingsPath(repository)}`;
-}
-
 async function listFolder(root: string, folder: string, entries: Dirent[], listings: ProfileListing[]): Promise<void> {
   const byName = (a: Dirent, b: Dirent): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   for (const entry of entries.filter((item) => /\.ya?ml$/iu.test(item.name) && !item.isDirectory()).sort(byName)) {
     let file = path.join(root, folder, entry.name);
-    let problem: string | null;
+    let problem: string | null = null;
     let owner: OwnerType | null = null;
     let kind: ProfileFileKind | undefined;
     let repository: string | undefined;
@@ -1316,10 +1308,11 @@ async function listFolder(root: string, folder: string, entries: Dirent[], listi
       const raw: unknown = parse(text);
       kind = isRecord(raw) ? profileFileKind.safeParse(raw['kind']).data : undefined;
       repository = kind === 'repository' ? repositoryNamedIn(raw) : undefined;
+      // One that names no repository is nobody's own settings, so it lists as a file with a problem like any other.
+      kind = kind === 'repository' && repository === undefined ? undefined : kind;
       const { links } = await readChain(file, profileLayer);
       file = links[0].file;
       owner = resolveChain(links, file).resolved.profile.owner_type ?? null;
-      problem = misplacedOwnSettingsProblem(folder === '' ? entry.name : `${folder}/${entry.name}`, repository);
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }

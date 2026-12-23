@@ -14,6 +14,8 @@ export interface ProfileAssignments {
   profilesOf(repository: string): readonly string[];
   /** The files of the repository's own settings, which are the last of its profiles. */
   ownSettingsOf(repository: string): readonly string[];
+  /** Undefined when they can be applied, or there are none. */
+  ownSettingsProblemOf(repository: string): string | undefined;
   authoritativeOf(repository: string): readonly AuthoritativeSection[];
   fileOf(profilePath: string): string;
   /** Undefined for a profile kept outside the profiles folder. */
@@ -36,6 +38,7 @@ export interface ProfileAssignments {
 export const noAssignments: ProfileAssignments = {
   profilesOf: () => [],
   ownSettingsOf: () => [],
+  ownSettingsProblemOf: () => undefined,
   authoritativeOf: () => [],
   fileOf: (path) => path,
   pathOf: () => undefined,
@@ -56,6 +59,14 @@ export function withOwnSettings<Source extends { readonly file: string; readonly
       .map((path) => ({ file: assignments.fileOf(path), name: ownSettingsName }))
       .filter((own) => !profiles.some((profile) => profile.file === own.file)),
   ];
+}
+
+/** A profile applied without them could undo what they set. */
+export function refuseUnreadableOwnSettings(assignments: ProfileAssignments, repository: string): void {
+  const problem = assignments.ownSettingsProblemOf(repository);
+  if (problem !== undefined) {
+    throw new Error(`The own settings of ${repository} can't be read: ${problem}`);
+  }
 }
 
 export function assignmentKey(assignments: ProfileAssignments, repository: string): string {

@@ -33,6 +33,7 @@ import {
   canRecordAssignment,
   type AssignmentOffer,
   noAssignments,
+  refuseUnreadableOwnSettings,
   type ProfileAssignments,
   reviewedProfileVersions,
   withOwnSettings,
@@ -302,6 +303,9 @@ export class Apply {
     const name = profiles.map((profile) => profile.name).join(', ');
     await this.#work({ repository, profileName: name }, 'reviewing', async (current) => {
       await closing;
+      if (profiles.length > 0) {
+        refuseUnreadableOwnSettings(this.#assignments, repository);
+      }
       await mkdir(dirname(file), { recursive: true });
       try {
         await createStagedApply(

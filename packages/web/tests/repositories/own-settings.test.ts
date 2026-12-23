@@ -218,6 +218,21 @@ describe('a profile picked for a repository with own settings', () => {
     expect(alone.state.value).toMatchObject({ kind: 'editing', hasProfileToSaveTo: false });
   });
 
+  test('is refused, alone or in a batch, while the own settings cannot be read', async () => {
+    const { assignments } = await using({ 'Lockdown.yaml': lockdown, 'app.yaml': geode });
+    const github = new FakeGitHub({}, 'lunch/app');
+    const problem = 'app.yaml holds the own settings of lunch/app, so it must be at repositories/lunch/app.yaml';
+
+    const apply = new Apply(github, () => undefined, undefined, assignments);
+    await apply.start('lunch/app', profileFile('Lockdown.yaml'));
+    expect(apply.state.value).toMatchObject({ kind: 'failed' });
+    expect(JSON.stringify(apply.state.value)).toContain(problem);
+    const batch = new BatchApply(new FakeFleet([github]), () => undefined, assignments);
+    await batch.start(['lunch/app'], profileFile('Lockdown.yaml'));
+    expect(batch.state.value).toMatchObject({ kind: 'failed' });
+    expect(JSON.stringify(batch.state.value)).toContain(problem);
+  });
+
   test('does the same in a batch, only where there are any', async () => {
     const fakes = [new FakeGitHub({}, 'lunch/app'), new FakeGitHub({}, 'lunch/api')];
     const { assignments } = await using({ 'Lockdown.yaml': lockdown, [place]: geode });
@@ -335,6 +350,33 @@ describe('the editor of own settings', () => {
     expect(editor?.loaded.value).toBe(true);
   });
 
+  test('stay editable when they conflict with a profile, whatever was not saved', async () => {
+    const { github, profiles, editor } = await opened({
+      [`profiles/${place}`]: 'kind: repository\napply_to: lunch/app\nmerge: { allow_squash_merge: false }\n',
+    });
+    const squash = rowOf(editor, 'merge.allow_squash_merge')?.field;
+    const wiki = rowOf(editor, 'repository.has_wiki')?.field;
+    if (editor === undefined || squash === undefined || wiki === undefined) {
+      throw new Error('The editor has no rows for squash merging and the wiki');
+    }
+    await editor.set(wiki, false);
+
+    github.write({
+      'profiles/Lockdown.yaml': `${lockdown}merge: { allow_merge_commit: false, allow_rebase_merge: false }\n`,
+    });
+    await profiles.refresh();
+    expect(editor.loadError.value).toBeUndefined();
+    expect(editor.configurationProblems.value).not.toEqual([]);
+    expect(editor.canSave.value).toBe(false);
+
+    await editor.set(squash, true);
+    expect(editor.configurationProblems.value).toEqual([]);
+    await profiles.saveOwnSettings('lunch/app');
+    expect(editor.saveError.value).toBeUndefined();
+    expect(github.files()[`profiles/${place}`]).toContain('allow_squash_merge: true');
+    expect(github.files()[`profiles/${place}`]).toContain('has_wiki: false');
+  });
+
   test('says which profile under them cannot be read, with nothing to repair here', async () => {
     const { profiles, editor } = await opened({
       'profiles/Lockdown.yaml': 'actions: [\n',
@@ -349,10 +391,28 @@ describe('the editor of own settings', () => {
     expect(rowOf(editor, added)).toMatchObject({ value: ['octo/build@*'] });
     expect(editor?.loadError.value).toBeUndefined();
     expect(profiles.unsaved.value.size).toBe(0);
+
+    const field = rowOf(editor, 'repository.has_wiki')?.field;
+    if (editor === undefined || field === undefined) {
+      throw new Error('The editor has no row for the wiki');
+    }
+    await editor.set(field, false);
+    await writeFile(`${copy}/Lockdown.yaml`, 'actions: [\n');
+    await editor.load();
+    expect(editor.loadError.value).toBeDefined();
+    expect(editor.dirty.value).toBe(true);
+    await editor.resetAll();
+    expect(editor.dirty.value).toBe(false);
   });
 
   test('keeps its file out of the places a profile can go', async () => {
     const { profiles } = await opened({ [`profiles/${place}`]: geode });
+    profiles.trackUse({
+      repositoriesUsing: () => ['lunch/app'],
+      assigneesOf: () => [],
+      unassign: () => Promise.resolve(),
+      unassignInCommit: () => Promise.resolve(),
+    });
 
     expect(profiles.folders.value).toEqual(['']);
     const inTheirPlace = await profiles.create({
@@ -363,5 +423,14 @@ describe('the editor of own settings', () => {
     });
     expect(inTheirPlace).toContain("where Repotted keeps repositories' own settings");
     expect(await profiles.renameFolder('repositories', 'moved')).toContain('have to stay where they are');
+  });
+
+  test('is not the editor of the same file on the Profiles page', async () => {
+    const { profiles, editor } = await opened({ [`profiles/${place}`]: 'kind: repository\napply_to: [\n' });
+
+    await profiles.select(profiles.listings.value.find((listing) => listing.file.endsWith(place)));
+
+    expect(profiles.editor.value).toBeDefined();
+    expect(profiles.editor.value).not.toBe(editor);
   });
 });

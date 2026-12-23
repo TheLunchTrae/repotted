@@ -2267,15 +2267,6 @@ select.field {
     display: none;
   }
 
-  .segments {
-    flex-wrap: wrap;
-  }
-
-  .segments label {
-    flex: 1 1 auto;
-    text-align: center;
-  }
-
   .batch-actions .button {
     padding-block: 4px;
     line-height: 1.2;

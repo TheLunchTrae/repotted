@@ -155,15 +155,19 @@ function SignedIn({
       },
       queued,
     );
-    const reviewProfiles = (names: readonly string[]): boolean => {
+    const reviewProfiles = (names: readonly string[]): string | undefined => {
+      // Only the list of profiles tells which repositories have settings of their own.
+      if (!assigned.areProfilesListed.peek()) {
+        return 'Your profiles are still being read.';
+      }
       const review = reviewAssignedProfiles(names, assigned, kept.folder.value, applying, batching);
       if (review === undefined) {
-        return false;
+        return 'An apply is writing to GitHub.';
       }
       run(review.work);
       applyStartedIn.current[review.path] = '/';
       router.go(review.path);
-      return true;
+      return undefined;
     };
     return {
       repositories: new Repositories(github, user, shared, preferences, refused, reviewProfiles),

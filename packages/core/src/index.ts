@@ -28,6 +28,7 @@ export {
   previewProfileChanges,
   ProfileError,
   resolveOwnSettings,
+  resolveProfilesTogether,
   assertOwnSettings,
   resolveProfile,
   settingPath,

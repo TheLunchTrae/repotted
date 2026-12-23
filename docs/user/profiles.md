@@ -426,7 +426,7 @@ In the web app, a repository's own settings are
 [edited from its panel](web-app.md#give-a-repository-its-own-settings), which
 keeps them in `repositories/<owner>/<name>.yaml` in your profiles folder. They
 have to stay there: a file anywhere else, or under another repository's name,
-isn't applied, and the repository can't be applied to until it is put right. With
+isn't taken for its settings, and no profile applies to that repository until the file is put right. With
 the [command line](cli.md#stage-an-apply), name the file as the last
 `--profile`.
 
