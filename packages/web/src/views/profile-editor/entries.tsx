@@ -1118,7 +1118,7 @@ function EntryForm({
               onBack();
             }}
           >
-            Take out of profile
+            {editor.ownSettingsOf === undefined ? 'Take out of profile' : 'Take out of its own settings'}
           </button>
         )}
       </div>

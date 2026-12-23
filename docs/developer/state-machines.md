@@ -436,17 +436,18 @@ a batch for more.
 that `Profiles` keeps, so its unsaved changes outlast the page and are asked
 about at sign-out as a profile's are.
 
-| State           | Event                                                                 | Next                                                                                                  |
-| --------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Any             | The address names a repository that isn't in the list                 | A link back to the repositories; while the list is read, a loading note.                              |
-| Waiting         | The profiles are listed                                               | The file is read over the repository's layers; one that doesn't exist reads as setting nothing.       |
-| Open            | A sync, a save, or a change to the repository's layers or their files | Read again under the unsaved changes.                                                                 |
-| Reading         | The file isn't valid YAML                                             | **Fix the profile**, as for a profile.                                                                |
-| Reading         | A value in the file isn't valid                                       | The file alone, with each problem. Once it is right, a save reads it over the layers again.           |
-| Reading         | A profile under it can't be read                                      | The reason, and no settings to edit.                                                                  |
-| Unsaved changes | Save                                                                  | The write takes its turn among the syncs, then the repository's panel opens, unless another page did. |
-| Unsaved changes | Save fails                                                            | The reason in the save bar; the changes stay.                                                         |
-| Saving          | Nothing is left in the file                                           | The file is deleted, or never made.                                                                   |
+| State           | Event                                                                             | Next                                                                                                  |
+| --------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Any             | The address names a repository that isn't in the list                             | A link back to the repositories; while the list is read, a loading note.                              |
+| Waiting         | The repositories or the profiles can't be listed                                  | The reason, with **Try again**.                                                                       |
+| Waiting         | The profiles are listed                                                           | The file is read over the repository's layers; one that doesn't exist reads as setting nothing.       |
+| Open            | A sync, a save, or a change to the repository's layers or their files             | Read again under the unsaved changes.                                                                 |
+| Reading         | The file isn't valid YAML, isn't own settings of this repository, or holds drafts | **Fix its own settings**, with the file's text.                                                       |
+| Reading         | A value in the file isn't valid                                                   | The file alone, with each problem. Once it is right, a save reads it over the layers again.           |
+| Reading         | A profile under it can't be read                                                  | The reason, naming that profile, and nothing to edit. Read again when the profiles are listed next.   |
+| Unsaved changes | Save                                                                              | The write takes its turn among the syncs, then the repository's panel opens, unless another page did. |
+| Unsaved changes | Save fails                                                                        | The reason in the save bar; the changes stay.                                                         |
+| Saving          | Nothing is left in the file                                                       | The file is deleted, or never made.                                                                   |
 
 ## Web shared preferences
 

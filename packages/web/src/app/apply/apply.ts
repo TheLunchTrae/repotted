@@ -88,6 +88,8 @@ export type ApplyState =
   | ({
       readonly kind: 'editing';
       readonly fromProfile: boolean;
+      /** False when it starts from the repository's own settings alone, or from the repository as it is. */
+      readonly hasProfileToSaveTo: boolean;
       /** Edits can't be saved to a profile built into Repotted. */
       readonly builtIn: boolean;
       /** What this apply leaves out, which can't be edited here until it is put back. */
@@ -107,10 +109,14 @@ function cleaned(message: string, file: string): string {
     .replaceAll(`${builtInFolder}/`, '');
 }
 
+function ownSettingsFilesOf(assignments: ProfileAssignments, repository: string): readonly string[] {
+  return assignments.ownSettingsOf(repository).map((path) => assignments.fileOf(path));
+}
+
 function profileNameOfApply(assignments: ProfileAssignments, repository: string, profiles: readonly string[]): string {
-  const ownSettings = new Set(assignments.ownSettingsOf(repository).map((path) => assignments.fileOf(path)));
+  const ownSettings = ownSettingsFilesOf(assignments, repository);
   return profiles
-    .map((profile) => (ownSettings.has(profile) ? ownSettingsName : basename(profile).replace(/\.ya?ml$/u, '')))
+    .map((profile) => (ownSettings.includes(profile) ? ownSettingsName : basename(profile).replace(/\.ya?ml$/u, '')))
     .join(', ');
 }
 
@@ -353,7 +359,7 @@ export class Apply {
     if (
       state.kind !== 'editing' ||
       file === undefined ||
-      !state.fromProfile ||
+      !state.hasProfileToSaveTo ||
       state.builtIn ||
       !(await saveOneOffEdits(this.editor.value)) ||
       this.state.value !== state
@@ -393,11 +399,13 @@ export class Apply {
       this.#turnOffWhatTheInstallationLacks(editor, repository);
     }
     this.editError.value = undefined;
+    const ownSettings = ownSettingsFilesOf(this.#assignments, repository);
     return {
       kind: 'editing',
       repository,
       profileName: profileNameOfApply(this.#assignments, repository, staged.profiles),
       fromProfile: staged.profiles.length > 0,
+      hasProfileToSaveTo: staged.profiles.some((profile) => !ownSettings.includes(profile)),
       builtIn: staged.profiles.some((profile) => profile.startsWith(`${builtInFolder}/`)),
       leftOut: staged.exclude,
       authoritative: staged.authoritative,
@@ -663,7 +671,7 @@ export class Apply {
       lockedChangeCount: locks.size,
       ...reviewOfPlan(staged.plan, locks, staged.exclusions, {
         sources: staged.staged.sources,
-        files: this.#assignments.ownSettingsOf(repository).map((path) => this.#assignments.fileOf(path)),
+        files: ownSettingsFilesOf(this.#assignments, repository),
       }),
       fromProfile: staged.staged.profiles.length > 0,
       leftOut: staged.staged.exclude,

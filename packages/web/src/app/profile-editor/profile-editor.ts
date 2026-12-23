@@ -76,6 +76,8 @@ export interface EditorStore {
   readonly readText?: (file: string) => Promise<string | undefined>;
   /** `text` is what `readText` read, when it did. */
   readonly resolve: (file: string, text?: string) => Promise<ResolvedProfile>;
+  /** Throws when the file's own text has to be corrected before its settings can be shown. */
+  readonly checkText?: (file: string, text: string) => Promise<unknown>;
   readonly preview: (
     file: string,
     edits: readonly ProfileEdit[],
@@ -1084,6 +1086,10 @@ export class ProfileEditor {
     [...this.#typed.value.values()].some((typed) => typed.problem !== undefined),
   );
 
+  async #checkText(text: string): Promise<void> {
+    await (this.#store.checkText ?? readProfileForEditing)(this.file, text);
+  }
+
   /** Lays the unsaved changes over the profile as it is saved now. */
   async load(): Promise<void> {
     this.#batchUndo.value = undefined;
@@ -1093,14 +1099,22 @@ export class ProfileEditor {
       return;
     }
     let text: string | undefined;
-    let result: { readonly saved: ResolvedProfile } | { readonly problem: string };
+    let result: { readonly saved: ResolvedProfile } | { readonly problem: string; readonly textToRepair?: string };
     try {
       text = await this.#store.readText?.(this.file);
       result = {
         saved: await this.#store.resolve(this.file, text),
       };
     } catch (error) {
-      result = { problem: reasonOf(error, this.file) };
+      const problem = reasonOf(error, this.file);
+      // A file that reads by itself has nothing to repair: the problem is in one that it applies over.
+      const reads =
+        text !== undefined &&
+        (await this.#checkText(text).then(
+          () => true,
+          () => false,
+        ));
+      result = text === undefined || reads ? { problem } : { problem, textToRepair: text };
     }
     // Typing can start while a clean repair's file is being read.
     const currentRepair = this.repair.value;
@@ -1117,7 +1131,12 @@ export class ProfileEditor {
       this.closePreview();
       this.patterns?.follow(undefined);
       this.loadError.value = result.problem;
-      this.repair.value = text === undefined ? undefined : new ProfileRepair(this.file, text, result.problem);
+      this.repair.value =
+        result.textToRepair === undefined
+          ? undefined
+          : new ProfileRepair(this.file, result.textToRepair, result.problem, (corrected) =>
+              this.#checkText(corrected),
+            );
       return;
     }
     this.#saved.value = result.saved;

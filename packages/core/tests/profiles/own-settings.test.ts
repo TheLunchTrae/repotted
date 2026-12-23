@@ -20,7 +20,7 @@ import {
   resolveProfilesTogether,
   stringifyProfile,
 } from '../../src/profiles/profile.js';
-import { createStagedApply, editStagedApply, planStagedApply } from '../../src/staging/staged.js';
+import { createStagedApply, editStagedApply, planStagedApply, saveStagedEdits } from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
 
 const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-own-')));
@@ -170,9 +170,12 @@ describe("a repository's own settings", () => {
 
   test('are listed with their repository, even when they do not resolve', async () => {
     const folder = path.join(directory, 'listed');
-    await mkdir(folder);
-    await writeFile(path.join(folder, 'app.yaml'), own);
-    await writeFile(path.join(folder, 'broken.yaml'), 'kind: repository\napply_to: lunch/site\nmerge: 3\n');
+    await mkdir(path.join(folder, 'repositories/lunch'), { recursive: true });
+    await writeFile(path.join(folder, 'repositories/lunch/App.yaml'), own);
+    await writeFile(
+      path.join(folder, 'repositories/lunch/site.yaml'),
+      'kind: repository\napply_to: lunch/site\nmerge: 3\n',
+    );
 
     expect(
       (await listProfiles(folder)).map(({ kind, repository, problem }) => ({ kind, repository, ok: problem === null })),
@@ -180,6 +183,59 @@ describe("a repository's own settings", () => {
       { kind: 'repository', repository: 'lunch/app', ok: true },
       { kind: 'repository', repository: 'lunch/site', ok: false },
     ]);
+  });
+
+  test.each(['app.yaml', 'repositories/lunch/ap.yaml', 'repositories/lunch/app.yml'])(
+    'have a problem at %s, which is not their place',
+    async (place) => {
+      const folder = path.join(directory, randomUUID());
+      await mkdir(path.dirname(path.join(folder, place)), { recursive: true });
+      await writeFile(path.join(folder, place), own);
+
+      expect(await listProfiles(folder)).toMatchObject([
+        {
+          repository: 'lunch/app',
+          problem: `${place} holds the own settings of lunch/app, so it must be at repositories/lunch/app.yaml`,
+        },
+      ]);
+    },
+  );
+});
+
+describe('saving the edits of an apply that has own settings to its profile', () => {
+  async function apply(profiles: readonly string[]): Promise<string> {
+    const file = path.join(directory, `${randomUUID()}.yaml`);
+    await createStagedApply(file, 'lunch/app', profiles);
+    return file;
+  }
+
+  test('writes them to the one profile under the own settings', async () => {
+    const profile = await write(lockdown);
+    const file = await apply([profile, await write(own)]);
+    await editStagedApply(file, [{ path: ['repository', 'has_wiki'], value: false }]);
+
+    await saveStagedEdits(file);
+
+    expect(await readFile(profile, 'utf8')).toContain('has_wiki: false');
+    expect(await readFile(file, 'utf8')).not.toContain('has_wiki');
+  });
+
+  test('is refused for a value the own settings would override', async () => {
+    const profile = await write(lockdown);
+    const settings = `${own}repository: { has_wiki: true }\nlabels: [{ name: Bug, color: ff0000 }]\n`;
+    const file = await apply([profile, await write(settings)]);
+    await editStagedApply(file, [
+      { path: ['repository', 'has_wiki'], value: false },
+      { path: ['repository', 'has_issues'], value: false },
+      { list: 'labels', name: 'bug', entry: { name: 'bug', color: '00ff00' } },
+    ]);
+
+    await expect(saveStagedEdits(file)).rejects.toThrow('Cannot save repository.has_wiki, labels/bug to a profile');
+    expect(await readFile(profile, 'utf8')).toBe(lockdown);
+  });
+
+  test('is refused with no profile under them', async () => {
+    await expect(saveStagedEdits(await apply([await write(own)]))).rejects.toThrow('has no profile to save edits to');
   });
 });
 

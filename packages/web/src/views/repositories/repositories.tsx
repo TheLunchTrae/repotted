@@ -803,7 +803,9 @@ interface ProfileFormProps {
 
 /** Picks one of the profiles that can be read, or says to make one first. */
 function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormProps): JSX.Element {
-  const listings = profiles.listings.value.filter((listing) => listing.problem === null);
+  const listings = profiles.listings.value.filter(
+    (listing) => listing.problem === null && listing.kind !== 'repository',
+  );
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const listing = listings.find((listed) => listed.file === picked) ?? listings[0];
   const nameOf = (listed: (typeof listings)[number]): string => profiles.pathOf(listed).replace(/\.ya?ml$/u, '');

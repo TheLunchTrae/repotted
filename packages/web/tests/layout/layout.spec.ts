@@ -846,8 +846,8 @@ for (const [name, screen] of Object.entries(screens)) {
     await page.evaluate(() => document.fonts.ready);
 
     const width = await page.evaluate(() => document.documentElement.clientWidth);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
     expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
     expect(errors, 'page errors').toEqual([]);
   });
 }
@@ -865,7 +865,6 @@ test("a repository's own settings go over its profiles from its panel to its rev
   const layers = page.locator('.panel-profiles .layers');
   await expect(layers.getByRole('listitem').last()).toContainText('Own settings');
   await page.locator('.panel-profiles').getByRole('button', { name: 'Review apply', exact: true }).click();
-  await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'repository.has_issues' })).toContainText('Own setting');
 });
 

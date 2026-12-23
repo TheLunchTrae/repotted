@@ -34,7 +34,11 @@ export function statusSentence(status: AssignmentStatus): string | undefined {
       return [
         gone.length > 0 ? `${inProse(gone)} ${takePlural(gone) ? 'are' : 'is'} no longer in your profiles.` : '',
         broken.length > 0
-          ? `${inProse(broken)} can't be read as ${broken.length === 1 ? 'a profile' : 'profiles'}.`
+          ? `${inProse(broken)} can't be read${
+              broken.every((name) => name === ownSettingsName)
+                ? ''
+                : ` as ${broken.length === 1 ? 'a profile' : 'profiles'}`
+            }.`
           : '',
         'Remove or put back each one before applying.',
       ]
@@ -158,6 +162,8 @@ export function PanelProfiles({
 }: PanelProfilesProps): JSX.Element {
   const profiles = assignments.profilesOf(repository.full_name);
   const ownSettings = assignments.ownSettingsOf(repository.full_name);
+  const editableOwnSettings = assignments.editableOwnSettingsOf(repository.full_name);
+  const ownSettingsProblems = ownSettings.flatMap((profilePath) => assignments.problemOf(profilePath) ?? []);
   const status = assignments.status(repository.full_name);
   const sentence = statusSentence(status);
   const authoritative = assignments.authoritativeOf(repository.full_name);
@@ -202,13 +208,13 @@ export function PanelProfiles({
           <ol class="layers">
             {profiles.map((profilePath) => (
               <li key={profilePath} class={assignments.isListed(profilePath) ? undefined : 'layer-missing'}>
-                <span class={ownSettings.includes(profilePath) ? 'layer-name' : 'layer-name mono'}>
+                <span class={profilePath === editableOwnSettings ? 'layer-name' : 'layer-name mono'}>
                   {shownName(profilePath)}
                 </span>
                 {assignments.inheritedProfilesOf(repository.full_name).includes(profilePath) && (
                   <span class="muted small">From folder</span>
                 )}
-                {ownSettings.includes(profilePath) ? (
+                {profilePath === editableOwnSettings ? (
                   <button
                     class="button button-quiet button-small"
                     type="button"
@@ -240,12 +246,15 @@ export function PanelProfiles({
           ) : (
             <div class={status.kind === 'missing' ? 'notice notice-problem' : 'notice notice-drift'}>
               <p>{sentence}</p>
+              {ownSettingsProblems.map((problem) => (
+                <p key={problem}>{problem}</p>
+              ))}
               {status.kind !== 'missing' && <p class="notice-actions">{reviewApply}</p>}
             </div>
           )}
         </>
       )}
-      {ownSettings.length === 0 && (
+      {editableOwnSettings === undefined && (
         <button
           class="button button-small"
           type="button"

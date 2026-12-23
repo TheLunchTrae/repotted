@@ -22,6 +22,33 @@ interface OwnSettingsProps {
   readonly router: Router;
 }
 
+function CannotRead({
+  reason,
+  retry,
+}: {
+  readonly reason: string;
+  readonly retry: () => Promise<unknown>;
+}): JSX.Element {
+  return (
+    <>
+      <p class="notice notice-problem" role="alert">
+        {reason}
+      </p>
+      <p>
+        <button
+          class="button"
+          type="button"
+          onClick={() => {
+            run(retry());
+          }}
+        >
+          Try again
+        </button>
+      </p>
+    </>
+  );
+}
+
 /** One repository's own settings, over what its profiles set. Saving changes nothing on GitHub until an apply. */
 export function OwnSettingsPage({ repositories, profiles, assignments, router }: OwnSettingsProps): JSX.Element {
   const notifications = useNotifications();
@@ -48,7 +75,14 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
       <div class="page">
         <div class="page-body">
           {list === undefined ? (
-            <Loading>Reading your repositories…</Loading>
+            repositories.error.value === undefined ? (
+              <Loading>Reading your repositories…</Loading>
+            ) : (
+              <CannotRead
+                reason={`Couldn't read your repositories: ${repositories.error.value}`}
+                retry={() => repositories.load()}
+              />
+            )
           ) : (
             <>
               <h1>That repository isn't in your list</h1>
@@ -99,8 +133,13 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
             </p>
           </div>
         </div>
-        {editor === undefined ||
-        (!editor.loaded.value && editor.loadError.value === undefined && editor.repair.value === undefined) ? (
+        {!listed && profiles.listingError.value !== undefined ? (
+          <CannotRead
+            reason={`Couldn't list the profiles: ${profiles.listingError.value}`}
+            retry={() => profiles.refresh()}
+          />
+        ) : editor === undefined ||
+          (!editor.loaded.value && editor.loadError.value === undefined && editor.repair.value === undefined) ? (
           <Loading>Reading its own settings…</Loading>
         ) : editor.repair.value !== undefined ? (
           <RepairProfile editor={editor} save={save} />

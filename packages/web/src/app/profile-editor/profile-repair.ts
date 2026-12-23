@@ -1,5 +1,5 @@
 import { computed, signal } from '@preact/signals';
-import { readProfileForEditing, tidiedProfileText } from '@repotted/core';
+import { tidiedProfileText } from '@repotted/core';
 
 import { readFile, writeFile } from '../../engine/files.js';
 import { basename } from '../../engine/path.js';
@@ -21,10 +21,12 @@ export class ProfileRepair {
   readonly saving = signal(false);
   readonly saveError = signal<string | undefined>(undefined);
   readonly #original;
+  readonly #checkText: (text: string) => Promise<void>;
   #check = 0;
 
-  constructor(file: string, text: string, problem: string) {
+  constructor(file: string, text: string, problem: string, checkText: (text: string) => Promise<void>) {
     this.file = file;
+    this.#checkText = checkText;
     this.text = signal(text);
     this.#original = signal(text);
     this.problem = signal<string | undefined>(problem);
@@ -45,7 +47,7 @@ export class ProfileRepair {
     const turn = (this.#check += 1);
     this.checking.value = true;
     try {
-      await readProfileForEditing(this.file, this.text.value);
+      await this.#checkText(this.text.value);
       if (turn === this.#check) {
         this.problem.value = undefined;
       }
@@ -69,7 +71,7 @@ export class ProfileRepair {
     this.saveError.value = undefined;
     try {
       await write(async () => {
-        await readProfileForEditing(this.file, text);
+        await this.#checkText(text);
         if ((await readFile(this.file, 'utf8')) !== this.#original.value) {
           throw new Error('The profile changed elsewhere. Copy your corrections, then reload before editing again.');
         }

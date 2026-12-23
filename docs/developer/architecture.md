@@ -78,12 +78,13 @@ resolved profile records which file sets each value, which
 
 A file of kind `repository` holds the settings of the one repository its
 `apply_to` names. It is a profile layer like any other, so merging, sources,
-versions, ownership, and exclusions need nothing more for it. Three rules
+versions, ownership, and exclusions need nothing more for it. Four rules
 make it what it is:
 
 - `ownSettingsProblems` ties `apply_to` to the kind and refuses drafts.
 - `readListed` refuses one that isn't the last file listed, so it overrides
   every profile.
+- `listProfiles` gives one outside its place, `ownSettingsPath`, a problem.
 - `apply_to` stays on the resolved profile, and `createPlan` refuses another
   repository. Staged applies, batches, the CLI, the MCP server, and saved
   plans all plan through it, so none can apply one elsewhere.

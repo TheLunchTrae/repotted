@@ -62,6 +62,12 @@ async function using(texts: Readonly<Record<string, string>>, start?: Record<str
 
 const profileFile = (name: string) => ({ file: `${folder}/${name}`, name, folder });
 
+function rowOf(editor: ProfileEditor | undefined, key: string): SettingRow | undefined {
+  return editor?.sections.value
+    .flatMap((section) => section.groups.flatMap((group) => group.rows))
+    .find((row) => row.field.path.join('.') === key);
+}
+
 describe('own settings among what a repository uses', () => {
   test('come last, after its folder and its own profiles, whatever the case of its name', async () => {
     const { assignments } = await using(
@@ -85,6 +91,32 @@ describe('own settings among what a repository uses', () => {
 
     expect(assignments.status('lunch/app')).toEqual({ kind: 'missing', missing: [], unreadable: [place] });
     expect(statusSentence(assignments.status('lunch/app'))).toContain("Own settings can't be read");
+  });
+
+  test('stop an apply when the repository they name and their place differ, for both', async () => {
+    const { assignments } = await using(
+      { 'base.yaml': '', [place]: geode.replace('lunch/app', 'lunch/ap') },
+      { [repositoryProfilesKey]: { 'lunch/app': { profiles: ['base.yaml'] } } },
+    );
+
+    expect(assignments.status('lunch/app')).toEqual({ kind: 'missing', missing: [], unreadable: [place] });
+    expect(assignments.status('lunch/ap')).toMatchObject({ kind: 'missing', unreadable: [place] });
+    expect(assignments.problemOf(place)).toBe(
+      `${place} holds the own settings of lunch/ap, so it must be at repositories/lunch/ap.yaml`,
+    );
+    expect(assignments.ownSettingsFileOf('lunch/ap')).toBe(`${folder}/repositories/lunch/ap.yaml`);
+  });
+
+  test('stop an apply when they are in a profile of its list, and are edited in their place', async () => {
+    const { assignments } = await using(
+      { 'app.yaml': geode, 'web.yaml': '' },
+      { [repositoryProfilesKey]: { 'lunch/app': { profiles: ['app.yaml', 'web.yaml'] } } },
+    );
+
+    expect(assignments.profilesOf('lunch/app')).toEqual(['web.yaml', 'app.yaml']);
+    expect(assignments.status('lunch/app')).toEqual({ kind: 'missing', missing: [], unreadable: ['app.yaml'] });
+    expect(assignments.editableOwnSettingsOf('lunch/app')).toBeUndefined();
+    expect(assignments.ownSettingsFileOf('lunch/app')).toBe(`${folder}/${place}`);
   });
 
   test('are waited for while the profiles are not listed yet', async () => {
@@ -166,6 +198,26 @@ describe('a profile picked for a repository with own settings', () => {
     expect(apply.state.value).toMatchObject({ kind: 'reviewed', assignment: { kind: 'own' } });
   });
 
+  test('takes the edits of the apply, which own settings alone cannot', async () => {
+    const { assignments } = await using({ 'Lockdown.yaml': lockdown, [place]: geode });
+    const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
+
+    await apply.start('lunch/app', profileFile('Lockdown.yaml'));
+    const field = rowOf(apply.editor.value, 'repository.has_wiki')?.field;
+    expect(apply.state.value).toMatchObject({ kind: 'editing', hasProfileToSaveTo: true });
+    if (field === undefined) {
+      throw new Error('The editor has no row for the wiki');
+    }
+    await apply.editor.value?.set(field, false);
+    await apply.saveToProfile();
+    expect(apply.editError.value).toBeUndefined();
+    expect(await readFile(`${folder}/Lockdown.yaml`, 'utf8')).toContain('has_wiki: false');
+
+    const alone = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
+    await alone.start('lunch/app', profileFile(place));
+    expect(alone.state.value).toMatchObject({ kind: 'editing', hasProfileToSaveTo: false });
+  });
+
   test('does the same in a batch, only where there are any', async () => {
     const fakes = [new FakeGitHub({}, 'lunch/app'), new FakeGitHub({}, 'lunch/api')];
     const { assignments } = await using({ 'Lockdown.yaml': lockdown, [place]: geode });
@@ -186,12 +238,6 @@ describe('a profile picked for a repository with own settings', () => {
     expect(['lunch/app', 'lunch/api'].map((name) => assignments.status(name).kind)).toEqual(['current', 'current']);
   });
 });
-
-function rowOf(editor: ProfileEditor | undefined, key: string): SettingRow | undefined {
-  return editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.path.join('.') === key);
-}
 
 const added = 'actions.selected_actions.additional_patterns_allowed';
 
@@ -266,5 +312,56 @@ describe('the editor of own settings', () => {
     expect(editor.saveError.value).toBeUndefined();
     expect(github.files()[`profiles/${place}`]).toContain('has_wiki: false');
     expect(await readFile(`${copy}/${place}`, 'utf8')).toContain('has_wiki: false');
+  });
+
+  test.each([
+    ['is not valid YAML', 'kind: repository\napply_to: [\n'],
+    ['names another repository', geode.replace('lunch/app', 'lunch/ap')],
+    ['names none', 'kind: repository\nrepository: { has_wiki: broken }\n'],
+    ['is a profile', lockdown],
+    ['holds a draft', `${geode}drafts: { repository: { has_wiki: true } }\n`],
+  ])('shows its text to correct when the file %s', async (_name, text) => {
+    const { github, profiles, editor } = await opened({ [`profiles/${place}`]: text });
+    expect(editor?.repair.value?.text.value).toBe(text);
+    expect(editor?.repair.value?.canSave.value).toBe(false);
+
+    await editor?.repair.value?.type(`${text}# still wrong\n`);
+    expect(editor?.repair.value?.canSave.value).toBe(false);
+    await editor?.repair.value?.type(geode);
+    await profiles.saveOwnSettings('lunch/app');
+
+    expect(github.files()[`profiles/${place}`]).toContain('octo/build@*');
+    expect(editor?.repair.value).toBeUndefined();
+    expect(editor?.loaded.value).toBe(true);
+  });
+
+  test('says which profile under them cannot be read, with nothing to repair here', async () => {
+    const { profiles, editor } = await opened({
+      'profiles/Lockdown.yaml': 'actions: [\n',
+      [`profiles/${place}`]: geode,
+    });
+    expect(editor?.repair.value).toBeUndefined();
+    expect(editor?.loadError.value).toContain('Lockdown.yaml is not valid YAML');
+    expect(editor?.loadError.value).not.toContain('/profiles/github');
+
+    await writeFile(`${copy}/Lockdown.yaml`, lockdown);
+    await editor?.load();
+    expect(rowOf(editor, added)).toMatchObject({ value: ['octo/build@*'] });
+    expect(editor?.loadError.value).toBeUndefined();
+    expect(profiles.unsaved.value.size).toBe(0);
+  });
+
+  test('keeps its file out of the places a profile can go', async () => {
+    const { profiles } = await opened({ [`profiles/${place}`]: geode });
+
+    expect(profiles.folders.value).toEqual(['']);
+    const inTheirPlace = await profiles.create({
+      name: 'web',
+      folder: 'repositories/lunch',
+      start: { kind: 'empty' },
+      ownerType: undefined,
+    });
+    expect(inTheirPlace).toContain("where Repotted keeps repositories' own settings");
+    expect(await profiles.renameFolder('repositories', 'moved')).toContain('have to stay where they are');
   });
 });

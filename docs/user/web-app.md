@@ -277,9 +277,12 @@ From there you can:
 - Click **Review changes** to review the current one-off edits without
   changing the profile. It waits while an edit isn't valid.
 - Click **Save edits to profile** to write the one-off edits into the
-  profile, which then sets them itself. An apply of the
+  profile, which then sets them itself. A value that the repository's own
+  settings also set can't be saved there, since they would override it. An
+  apply that starts from own settings alone has no profile to save to, so it
+  doesn't offer this. An apply of the
   [built-in protection](#protect-the-config-repository) has no profile to
-  save to, so it doesn't offer this.
+  save to either.
 - Click **Discard apply** to throw the apply away. The profile stays as it
   is.
 
@@ -452,7 +455,9 @@ while you visit other pages in this tab.
 
 The panel then lists **Own settings** last, since they override every
 profile, including the folder's. Click **Edit** beside them to change them.
-Removing the last one takes them off the repository. They
+Click **Remove** beside each one to take them away. What an earlier apply set stays
+on GitHub until a profile, a one-off change, or full section ownership changes
+it. Deleting a profile leaves them as they are. They
 count like a profile: the row says when they changed since the last apply,
 full section ownership keeps what they name, and a repository can have them
 and no profiles.

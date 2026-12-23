@@ -13,6 +13,7 @@ import {
   findGitHubApp,
   type GitHub,
   listProfiles,
+  assertOwnSettings,
   editOwnSettings,
   type OwnerType,
   type OwnSettings,
@@ -94,6 +95,9 @@ export interface NewProfile {
 
 /** A folder is one that holds profiles, or a new one under the profiles folder, never a way out of it. */
 function folderProblem(folder: string): string | undefined {
+  if (/^repositories\/[^/]+$/iu.test(folder)) {
+    return `${folder} is where Repotted keeps repositories' own settings. Choose another folder.`;
+  }
   const unusable = folder.split('/').some((part) => folder !== '' && /^\.|^$|[\\:*?"<>|\p{Cc}]|[. ]$/u.test(part));
   return unusable ? `${folder} is not a folder a profile can go in.` : undefined;
 }
@@ -184,27 +188,34 @@ export interface ImportInProgress {
   readonly editor?: ProfileEditor;
 }
 
-/** Syncs and changes to the folder take turns, so a sync never reads a folder that is being changed. */
 /** `profilesUnder` gives the files of the profiles they apply over, as the assignments have them at each read. */
-function ownSettingsStore(repository: string, profilesUnder: () => readonly string[]): EditorStore {
+function ownSettingsStore(folder: string, repository: string, profilesUnder: () => readonly string[]): EditorStore {
   const own = (file: string): OwnSettings => ({ file, repository, profiles: profilesUnder() });
-  const resolve = async (file: string, text?: string): Promise<ResolvedProfile> => {
+  const readAlone = async (file: string, text: string): Promise<ResolvedProfile> => {
+    const alone = await readProfileForEditing(file, text);
+    assertOwnSettings(text, repository);
+    return alone;
+  };
+  const readText = (file: string): Promise<string | undefined> => readFile(file, 'utf8').catch(() => undefined);
+  const resolve = async (file: string): Promise<ResolvedProfile> => {
     try {
       return await resolveOwnSettings(own(file));
     } catch (error) {
-      // Read by itself, it opens on its own problems, so they can be put right. Any other is a profile's under it.
-      const alone = await readProfileForEditing(file, text).catch(() => undefined);
-      if (alone?.problems === undefined || alone.problems.length === 0) {
-        throw error;
+      const text = await readText(file);
+      const alone = text === undefined ? undefined : await readAlone(file, text);
+      // Its own problems can be put right in the editor. Any other is a profile's under it.
+      if (alone?.problems !== undefined && alone.problems.length > 0) {
+        return alone;
       }
-      return alone;
+      throw new Error(messageOf(error).replaceAll(`${folder}/`, ''), { cause: error });
     }
   };
   return {
     canHoldDrafts: false,
     ownSettingsOf: repository,
-    readText: (file) => readFile(file, 'utf8').catch(() => undefined),
+    readText,
     resolve,
+    checkText: readAlone,
     preview: async (file, edits) => ({
       before: await resolve(file),
       after: await previewOwnSettings(own(file), edits),
@@ -213,6 +224,7 @@ function ownSettingsStore(repository: string, profilesUnder: () => readonly stri
   };
 }
 
+/** Syncs and changes to the folder take turns, so a sync never reads a folder that is being changed. */
 export class Profiles {
   readonly source = signal<ProfilesSource>({ kind: 'browser' });
   readonly sync = signal<SyncState>({ status: 'none' });
@@ -618,7 +630,7 @@ export class Profiles {
   /** From the profiles folder, with '' for the profiles folder itself first. */
   readonly folders = computed<readonly string[]>(() => {
     const folders = new Set(['']);
-    for (const listing of this.listings.value) {
+    for (const listing of this.listings.value.filter((item) => item.kind !== 'repository')) {
       const parts = listing.folder === '' ? [] : listing.folder.split('/');
       parts.forEach((_part, index) => folders.add(parts.slice(0, index + 1).join('/')));
     }
@@ -975,6 +987,9 @@ export class Profiles {
       }
       for (const from of moves.keys()) {
         const listing = listed.get(from);
+        if (listing?.repository !== undefined) {
+          return `The own settings of ${listing.repository} have to stay where they are.`;
+        }
         if (listing?.problem !== null) {
           return `${listing?.name ?? basename(from)} doesn't load, so it can't be moved. Fix it first.`;
         }
@@ -987,6 +1002,10 @@ export class Profiles {
       const arriving = new Set<string>();
       for (const to of moves.values()) {
         const place = relative(this.folder.value, dirname(to));
+        const unusablePlace = folderProblem(place);
+        if (unusablePlace !== undefined) {
+          return unusablePlace;
+        }
         const parts = place === '' ? [] : place.split('/');
         const profileInTheWay = parts
           .map((_part, index) => parts.slice(0, index + 1).join('/'))
@@ -1275,7 +1294,7 @@ export class Profiles {
     if (listing === undefined) {
       return;
     }
-    let editor = this.#editors.value.find((item) => item.file === listing.file);
+    let editor = this.#editors.value.find((item) => item.ownSettingsOf === undefined && item.file === listing.file);
     if (editor === undefined) {
       editor = new ProfileEditor(listing.file, this.#githubChecks(), {
         ...profileStore,
@@ -1308,7 +1327,11 @@ export class Profiles {
       await open.load();
       return;
     }
-    const editor = new ProfileEditor(file, this.#githubChecks(), ownSettingsStore(repository, profilesUnder));
+    const editor = new ProfileEditor(
+      file,
+      this.#githubChecks(),
+      ownSettingsStore(this.folder.value, repository, profilesUnder),
+    );
     this.#editors.value = [...this.#editors.value.filter((other) => other !== open), editor];
     await editor.load();
   }

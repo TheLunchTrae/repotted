@@ -11,6 +11,7 @@ import * as z from 'zod/mini';
 import { basename, join, relative } from '../../engine/path.js';
 import { foldersIn, repositoryFoldersKey, sameName } from '../preferences/preference-changes.js';
 import type { Change } from '../preferences/shared-preferences.js';
+import { reasonOf } from '../profile-editor/profile-repair.js';
 import type { ProfileListing } from '../profiles/profiles.js';
 import type { ProfileAssignments } from './assignment-review.js';
 import {
@@ -82,9 +83,13 @@ export function shownProfileName(profilePath: string): string {
     : ownSettingsName;
 }
 
-/** A file too broken to say whose own settings it holds is still known by its place, so it is never passed over. */
-function repositoryOfOwnSettings(listing: ProfileListing, profilePath: string): string | undefined {
-  return listing.repository ?? (listing.problem === null ? undefined : repositoryOfOwnSettingsPath(profilePath));
+/**
+ * A file with a problem counts for the repository it names and for the one its place names, which differ
+ * after a slip in either, so it is never passed over: each can't be applied until it is put right.
+ */
+function repositoriesWithOwnSettingsIn(listing: ProfileListing, profilePath: string): readonly string[] {
+  const named = [listing.repository, listing.problem === null ? undefined : repositoryOfOwnSettingsPath(profilePath)];
+  return [...new Set(named.filter((repository) => repository !== undefined).map(keyOf))];
 }
 
 function tagCandidates(profilePath: string): string[] {
@@ -172,13 +177,12 @@ export class RepositoryProfiles implements ProfileAssignments {
       ),
   );
 
-  /** By repository, in lower case, the files that hold its own settings: one, unless one was added by hand. */
+  /** By repository, in lower case, the files that hold its own settings: one, unless another was added by hand. */
   readonly #ownSettings = computed<ReadonlyMap<string, readonly string[]>>(() => {
     const found = new Map<string, readonly string[]>();
     for (const [profilePath, listing] of this.#listed.value) {
-      const repository = repositoryOfOwnSettings(listing, profilePath);
-      if (repository !== undefined) {
-        found.set(keyOf(repository), [...(found.get(keyOf(repository)) ?? []), profilePath]);
+      for (const repository of repositoriesWithOwnSettingsIn(listing, profilePath)) {
+        found.set(repository, [...(found.get(repository) ?? []), profilePath]);
       }
     }
     return found;
@@ -221,20 +225,34 @@ export class RepositoryProfiles implements ProfileAssignments {
 
   /** In the order they apply, the repository's own settings last, so they win over every profile. */
   profilesOf(repository: string): readonly string[] {
-    return [...new Set([...this.profilesUnderOwnSettingsOf(repository), ...this.ownSettingsOf(repository)])];
+    return [...this.profilesUnderOwnSettingsOf(repository), ...this.ownSettingsOf(repository)];
   }
 
   profilesUnderOwnSettingsOf(repository: string): readonly string[] {
-    return [...new Set([...this.inheritedProfilesOf(repository), ...this.ownProfilesOf(repository)])];
+    const ownSettings = this.ownSettingsOf(repository);
+    return [...new Set([...this.inheritedProfilesOf(repository), ...this.ownProfilesOf(repository)])].filter(
+      (profilePath) => !ownSettings.includes(profilePath),
+    );
   }
 
   ownSettingsOf(repository: string): readonly string[] {
     return this.#ownSettings.value.get(keyOf(repository)) ?? [];
   }
 
+  /** The one of its files in the place Repotted keeps it, where it is edited; any other has a problem. */
+  editableOwnSettingsOf(repository: string): string | undefined {
+    const place = keyOf(ownSettingsPath(repository));
+    return this.ownSettingsOf(repository).find((profilePath) => keyOf(profilePath) === place);
+  }
+
   /** Where the repository's own settings are, or will be once it has any. */
   ownSettingsFileOf(repository: string): string {
-    return this.fileOf(this.ownSettingsOf(repository)[0] ?? ownSettingsPath(repository));
+    return this.fileOf(this.editableOwnSettingsOf(repository) ?? ownSettingsPath(repository));
+  }
+
+  problemOf(profilePath: string): string | undefined {
+    const { problem = null, file = '' } = this.#listed.value.get(profilePath) ?? {};
+    return problem === null ? undefined : reasonOf(problem, file);
   }
 
   authoritativeOf(repository: string): readonly OwnableSection[] {

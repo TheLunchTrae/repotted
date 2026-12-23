@@ -22,6 +22,7 @@ import { isDeepEqual } from '../shared/equal.js';
 import { errorCode, replaceFile } from '../shared/files.js';
 import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
+import { ownSettingsPath } from './own-settings-path.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
 import { documentText, moveLeadingCommentAndBlankLine, profileFields, tidyProfileDocument } from './profile-fields.js';
 import {
@@ -183,6 +184,8 @@ export interface Layer<Read extends LayerRead> {
   readonly check: (edited: ResolvedLayer<Read>) => void;
 }
 
+const ownSettingsHoldNoDrafts = "A repository's own settings cannot hold drafts";
+
 /** What only a repository's own settings can say, and what they can't. */
 function ownSettingsProblems(file: ProfileFile): ValueProblem[] {
   if (file.kind === 'repository') {
@@ -191,7 +194,7 @@ function ownSettingsProblems(file: ProfileFile): ValueProblem[] {
         ? [{ path: ['apply_to'], message: "A repository's own settings must name the repository, as owner/name" }]
         : []),
       ...(file.drafts !== undefined || listSections.some((list) => file[list]?.some(isDraft) === true)
-        ? [{ path: ['drafts'], message: "A repository's own settings cannot hold drafts" }]
+        ? [{ path: ['drafts'], message: ownSettingsHoldNoDrafts }]
         : []),
     ];
   }
@@ -1290,11 +1293,19 @@ export function declaredReferences(text: string): string[] {
   );
 }
 
+/** Its place says whose they are too, so a file with another name or folder is never taken for settings that apply. */
+function misplacedOwnSettingsProblem(place: string, repository: string | undefined): string | null {
+  if (repository === undefined || place.toLowerCase() === ownSettingsPath(repository).toLowerCase()) {
+    return null;
+  }
+  return `${place} holds the own settings of ${repository}, so it must be at ${ownSettingsPath(repository)}`;
+}
+
 async function listFolder(root: string, folder: string, entries: Dirent[], listings: ProfileListing[]): Promise<void> {
   const byName = (a: Dirent, b: Dirent): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   for (const entry of entries.filter((item) => /\.ya?ml$/iu.test(item.name) && !item.isDirectory()).sort(byName)) {
     let file = path.join(root, folder, entry.name);
-    let problem: string | null = null;
+    let problem: string | null;
     let owner: OwnerType | null = null;
     let kind: ProfileFileKind | undefined;
     let repository: string | undefined;
@@ -1308,6 +1319,7 @@ async function listFolder(root: string, folder: string, entries: Dirent[], listi
       const { links } = await readChain(file, profileLayer);
       file = links[0].file;
       owner = resolveChain(links, file).resolved.profile.owner_type ?? null;
+      problem = misplacedOwnSettingsProblem(folder === '' ? entry.name : `${folder}/${entry.name}`, repository);
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -1863,6 +1875,27 @@ function ownSettingsLayer({ repository, profiles }: OwnSettings): Layer<LayerRea
       .transform((read) => ({ ...read, listedProfiles: profiles })),
     textWhenMissing: stringify({ kind: 'repository', apply_to: repository }),
   };
+}
+
+/** Throws unless the text is the repository's own settings, whatever values in it still need putting right. */
+export function assertOwnSettings(text: string, repository: string): void {
+  const file: unknown = parse(text);
+  if (
+    !isRecord(file) ||
+    file['kind'] !== 'repository' ||
+    repositoryNamedIn(file)?.toLowerCase() !== repository.toLowerCase()
+  ) {
+    throw new ProfileError(
+      `The own settings of ${repository} need "kind: repository" and "apply_to: ${repository}" at the top of the file`,
+    );
+  }
+  const hasDraftEntry = listSections.some((list) => {
+    const entries = file[list];
+    return Array.isArray(entries) && entries.some((entry) => getIn(entry, ['draft']) === true);
+  });
+  if (file['drafts'] !== undefined || hasDraftEntry) {
+    throw new ProfileError(ownSettingsHoldNoDrafts);
+  }
 }
 
 /** A file that doesn't exist yet reads as own settings that set nothing. */

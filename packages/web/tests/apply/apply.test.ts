@@ -375,6 +375,7 @@ test('an apply opens on its one-off edits, which change this apply only and can 
     repository: 'lunch/app',
     profileName: 'web',
     fromProfile: true,
+    hasProfileToSaveTo: true,
     builtIn: false,
     leftOut: [],
   });
@@ -429,6 +430,7 @@ test('settings are changed once, with no profile, from the repository as it is',
     repository: 'lunch/app',
     profileName: '',
     fromProfile: false,
+    hasProfileToSaveTo: false,
     builtIn: false,
     leftOut: [],
   });
