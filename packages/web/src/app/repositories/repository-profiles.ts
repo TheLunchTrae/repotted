@@ -39,6 +39,13 @@ export type AssignmentStatus =
     }
   | { readonly kind: 'current' };
 
+interface ReadVersions {
+  /** By profile path, the version of what it sets. */
+  readonly versions: ReadonlyMap<string, string>;
+  /** Listed as readable, but they stopped resolving when their versions were read. */
+  readonly unresolvable: ReadonlySet<string>;
+}
+
 export interface PreferenceStore {
   read(key: string): unknown;
   save(key: string, change: Change, notify?: boolean): Promise<boolean>;
@@ -217,6 +224,14 @@ export class RepositoryProfiles implements ProfileAssignments {
   /** Reads the version of every profile a repository uses, so each repository's status can be told. */
   async check(): Promise<void> {
     const turn = (this.#checkTurn += 1);
+    const read = await this.#readVersions();
+    if (turn === this.#checkTurn) {
+      this.#versions.value = read.versions;
+      this.#unresolvable.value = read.unresolvable;
+    }
+  }
+
+  async #readVersions(): Promise<ReadVersions> {
     const used = new Set([
       ...Object.values(this.#assignments.peek()).flatMap((item) => item.profiles),
       ...this.#folders.peek().flatMap((folder) => folder.profiles ?? []),
@@ -233,13 +248,22 @@ export class RepositoryProfiles implements ProfileAssignments {
         unresolvable.add(profilePath);
       }
     }
-    if (turn === this.#checkTurn) {
-      this.#versions.value = versions;
-      this.#unresolvable.value = unresolvable;
-    }
+    return { versions, unresolvable };
   }
 
   status(repository: string): AssignmentStatus {
+    return this.#statusWith(repository, { versions: this.#versions.value, unresolvable: this.#unresolvable.value });
+  }
+
+  /** By repository, in lower case, each status by its profiles as they are saved now, without waiting for a check. */
+  async readStatuses(): Promise<ReadonlyMap<string, AssignmentStatus>> {
+    const read = await this.#readVersions();
+    return new Map(
+      this.repositoriesWithProfiles.peek().map((repository) => [repository, this.#statusWith(repository, read)]),
+    );
+  }
+
+  #statusWith(repository: string, { versions, unresolvable }: ReadVersions): AssignmentStatus {
     const assignment = { ...this.assignment(repository), profiles: this.profilesOf(repository) };
     const authoritative = this.authoritativeOf(repository);
     if (assignment.profiles.length === 0 && authoritative.length === 0) {
@@ -248,13 +272,11 @@ export class RepositoryProfiles implements ProfileAssignments {
     const missing = assignment.profiles.filter((profilePath) => !this.#listed.value.has(profilePath));
     const unreadable = assignment.profiles.filter(
       (profilePath) =>
-        this.#listed.value.has(profilePath) &&
-        (!this.isListed(profilePath) || this.#unresolvable.value.has(profilePath)),
+        this.#listed.value.has(profilePath) && (!this.isListed(profilePath) || unresolvable.has(profilePath)),
     );
     if (missing.length > 0 || unreadable.length > 0) {
       return { kind: 'missing', missing, unreadable };
     }
-    const versions = this.#versions.value;
     if (assignment.profiles.some((profilePath) => !versions.has(profilePath))) {
       return { kind: 'checking' };
     }
@@ -342,6 +364,39 @@ export class RepositoryProfiles implements ProfileAssignments {
         };
       },
       notify,
+    );
+  }
+
+  /**
+   * Counts the profiles as applied as they are saved now, for repositories
+   * they give nothing new to write. One whose record changed since `applied`
+   * was read keeps its newer record.
+   */
+  async recordNothingToApply(appliedByRepository: ReadonlyMap<string, readonly AppliedVersion[]>): Promise<void> {
+    if (appliedByRepository.size === 0) {
+      return;
+    }
+    const { versions } = await this.#readVersions();
+    await this.#preferences.save(
+      repositoryProfilesKey,
+      (saved) => {
+        const all = assignmentsIn(saved);
+        return Object.fromEntries(
+          Object.entries(all).map(([repository, assignment]) => {
+            const before = appliedByRepository.get(repository);
+            return before === undefined || JSON.stringify(before) !== JSON.stringify(assignment.applied)
+              ? [repository, assignment]
+              : [
+                  repository,
+                  {
+                    ...assignment,
+                    applied: before.map((item) => ({ ...item, version: versions.get(item.profile) ?? item.version })),
+                  },
+                ];
+          }),
+        );
+      },
+      false,
     );
   }
 

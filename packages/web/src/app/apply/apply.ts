@@ -28,6 +28,7 @@ import { messageOf } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder } from '../profiles/config-protection.js';
 import {
+  assignedProfilesAround,
   assignmentKey,
   assignmentSource,
   canRecordAssignment,
@@ -301,6 +302,14 @@ export class Apply {
           owned,
           edits,
         );
+        const assignedProfiles = assignedProfilesAround(
+          this.#assignments,
+          repository,
+          profiles.map((profile) => profile.file),
+        );
+        if (assignedProfiles.length > 0) {
+          await editStagedApply(file, [{ assignedProfiles }]);
+        }
       } catch (error) {
         await rm(dirname(file), { recursive: true, force: true });
         throw error;
@@ -656,7 +665,7 @@ export class Apply {
       profileName: profile,
       plan: staged.plan,
       lockedChangeCount: locks.size,
-      ...reviewOfPlan(staged.plan, locks, staged.exclusions),
+      ...reviewOfPlan(staged.plan, locks, staged.exclusions, staged.overridden),
       fromProfile: staged.staged.profiles.length > 0,
       leftOut: staged.staged.exclude,
       appAccess:

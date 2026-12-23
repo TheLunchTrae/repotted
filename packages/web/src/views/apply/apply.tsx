@@ -317,7 +317,7 @@ export function ApplyPage({ apply, router, earlierApplies }: ApplyProps): JSX.El
                     {section.rows.map((row) =>
                       row.kind === 'skipped' ? (
                         <SkippedSetting
-                          key={`skipped ${row.key}`}
+                          key={`skipped ${row.label} ${row.key} ${row.reason}`}
                           row={row}
                           editDisabled={working}
                           onEdit={(about) => {

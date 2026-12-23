@@ -49,7 +49,7 @@ interface SkippedSettingProps {
   readonly forWhom?: string;
 }
 
-/** A setting the apply skips, greyed out in place, with **Edit**, which goes back to the edits at it. */
+/** A setting or entry the apply skips, greyed out in place, with **Edit**, which goes back to the edits at it. */
 export function SkippedSetting({ row, onEdit, editDisabled, forWhom }: SkippedSettingProps): JSX.Element {
   return (
     <li class="compare-row compare-row-skipped">

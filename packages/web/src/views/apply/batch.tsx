@@ -109,7 +109,7 @@ function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisab
             section.rows.map((row) =>
               row.kind === 'skipped' ? (
                 <SkippedSetting
-                  key={`${section.section} skipped ${row.key}`}
+                  key={`${section.section} skipped ${row.label} ${row.key} ${row.reason}`}
                   row={row}
                   onEdit={onEdit}
                   editDisabled={editDisabled}

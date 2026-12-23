@@ -39,7 +39,8 @@
       "batch_profiles": [
         "<batch>/profile.yaml"
       ],
-      "exclusions": []
+      "exclusions": [],
+      "overridden": []
     },
     {
       "repository": "lunch/web",
@@ -106,7 +107,8 @@
           "key": "repository.has_projects",
           "edited": true
         }
-      ]
+      ],
+      "overridden": []
     }
   ],
   "left_out": [],

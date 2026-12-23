@@ -34,6 +34,24 @@ export const noAssignments: ProfileAssignments = {
   recordAdded: () => Promise.resolve(true),
 };
 
+/**
+ * The files of every profile the repository uses, in the order they apply,
+ * when `files` are only some of them, so an apply of those can leave out what
+ * the others override. None when they are all of them, or when one isn't the
+ * repository's: a profile applied to a repository that doesn't use it applies
+ * as a whole, since it goes after the others if it is added to them.
+ */
+export function assignedProfilesAround(
+  assignments: ProfileAssignments,
+  repository: string,
+  files: readonly string[],
+): readonly string[] {
+  const assigned = assignments.profilesOf(repository).map((path) => assignments.fileOf(path));
+  return files.length > 0 && files.length < assigned.length && files.every((file) => assigned.includes(file))
+    ? assigned
+    : [];
+}
+
 export function assignmentKey(assignments: ProfileAssignments, repository: string): string {
   return JSON.stringify([assignments.profilesOf(repository), [...assignments.authoritativeOf(repository)].toSorted()]);
 }

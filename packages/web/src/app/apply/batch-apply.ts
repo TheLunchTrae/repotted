@@ -27,6 +27,7 @@ import { isSignedOut } from '../account/account.js';
 import { messageOf } from '../failure.js';
 import { ProfileEditor } from '../profile-editor/profile-editor.js';
 import {
+  assignedProfilesAround,
   assignmentKey,
   assignmentSource,
   canRecordAssignment,
@@ -149,7 +150,12 @@ function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined)
     status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
     changes: member.changes.length,
     comparisonFailureMessage: undefined,
-    ...reviewOfPlan(member, new Map(member.locks.map((lock) => [lock.change, lock.reason])), member.exclusions),
+    ...reviewOfPlan(
+      member,
+      new Map(member.locks.map((lock) => [lock.change, lock.reason])),
+      member.exclusions,
+      member.overridden,
+    ),
     leftOut: member.staged.exclude,
   }));
   const rest = (repository: string, status: 'failed' | 'left-out', message: string | undefined): BatchMemberView => ({
@@ -445,8 +451,33 @@ export class BatchApply {
           await editStagedApply(member.file, [{ authoritative: input.authoritative }]);
         }
       }
-      return this.#review(folder, []);
+      return this.#review(folder, await this.#leaveToOtherProfiles(batch));
     });
+  }
+
+  /**
+   * A repository whose other profiles can't be read is left out and named,
+   * since nobody can say what of this apply they override.
+   */
+  async #leaveToOtherProfiles(batch: Awaited<ReturnType<typeof createBatch>>): Promise<string[]> {
+    const refused: string[] = [];
+    for (const member of batch.members) {
+      const assignedProfiles = assignedProfilesAround(
+        this.#assignments ?? noAssignments,
+        member.repository,
+        member.profiles ?? batch.profiles,
+      );
+      if (assignedProfiles.length === 0) {
+        continue;
+      }
+      try {
+        await editStagedApply(member.file, [{ assignedProfiles }]);
+      } catch (error) {
+        await leaveOut(batch.folder, [member.repository], true);
+        refused.push(`${member.repository}: ${cleaned(messageOf(error))}`);
+      }
+    }
+    return refused;
   }
 
   /** Not after a batch that ended, or that never started. */

@@ -20,6 +20,7 @@ import { ConfigProtection } from '../app/profiles/config-protection.js';
 import { definitionTypes } from '../app/profiles/definition-types.js';
 import type { LocalFolders } from '../app/profiles/local-folder.js';
 import { Profiles } from '../app/profiles/profiles.js';
+import { ApplyAfterSave } from '../app/repositories/apply-after-save.js';
 import { AssignedProfiles } from '../app/repositories/assigned-profiles.js';
 import { reviewAssignedProfiles } from '../app/repositories/profile-reviews.js';
 import { Repositories } from '../app/repositories/repositories.js';
@@ -36,6 +37,7 @@ import { Link } from './layout/link.js';
 import { NotificationContext, Toasts } from './layout/notifications.js';
 import { run } from './layout/run.js';
 import { Shell } from './layout/shell.js';
+import { ApplyAfterSaveDialog } from './profiles/apply-after-save.js';
 import { BranchPreviewPage } from './profiles/branch-preview.js';
 import { DefinitionsPage } from './profiles/definitions.js';
 import { FoundConfig } from './profiles/found-config.js';
@@ -53,6 +55,11 @@ const titles: Readonly<Record<string, string>> = {
   '/apply': 'Apply',
   '/batch': 'Apply to several',
 };
+
+const profilePagePaths: ReadonlySet<string> = new Set([
+  '/profiles',
+  ...definitionTypes.map((definition) => definition.path),
+]);
 
 interface AppProps {
   readonly account: Account;
@@ -90,6 +97,7 @@ function SignedIn({
     protection,
     preview,
     reviewProfiles,
+    applyAfterSave,
   } = useMemo(() => {
     const refused = (): void => {
       account.gitHubRefusedSignIn();
@@ -152,18 +160,19 @@ function SignedIn({
       },
       queued,
     );
-    const reviewProfiles = (names: readonly string[]): boolean => {
+    const reviewProfiles = (names: readonly string[], startedIn = '/'): boolean => {
       const review = reviewAssignedProfiles(names, assigned, kept.folder.value, applying, batching);
       if (review === undefined) {
         return false;
       }
       run(review.work);
-      applyStartedIn.current[review.path] = '/';
+      applyStartedIn.current[review.path] = startedIn;
       router.go(review.path);
       return true;
     };
+    const listed = new Repositories(github, user, shared, preferences, refused, reviewProfiles);
     return {
-      repositories: new Repositories(github, user, shared, preferences, refused, reviewProfiles),
+      repositories: listed,
       profiles: kept,
       assignments: assigned,
       discovery: new ConfigDiscovery(github, kept, refused),
@@ -175,6 +184,13 @@ function SignedIn({
       protection: new ConfigProtection(github, refused),
       preview: new BranchPreview(github, kept, refused),
       reviewProfiles,
+      applyAfterSave: new ApplyAfterSave(assigned, shared, {
+        repositoriesInView: () => listed.repositoriesBeforeSearch.peek(),
+        canAsk: () => profilePagePaths.has(router.path.peek()),
+        say: (confirmation) => {
+          notifications.show(confirmation);
+        },
+      }),
     };
   }, [account, github, preferences, filesKept, folders, user, router, notifications]);
   const address = useMemo(() => new AddressedRepository(repositories, router), [repositories, router]);
@@ -429,12 +445,14 @@ function SignedIn({
             kind={library.kind}
             profiles={profiles}
             repositories={repositories}
+            applyAfterSave={applyAfterSave}
             router={router}
           />
         ) : path === '/profiles' || path === '/profiles/new' ? (
           <ProfilesPage
             profiles={profiles}
             repositories={repositories}
+            applyAfterSave={applyAfterSave}
             router={router}
             preview={preview}
             newProfileForm={path === '/profiles/new' ? { repository: repositoryToCapture } : undefined}
@@ -483,6 +501,12 @@ function SignedIn({
           </div>
         )}
       </Shell>
+      <ApplyAfterSaveDialog
+        applyAfterSave={applyAfterSave}
+        onReview={(names) => {
+          reviewProfiles(names, router.path.peek());
+        }}
+      />
       <Toasts notifications={notifications} />
     </NotificationContext.Provider>
   );

@@ -12,6 +12,7 @@ import type { Change } from '../plan/change.js';
 import { describeFailure, failureReason } from '../plan/format.js';
 import { OwnerMismatchError, type Plan } from '../plan/plan.js';
 import { parsePlan } from '../plan/saved-plan.js';
+import type { OverriddenSetting } from '../profiles/layered-settings.js';
 import { ProfileError, resolveProfile, resolveProfilesTogether } from '../profiles/profile.js';
 import { hexDigest } from '../shared/bytes.js';
 import { errorCode, replaceFile } from '../shared/files.js';
@@ -602,6 +603,7 @@ export interface MemberPlan extends Plan {
    */
   readonly batch_profiles: readonly string[];
   readonly exclusions: readonly PlanExclusion[];
+  readonly overridden: readonly OverriddenSetting[];
 }
 
 export interface BatchPlan {
@@ -633,6 +635,7 @@ async function planMember(github: GitHub, batch: Batch, member: BatchMember): Pr
     staged: { file, repository, profiles, exclude },
     batch_profiles: memberProfiles(batch, member),
     exclusions: planned.exclusions,
+    overridden: planned.overridden,
   };
 }
 

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Router } from '../../app/navigation/router.js';
 import { definitionTypes } from '../../app/profiles/definition-types.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
+import type { ApplyAfterSave } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { resolve } from '../../engine/path.js';
 import { Link } from '../layout/link.js';
@@ -17,11 +18,13 @@ export function DefinitionsPage({
   kind,
   profiles,
   repositories,
+  applyAfterSave,
   router,
 }: {
   readonly kind: DefinitionKind;
   readonly profiles: Profiles;
   readonly repositories: Repositories;
+  readonly applyAfterSave: ApplyAfterSave;
   readonly router: Router;
 }): JSX.Element {
   const library = definitionTypes.find((item) => item.kind === kind) ?? definitionTypes[0];
@@ -100,6 +103,7 @@ export function DefinitionsPage({
                 key={listing.file}
                 listing={listing}
                 profiles={profiles}
+                applyAfterSave={applyAfterSave}
                 router={router}
                 standalone
                 onSaved={() => {

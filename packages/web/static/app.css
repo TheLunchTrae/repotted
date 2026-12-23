@@ -2347,16 +2347,19 @@ select.field {
   list-style: none;
 }
 
-.unassigned-from {
+.unassigned-from,
+.apply-after-save {
   display: grid;
   gap: 8px;
 }
 
-.unassigned-from p {
+.unassigned-from p,
+.apply-after-save p {
   margin: 0;
 }
 
-.unassigned-names {
+.unassigned-names,
+.apply-after-save ul {
   display: grid;
   overflow-wrap: anywhere;
   gap: 4px;

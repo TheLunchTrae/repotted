@@ -4,6 +4,7 @@ import {
   type GitHub,
   lockChanges,
   OwnerMismatchError,
+  type OverriddenSetting,
   parseRepo,
   type Plan,
   readAccess,
@@ -12,7 +13,7 @@ import {
   skippedDrafts,
 } from '@repotted/core';
 
-import { dirname } from '../../engine/path.js';
+import { basename, dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { messageOf } from '../failure.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
@@ -503,9 +504,10 @@ function settingValuesByPath(path: string, values: Readonly<Record<string, unkno
 }
 
 /**
- * A setting the profile sets that the plan skips because another setting
- * turns it off on GitHub, which the review shows greyed out in its section
- * rather than as a note.
+ * A setting or entry the profile sets that the plan skips, because another
+ * setting turns it off on GitHub or another of the repository's profiles
+ * overrides it, which the review shows greyed out in its section rather than
+ * as a note.
  */
 export interface SkippedSettingRow {
   readonly kind: 'skipped';
@@ -516,9 +518,9 @@ export interface SkippedSettingRow {
   /** The value the profile sets, which the apply doesn't write. */
   readonly value: string;
   readonly reason: string;
-  /** The key of the row it follows: the nearest setting above it that turns it off, where the plan changes that one. */
+  /** The key of the row it follows, where the plan changes that one: the nearest setting above it that turns it off, or its own from a later profile. */
   readonly after: string | undefined;
-  /** The setting it is, as a review note's **Edit** goes to it. */
+  /** The setting or entry it is, as a review note's **Edit** goes to it. */
   readonly about: { readonly section: string; readonly key: string };
 }
 
@@ -601,12 +603,49 @@ export function reviewOfWarnings(
   return { skipped: skipped.toSorted((one, other) => shownAt(one) - shownAt(other)), notes };
 }
 
+function nameOfFile(file: string): string {
+  return basename(file).replace(/\.ya?ml$/iu, '');
+}
+
+function overriddenRow({ key, value, profile, overridden_by: overriding }: OverriddenSetting): SkippedSettingRow {
+  const reason = `Not applied: this repository gets it from ${nameOfFile(overriding)}, which applies after ${nameOfFile(profile)}.`;
+  const slash = key.indexOf('/');
+  if (slash === -1) {
+    const section = key.slice(0, key.indexOf('.'));
+    const { label, named } = settingNames(key);
+    return {
+      kind: 'skipped',
+      section,
+      label,
+      key,
+      value: named(value),
+      reason,
+      after: key,
+      about: { section, key: key.slice(section.length + 1) },
+    };
+  }
+  const section = key.slice(0, slash);
+  const entry = isRecord(value) ? value : {};
+  const named = entry['name'] ?? entry['key_prefix'];
+  const name = typeof named === 'string' ? named : key.slice(slash + 1);
+  return {
+    kind: 'skipped',
+    section,
+    label: name,
+    key: entryNounByList[section] ?? 'entry',
+    value: entry['absent'] === true ? 'Removed' : `Set by ${nameOfFile(profile)}`,
+    reason,
+    after: undefined,
+    about: { section, key: name },
+  };
+}
+
 /** What a review shows of one repository's plan, besides what the apply leaves out of it. */
 export interface PlanReview {
   readonly sections: readonly CompareSection[];
   readonly skippedDrafts: readonly string[];
   readonly warnings: readonly LinkedReviewNote[];
-  /** The settings the plan skips because another setting turns them off, which the review shows in their sections. */
+  /** What the profiles set and the plan skips for another setting or profile, which the review shows in its sections. */
   readonly skippedSettings: readonly SkippedSettingRow[];
 }
 
@@ -614,10 +653,16 @@ export function reviewOfPlan(
   plan: Plan,
   locks: ReadonlyMap<number, string>,
   exclusions: readonly RowExclusion[],
+  overridden: readonly OverriddenSetting[] = [],
 ): PlanReview {
   const sections = compareSections(plan, locks, exclusions);
   const { skipped, notes } = reviewOfWarnings(plan, sections);
-  return { sections, skippedDrafts: plan.skipped.map(draftNote), warnings: notes, skippedSettings: skipped };
+  return {
+    sections,
+    skippedDrafts: plan.skipped.map(draftNote),
+    warnings: notes,
+    skippedSettings: [...skipped, ...overridden.map(overriddenRow)],
+  };
 }
 
 export interface ReviewSection {

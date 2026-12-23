@@ -1,0 +1,180 @@
+import { signal } from '@preact/signals';
+import { listProfiles } from '@repotted/core';
+import { afterEach, expect, test } from 'vitest';
+
+import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { Apply } from '../../src/app/apply/apply.js';
+import { BatchApply } from '../../src/app/apply/batch-apply.js';
+import { reviewSections } from '../../src/app/apply/comparison.js';
+import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
+import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
+import { mkdir, rm, writeFile } from '../../src/engine/files.js';
+
+const folder = '/profiles';
+const base = { file: `${folder}/base.yaml`, name: 'base', folder };
+
+afterEach(async () => {
+  await rm('/', { recursive: true });
+});
+
+interface Uses {
+  readonly folderProfiles?: readonly string[];
+  readonly own?: readonly string[];
+}
+
+async function assignmentsOf(
+  texts: Readonly<Record<string, string>>,
+  uses: Readonly<Record<string, Uses>>,
+): Promise<RepositoryProfiles> {
+  await mkdir(folder, { recursive: true });
+  for (const [name, text] of Object.entries(texts)) {
+    await writeFile(`${folder}/${name}`, text);
+  }
+  const values = signal<Record<string, unknown>>({
+    [repositoryFoldersKey]: Object.entries(uses).flatMap(([repository, { folderProfiles }]) =>
+      folderProfiles === undefined
+        ? []
+        : [{ name: `Folder of ${repository}`, repositories: [repository], profiles: folderProfiles }],
+    ),
+    [repositoryProfilesKey]: Object.fromEntries(
+      Object.entries(uses).map(([repository, { own = [] }]) => [repository, { profiles: own }]),
+    ),
+  });
+  return new RepositoryProfiles(
+    {
+      read: (key) => values.value[key],
+      save: (key, change) => {
+        values.value = { ...values.value, [key]: change(values.value[key]) };
+        return Promise.resolve(true);
+      },
+    },
+    { listings: signal(await listProfiles(folder)), folder: signal(folder) },
+  );
+}
+
+function rows(apply: Apply): string[] {
+  const state = apply.state.value;
+  return state.kind === 'reviewed' ? state.sections.flatMap((section) => section.rows.map((row) => row.key)) : [];
+}
+
+const wikiAndProjectsOff = 'repository: { has_wiki: false, has_projects: false }\n';
+const wikiOn = 'repository: { has_wiki: true }\n';
+
+test('one profile applied by itself leaves a setting to the higher-priority profile that sets it otherwise', async () => {
+  const github = new FakeGitHub();
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff, 'docs.yaml': wikiOn },
+    { 'lunch/app': { folderProfiles: ['base.yaml'], own: ['docs.yaml'] } },
+  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
+
+  await apply.start('lunch/app', base);
+  await apply.review();
+
+  expect(rows(apply)).toEqual(['repository.has_projects']);
+  const state = apply.state.value;
+  expect(state.kind === 'reviewed' ? state.skippedSettings : []).toMatchObject([
+    {
+      label: 'Wiki',
+      value: 'Off',
+      reason: 'Not applied: this repository gets it from docs, which applies after base.',
+    },
+  ]);
+});
+
+test('a profile the repository does not use applies as a whole, since it is added after the others', async () => {
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff, 'docs.yaml': wikiOn },
+    { 'lunch/app': { own: ['docs.yaml'] } },
+  );
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
+
+  await apply.start('lunch/app', base);
+  await apply.review();
+
+  expect(rows(apply)).toEqual(['repository.has_projects', 'repository.has_wiki']);
+  await apply.apply();
+  expect(assignments.profilesOf('lunch/app')).toEqual(['docs.yaml', 'base.yaml']);
+});
+
+test('all profiles together show what is overridden under the change that a later profile makes', async () => {
+  const assignments = await assignmentsOf(
+    { 'base.yaml': 'repository: { has_wiki: false, has_projects: true }\n', 'docs.yaml': wikiAndProjectsOff },
+    { 'lunch/app': { own: ['base.yaml', 'docs.yaml'] } },
+  );
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
+
+  await apply.startFromProfiles(
+    'lunch/app',
+    assignments.profilesOf('lunch/app').map((path) => ({ name: path, file: assignments.fileOf(path) })),
+  );
+  await apply.review();
+
+  const state = apply.state.value;
+  const [section] = state.kind === 'reviewed' ? reviewSections(state.sections, state.skippedSettings) : [];
+  expect(section?.rows.map((row) => [row.key, row.kind])).toEqual([
+    ['repository.has_projects', 'changes'],
+    ['repository.has_projects', 'skipped'],
+    ['repository.has_wiki', 'changes'],
+  ]);
+});
+
+test('a ruleset another profile overrides is left out whole and named', async () => {
+  const assignments = await assignmentsOf(
+    {
+      'base.yaml': 'rulesets: [{ name: Main, enforcement: active }]\n',
+      'docs.yaml': 'rulesets: [{ name: Main, enforcement: disabled }]\n',
+    },
+    { 'lunch/app': { own: ['base.yaml', 'docs.yaml'] } },
+  );
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
+
+  await apply.start('lunch/app', base);
+  await apply.review();
+
+  const state = apply.state.value;
+  expect(state.kind === 'reviewed' ? [state.sections, state.skippedSettings] : []).toMatchObject([
+    [],
+    [{ section: 'rulesets', label: 'Main', key: 'ruleset', about: { section: 'rulesets', key: 'Main' } }],
+  ]);
+});
+
+test('a batch of one profile does the same for each repository, by its own profiles', async () => {
+  const github = new FakeFleet(['lunch/app', 'lunch/api'].map((name) => new FakeGitHub({}, name)));
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff, 'docs.yaml': wikiOn },
+    { 'lunch/app': { own: ['base.yaml', 'docs.yaml'] }, 'lunch/api': { own: ['docs.yaml', 'base.yaml'] } },
+  );
+  const batch = new BatchApply(github, () => undefined, assignments);
+
+  await batch.start(['lunch/app', 'lunch/api'], base);
+
+  expect(
+    batch.members.value.map((member) => [
+      member.repository,
+      member.sections.flatMap((section) => section.rows.map((row) => row.key)),
+    ]),
+  ).toEqual([
+    ['lunch/app', ['repository.has_projects']],
+    ['lunch/api', ['repository.has_projects', 'repository.has_wiki']],
+  ]);
+});
+
+test('a batch leaves out and names a repository whose other profiles cannot be read, and writes nothing to it', async () => {
+  const github = new FakeFleet(['lunch/app', 'lunch/api'].map((name) => new FakeGitHub({}, name)));
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff },
+    { 'lunch/app': { own: ['base.yaml', 'gone.yaml'] }, 'lunch/api': { own: ['base.yaml'] } },
+  );
+  const batch = new BatchApply(github, () => undefined, assignments);
+
+  await batch.start(['lunch/app', 'lunch/api'], base);
+
+  const state = batch.state.value;
+  expect(state.kind === 'reviewed' ? state.refused : []).toEqual([expect.stringMatching(/^lunch\/app: .*gone\.yaml/u)]);
+  expect(batch.members.value.map((member) => [member.repository, member.status])).toEqual([
+    ['lunch/api', 'changes'],
+    ['lunch/app', 'left-out'],
+  ]);
+});

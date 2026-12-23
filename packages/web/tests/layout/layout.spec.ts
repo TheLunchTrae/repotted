@@ -65,6 +65,18 @@ async function assignBaseProfileWidely(page: Page): Promise<void> {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
+/** The website profile turns projects off after base in every repository of the harness that uses both. */
+async function saveBaseWithSettings(page: Page, settings: Readonly<Record<string, 'On' | 'Off'>>): Promise<void> {
+  await page.getByText('base', { exact: true }).click();
+  for (const [setting, option] of Object.entries(settings)) {
+    await page
+      .getByRole('radiogroup', { name: setting, exact: true })
+      .getByRole('radio', { name: option, exact: true })
+      .check();
+  }
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+}
+
 const screens: Readonly<Record<string, Screen>> = {
   'queued applies waiting to continue': {
     path: '/?queued-applies',
@@ -295,6 +307,11 @@ const screens: Readonly<Record<string, Screen>> = {
       await page.getByRole('button', { name: 'Delete profile', exact: true }).click();
     },
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Unassign and delete', exact: true }),
+  },
+  'applying a saved change': {
+    path: '/profiles',
+    reachFromPath: (page) => saveBaseWithSettings(page, { Wiki: 'On', Projects: 'On' }),
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Review apply', exact: true }),
   },
   'invalid profile repair': {
     path: '/profiles',
@@ -1573,6 +1590,26 @@ test('deleting an assigned profile names what it is taken off, then takes it off
     localStorage.getItem('repotted:repository-folders'),
   ]);
   expect(saved.join(' ')).not.toContain('base.yaml');
+});
+
+test('saving a profile offers to apply the change where the repositories get it', async ({ page }) => {
+  await page.goto('/profiles');
+  await saveBaseWithSettings(page, { Projects: 'On' });
+  const dialog = page.getByRole('dialog');
+  await expect(page.getByText("base saved. There's nothing new to apply.", { exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+
+  await saveBaseWithSettings(page, { Wiki: 'On' });
+  await expect(dialog.getByRole('heading', { name: 'Apply this change to 2 repositories?' })).toBeVisible();
+  await expect(dialog.getByRole('listitem')).toHaveCount(2);
+  await expect(dialog.getByRole('button', { name: 'Review apply', exact: true })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Not now', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL('/profiles');
+
+  await saveBaseWithSettings(page, { Wiki: 'Off' });
+  await dialog.getByRole('button', { name: 'Review apply', exact: true }).click();
+  await expect(page).toHaveURL('/batch');
 });
 
 test('saved draft problems offer navigation without an ineffective Reset', async ({ page }) => {
