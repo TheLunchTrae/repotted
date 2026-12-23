@@ -3,7 +3,7 @@ import type { CompanionFile } from '@repotted/core';
 import type { ApplyQueue } from '../apply/apply-queue.js';
 import { type Folder, foldersIn, repositoryFoldersKey, sameName } from '../preferences/preference-changes.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
-import { profileFoldersKey, savedFoldersIn, withSavedFolders } from '../profiles/profile-folders.js';
+import { profileFoldersKey, type SavedFolder, savedFoldersIn, withSavedFolders } from '../profiles/profile-folders.js';
 import type { ProfileAssignee, ProfilesMove, ProfilesSource, ProfileUse } from '../profiles/profiles.js';
 import { profileTagsKey, type RepositoryProfiles } from './repository-profiles.js';
 import { type Assignment, assignmentsIn, repositoryProfilesKey } from './saved-assignments.js';
@@ -126,7 +126,7 @@ function afterMove<Item>(
 }
 
 /** The same settings with each moved profile named by its new path, in what was applied too, so a move asks for no new apply. */
-function valuesAfterMove(values: Values, { files, savedFolders, folder }: ProfilesMove): Values {
+function valuesAfterMove(values: Values, { files, savedFolders, folder, ordered }: ProfilesMove): Values {
   const pathsAfterMove = (paths: readonly string[]): string[] =>
     afterMove(
       paths,
@@ -183,7 +183,7 @@ function valuesAfterMove(values: Values, { files, savedFolders, folder }: Profil
           ),
         }
       : {}),
-    [profileFoldersKey]: withSavedFolders(values[profileFoldersKey], savedFolders, folder),
+    [profileFoldersKey]: withSavedFolders(values[profileFoldersKey], { added: savedFolders, move: folder, ordered }),
   };
 }
 
@@ -217,7 +217,7 @@ export class AssignedProfiles implements ProfileUse {
     return assigneesIn(this.#savedValues(), this.#pathsOf(files));
   }
 
-  savedFolders(): readonly string[] {
+  savedFolders(): readonly SavedFolder[] {
     return savedFoldersIn(this.#preferences.read(profileFoldersKey));
   }
 
@@ -229,7 +229,7 @@ export class AssignedProfiles implements ProfileUse {
     const before = this.#savedValues();
     await this.#save(before, {
       ...valuesWithout(before, this.#pathsOf(files), confirmed, this.#hasOwnSettings),
-      [profileFoldersKey]: withSavedFolders(before[profileFoldersKey], emptiedFolders),
+      [profileFoldersKey]: withSavedFolders(before[profileFoldersKey], { added: emptiedFolders }),
     });
   }
 
@@ -243,7 +243,7 @@ export class AssignedProfiles implements ProfileUse {
     const paths = this.#pathsOf(files);
     const withEmptiedFolders = (values: Values): Values => ({
       ...values,
-      [profileFoldersKey]: withSavedFolders(values[profileFoldersKey], emptiedFolders),
+      [profileFoldersKey]: withSavedFolders(values[profileFoldersKey], { added: emptiedFolders }),
     });
     return this.#preferences.saveInCommit(
       source,

@@ -3490,6 +3490,10 @@ select.field {
   overflow-wrap: anywhere;
 }
 
+.reorder-by-name {
+  justify-self: start;
+}
+
 .layers .layer-missing {
   border-color: var(--remove);
   background: var(--remove-bg);

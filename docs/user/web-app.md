@@ -178,6 +178,14 @@ repositories back under their owners, and nothing changes on GitHub. A
 search looks in folders too, and a folder whose name matches shows
 everything in it.
 
+A folder lists its repositories by name. To put them in an order of your
+own, choose **Reorder** in its **Edit** menu, move each with **↑** and
+**↓**, and click **Save order**. A repository added later goes to the end.
+**Sort A to Z** in the same dialog goes back to listing them by name. The
+order is saved with the folder, and shows while **Sort** is **Name, A to
+Z**; any other sort covers it until you switch back. It changes nothing but
+the list: the order that profiles apply in is the one under **Profiles**.
+
 Choose **Profiles** in a folder's **Edit** menu to give it profiles in the
 order they apply. Each repository in the folder starts with those profiles,
 then its own; later profiles override earlier ones, and a profile reached
@@ -686,6 +694,13 @@ to fill it at once. To move profiles later, select them, choose the folder
 under **Move to a folder** in the panel and click **Move**. **No folder**
 takes them out of every folder. A folder stays in the list with nothing in
 it until you delete it.
+
+A folder lists its profiles by name until you choose **Reorder** in its
+**Edit** menu and put them in an order of your own, as for repositories. A
+profile that is moved in or added later follows the ones you ordered.
+Folders inside a folder stay above them, by name. This is only how the list
+shows. The order that a repository's profiles apply in is set on the
+repository, and doesn't change.
 
 Use a folder's **Edit** menu, or **⋯** on a phone, to rename or delete it.
 Every profile in it, with the folders inside it, moves along with a rename.

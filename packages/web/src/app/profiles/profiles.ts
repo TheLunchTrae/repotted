@@ -45,6 +45,7 @@ import * as z from 'zod/mini';
 import { mkdir, readFile, rm, stat, writeFile } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
+import { inChosenOrder, reorderedAround } from '../chosen-order.js';
 import { failureMessage, messageOf } from '../failure.js';
 import type { Preferences } from '../preferences/preferences.js';
 import { ActionPatternChecks } from '../profile-editor/action-pattern-checks.js';
@@ -71,12 +72,14 @@ import {
   foldersOfLibrary,
   folderOnPage,
   foldersWithFiles,
+  isDeletion,
   isInFolder,
   isAmongLibraries,
   isOwnSettingsFolder,
   libraryOf,
   moveChange,
   parentFolder,
+  type SavedFolder,
   shownFolder,
 } from './profile-folders.js';
 import {
@@ -135,6 +138,10 @@ function placeInWords(folder: string): string {
   return shown === '' ? (library?.title ?? 'the profiles folder') : shown;
 }
 
+function nameInFolder(listing: ProfileListing): string {
+  return basename(listing.file);
+}
+
 type Placed = Pick<ProfileListing, 'kind' | 'folder'>;
 
 const libraryKinds = [undefined, ...definitionTypes.map(({ kind }) => kind)];
@@ -176,11 +183,13 @@ export interface ProfilesMove {
   readonly folder?: FolderMove | undefined;
   /** Folders to keep though no file may be in them. */
   readonly savedFolders: readonly string[];
+  /** A folder given an order, or its order taken away. */
+  readonly ordered?: SavedFolder | undefined;
 }
 
 /** The settings kept beside the profiles that name them, or their folders, by path. */
 export interface ProfileUse {
-  savedFolders(): readonly string[];
+  savedFolders(): readonly SavedFolder[];
   /** Every repository that uses any of the files, its folder's profiles included. */
   repositoriesUsing(files: readonly string[]): readonly string[];
   assigneesOf(files: readonly string[]): readonly ProfileAssignee[];
@@ -213,6 +222,7 @@ interface MovePlan {
   readonly files: ReadonlyMap<string, string>;
   readonly folder?: FolderMove;
   readonly newFolder?: string;
+  readonly ordered?: SavedFolder;
   /** What the commit is named after. */
   readonly changes: readonly ConfigChange[];
 }
@@ -505,7 +515,11 @@ export class Profiles {
           .filter(
             (folder) => words === '' || folder.count > 0 || shownFolder(folder.path).toLowerCase().includes(words),
           ),
-        profiles: under.filter((listing) => folderOnPage(listing.folder, kind) === path),
+        profiles: inChosenOrder(
+          under.filter((listing) => folderOnPage(listing.folder, kind) === path),
+          this.#orderOf(path),
+          nameInFolder,
+        ),
       };
     };
     return build(libraryFolder(kind));
@@ -535,6 +549,33 @@ export class Profiles {
   readonly savingToGitHub = computed(
     () => this.syncUnderWay.value && (this.savesToGitHub.value?.changes.length ?? 0) > 0,
   );
+
+  get #savedFolders(): readonly SavedFolder[] {
+    return this.#profileUse.value?.savedFolders() ?? [];
+  }
+
+  /** What is directly in the folder, whatever a search shows: by name, and in the order chosen for it, if any. */
+  orderIn(folder: string): {
+    readonly byName: readonly ProfileListing[];
+    readonly chosen: readonly ProfileListing[] | undefined;
+  } {
+    const kind = libraryOf(folder);
+    const byName = this.listings.value.filter(
+      (listing) => listing.kind === kind && folderOnPage(listing.folder, kind) === folder,
+    );
+    const order = this.#orderOf(folder);
+    return { byName, chosen: order.length > 0 ? inChosenOrder(byName, order, nameInFolder) : undefined };
+  }
+
+  /** Without the names whose files are gone. A file too broken for its page to list keeps its place. */
+  #orderKept(folder: string): readonly string[] {
+    const files = new Set(this.listings.value.filter((listing) => listing.folder === folder).map(nameInFolder));
+    return this.#orderOf(folder).filter((name) => files.has(name));
+  }
+
+  #orderOf(folder: string): readonly string[] {
+    return this.#savedFolders.find(({ path }) => path === folder)?.order ?? [];
+  }
 
   get foldersSupported(): boolean {
     return this.#folders?.supported ?? false;
@@ -897,7 +938,7 @@ export class Profiles {
   /** From the profiles folder, whatever they hold. */
   readonly #everyFolder = computed<ReadonlySet<string>>(() => {
     const folders = new Set<string>();
-    const saved = this.#profileUse.value?.savedFolders() ?? [];
+    const saved = this.#savedFolders.map(({ path }) => path);
     for (const folder of [...this.listings.value.map((listing) => listing.folder), ...saved]) {
       for (let path = folder; path !== ''; path = parentFolder(path)) {
         folders.add(path);
@@ -908,7 +949,7 @@ export class Profiles {
 
   /** The folders a library offers, or the profiles with no kind, from the profiles folder; the library itself is not one. */
   foldersIn(kind: DefinitionKind | undefined): readonly string[] {
-    return foldersOfLibrary(this.listings.value, this.#profileUse.value?.savedFolders() ?? [], kind);
+    return foldersOfLibrary(this.listings.value, this.#savedFolders, kind);
   }
 
   nameProblem(name: string, folder: string): string | undefined {
@@ -1234,6 +1275,27 @@ export class Profiles {
     return this.#moveFolder({ from: path, to: parentFolder(path) }, folderChange('Delete', path), () => undefined);
   }
 
+  /**
+   * Lists what is directly in the folder in the order of `listings`, or by
+   * name again with none. One that arrives later follows them. Only the
+   * list changes, never the order that profiles apply in. Answers why it couldn't.
+   */
+  reorder(folder: string, listings: readonly ProfileListing[] | undefined): Promise<string | undefined> {
+    return this.#moveProfiles(
+      () =>
+        this.foldersIn(libraryOf(folder)).includes(folder) ? undefined : `${shownFolder(folder)} is no longer there.`,
+      () => ({
+        files: new Map(),
+        ordered: {
+          path: folder,
+          order:
+            listings === undefined ? undefined : reorderedAround(this.#orderKept(folder), listings.map(nameInFolder)),
+        },
+        changes: [folderChange('Reorder', folder)],
+      }),
+    );
+  }
+
   async #moveFolder(
     folder: FolderMove,
     change: ConfigChange,
@@ -1270,7 +1332,7 @@ export class Profiles {
       }),
     );
     if (failure === undefined) {
-      const deleted = folder.to === parentFolder(folder.from);
+      const deleted = isDeletion(folder);
       this.#closedFolders.value = new Set(
         [...this.#closedFolders.value]
           .filter((closed) => !deleted || closed !== folder.from)
@@ -1352,9 +1414,9 @@ export class Profiles {
         return refused;
       }
       const listed = new Map(this.listings.value.map((listing) => [listing.file, listing]));
-      const { files, folder, newFolder, changes } = plan();
+      const { files, folder, newFolder, ordered, changes } = plan();
       const moves = new Map([...files].filter(([from, to]) => listed.has(from) && from !== to));
-      if (moves.size === 0 && folder === undefined && newFolder === undefined) {
+      if (moves.size === 0 && folder === undefined && newFolder === undefined && ordered === undefined) {
         return undefined;
       }
       const ownSettings = [...moves.keys()]
@@ -1395,7 +1457,8 @@ export class Profiles {
       }
       const moved: MovedFile[] = [];
       const repointed: RepointedFile[] = [];
-      for (const from of listed.keys()) {
+      // With no file to move, every reference is as it should be, however it is written.
+      for (const from of moves.size === 0 ? [] : listed.keys()) {
         const to = moves.get(from) ?? from;
         const before = await readFile(from, 'utf8');
         const text = withRewrittenReferences(before, (reference) => {
@@ -1416,6 +1479,7 @@ export class Profiles {
       const move: ProfilesMove = {
         files: new Map([...moves].map(([from, to]) => [this.#pathOfFile(from), this.#pathOfFile(to)])),
         folder,
+        ordered,
         savedFolders: [
           ...(newFolder === undefined ? [] : [newFolder]),
           ...foldersEmptied(

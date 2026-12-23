@@ -1199,6 +1199,59 @@ test('a profile in use can be put in a folder, and the folder renamed and delete
   expect(await baseOfApp()).toBe('base.yaml');
 });
 
+test('a folder is put in an order of its own from the keyboard, for profiles and for repositories, without changing what applies', async ({
+  page,
+}) => {
+  const applies = (): Promise<string | null> =>
+    page.evaluate(() => localStorage.getItem('repotted:repository-profiles'));
+  await page.goto('/profiles');
+  for (const name of ['base', 'shared-api', 'shared-web']) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  await newFolder(page, 'Shared');
+  const before = await applies();
+  const folder = page.getByRole('region', { name: 'Shared', exact: true });
+  const rows = folder.getByRole('listitem');
+  await expect(rows).toContainText(['base', 'shared-api', 'shared-web']);
+
+  const menu = page.getByLabel('Edit Shared', { exact: true });
+  await menu.click();
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Reorder Shared', exact: true });
+  await expect(dialog.getByRole('button', { name: 'Save order', exact: true })).toBeDisabled();
+  const up = dialog.getByRole('button', { name: 'Move shared-web up', exact: true });
+  await up.focus();
+  await page.keyboard.press('Enter');
+  await expect(up).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Move shared-web down', exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(menu).toBeFocused();
+  await expect(rows).toContainText(['shared-web', 'base', 'shared-api']);
+  expect(await applies()).toBe(before);
+
+  await menu.click();
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Sort A to Z', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(rows).toContainText(['base', 'shared-api', 'shared-web']);
+
+  await page.goto('/');
+  for (const name of ['lunch/api', 'lunch/app']) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  await newFolder(page);
+  const repositories = page.getByRole('region', { name: 'Work', exact: true }).getByRole('listitem');
+  await expect(repositories).toContainText([/^api/u, /^app/u]);
+  await page.getByLabel('Edit Work', { exact: true }).click();
+  await page.getByRole('button', { name: 'Reorder', exact: true }).click();
+  await page.getByRole('button', { name: 'Move lunch/app up', exact: true }).click();
+  await page.getByRole('button', { name: 'Save order', exact: true }).click();
+  await expect(repositories).toContainText([/^app/u, /^api/u]);
+  await expect(page.getByLabel('Edit Work', { exact: true })).toBeFocused();
+});
+
 test('unsaved reference changes preview their entries before saving', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByText('shared-api', { exact: true }).click();

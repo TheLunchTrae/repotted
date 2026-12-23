@@ -339,6 +339,27 @@ test('folders are made, renamed and deleted on GitHub in one commit each, and wh
   expect(settingsOn(github)).toEqual(settings);
 });
 
+test('on GitHub, an order chosen for a folder is one commit that changes no file and no assignment', async () => {
+  const github = onGitHub();
+  github.write({ 'profiles/Configs/a.yaml': profileText, 'profiles/Configs/b.yaml': profileText });
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  const { [settingsFile]: _settings, ...filesBefore } = github.files();
+
+  expect(await profiles.reorder('Configs', [listed('b'), listed('a')])).toBeUndefined();
+
+  expect(github.log()[0]).toBe('Reorder profile folder: Configs');
+  const { [settingsFile]: _changed, ...filesAfter } = github.files();
+  expect(filesAfter).toEqual(filesBefore);
+  expect(settingsOn(github)).toEqual({
+    ...settings,
+    'profile-folders': [{ path: 'Configs', order: ['b.yaml', 'a.yaml'] }],
+  });
+
+  github.refuseWrites = answered(422, 'Repository rule violations found');
+  expect(await profiles.reorder('Configs', undefined)).toMatch(/ruleset/u);
+  expect(profiles.orderIn('Configs').chosen?.map((listing) => listing.name)).toEqual(['b', 'a']);
+});
+
 test('a move GitHub refuses, or that an unsaved setting in this browser stops, changes nothing', async () => {
   const github = onGitHub();
   const onRepository = await open(github, memory({ 'profiles-source': repositorySource }));

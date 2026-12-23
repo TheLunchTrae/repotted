@@ -23,7 +23,10 @@ import {
 import { FolderMenu, FolderToggle } from '../layout/folder-parts.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
+import { useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
+import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
+import { run } from '../layout/run.js';
 import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
@@ -301,6 +304,7 @@ type FolderDialog =
       readonly isTheSelection: boolean;
     }
   | { readonly kind: 'rename'; readonly name: string }
+  | { readonly kind: 'reorder'; readonly name: string }
   | { readonly kind: 'profiles'; readonly name: string }
   | { readonly kind: 'delete'; readonly name: string };
 
@@ -483,6 +487,52 @@ function DeleteFolderDialog({
   );
 }
 
+function ReorderFolderDialog({
+  repositories,
+  name,
+  onClose,
+}: {
+  readonly repositories: Repositories;
+  readonly name: string;
+  readonly onClose: (folderToFocus: string | undefined) => void;
+}): JSX.Element {
+  const notifications = useNotifications();
+  const { byName, chosen } = repositories.orderIn(name);
+  const itemOf = ({ full_name: fullName }: Repository): ReorderItem => ({ key: fullName, name: fullName });
+  return (
+    <ReorderDialog
+      folderName={name}
+      byName={byName.map(itemOf)}
+      chosen={chosen?.map(itemOf)}
+      note="This order shows while the list is sorted by name from A to Z. The order that profiles apply in stays as it is."
+      onSave={(names) => {
+        const saving = repositories.reorderFolder(
+          name,
+          names
+            ?.map((fullName) => byName.find((repository) => repository.full_name === fullName))
+            .filter((repository) => repository !== undefined),
+        );
+        run(
+          saving.then((saved) => {
+            if (saved) {
+              notifications?.show({
+                message: 'Order saved.',
+                ...(repositories.sortOrder.value === 'name-ascending'
+                  ? {}
+                  : { detail: 'It shows once the list is sorted by name from A to Z.' }),
+              });
+            }
+          }),
+        );
+        return undefined;
+      }}
+      onClose={() => {
+        onClose(name);
+      }}
+    />
+  );
+}
+
 interface FolderPickerProps {
   readonly repositories: Repositories;
   readonly id: string;
@@ -521,6 +571,7 @@ function FolderPicker({ repositories, id, value, onChange }: FolderPickerProps):
 const folderMenuDialogs = [
   { kind: 'profiles', label: 'Profiles' },
   { kind: 'rename', label: 'Rename' },
+  { kind: 'reorder', label: 'Reorder' },
   { kind: 'delete', label: 'Delete folder' },
 ] as const;
 
@@ -650,12 +701,14 @@ function FolderSection({
         <FolderMenu
           name={folder.name}
           phone={phone}
-          actions={folderMenuDialogs.map(({ kind, label }) => ({
-            label,
-            onPick: () => {
-              onDialog({ kind, name: folder.name });
-            },
-          }))}
+          actions={folderMenuDialogs
+            .filter(({ kind }) => kind !== 'reorder' || repositories.orderIn(folder.name).byName.length > 1)
+            .map(({ kind, label }) => ({
+              label,
+              onPick: () => {
+                onDialog({ kind, name: folder.name });
+              },
+            }))}
           everySelected={everyShownRepositorySelected}
           onSelect={
             folder.open && count > 0
@@ -1567,6 +1620,8 @@ export function RepositoriesPage({
         />
       ) : dialog?.kind === 'delete' ? (
         <DeleteFolderDialog repositories={repositories} name={dialog.name} onClose={closeDialog} />
+      ) : dialog?.kind === 'reorder' ? (
+        <ReorderFolderDialog repositories={repositories} name={dialog.name} onClose={closeDialog} />
       ) : (
         dialog !== undefined && <FolderNameDialog repositories={repositories} dialog={dialog} onClose={closeDialog} />
       )}
