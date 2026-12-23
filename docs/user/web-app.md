@@ -728,7 +728,10 @@ from:
   method on file. When a permission of the App would, **Review on GitHub**
   opens the App's installation settings, where an owner accepts it.
 
-When there are folders, **Folder** chooses where the profile goes. Under
+When there are folders with profiles in them, **Folder** chooses where the
+profile goes, and **None** keeps it out of them. **New ruleset** and the
+other libraries offer only the folders inside that library, and **None**
+puts the new item in the library itself, such as `definitions/ruleset`. Under
 **For repositories owned by**, choose **Personal accounts**,
 **Organizations**, or **Any owner**. A captured profile has the repository's
 owner type.
@@ -1036,13 +1039,13 @@ asks how to keep them:
   makes the profile for that type, as using it did.
 
 The file then opens on its own page, marked **Not saved yet**, with the
-usual settings and their problems. Choose its **Name** and **Folder** and
-change anything you want. **Save** adds it, with any drafts it has
-applying, as **Save** does on any profile. **Save as draft** adds it with
-your changes kept as a draft and its own drafts left as drafts. Either
-returns to the list it was imported from. Nothing is added until then,
-and leaving the page asks before it discards the import. Repotted never
-replaces a file that is already there.
+usual settings and their problems. Choose its **Name** and change anything
+you want. **Folder** shows when there are folders to choose from, and starts
+on **None**. **Save** adds it, with any drafts it has applying, as **Save**
+does on any profile. **Save as draft** adds it with your changes kept as a
+draft and its own drafts left as drafts. Either returns to the list it was
+imported from. Nothing is added until then, and leaving the page asks before
+it discards the import. Repotted never replaces a file that is already there.
 
 #### Choose for whoever imports the file
 

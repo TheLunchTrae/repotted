@@ -46,7 +46,7 @@ import type { ResolvedProfile } from '../profile-editor/own-drafts.js';
 import { type EditorStore, type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
 import { SerialQueue } from '../storage/serial-queue.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
-import { definitionTypes } from './definition-types.js';
+import { definitionTypes, libraryFolder } from './definition-types.js';
 import {
   type LocalFolder,
   type LocalFolders,
@@ -102,6 +102,15 @@ function folderProblem(folder: string): string | undefined {
   }
   const unusable = folder.split('/').some((part) => folder !== '' && /^\.|^$|[\\:*?"<>|\p{Cc}]|[. ]$/u.test(part));
   return unusable ? `${folder} is not a folder a profile can go in.` : undefined;
+}
+
+function withParentFolders(folders: readonly string[]): readonly string[] {
+  const all = new Set<string>();
+  for (const folder of folders) {
+    const parts = folder === '' ? [] : folder.split('/');
+    parts.forEach((_part, index) => all.add(parts.slice(0, index + 1).join('/')));
+  }
+  return [...all].sort();
 }
 
 export interface ProfileFolderNode {
@@ -643,13 +652,30 @@ export class Profiles {
 
   /** From the profiles folder, with '' for the profiles folder itself first. */
   readonly folders = computed<readonly string[]>(() => {
-    const folders = new Set(['']);
-    for (const listing of this.listings.value.filter((item) => item.kind !== 'repository')) {
-      const parts = listing.folder === '' ? [] : listing.folder.split('/');
-      parts.forEach((_part, index) => folders.add(parts.slice(0, index + 1).join('/')));
-    }
-    return [...folders].sort();
+    const listings = this.listings.value.filter((listing) => listing.kind !== 'repository');
+    return ['', ...withParentFolders(listings.map((listing) => listing.folder))];
   });
+
+  /**
+   * The folders a new file of the kind can go in: those inside its library,
+   * or for a profile, those that hold profiles outside every library.
+   */
+  foldersFor(kind: DefinitionKind | undefined): readonly string[] {
+    if (kind !== undefined) {
+      const library = `${libraryFolder(kind)}/`;
+      return this.folders.value.filter((folder) => folder.startsWith(library));
+    }
+    const libraries = definitionTypes.map((item) => `${libraryFolder(item.kind)}/`);
+    return withParentFolders(
+      this.listings.value
+        .filter((listing) => listing.kind === undefined)
+        .map((listing) => listing.folder)
+        .filter(
+          (folder) =>
+            folderProblem(folder) === undefined && !libraries.some((library) => `${folder}/`.startsWith(library)),
+        ),
+    );
+  }
 
   nameProblem(name: string, folder: string): string | undefined {
     const trimmed = name.trim();
@@ -1195,11 +1221,7 @@ export class Profiles {
           return stageProfileImport({
             folder,
             staging: importStaging,
-            destination: join(
-              folder,
-              ...(library === undefined ? [] : ['definitions', library.kind]),
-              `${importing.name}.yaml`,
-            ),
+            destination: join(folder, libraryFolder(library?.kind), `${importing.name}.yaml`),
             imported: importing.imported,
             choice,
             ...(names === undefined ? {} : { names }),

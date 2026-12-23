@@ -367,6 +367,37 @@ test('a new profile starts empty, in the folder asked for, and opens', async () 
   expect(profiles.folders.value).toEqual(['', 'teams']);
 });
 
+test('a new file is offered only the folders of its own kind', async () => {
+  const ruleset = 'kind: ruleset\nrulesets: [{ name: Main }]\n';
+  await inBrowser({
+    'base.yaml': base,
+    'definitions/ruleset/Main.yaml': ruleset,
+    'definitions/ruleset/broken.yaml': 'kind: [',
+    'repositories/octo/api.yaml': 'kind: repository\napply_to: octo/api\n',
+    'repositories/octo/broken.yaml': 'kind: [',
+    'definitions/environment/prod.yaml': 'kind: environment\nenvironments: [{ name: prod }]\n',
+    'teams/Shared.yaml': ruleset,
+  });
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
+  await profiles.refresh();
+  expect(profiles.foldersFor(undefined)).toEqual([]);
+  expect(profiles.foldersFor('ruleset')).toEqual([]);
+
+  const start = { kind: 'empty' } as const;
+  await profiles.create({ name: 'web', folder: 'apps/public', start, ownerType: undefined });
+  await profiles.create({
+    name: 'Tags',
+    folder: 'definitions/ruleset/release/tags',
+    start,
+    ownerType: undefined,
+    definitionKind: 'ruleset',
+    targetName: 'Tags',
+  });
+  expect(profiles.foldersFor(undefined)).toEqual(['apps', 'apps/public']);
+  expect(profiles.foldersFor('ruleset')).toEqual(['definitions/ruleset/release', 'definitions/ruleset/release/tags']);
+  expect(profiles.foldersFor('environment')).toEqual([]);
+});
+
 test('a new profile never takes a name that is there, whatever its case, or one no file can have', async () => {
   await inBrowser({ 'Base.yaml': base, 'teams/web.yml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);

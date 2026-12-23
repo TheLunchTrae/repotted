@@ -23,3 +23,8 @@ export const definitionTypes: readonly {
     path: '/environments',
   },
 ];
+
+/** Where a kind of definition is kept, from the profiles folder; '' for profiles. */
+export function libraryFolder(kind: DefinitionKind | undefined): string {
+  return kind === undefined ? '' : `definitions/${kind}`;
+}
