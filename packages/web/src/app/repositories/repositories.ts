@@ -89,6 +89,10 @@ function ownerOf(repository: Repository): string {
   return repository.full_name.split('/')[0] ?? repository.full_name;
 }
 
+function nameWithoutOwner(fullName: string): string {
+  return fullName.slice(fullName.indexOf('/') + 1);
+}
+
 const sameOwner = sameName;
 
 /**
@@ -176,6 +180,16 @@ export class Repositories {
 
   isHidden(repository: Repository): boolean {
     return this.#hiddenNames.value.has(repository.full_name.toLowerCase());
+  }
+
+  /** Without its owner, unless another listed repository has the same name or the list isn't read yet. */
+  shortNameOf(fullName: string): string {
+    const { repositories: listed } = this.list.value ?? {};
+    const name = nameWithoutOwner(fullName);
+    return listed === undefined ||
+      listed.some(({ full_name: other }) => sameName(nameWithoutOwner(other), name) && !sameName(other, fullName))
+      ? fullName
+      : name;
   }
 
   /** Of the owners shown, those whose installation of the Repotted App lacks permissions it asks for. */

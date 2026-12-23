@@ -4,12 +4,13 @@ import { afterEach, describe, expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
-import { Apply } from '../../src/app/apply/apply.js';
+import { Apply, type ApplyState } from '../../src/app/apply/apply.js';
 import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
 import type { Change } from '../../src/app/preferences/shared-preferences.js';
 import type { ProfileEditor, SettingRow } from '../../src/app/profile-editor/profile-editor.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
+import { reviewAssignedProfiles } from '../../src/app/repositories/profile-reviews.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
 import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
@@ -145,7 +146,7 @@ describe('own settings among what a repository uses', () => {
 
     await apply.startReview('lunch/app', [profileFile(place)]);
     const reviewed = apply.state.value;
-    expect(reviewed).toMatchObject({ kind: 'reviewed', profileName: 'Own settings', assignment: { kind: 'own' } });
+    expect(reviewed).toMatchObject({ kind: 'reviewed', profileNames: ['Own settings'], assignment: { kind: 'own' } });
     expect(reviewed.kind === 'reviewed' ? reviewed.plan.changes.map((change) => change.target) : []).toEqual(['Stray']);
     await apply.apply();
     expect(github.state.rulesets.map((ruleset) => ruleset.name)).toEqual(['Mine']);
@@ -169,6 +170,37 @@ describe('own settings among what a repository uses', () => {
   });
 });
 
+test('an apply names its profiles the same way from its start to its end or failure', async () => {
+  const github = new FakeGitHub();
+  const { assignments, write } = await using({
+    'Apps/Releases.yaml': lockdown,
+    'Personal/Releases.yaml': 'repository: { has_wiki: false }\n',
+    [place]: geode,
+  });
+  assignments.setProfiles('lunch/app', ['Apps/Releases.yaml', 'Personal/Releases.yaml']);
+  const apply = new Apply(github, () => undefined, undefined, assignments);
+  const batch = new BatchApply(github, () => undefined, assignments);
+  const seen: (readonly [ApplyState['kind'], readonly string[]])[] = [];
+  apply.state.subscribe((state) => {
+    if (state.kind !== 'idle') {
+      seen.push([state.kind, state.profileNames]);
+    }
+  });
+  const names = ['Apps/Releases', 'Personal/Releases', 'Own settings'];
+
+  await reviewAssignedProfiles(['lunch/app'], assignments, folder, apply, batch)?.work;
+  await write({ [place]: 'repository: [' });
+  await assignments.check();
+  await reviewAssignedProfiles(['lunch/app'], assignments, folder, apply, batch)?.work;
+
+  expect(seen).toEqual([
+    ['reviewing', names],
+    ['reviewed', names],
+    ['reviewing', names],
+    ['failed', names],
+  ]);
+});
+
 describe('a profile picked for a repository with own settings', () => {
   test('applies under them and is added before them', async () => {
     const github = new FakeGitHub();
@@ -179,7 +211,7 @@ describe('a profile picked for a repository with own settings', () => {
     await apply.review();
     const reviewed = apply.state.value;
     expect(reviewed).toMatchObject({
-      profileName: 'Lockdown, Own settings',
+      profileNames: ['Lockdown', 'Own settings'],
       assignment: { kind: 'add', profileName: 'Lockdown', recordsVersions: true },
     });
     const rows = reviewed.kind === 'reviewed' ? reviewed.sections.flatMap((section) => section.rows) : [];
