@@ -26,8 +26,13 @@ labels:
     color: ffffff
 `;
 
-function join(ours: (text: string) => string, theirs: (text: string) => string, from = before): string | undefined {
-  return joinProfileChanges({ before: from, ours: ours(from), theirs: theirs(from) });
+function join(
+  ours: (text: string) => string,
+  theirs: (text: string) => string,
+  from = before,
+  prefer?: 'ours' | 'theirs',
+): string | undefined {
+  return joinProfileChanges({ before: from, ours: ours(from), theirs: theirs(from) }, prefer);
 }
 
 function replacing(...changes: readonly (readonly [string, string])[]): (text: string) => string {
@@ -146,4 +151,44 @@ test('a file that is not valid YAML, or that shares parts of itself, can not be 
   expect(
     join(change, replacing(['actions:\n', 'actions: &shared\n'], ['has_issues: true', 'has_issues: false'])),
   ).toBeUndefined();
+});
+
+test('a preferred side settles only what both sides changed', () => {
+  const ours = replacing(['has_wiki: false', 'has_wiki: true'], ['color: d73a4a', 'color: "000000"']);
+  const theirs = replacing(
+    ['  has_wiki: false\n', ''],
+    ['has_issues: true', 'has_issues: false'],
+    ['color: d73a4a', 'color: "111111"'],
+    ['color: ffffff', 'color: "222222"'],
+  );
+
+  const keepingOurs = join(ours, theirs, before, 'ours');
+  expect(keepingOurs).toContain('has_wiki: true');
+  expect(keepingOurs).toContain('has_issues: false');
+  expect(keepingOurs).toContain('"000000"');
+  expect(keepingOurs).toContain('"222222"');
+  expect(join(ours, theirs, before, 'theirs')).toBe(theirs(before));
+});
+
+test('one entry given two names is a choice between them', () => {
+  const ours = replacing(['name: Release', 'name: Release tags']);
+  const theirs = replacing(['name: Release', 'name: Tags']);
+  expect(join(ours, theirs)).toBeUndefined();
+  expect(join(ours, theirs, before, 'ours')).toBe(ours(before));
+});
+
+test('a reference spelled another way is not added twice', () => {
+  const main = '    - ../definitions/ruleset/Main.yaml\n';
+  const joined = join(
+    replacing([main, `${main}    - ./../definitions/ruleset/Added.yaml\n`]),
+    replacing([main, `${main}    - ../definitions/ruleset/Added.yaml\n`], ['has_wiki: false', 'has_wiki: true']),
+  );
+  expect(joined).toBeUndefined();
+});
+
+test('custom properties can have the names that objects have in JavaScript', () => {
+  const properties = 'custom_properties:\n  constructor: a\n  __proto__: b\n  team: c\n';
+  expect(
+    join(replacing(['  constructor: a\n  __proto__: b\n', '']), replacing(['team: c', 'team: d']), properties),
+  ).toBe('custom_properties:\n  team: d\n');
 });

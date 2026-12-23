@@ -433,8 +433,10 @@ next change or sync, or opening Repotted again.
 
 If the profile changed on GitHub in the meantime, such as from another browser,
 both changes are kept: your changes go into the version that is there. When
-both changed the same setting, ruleset, environment or label, or both made a
-profile of the same name, neither replaces the other. The card says **Changed both here and on GitHub**, and
+both changed the same setting, ruleset, environment or label, neither replaces
+the other, and your choice settles only what both changed, unless the rest
+doesn't make a valid profile together. When both made a profile of the same
+name, you keep one of the two. The card says **Changed both here and on GitHub**, and
 **Choose a version** goes to the **Profiles** page to pick one. To keep both,
 duplicate yours under another name first.
 
@@ -1160,7 +1162,8 @@ From then on, [**Sync**](#sync-and-refresh), at the top of every page, brings
 in changes made elsewhere and commits yours to the repository's default branch.
 If the same setting of a profile changed both in the browser and on GitHub since the last sync, a
 banner asks which version to keep: **Keep mine** commits yours, and **Use
-GitHub's** takes the repository's. If a sync fails, a banner on the
+GitHub's** takes the repository's. Changes that don't clash are kept from both
+where they fit together. If a sync fails, a banner on the
 **Profiles** page says why, and Settings says so too. A ruleset that requires
 pull requests on that branch, for example, refuses the commit unless you or the
 Repotted App can bypass it.

@@ -536,7 +536,7 @@ test('changes made while a save is on its way stay unsaved, and are saved after 
 
 test('the same setting saved here and on GitHub is a choice between the two', async () => {
   const { github, profiles } = await openedForEditing();
-  const theirs = 'repository: { has_wiki: false, description: Theirs }\n';
+  const theirs = 'repository: { has_wiki: false, description: Theirs, has_issues: true }\n';
   github.write({ 'profiles/base.yaml': theirs });
   await edit(profiles, 'repository.description', 'Ours');
   await profiles.save();
@@ -546,7 +546,30 @@ test('the same setting saved here and on GitHub is a choice between the two', as
   expect(github.files()['profiles/base.yaml']).toBe(theirs);
 
   await profiles.keep('local');
-  expect(github.files()['profiles/base.yaml']).toContain('Ours');
+  expect(github.files()['profiles/base.yaml']).toBe(
+    'repository: { has_wiki: false, description: Ours, has_issues: true }\n',
+  );
+});
+
+test("a repository's first own settings, saved here and on GitHub, are joined", async () => {
+  const { github, profiles } = await opened();
+  await profiles.openOwnSettings('lunch/app', `${profiles.folder.value}/repositories/lunch/app.yaml`, () => []);
+  const editor = profiles.ownSettingsEditor('lunch/app');
+  const wiki = editor?.sections.value
+    .flatMap((section) => section.groups.flatMap((group) => group.rows))
+    .find((row) => row.field.path.join('.') === 'repository.has_wiki');
+  if (editor === undefined || wiki === undefined) {
+    throw new Error('The editor has no row for the wiki.');
+  }
+  await editor.set(wiki.field, true);
+  github.write({
+    'profiles/repositories/lunch/app.yaml': 'kind: repository\napply_to: lunch/app\nrepository:\n  has_issues: true\n',
+  });
+  await profiles.saveOwnSettings('lunch/app');
+  await saved(profiles);
+  expect(github.files()['profiles/repositories/lunch/app.yaml']).toBe(
+    'kind: repository\napply_to: lunch/app\nrepository:\n  has_issues: true\n  has_wiki: true\n',
+  );
 });
 
 test('a save GitHub refuses keeps the change here, and a reload saves it', async () => {
