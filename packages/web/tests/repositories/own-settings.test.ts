@@ -332,6 +332,7 @@ describe('the editor of own settings', () => {
   test.each([
     ['is not valid YAML', 'kind: repository\napply_to: [\n'],
     ['names another repository', geode.replace('lunch/app', 'lunch/ap')],
+    ['pads the name', geode.replace('lunch/app', "'lunch/app '")],
     ['names none', 'kind: repository\nrepository: { has_wiki: broken }\n'],
     ['is a profile', lockdown],
     ['holds a draft', `${geode}drafts: { repository: { has_wiki: true } }\n`],
@@ -375,6 +376,18 @@ describe('the editor of own settings', () => {
     expect(editor.saveError.value).toBeUndefined();
     expect(github.files()[`profiles/${place}`]).toContain('allow_squash_merge: true');
     expect(github.files()[`profiles/${place}`]).toContain('has_wiki: false');
+  });
+
+  test('say why they cannot join profiles for the other owner type, which no setting here changes', async () => {
+    const { editor } = await opened({
+      'profiles/Lockdown.yaml': 'owner_type: user\n',
+      [`profiles/${place}`]: `${geode}owner_type: organization\n`,
+    });
+
+    expect(editor?.repair.value).toBeUndefined();
+    expect(editor?.configurationProblems.value).toEqual([]);
+    expect(editor?.loadError.value).toContain('Lockdown.yaml');
+    expect(editor?.loadError.value).not.toContain('/profiles/github');
   });
 
   test('says which profile under them cannot be read, with nothing to repair here', async () => {

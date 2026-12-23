@@ -43,7 +43,6 @@ import { GitHubAppLookup } from '../profile-editor/bypass-actors.js';
 import type { SaveMode } from '../profile-editor/entry-edits.js';
 import type { ResolvedProfile } from '../profile-editor/own-drafts.js';
 import { type EditorStore, type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
-import { reasonOf } from '../profile-editor/profile-repair.js';
 import { SerialQueue } from '../storage/serial-queue.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
 import { definitionTypes } from './definition-types.js';
@@ -215,12 +214,8 @@ function ownSettingsStore(folder: string, repository: string, profilesUnder: () 
         () => true,
         () => false,
       );
-      if (alone !== undefined && profilesCanBeRead) {
-        const problems =
-          error instanceof ProfileError && error.problems.length > 0
-            ? error.problems
-            : [{ file, path: [], message: reasonOf(error, file) }];
-        return { ...alone, problems };
+      if (alone !== undefined && profilesCanBeRead && error instanceof ProfileError && error.problems.length > 0) {
+        return { ...alone, problems: error.problems };
       }
       throw new Error(messageOf(error).replaceAll(`${folder}/`, ''), { cause: error });
     }

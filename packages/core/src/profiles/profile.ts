@@ -1873,10 +1873,12 @@ function ownSettingsLayer({ repository, profiles }: OwnSettings): Layer<LayerRea
 /** Throws unless the text is the repository's own settings, whatever values in it still need putting right. */
 export function assertOwnSettings(text: string, repository: string): void {
   const file: unknown = parse(text);
+  const named = getIn(file, ['apply_to']);
   if (
     !isRecord(file) ||
     file['kind'] !== 'repository' ||
-    repositoryNamedIn(file)?.toLowerCase() !== repository.toLowerCase()
+    typeof named !== 'string' ||
+    named.toLowerCase() !== repository.toLowerCase()
   ) {
     throw new ProfileError(
       `The own settings of ${repository} need "kind: repository" and "apply_to: ${repository}" at the top of the file`,
