@@ -522,6 +522,23 @@ describe('syncFolder', () => {
     },
   );
 
+  test('a needed file outlasts its delete on GitHub until what needs it is out of conflict, and no longer', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'needed.yaml': base });
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    await writeFile(path.join(directory, 'app.yaml'), app);
+    await keepOnNextSync(directory, ['needed.yaml']);
+    github.write({ 'app.yaml': base });
+    expect((await syncFolder(github, directory)).conflicts).toEqual(['app.yaml']);
+    github.write({ 'needed.yaml': null });
+
+    expect((await syncFolder(github, directory, { prefer: 'local' })).pushed).toEqual(['app.yaml', 'needed.yaml']);
+
+    github.write({ 'needed.yaml': null });
+    expect((await syncFolder(github, directory)).pulled).toEqual(['needed.yaml']);
+  });
+
   test('names what was made, changed and deleted since the last sync, and everything before the first', async () => {
     const github = new FakeGitRepository();
     github.write({ 'base.yaml': base, 'old.yaml': base });

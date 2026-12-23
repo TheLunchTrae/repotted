@@ -707,7 +707,10 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     }
 
     await inTurn(async () => {
-      const neededSince = Object.entries(await readNeeded()).filter(([file, times]) => needed[file] !== times);
+      const neededSince = Object.entries(await readNeeded()).filter(
+        // What needs a file can itself be in conflict, and is not on GitHub before that is settled.
+        ([file, times]) => conflicts.length > 0 || needed[file] !== times,
+      );
       await record(commit, next, Object.fromEntries(neededSince));
     });
     return {

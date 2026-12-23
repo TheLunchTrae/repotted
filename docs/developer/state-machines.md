@@ -1541,7 +1541,8 @@ again here or that something made here needs. A pass pushes a needed file that
 GitHub no longer has, where it would otherwise pull the delete, and treats it
 as any other file apart from that. A pass that records takes off the list what
 was on it when the pass read the folder. A file listed since, or listed again,
-stays on it, and its delete is left for the next pass.
+stays on it, and its delete is left for the next pass. While a file is in
+conflict the list stays whole, since what needs the others may be that file.
 
 ## Releases
 
