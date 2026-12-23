@@ -246,6 +246,11 @@ function SignedIn({
     };
   }, [profiles, apply, batch]);
   const path = router.path.value;
+  useEffect(() => {
+    if (!profilePagePaths.has(path)) {
+      applyAfterSave.offer.value = undefined;
+    }
+  }, [applyAfterSave, path]);
   // The page that waits for its apply says how far it is, so the header's card would say it twice.
   const waitingOnItsPage =
     (path === '/apply' && apply.state.value.kind === 'applying') ||

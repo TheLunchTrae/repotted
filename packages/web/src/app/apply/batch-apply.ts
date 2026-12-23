@@ -2,6 +2,7 @@ import { computed, signal } from '@preact/signals';
 import {
   ApplyError,
   type AuthoritativeSection,
+  type Batch,
   type BatchPlan,
   copyEditsEverywhere,
   createBatch,
@@ -451,27 +452,37 @@ export class BatchApply {
           await editStagedApply(member.file, [{ authoritative: input.authoritative }]);
         }
       }
-      return this.#review(folder, await this.#leaveToOtherProfiles(batch));
+      return this.#review(folder, []);
     });
   }
 
   /**
    * A repository whose other profiles can't be read is left out and named,
-   * since nobody can say what of this apply they override.
+   * since nobody can say what of this apply they override. Each review tries
+   * again, so one put back into the batch is never applied without them.
    */
-  async #leaveToOtherProfiles(batch: Awaited<ReturnType<typeof createBatch>>): Promise<string[]> {
+  async #leaveToOtherProfiles(batch: Batch, assigned: Map<string, string>): Promise<string[]> {
+    const assignments = this.#assignments;
     const refused: string[] = [];
+    if (assignments === undefined) {
+      return refused;
+    }
     for (const member of batch.members) {
+      if (member.left_out || assigned.has(member.repository)) {
+        continue;
+      }
       const assignedProfiles = assignedProfilesAround(
-        this.#assignments ?? noAssignments,
+        assignments,
         member.repository,
         member.profiles ?? batch.profiles,
       );
       if (assignedProfiles.length === 0) {
         continue;
       }
+      const key = assignmentKey(assignments, member.repository);
       try {
         await editStagedApply(member.file, [{ assignedProfiles }]);
+        assigned.set(member.repository, key);
       } catch (error) {
         await leaveOut(batch.folder, [member.repository], true);
         refused.push(`${member.repository}: ${cleaned(messageOf(error))}`);
@@ -727,8 +738,10 @@ export class BatchApply {
     return isBatch(folder).catch(() => false);
   }
 
-  async #review(folder: string, refused: readonly string[]): Promise<BatchState> {
-    const reviewedAssignments = new Map(this.#assigned);
+  async #review(folder: string, refusedEdits: readonly string[]): Promise<BatchState> {
+    const assigned = this.#assigned;
+    const refused = [...refusedEdits, ...(await this.#leaveToOtherProfiles(await readBatch(folder), assigned))];
+    const reviewedAssignments = new Map(assigned);
     const checkAssignments = (): void => {
       for (const [repository, reviewed] of reviewedAssignments) {
         if (this.#assignments !== undefined && reviewed !== assignmentKey(this.#assignments, repository)) {

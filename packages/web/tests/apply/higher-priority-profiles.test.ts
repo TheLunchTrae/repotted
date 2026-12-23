@@ -27,7 +27,7 @@ async function assignmentsOf(
   texts: Readonly<Record<string, string>>,
   uses: Readonly<Record<string, Uses>>,
 ): Promise<RepositoryProfiles> {
-  await mkdir(folder, { recursive: true });
+  await mkdir(`${folder}/apps`, { recursive: true });
   for (const [name, text] of Object.entries(texts)) {
     await writeFile(`${folder}/${name}`, text);
   }
@@ -176,5 +176,54 @@ test('a batch leaves out and names a repository whose other profiles cannot be r
   expect(batch.members.value.map((member) => [member.repository, member.status])).toEqual([
     ['lunch/api', 'changes'],
     ['lunch/app', 'left-out'],
+  ]);
+
+  await batch.leaveOutRepository('lunch/app', false);
+  const putBack = batch.state.value;
+  expect(putBack.kind === 'reviewed' ? putBack.refused : []).toHaveLength(1);
+  expect(batch.members.value.find((member) => member.repository === 'lunch/app')?.status).toBe('left-out');
+
+  await writeFile(`${folder}/gone.yaml`, wikiOn);
+  await batch.leaveOutRepository('lunch/app', false);
+  const readable = batch.members.value.find((member) => member.repository === 'lunch/app');
+  expect(readable?.sections.flatMap((section) => section.rows.map((row) => row.key))).toEqual([
+    'repository.has_projects',
+  ]);
+});
+
+test('an apply under review follows a change to the profiles its repository uses, and keeps its one-off edits', async () => {
+  const github = new FakeGitHub();
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff, 'docs.yaml': wikiOn, 'other.yaml': 'repository: { has_issues: false }\n' },
+    { 'lunch/app': { own: ['base.yaml', 'other.yaml'] } },
+  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
+  await apply.start('lunch/app', base);
+  await apply.review();
+  await apply.leaveOut('repository.has_projects', true);
+  expect(rows(apply)).toEqual(['repository.has_wiki']);
+
+  assignments.setProfiles('lunch/app', ['base.yaml', 'docs.yaml']);
+  await apply.apply();
+  expect(apply.state.value.kind).toBe('failed');
+  expect(github.writes).toEqual([]);
+
+  await apply.reviewAgain();
+  expect(rows(apply)).toEqual([]);
+});
+
+test('profiles of the same name are told apart by their folders', async () => {
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff, 'apps/base.yaml': wikiOn },
+    { 'lunch/app': { own: ['base.yaml', 'apps/base.yaml'] } },
+  );
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
+
+  await apply.start('lunch/app', base);
+  await apply.review();
+
+  const state = apply.state.value;
+  expect(state.kind === 'reviewed' ? state.skippedSettings.map((row) => row.reason) : []).toEqual([
+    'Not applied: this repository gets it from apps/base, which applies after base.',
   ]);
 });

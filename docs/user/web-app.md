@@ -501,12 +501,13 @@ keeps it, and **Put back everywhere** undoes it.
 
 Under it, each repository shows its status: how many changes, **Already in
 line**, **Needs access** for a change GitHub would refuse, or **Couldn't
-compare** with why, and then its changes, each with **Leave out**. A setting the repository gets
-from another of its profiles is greyed out under that repository and left
-alone there, while the others get it. Deselect
-**In this batch** to leave a repository out; its apply stays, and selecting it
-puts it back. **Remove from batch**, on a repository that is left out or
-couldn't be compared, takes it and its pending apply out of the batch.
+compare** with why, and then its changes, each with **Leave out**. A setting
+the repository gets from another of its profiles is greyed out under that
+repository and left alone there, while the others get it. When its other
+profiles can't be read, the repository is left out of the batch, with why.
+Deselect **In this batch** to leave a repository out; its apply stays, and
+selecting it puts it back. **Remove from batch**, on a repository that is left
+out or couldn't be compared, takes it and its pending apply out of the batch.
 
 Click **Apply to N repositories** to confirm the list of repositories that
 will change, and then **Apply now** to write them, one repository at a time.

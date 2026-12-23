@@ -156,6 +156,8 @@ export class Apply {
   #lastAppAccessRead: { readonly repository: string; readonly app: AppAccess } | undefined;
   #profiles: readonly ComparedProfile[] = [];
   #assignmentKey: string | undefined;
+  /** Whether it applies all of the repository's profiles, with its saved ownership. */
+  #appliesWholeAssignment = false;
   #file: string | undefined;
   /** Counts what the state can go out of date by, so work that lands late changes nothing. */
   #turn = 0;
@@ -285,6 +287,7 @@ export class Apply {
         profiles.map((profile) => this.#assignments.pathOf(profile.file) ?? profile.file),
         this.#assignments.profilesOf(repository),
       );
+    this.#appliesWholeAssignment = usesAssignment;
     this.#assignmentKey = usesAssignment ? assignmentKey(this.#assignments, repository) : undefined;
     const owned = authoritative ?? (usesAssignment ? this.#assignments.authoritativeOf(repository) : []);
     const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
@@ -302,13 +305,8 @@ export class Apply {
           owned,
           edits,
         );
-        const assignedProfiles = assignedProfilesAround(
-          this.#assignments,
-          repository,
-          profiles.map((profile) => profile.file),
-        );
-        if (assignedProfiles.length > 0) {
-          await editStagedApply(file, [{ assignedProfiles }]);
+        if (!usesAssignment) {
+          await this.#leaveToOtherProfiles(repository, file, profiles);
         }
       } catch (error) {
         await rm(dirname(file), { recursive: true, force: true });
@@ -316,6 +314,24 @@ export class Apply {
       }
       return review ? this.#review(repository, file, undefined) : this.#edit(repository, file, current);
     });
+  }
+
+  /** By the profiles the repository uses now, which can change while the apply is open. */
+  async #leaveToOtherProfiles(repository: string, file: string, profiles: readonly ComparedProfile[]): Promise<void> {
+    const assignedProfiles = assignedProfilesAround(
+      this.#assignments,
+      repository,
+      profiles.map((profile) => profile.file),
+    );
+    const key = assignedProfiles.length > 0 ? assignmentKey(this.#assignments, repository) : undefined;
+    if (file === this.#file && key === this.#assignmentKey) {
+      return;
+    }
+    await editStagedApply(file, [{ assignedProfiles }]);
+    // Another apply may have started while the file was written.
+    if (file === this.#file) {
+      this.#assignmentKey = key;
+    }
   }
 
   /**
@@ -456,10 +472,7 @@ export class Apply {
     if ((state.kind !== 'reviewed' && state.kind !== 'failed') || file === undefined) {
       return;
     }
-    if (
-      this.#assignmentKey !== undefined &&
-      this.#assignmentKey !== assignmentKey(this.#assignments, state.repository)
-    ) {
+    if (this.#appliesWholeAssignment && this.#assignmentKey !== assignmentKey(this.#assignments, state.repository)) {
       await this.#start(
         state.repository,
         this.#assignments.profilesOf(state.repository).map((path) => ({
@@ -483,9 +496,12 @@ export class Apply {
         return;
       }
     }
-    await this.#work(state, 'reviewing', (_current, currentFile) =>
-      this.#review(state.repository, currentFile, undefined),
-    );
+    await this.#work(state, 'reviewing', async (_current, currentFile) => {
+      if (!this.#appliesWholeAssignment) {
+        await this.#leaveToOtherProfiles(state.repository, currentFile, this.#profiles);
+      }
+      return this.#review(state.repository, currentFile, undefined);
+    });
   }
 
   /**
@@ -642,7 +658,7 @@ export class Apply {
       this.#assignments,
       repository,
       staged.staged.profiles,
-      reviewedAssignment !== undefined,
+      this.#appliesWholeAssignment,
     );
     const assignment: AssignmentOffer =
       source.kind === 'none'

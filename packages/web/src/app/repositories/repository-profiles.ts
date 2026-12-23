@@ -39,6 +39,17 @@ export type AssignmentStatus =
     }
   | { readonly kind: 'current' };
 
+export interface StatusAsSaved {
+  readonly status: AssignmentStatus;
+  readonly versions: readonly AppliedVersion[];
+}
+
+export interface ComparedVersions {
+  /** What was recorded as applied when `versions` were compared with it. */
+  readonly applied: readonly AppliedVersion[];
+  readonly versions: readonly AppliedVersion[];
+}
+
 interface ReadVersions {
   /** By profile path, the version of what it sets. */
   readonly versions: ReadonlyMap<string, string>;
@@ -69,6 +80,18 @@ function tagOverridesIn(value: unknown): Readonly<Record<string, string>> {
 
 export function profileName(profilePath: string): string {
   return basename(profilePath).replace(/\.ya?ml$/iu, '');
+}
+
+/** Its name, with the folders that set it apart when `other` has the same one. */
+export function profileNameBeside(file: string, other: string): string {
+  const name = profileName(file);
+  if (name !== profileName(other)) {
+    return name;
+  }
+  const segments = file.split('/');
+  const otherSegments = other.split('/');
+  const firstApart = segments.findIndex((segment, index) => segment !== otherSegments[index]);
+  return [...segments.slice(Math.max(firstApart, 0), -1), name].join('/');
 }
 
 function tagCandidates(profilePath: string): string[] {
@@ -255,11 +278,20 @@ export class RepositoryProfiles implements ProfileAssignments {
     return this.#statusWith(repository, { versions: this.#versions.value, unresolvable: this.#unresolvable.value });
   }
 
-  /** By repository, in lower case, each status by its profiles as they are saved now, without waiting for a check. */
-  async readStatuses(): Promise<ReadonlyMap<string, AssignmentStatus>> {
+  /** By repository, in lower case, by its profiles as they are saved now, without waiting for a check. */
+  async readStatuses(): Promise<ReadonlyMap<string, StatusAsSaved>> {
     const read = await this.#readVersions();
     return new Map(
-      this.repositoriesWithProfiles.peek().map((repository) => [repository, this.#statusWith(repository, read)]),
+      this.repositoriesWithProfiles.peek().map((repository) => [
+        repository,
+        {
+          status: this.#statusWith(repository, read),
+          versions: this.profilesOf(repository).flatMap((profile): AppliedVersion[] => {
+            const version = read.versions.get(profile);
+            return version === undefined ? [] : [{ profile, version }];
+          }),
+        },
+      ]),
     );
   }
 
@@ -368,31 +400,23 @@ export class RepositoryProfiles implements ProfileAssignments {
   }
 
   /**
-   * Counts the profiles as applied as they are saved now, for repositories
-   * they give nothing new to write. One whose record changed since `applied`
-   * was read keeps its newer record.
+   * Counts the versions compared as applied, for repositories they give
+   * nothing new to write. One whose record changed since then keeps it.
    */
-  async recordNothingToApply(appliedByRepository: ReadonlyMap<string, readonly AppliedVersion[]>): Promise<void> {
-    if (appliedByRepository.size === 0) {
+  async recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<void> {
+    if (comparedByRepository.size === 0) {
       return;
     }
-    const { versions } = await this.#readVersions();
     await this.#preferences.save(
       repositoryProfilesKey,
       (saved) => {
         const all = assignmentsIn(saved);
         return Object.fromEntries(
           Object.entries(all).map(([repository, assignment]) => {
-            const before = appliedByRepository.get(repository);
-            return before === undefined || JSON.stringify(before) !== JSON.stringify(assignment.applied)
+            const compared = comparedByRepository.get(repository);
+            return compared === undefined || JSON.stringify(compared.applied) !== JSON.stringify(assignment.applied)
               ? [repository, assignment]
-              : [
-                  repository,
-                  {
-                    ...assignment,
-                    applied: before.map((item) => ({ ...item, version: versions.get(item.profile) ?? item.version })),
-                  },
-                ];
+              : [repository, { ...assignment, applied: [...compared.versions] }];
           }),
         );
       },

@@ -13,11 +13,12 @@ import {
   skippedDrafts,
 } from '@repotted/core';
 
-import { basename, dirname } from '../../engine/path.js';
+import { dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { messageOf } from '../failure.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
 import { searchWords } from '../profile-editor/setting-search.js';
+import { profileNameBeside } from '../repositories/repository-profiles.js';
 
 type Change = Plan['changes'][number];
 type Warning = Plan['warnings'][number];
@@ -603,12 +604,8 @@ export function reviewOfWarnings(
   return { skipped: skipped.toSorted((one, other) => shownAt(one) - shownAt(other)), notes };
 }
 
-function nameOfFile(file: string): string {
-  return basename(file).replace(/\.ya?ml$/iu, '');
-}
-
 function overriddenRow({ key, value, profile, overridden_by: overriding }: OverriddenSetting): SkippedSettingRow {
-  const reason = `Not applied: this repository gets it from ${nameOfFile(overriding)}, which applies after ${nameOfFile(profile)}.`;
+  const reason = `Not applied: this repository gets it from ${profileNameBeside(overriding, profile)}, which applies after ${profileNameBeside(profile, overriding)}.`;
   const slash = key.indexOf('/');
   if (slash === -1) {
     const section = key.slice(0, key.indexOf('.'));
@@ -633,7 +630,7 @@ function overriddenRow({ key, value, profile, overridden_by: overriding }: Overr
     section,
     label: name,
     key: entryNounByList[section] ?? 'entry',
-    value: entry['absent'] === true ? 'Removed' : `Set by ${nameOfFile(profile)}`,
+    value: entry['absent'] === true ? 'Removed' : `Set by ${profileNameBeside(profile, overriding)}`,
     reason,
     after: undefined,
     about: { section, key: name },

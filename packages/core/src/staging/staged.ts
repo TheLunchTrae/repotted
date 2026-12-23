@@ -485,7 +485,8 @@ export async function editStagedApply(file: string, edits: readonly StagedEdit[]
         continue;
       }
       if ('assignedProfiles' in edit) {
-        profileEdits.push({ path: ['assigned_profiles'], value: assignedPaths.get(edit) });
+        const assigned = assignedPaths.get(edit) ?? [];
+        profileEdits.push({ path: ['assigned_profiles'], value: assigned.length === 0 ? undefined : assigned });
         continue;
       }
       if (!('exclude' in edit)) {

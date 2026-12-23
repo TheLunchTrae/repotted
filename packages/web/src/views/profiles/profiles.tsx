@@ -7,7 +7,7 @@ import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import type { BranchPreview } from '../../app/profiles/branch-preview.js';
 import type { ProfileAssignee, ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
-import type { ApplyAfterSave } from '../../app/repositories/apply-after-save.js';
+import type { ApplyAfterSave, SettingsByRepository } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
 import { Link } from '../layout/link.js';
@@ -632,9 +632,11 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
       repair !== undefined ||
       current.referencesChanged.value ||
       current.reusableDefinitions.value.length > 0;
-    // A draft changes nothing that applies.
-    const repositoriesBefore = mode === 'draft' ? undefined : await applyAfterSave.readRepositories();
-    await profiles.save(mode);
+    let repositoriesBefore: SettingsByRepository | undefined;
+    await profiles.save(mode, async () => {
+      // A draft changes nothing that applies.
+      repositoriesBefore = mode === 'draft' ? undefined : await applyAfterSave.readRepositories();
+    });
     if (current.saveError.value === undefined && repair?.saveError.value === undefined) {
       confirm(`${listing.name} saved${mode === 'draft' ? ' as a draft' : ''}.`);
       // Unless another profile, or another page, was opened while the save ran.
