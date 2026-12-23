@@ -572,6 +572,8 @@ test('only the newest check of the versions counts', async () => {
   assignments.setProfiles('lunch/app', ['base.yaml']);
 
   const older = assignments.check();
+  // One more profile to read, so the newer check ends after the older one.
+  assignments.setProfiles('lunch/api', ['base.yaml', 'node.yaml']);
   const newer = assignments.check();
   await older;
 

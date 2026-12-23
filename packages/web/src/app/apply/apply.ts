@@ -33,6 +33,7 @@ import {
   assignmentSource,
   canRecordAssignment,
   type AssignmentOffer,
+  missingProfileNotes,
   noAssignments,
   type ProfileAssignments,
   reviewedProfileVersions,
@@ -324,9 +325,6 @@ export class Apply {
       profiles.map((profile) => profile.file),
     );
     const key = profiles.length > 0 ? assignmentKey(this.#assignments, repository) : undefined;
-    if (file === this.#file && key === this.#assignmentKey) {
-      return;
-    }
     await editStagedApply(file, [{ assignedProfiles }]);
     // Another apply may have started while the file was written.
     if (file === this.#file) {
@@ -672,6 +670,7 @@ export class Apply {
         ? []
         : await reviewedProfileVersions(this.#assignments, staged.staged.profiles, sourceVersions);
     checkAssignment(this.#assignments, repository, reviewedAssignment);
+    const review = reviewOfPlan(staged.plan, locks, staged.exclusions, staged.overridden);
     return {
       assignment,
       appliedVersions,
@@ -681,7 +680,8 @@ export class Apply {
       profileName: profile,
       plan: staged.plan,
       lockedChangeCount: locks.size,
-      ...reviewOfPlan(staged.plan, locks, staged.exclusions, staged.overridden),
+      ...review,
+      warnings: [...review.warnings, ...missingProfileNotes(this.#assignments, repository, staged.staged.profiles)],
       fromProfile: staged.staged.profiles.length > 0,
       leftOut: staged.staged.exclude,
       appAccess:

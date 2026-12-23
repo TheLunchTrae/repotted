@@ -1,5 +1,6 @@
 import type { AuthoritativeSection, Plan, StagedApply } from '@repotted/core';
 
+import type { LinkedReviewNote } from '../apply/comparison.js';
 import { profileName, profileVersion } from './repository-profiles.js';
 import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
@@ -13,7 +14,7 @@ export type AssignmentOffer = { readonly kind: 'none' } | (AssignableProfiles & 
 export interface ProfileAssignments {
   profilesOf(repository: string): readonly string[];
   authoritativeOf(repository: string): readonly AuthoritativeSection[];
-  /** Whether a profile a repository uses was deleted, or never synced here, so it sets nothing. */
+  /** Whether a profile a repository uses isn't in the profiles folder, as when it was deleted. */
   isMissing(profilePath: string): boolean;
   fileOf(profilePath: string): string;
   /** Undefined for a profile kept outside the profiles folder. */
@@ -58,8 +59,26 @@ export function assignedProfilesAround(
     : [];
 }
 
-export function assignmentKey(assignments: ProfileAssignments, repository: string): string {
-  return JSON.stringify([assignments.profilesOf(repository), [...assignments.authoritativeOf(repository)].toSorted()]);
+/** Nobody can say what a profile that isn't here would override, so an apply of another one says that it didn't. */
+export function missingProfileNotes(
+  assignments: ProfileAssignments,
+  repository: string,
+  files: readonly string[],
+): LinkedReviewNote[] {
+  const assigned = assignments.profilesOf(repository);
+  return files.length > 0 && files.every((file) => assigned.some((path) => assignments.fileOf(path) === file))
+    ? assigned
+        .filter((path) => assignments.isMissing(path))
+        .map((path) => ({
+          text: `${profileName(path)} isn't in your profiles, so this apply can't leave out what it would override.`,
+          about: undefined,
+        }))
+    : [];
+}
+
+export function assignmentKey(assignments: ProfileAssignments, repository: string, without?: string): string {
+  const profiles = assignments.profilesOf(repository).filter((profilePath) => profilePath !== without);
+  return JSON.stringify([profiles, [...assignments.authoritativeOf(repository)].toSorted()]);
 }
 
 function profilesApplyFully(staged: StagedApply, plan: Plan): boolean {

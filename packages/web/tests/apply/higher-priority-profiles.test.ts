@@ -201,7 +201,7 @@ test('a batch leaves out and names a repository whose other profiles cannot be r
   ]);
 });
 
-test('a profile that was deleted overrides nothing', async () => {
+test('a profile that is not in the profiles folder overrides nothing, and the review says so', async () => {
   const assignments = await assignmentsOf(
     { 'base.yaml': wikiAndProjectsOff },
     { 'lunch/app': { own: ['base.yaml', 'deleted.yaml'] } },
@@ -212,6 +212,10 @@ test('a profile that was deleted overrides nothing', async () => {
   await apply.review();
 
   expect(rows(apply)).toEqual(['repository.has_projects', 'repository.has_wiki']);
+  const state = apply.state.value;
+  expect(state.kind === 'reviewed' ? state.warnings.map((note) => note.text) : []).toEqual([
+    "deleted isn't in your profiles, so this apply can't leave out what it would override.",
+  ]);
 });
 
 test('an apply under review follows a change to the profiles its repository uses, and keeps its one-off edits', async () => {

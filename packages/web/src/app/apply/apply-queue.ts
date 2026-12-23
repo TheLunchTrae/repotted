@@ -136,13 +136,21 @@ export function partlyWritten(error: ApplyError): string {
   return `${describeFailure(error).split('\n')[0] ?? ''}. ${count(error.applied.length, 'change')} before it ${error.applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`;
 }
 
-/** Refuses a repository whose profiles are not as they were reviewed; `reviewed` is undefined when none were. */
+/**
+ * Refuses a repository whose profiles are not as they were reviewed; `reviewed` is undefined when none were. A
+ * profile the apply adds may be there already, as after a reload between saving that and removing the entry.
+ */
 export function checkAssignment(
   assignments: ProfileAssignments,
   repository: string,
   reviewed: string | undefined,
+  added?: string,
 ): void {
-  if (reviewed !== undefined && reviewed !== assignmentKey(assignments, repository)) {
+  if (
+    reviewed !== undefined &&
+    reviewed !== assignmentKey(assignments, repository) &&
+    (added === undefined || reviewed !== assignmentKey(assignments, repository, added))
+  ) {
     throw new Error('The repository assignment changed since review. Review again before applying.');
   }
 }
@@ -478,7 +486,12 @@ export class ApplyQueue {
       await this.#options.filesKept();
       const plan = waiter?.plan ?? entry.plan;
       const applied = await (entry.hasBegun ? resumeApply : applyPlan)(this.#options.github, plan, () => {
-        checkAssignment(this.#options.assignments, entry.repository, entry.assignmentKey);
+        checkAssignment(
+          this.#options.assignments,
+          entry.repository,
+          entry.assignmentKey,
+          entry.record?.kind === 'added' ? entry.record.profile : undefined,
+        );
       });
       const recorded = this.#record(entry);
       this.#recording.add(entry.id);

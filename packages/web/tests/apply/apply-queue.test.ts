@@ -402,6 +402,32 @@ test('an apply finished after a reload records it, and one whose repository prof
   });
 });
 
+test('an apply cut off after the profile it adds was saved still finishes after a reload', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  const profiles = ['web.yaml'];
+  const assignments: ProfileAssignments = { ...noAssignments, profilesOf: () => profiles };
+  const fleet = await closedTab(
+    [app],
+    0,
+    [
+      await requestFor(app, {
+        assignmentKey: assignmentKey(assignments, app.fullName),
+        record: { kind: 'added', profile: 'added.yaml', version: 'reviewed', notify: false },
+      }),
+    ],
+    assignments,
+  );
+  profiles.push('added.yaml');
+
+  const { queue, applied } = queueFor(fleet, { assignments });
+  await queue.load();
+  await vi.waitFor(() => {
+    expect(applied).toEqual([1]);
+  });
+
+  expect(statuses(queue)).toEqual([]);
+});
+
 test('signing out discards everything the queue holds', async () => {
   const app = new FakeGitHub({}, 'lunch/app');
   const fleet = await closedTab([app], 0);

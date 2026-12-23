@@ -32,6 +32,7 @@ import {
   assignmentKey,
   assignmentSource,
   canRecordAssignment,
+  missingProfileNotes,
   noAssignments,
   type ProfileAssignments,
   reviewedProfileVersions,
@@ -144,23 +145,30 @@ function failureOf(repository: string, error: unknown): BatchResult {
 }
 
 function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined): BatchMemberView[] {
-  const planned = plan.plans.map((member): BatchMemberView => ({
-    repository: member.repository,
-    profiles: member.staged.profiles.map((file) =>
-      (assignments?.pathOf(file) ?? basename(file)).replace(/\.ya?ml$/iu, ''),
-    ),
-    authoritative: member.authoritative ?? [],
-    status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
-    changes: member.changes.length,
-    comparisonFailureMessage: undefined,
-    ...reviewOfPlan(
+  const planned = plan.plans.map((member): BatchMemberView => {
+    const review = reviewOfPlan(
       member,
       new Map(member.locks.map((lock) => [lock.change, lock.reason])),
       member.exclusions,
       member.overridden,
-    ),
-    leftOut: member.staged.exclude,
-  }));
+    );
+    return {
+      repository: member.repository,
+      profiles: member.staged.profiles.map((file) =>
+        (assignments?.pathOf(file) ?? basename(file)).replace(/\.ya?ml$/iu, ''),
+      ),
+      authoritative: member.authoritative ?? [],
+      status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
+      changes: member.changes.length,
+      comparisonFailureMessage: undefined,
+      ...review,
+      warnings: [
+        ...review.warnings,
+        ...missingProfileNotes(assignments ?? noAssignments, member.repository, member.staged.profiles),
+      ],
+      leftOut: member.staged.exclude,
+    };
+  });
   const rest = (repository: string, status: 'failed' | 'left-out', message: string | undefined): BatchMemberView => ({
     repository,
     profiles: [],
@@ -482,7 +490,7 @@ export class BatchApply {
     }
     for (const member of batch.members) {
       const key = assignmentKey(assignments, member.repository);
-      if (member.left_out || member.profiles !== null || reviewedAssignments.get(member.repository) === key) {
+      if (member.left_out || member.profiles !== null) {
         continue;
       }
       try {
