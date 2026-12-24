@@ -26,9 +26,9 @@ its top: **Profiles** opens the list rather than the profile you last had
 open, and **Repositories** opens with no repository open. That includes the
 link to the page you're on. Leaving a page asks first, with **Stay** and
 **Leave**, when leaving would lose work: an apply or a batch with one-off
-edits, a capture still reading from GitHub, or a new profile with something
-entered. The browser's back and forward buttons ask too. Queued applies never
-ask, since they carry on wherever you go.
+edits, or a new profile with something entered. The browser's back and forward
+buttons ask too. Queued applies and captures never ask, since they carry on
+wherever you go.
 
 When a search finds no matches, **Clear search** restores results and returns
 the keyboard to the search field. Repository filters remain as chosen;
@@ -454,7 +454,18 @@ something isn't on GitHub. If you move your profiles elsewhere while
 something isn't, **Settings** names it: this browser keeps it, and sends it
 when you use that repository again.
 
-Captures still wait for GitHub on their own page.
+### Captures
+
+A capture reads the repository while you go on, wherever your profiles are
+kept. You can start others beside it. The list says **Capturing** with the
+repository until the profile is there, and so does the card in the header.
+**Stop** in the card ends a capture and makes nothing.
+
+A capture that fails makes nothing either, as when its folder was renamed or
+your profiles are kept somewhere else by the time it ends. The card says why:
+**Try again** makes the same one, **Change** opens the form again with what you
+entered, and **Dismiss** drops it. Closing or reloading the tab stops captures,
+so it asks first, and signing out stops them.
 
 ### Moves and deletes on GitHub
 
@@ -818,10 +829,9 @@ from:
   something.
 - **A repository**: Repotted reads the repository's settings, rulesets,
   environments, and labels as they are on GitHub now, and saves them as a
-  profile. Capturing only reads from GitHub. The profile appears only once
-  the capture finishes; one that fails, or whose form you leave, makes
-  nothing. If GitHub refused to show the capture some settings, the new
-  profile's page says how many; **Show** lists them and what would let
+  profile. Capturing only reads from GitHub, and
+  [goes on in the background](#captures) once you click **Capture**. If GitHub
+  refused to show the capture some settings, the new profile's page says how many; **Show** lists them and what would let
   Repotted read them, such as a permission of the Repotted App or a payment
   method on file. When a permission of the App would, **Review on GitHub**
   opens the App's installation settings, where an owner accepts it.

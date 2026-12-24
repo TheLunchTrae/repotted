@@ -97,7 +97,7 @@ test('a move answers before GitHub does, and shows until it has it', async () =>
 
   const [change] = profiles.backgroundChanges.list.value;
   expect(change?.name).toBe('Move profile to folder apps: base');
-  expect(change?.status).toBe('waiting');
+  expect(change?.progress.status).toBe('waiting');
   expect(profiles.backgroundChanges.changeTo(named(profiles, 'base').file)?.filesAre).toBe('Moving');
   expect(profiles.profileWorkUnderWay.value).toBe(false);
   expect(profiles.batch.value).toEqual([]);
@@ -145,7 +145,7 @@ test('changes queued together are made in order, and one that fails holds back n
   await ended(profiles);
 
   expect(profiles.backgroundChanges.list.value).toMatchObject([
-    { name: 'Move profile to folder apps: base', problem: 'base.yaml is already in apps.' },
+    { name: 'Move profile to folder apps: base', progress: { problem: 'base.yaml is already in apps.' } },
   ]);
   expect(onMade).toHaveBeenCalledTimes(2);
   const left = ['apps/base.yaml', 'base.yaml', 'tools/site.yaml'];
@@ -198,7 +198,10 @@ test('a delete GitHub could not be asked for keeps the profile and its unsaved c
   await ended(profiles);
 
   const [failed] = profiles.backgroundChanges.list.value;
-  expect(failed).toMatchObject({ name: 'Delete profile: base', status: 'failed', problem: "GitHub can't be reached." });
+  expect(failed).toMatchObject({
+    name: 'Delete profile: base',
+    progress: { status: 'failed', problem: "GitHub can't be reached." },
+  });
   expect(profiles.unsavedNames.value).toEqual(['base']);
   expect(profiles.backgroundChanges.changeTo(named(profiles, 'base').file)).toBeUndefined();
   expect(onMade).not.toHaveBeenCalled();
@@ -225,7 +228,7 @@ test('trying a delete again leaves a file that was made at its path since the pr
   await profiles.backgroundChanges.tryAgain(profiles.backgroundChanges.list.value[0]?.id ?? 0);
 
   expect(onMade).not.toHaveBeenCalled();
-  expect(profiles.backgroundChanges.list.value[0]?.problem).toMatch(/moved or deleted since/u);
+  expect(profiles.backgroundChanges.list.value[0]?.progress.problem).toMatch(/moved or deleted since/u);
   expect(shown(profiles)).toEqual(['apps/base.yaml', 'base.yaml', 'site.yaml']);
 });
 
@@ -372,7 +375,7 @@ test('trying a move again says so when its profile has gone elsewhere meanwhile'
   await profiles.backgroundChanges.tryAgain(profiles.backgroundChanges.list.value[0]?.id ?? 0);
 
   expect(onMade).not.toHaveBeenCalled();
-  expect(profiles.backgroundChanges.list.value[0]?.problem).toMatch(/moved or deleted since/u);
+  expect(profiles.backgroundChanges.list.value[0]?.progress.problem).toMatch(/moved or deleted since/u);
   expect(shown(profiles)).toEqual(['site.yaml', 'tools/base.yaml']);
 });
 

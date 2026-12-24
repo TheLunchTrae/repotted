@@ -451,7 +451,7 @@ test('a capture makes a profile of the repository, holds its name while it reads
   expect(profiles.selected.value).toMatchObject({ name: 'site', problem: null, owner_type: 'user' });
   expect(profiles.opened.value?.text).toContain('has_wiki: false');
   expect(profiles.opened.value?.text).not.toContain('allow_forking');
-  expect(profiles.settingsCaptureCouldNotRead.value).toBeUndefined();
+  expect(profiles.settingsCaptureCouldNotRead.value.size).toBe(0);
 });
 
 test('a capture the installation lacks a permission for links to where an owner accepts it', async () => {
@@ -479,7 +479,7 @@ test('a capture the installation lacks a permission for links to where an owner 
     ownerType: undefined,
   });
 
-  const uncaptured = profiles.settingsCaptureCouldNotRead.value?.uncaptured;
+  const uncaptured = profiles.settingsCaptureCouldNotRead.value.get('/profiles/browser/site.yaml');
   expect(uncaptured?.groups).toContainEqual({
     settings: ['Pages'],
     reason: "Needs the Repotted App's Pages read permission.",
@@ -506,7 +506,7 @@ test('a capture keeps what it could not read when the installation link cannot b
     start: { kind: 'repository', repository: 'trae/site' },
     ownerType: undefined,
   });
-  expect(profiles.settingsCaptureCouldNotRead.value?.uncaptured).toMatchObject({
+  expect(profiles.settingsCaptureCouldNotRead.value.get('/profiles/browser/site.yaml')).toMatchObject({
     count: 1,
     needsAppPermission: true,
     installationSettingsUrl: null,
@@ -545,23 +545,18 @@ test('a capture goes on past a setting GitHub withholds without a payment method
     }),
   ).toBeUndefined();
   expect(profiles.selected.value).toMatchObject({ name: 'site', problem: null });
-  expect(profiles.settingsCaptureCouldNotRead.value).toEqual({
-    file: '/profiles/browser/site.yaml',
-    uncaptured: {
-      count: 1,
-      groups: [
-        { settings: ['Cache retention, in days'], reason: 'GitHub shows it only with a payment method on file.' },
-      ],
-      needsAppPermission: false,
-      installationSettingsUrl: null,
-    },
+  expect(profiles.settingsCaptureCouldNotRead.value.get('/profiles/browser/site.yaml')).toEqual({
+    count: 1,
+    groups: [{ settings: ['Cache retention, in days'], reason: 'GitHub shows it only with a payment method on file.' }],
+    needsAppPermission: false,
+    installationSettingsUrl: null,
   });
 
   const site = profiles.selected.value;
   if (site !== undefined) {
     await profiles.remove([site]);
   }
-  expect(profiles.settingsCaptureCouldNotRead.value).toBeUndefined();
+  expect(profiles.settingsCaptureCouldNotRead.value.size).toBe(0);
 });
 
 test('a capture that fails, or whose form closed, leaves no profile behind', async () => {
@@ -585,6 +580,93 @@ test('a capture that fails, or whose form closed, leaves no profile behind', asy
 
   expect(profiles.listings.value).toEqual([]);
   await expect(readFile('/profiles/browser/site.yaml', 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+test('captures go on behind the page, together, and open nothing when they are made', async () => {
+  const github = new FakeGitHub({ ownerType: 'User' }, 'trae/site').fail(
+    'GET /repos/trae/site/actions/cache/retention-limit',
+    answered(402, 'Please ensure your account has a valid payment method on file to access this service.'),
+  );
+  const profiles = new Profiles(github, memory(), () => undefined);
+  await profiles.refresh();
+  const onMade = vi.fn<() => void>();
+  const capture = (name: string): string | undefined =>
+    profiles.capture('trae/site', { name, folder: '', ownerType: undefined }, onMade);
+
+  expect(capture('one')).toBeUndefined();
+  expect(capture('two')).toBeUndefined();
+  expect(capture('one')).toBe('Another capture is making one.yaml.');
+  expect(profiles.captures.underWay.value.map(({ profile }) => profile.name)).toEqual(['one', 'two']);
+
+  await vi.waitFor(() => {
+    expect(profiles.captures.list.value).toEqual([]);
+  });
+  expect(onMade).toHaveBeenCalledTimes(2);
+  expect(profiles.selected.value).toBeUndefined();
+  expect([...profiles.settingsCaptureCouldNotRead.value.keys()].sort()).toEqual([
+    '/profiles/browser/one.yaml',
+    '/profiles/browser/two.yaml',
+  ]);
+});
+
+test('a capture that failed is made when it is tried again, and one that is stopped makes nothing', async () => {
+  const github = new FakeGitHub({}, 'trae/site').fail(/GET \/repos\/trae\/site$/u, answered(404, 'Not Found'), 1);
+  const profiles = new Profiles(github, memory(), () => undefined);
+  await profiles.refresh();
+  const onMade = vi.fn<() => void>();
+
+  profiles.capture('trae/site', { name: 'site', folder: '', ownerType: undefined }, onMade);
+  await vi.waitFor(() => {
+    expect(profiles.captures.list.value[0]?.progress).toEqual({ status: 'failed', problem: 'Not Found' });
+  });
+  await profiles.captures.tryAgain(profiles.captures.list.value[0]?.id ?? 0);
+  expect(onMade).toHaveBeenCalledOnce();
+  expect(drawn(profiles.tree.value)).toEqual(['site']);
+
+  profiles.capture('trae/site', { name: 'other', folder: '', ownerType: undefined }, onMade);
+  profiles.captures.stopAll();
+  expect(profiles.captures.list.value).toEqual([]);
+  expect(profiles.nameProblem('other', '')).toBeUndefined();
+  await profiles.refresh();
+  expect(onMade).toHaveBeenCalledOnce();
+  expect(drawn(profiles.tree.value)).toEqual(['site']);
+});
+
+test('a capture whose folder went meanwhile makes nothing, and says to choose another', async () => {
+  await inBrowser({ 'teams/web.yaml': web });
+  const github = new FakeGitHub({}, 'trae/site');
+  const profiles = new Profiles(github, memory(), () => undefined);
+  await profiles.refresh();
+
+  profiles.capture('trae/site', { name: 'site', folder: 'teams', ownerType: undefined }, () => undefined);
+  await profiles.renameFolder('teams', 'apps');
+  await vi.waitFor(() => {
+    expect(profiles.captures.list.value[0]?.progress).toEqual({
+      status: 'failed',
+      problem: 'The folder teams is no longer there. Choose another.',
+    });
+  });
+
+  expect(drawn(profiles.tree.value)).toEqual(['apps/ 1', '  web']);
+});
+
+test('a capture that lands leaves the Undo of the profile that is open', async () => {
+  await inBrowser({ 'web.yaml': web });
+  const profiles = new Profiles(new FakeGitHub({}, 'trae/site'), memory(), () => undefined);
+  await profiles.refresh();
+  await profiles.select(listed(profiles, 'web'));
+  await profiles.editor.value?.setReferences({ rulesets: ['main.yaml'] });
+  await profiles.editor.value?.resetAll({ offerUndo: true });
+  expect(profiles.editor.value?.batchDone.value).toBeDefined();
+  const onMade = vi.fn<() => void>();
+
+  profiles.capture('trae/site', { name: 'site', folder: '', ownerType: undefined }, onMade);
+  await vi.waitFor(() => {
+    expect(onMade).toHaveBeenCalledOnce();
+  });
+
+  expect(drawn(profiles.tree.value)).toEqual(['site', 'web']);
+  expect(profiles.editor.value?.batchDone.value).toBeDefined();
 });
 
 test('making and deleting a profile kept on GitHub commits each', async () => {

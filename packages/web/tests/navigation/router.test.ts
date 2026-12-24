@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { browser } from '../support/fake-browser.js';
 
@@ -132,10 +132,10 @@ test("the browser's back away from held work puts the address back and asks, and
   const { router, history, entries } = browser('/');
   router.go('/apply');
   let held = true;
-  router.holdWhileLeaving(() => (held ? { kind: 'capture', repository: 'octo/app' } : undefined));
+  router.holdWhileLeaving(() => (held ? { kind: 'new-profile', name: 'app' } : undefined));
 
   history.back();
-  expect(router.leaving.value?.question).toEqual({ kind: 'capture', repository: 'octo/app' });
+  expect(router.leaving.value?.question).toEqual({ kind: 'new-profile', name: 'app' });
   expect(router.path.value).toBe('/apply');
   expect(entries()).toEqual(['/', '/apply']);
 
@@ -148,6 +148,23 @@ test("the browser's back away from held work puts the address back and asks, and
   history.back();
   expect(router.leaving.value).toBeUndefined();
   expect(router.path.value).toBe('/');
+});
+
+test('filling the page shown with something else asks first, and Stay fills nothing', () => {
+  const { router } = browser('/profiles/new');
+  router.holdWhileLeaving(() => ({ kind: 'new-profile', name: 'second' }));
+  const onLeave = vi.fn<() => void>();
+
+  router.go('/profiles/new', { onLeave });
+  expect(router.leaving.value?.question).toEqual({ kind: 'new-profile', name: 'second' });
+  router.stay();
+  expect(onLeave).not.toHaveBeenCalled();
+
+  router.go('/profiles/new', { onLeave });
+  router.leave();
+  expect(onLeave).toHaveBeenCalledOnce();
+  expect(router.leaving.value).toBeUndefined();
+  expect(router.path.value).toBe('/profiles/new');
 });
 
 test('a page link to the page shown still opens it at its top', () => {
@@ -168,10 +185,10 @@ test('forward away from held work goes back to the entry shown, so back after St
   history.back();
   expect(router.path.value).toBe('/settings');
   let held = true;
-  router.holdWhileLeaving(() => (held ? { kind: 'capture', repository: 'octo/app' } : undefined));
+  router.holdWhileLeaving(() => (held ? { kind: 'new-profile', name: 'app' } : undefined));
 
   forward();
-  expect(router.leaving.value?.question).toEqual({ kind: 'capture', repository: 'octo/app' });
+  expect(router.leaving.value?.question).toEqual({ kind: 'new-profile', name: 'app' });
   router.stay();
   expect(router.path.value).toBe('/settings');
   expect(entries()).toEqual(['/', '/settings', '/apply']);

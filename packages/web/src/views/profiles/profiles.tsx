@@ -1,3 +1,4 @@
+import type { DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -38,6 +39,27 @@ interface RowProps {
   readonly listing: ProfileListing;
   readonly profiles: Profiles;
   readonly onOpen: (listing: ProfileListing) => void;
+}
+
+/** Where the captured profile will be listed. */
+export function CapturesUnderWay({
+  profiles,
+  kind,
+}: {
+  readonly profiles: Profiles;
+  readonly kind: DefinitionKind | undefined;
+}): JSX.Element {
+  return (
+    <>
+      {profiles.captures.underWay.value
+        .filter(({ profile }) => profile.definitionKind === kind)
+        .map(({ id, repository, profile }) => (
+          <Loading key={id}>
+            Capturing {repository} as {profile.name.trim()}…
+          </Loading>
+        ))}
+    </>
+  );
 }
 
 export function ChangingPill({ change }: { readonly change: BackgroundChange | undefined }): JSX.Element | null {
@@ -277,7 +299,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
   const [exporting, exportIt] = usePendingAction();
   const notifications = useNotifications();
   const [landOn, setLandOn] = useState<EditorPlace | undefined>(undefined);
-  const couldNotRead = profiles.settingsCaptureCouldNotRead.value;
+  const uncaptured = profiles.settingsCaptureCouldNotRead.value.get(listing.file);
   const editor = profiles.editor.value;
   const opened = profiles.opened.value;
   const save = async (mode: SaveMode = 'applies'): Promise<void> => {
@@ -423,14 +445,12 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
           }}
         />
       )}
-      {couldNotRead?.file === listing.file && (
+      {uncaptured !== undefined && (
         <div class="notice notice-drift" role="status">
           <details class="uncaptured">
             <summary>
               <span>
-                {couldNotRead.uncaptured.count === 1
-                  ? "1 setting wasn't captured"
-                  : `${couldNotRead.uncaptured.count} settings weren't captured`}
+                {uncaptured.count === 1 ? "1 setting wasn't captured" : `${uncaptured.count} settings weren't captured`}
               </span>
               <span class="uncaptured-toggle">
                 <span class="uncaptured-show">Show</span>
@@ -438,7 +458,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
               </span>
             </summary>
             <ul>
-              {couldNotRead.uncaptured.groups.map((group) => (
+              {uncaptured.groups.map((group) => (
                 <li key={group.settings.join()}>
                   <strong>{group.settings.join(', ')}</strong>
                   <span class="uncaptured-reason">{group.reason}</span>
@@ -446,14 +466,9 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
               ))}
             </ul>
           </details>
-          {couldNotRead.uncaptured.installationSettingsUrl !== null && (
+          {uncaptured.installationSettingsUrl !== null && (
             <p class="notice-actions">
-              <a
-                class="button button-small"
-                href={couldNotRead.uncaptured.installationSettingsUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <a class="button button-small" href={uncaptured.installationSettingsUrl} target="_blank" rel="noreferrer">
                 Review on GitHub
               </a>
             </p>
@@ -800,6 +815,7 @@ export function ProfilesPage({
         )}
         <Banners profiles={profiles} />
 
+        <CapturesUnderWay profiles={profiles} kind={undefined} />
         {busy && profiles.hasList.value && total > 0 && <Loading>Updating profiles…</Loading>}
         {!profiles.hasList.value ||
         (nothingToList &&

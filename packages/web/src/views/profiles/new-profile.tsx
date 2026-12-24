@@ -30,27 +30,32 @@ interface NewProfileProps {
   readonly repositoryToCapture: string | undefined;
 }
 
-export function NewProfileForm({
+type CaptureToChange = NonNullable<Profiles['captureToChange']['value']>;
+
+function EmptyOrAskedForm({
   profiles,
   repositories,
   router,
   repositoryToCapture,
   definitionKind,
-}: NewProfileProps): JSX.Element {
+  asked,
+}: NewProfileProps & { readonly asked: CaptureToChange | undefined }): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const listings = profiles.listings.value.filter(
     (listing) => listing.problem === null && listing.kind === definitionKind,
   );
   const captured = repositories.list.value?.repositories ?? [];
   const library = definitionTypes.find((item) => item.kind === definitionKind);
-  const [targetName, setTargetName] = useState('');
-  const [name, setName] = useState('');
-  const [pickedFolder, setPickedFolder] = useState<string | undefined>(undefined);
+  const [targetName, setTargetName] = useState(asked?.profile.targetName ?? '');
+  const [name, setName] = useState(asked?.profile.name ?? '');
+  const [pickedFolder, setPickedFolder] = useState(asked?.profile.folder);
   const folders = profiles.foldersIn(definitionKind);
   const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(definitionKind);
-  const [kind, setKind] = useState<NewProfileStart['kind']>(repositoryToCapture === undefined ? 'empty' : 'repository');
+  const [kind, setKind] = useState<NewProfileStart['kind']>(
+    (asked?.repository ?? repositoryToCapture) === undefined ? 'empty' : 'repository',
+  );
   const [pickedSource, setSourceFile] = useState<string | undefined>(undefined);
-  const [pickedFrom, setFrom] = useState(repositoryToCapture);
+  const [pickedFrom, setFrom] = useState(asked?.repository ?? repositoryToCapture);
   const [owner, setOwner] = useState<OwnerChoice>('any');
   const [creating, createProfile] = usePendingAction();
   const working = creating;
@@ -78,15 +83,11 @@ export function NewProfileForm({
           ? undefined
           : { kind, repository: from };
   const fixedOwner = kind === 'repository' ? "The repository's owner sets the type." : undefined;
-  // Ordinary creation finishes once the form is gone, but a capture stops with it.
+  // What is being created is finished once the form is gone.
   useLeaveQuestion(router, () =>
-    creating
-      ? kind === 'repository'
-        ? { kind: 'capture', repository: from }
-        : undefined
-      : name.trim() !== '' || targetName.trim() !== ''
-        ? { kind: 'new-profile', name: name.trim() }
-        : undefined,
+    !creating && (name.trim() !== '' || targetName.trim() !== '')
+      ? { kind: 'new-profile', name: name.trim() }
+      : undefined,
   );
   // While it works, the name that already exists is the profile's own.
   const problem = working || name.trim() === '' ? undefined : profiles.nameProblem(name, folder);
@@ -96,19 +97,25 @@ export function NewProfileForm({
       return;
     }
     setError(undefined);
-    const failure = await profiles.create(
-      {
-        name,
-        folder,
-        start,
-        ...(definitionKind === undefined ? {} : { definitionKind, targetName }),
-        ownerType: owner === 'any' ? undefined : owner,
-      },
-      formClosed.current.signal,
-    );
+    const profile = {
+      name,
+      folder,
+      ...(definitionKind === undefined ? {} : { definitionKind, targetName }),
+      ownerType: owner === 'any' ? undefined : owner,
+    };
+    if (start.kind === 'repository') {
+      const refused = profiles.capture(start.repository, profile, () => {
+        confirm(`${name.trim()} captured from ${start.repository}.`);
+      });
+      setError(refused);
+      if (refused === undefined) {
+        router.go(library?.path ?? '/profiles', { withoutAsking: true, landOnTop: true });
+      }
+      return;
+    }
+    const failure = await profiles.create({ ...profile, start }, formClosed.current.signal);
     const closed = formClosed.current.signal.aborted;
-    // Ordinary creation finishes after the form closes; a capture is canceled on close.
-    if (failure === undefined && (start.kind !== 'repository' || !closed)) {
+    if (failure === undefined) {
       confirm(`${name.trim()} created.`);
     }
     if (closed) {
@@ -309,10 +316,26 @@ export function NewProfileForm({
         </button>
         {working && (
           <span class="muted small" role="status">
-            {kind === 'repository' ? `Reading ${from} from GitHub…` : 'Creating…'}
+            Creating…
           </span>
         )}
       </div>
     </form>
   );
+}
+
+export function NewProfileForm(props: NewProfileProps): JSX.Element {
+  const { captureToChange } = props.profiles;
+  const asked =
+    captureToChange.value?.profile.definitionKind === props.definitionKind ? captureToChange.value : undefined;
+  const shown = useRef(asked);
+  if (asked !== undefined) {
+    shown.current = asked;
+  }
+  useEffect(() => {
+    if (asked !== undefined) {
+      captureToChange.value = undefined;
+    }
+  }, [asked]);
+  return <EmptyOrAskedForm key={shown.current?.id} {...props} asked={shown.current} />;
 }

@@ -247,6 +247,7 @@ function SignedIn({
         apply.editor.value?.dirty.value === true ||
         batch.editor.value?.dirty.value === true ||
         profiles.backgroundChanges.underWay.value.length > 0 ||
+        profiles.captures.underWay.value.length > 0 ||
         // Not kept in this browser, so closing the tab would lose them.
         (keeping.value !== 'keeping' && profiles.savesToGitHub.value !== undefined)
       ) {
@@ -328,6 +329,7 @@ function SignedIn({
       setSignOutBlockedWhileWriting(true);
       return;
     }
+    profiles.captures.stopAll();
     run(Promise.all([apply.close(), batch.close(), queue.discardAll()]).then(() => account.signOut()));
   };
   // Signing out drops what the profiles' editors hold, so unsaved changes are asked about first,
