@@ -248,6 +248,7 @@ function SignedIn({
         batch.editor.value?.dirty.value === true ||
         profiles.backgroundChanges.underWay.value.length > 0 ||
         profiles.captures.underWay.value.length > 0 ||
+        repositories.preferences.savesToGitHub.value !== undefined ||
         // Not kept in this browser, so closing the tab would lose them.
         (keeping.value !== 'keeping' && profiles.savesToGitHub.value !== undefined)
       ) {
@@ -258,7 +259,7 @@ function SignedIn({
     return () => {
       window.removeEventListener('beforeunload', ask);
     };
-  }, [profiles, apply, batch, keeping]);
+  }, [profiles, repositories, apply, batch, keeping]);
   const path = router.path.value;
   useEffect(() => {
     if (!profilePagePaths.has(path)) {
@@ -311,7 +312,10 @@ function SignedIn({
     document.title = title === undefined ? 'Repotted' : `${title} - Repotted`;
   }, [title]);
   const isWriting = (): boolean =>
-    queue.running.value || profiles.savingToGitHub.value || profiles.backgroundChanges.underWay.value.length > 0;
+    queue.running.value ||
+    profiles.savingToGitHub.value ||
+    repositories.preferences.savingToGitHub.value ||
+    profiles.backgroundChanges.underWay.value.length > 0;
   const [leaving, setLeaving] = useState(false);
   const [signOutBlockedWhileWriting, setSignOutBlockedWhileWriting] = useState(false);
   // Once the writes it waited for end, a later one says nothing of a sign-out.
@@ -340,7 +344,11 @@ function SignedIn({
       return;
     }
     setSignOutBlockedWhileWriting(false);
-    if (profiles.unsaved.value.size > 0 || profiles.savesToGitHub.value !== undefined) {
+    if (
+      profiles.unsaved.value.size > 0 ||
+      profiles.savesToGitHub.value !== undefined ||
+      repositories.preferences.savesToGitHub.value !== undefined
+    ) {
       setLeaving(true);
     } else {
       leave();
@@ -359,6 +367,7 @@ function SignedIn({
             <QueueStatus
               queue={queue}
               profiles={profiles}
+              preferences={repositories.preferences}
               router={router}
               hidesApplies={waitingOnItsPage}
               keepsFiles={keeping.value === 'keeping'}
@@ -414,6 +423,7 @@ function SignedIn({
         {leaving && (
           <SignOutQuestion
             profiles={profiles}
+            preferences={repositories.preferences}
             keepsFiles={keeping.value === 'keeping'}
             onLeave={leave}
             onClose={() => {

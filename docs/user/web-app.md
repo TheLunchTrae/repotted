@@ -211,7 +211,9 @@ When the layout changes while you are using a folder menu, it closes and
 returns keyboard focus to its button.
 The selection button also returns focus there when it moves into the phone menu.
 
-**Save** keeps the folder's profile list and settings without applying them.
+**Save** keeps the folder's profile list and settings without applying them,
+and [goes to GitHub in the background](#changes-to-the-repository-list) when
+that is where they are kept.
 **Save and apply** saves the settings, then opens a review for every
 repository already in the folder, including those hidden by the list's
 search or filters. With no unsaved changes, **Apply** opens the same review
@@ -219,8 +221,8 @@ using the saved profiles. One repository opens a single review; several
 open one batch review, with each repository's own profiles after the
 folder's. Neither apply action changes GitHub until you review and apply.
 An empty folder or one with no profiles can still be saved, but its apply
-actions are unavailable. A failed save keeps the dialog open for a retry
-and opens no review.
+actions are unavailable. **Save and apply** waits until GitHub has the
+settings. If that fails, the dialog stays open for a retry and no review opens.
 
 **Apply profiles to repositories moved here** is off by default. With it on
 and profiles chosen for the folder, moving a repository into it opens a
@@ -453,6 +455,22 @@ Signing out waits until a save under way has finished, and asks first when
 something isn't on GitHub. If you move your profiles elsewhere while
 something isn't, **Settings** names it: this browser keeps it, and sends it
 when you use that repository again.
+
+### Changes to the repository list
+
+What you hide, your folders, and the profiles assigned to repositories and
+folders are kept beside your profiles. When that is on GitHub, a change shows
+at once and goes there in the background too. The card in the header counts it
+with the other saves and lists it under **Repository list**.
+
+If GitHub can't be reached or refuses it, the card turns red and says why, on
+every page. **Try again** sends the changes again, as does the next change or
+sync. **Discard** drops them and shows the list as GitHub has it. This browser
+keeps these changes only while the tab is open, so it asks before you close or
+reload the tab with one that isn't saved. Signing out waits for a save under
+way, and asks first when one failed. One that failed before you moved your
+profiles elsewhere waits in the tab until you use that repository again, and
+closing the tab or signing out drops it.
 
 ### Captures
 

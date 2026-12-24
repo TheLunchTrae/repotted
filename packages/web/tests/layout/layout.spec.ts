@@ -596,6 +596,46 @@ test('a save GitHub refuses stays in the header on every page until it is tried 
   await expect(page.locator('.account-menu > summary')).toBeFocused();
 });
 
+test("saving a folder's profiles goes on behind the page, and what GitHub refuses can be discarded", async ({
+  page,
+}) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Repositories');
+  await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).check();
+  await newFolder(page);
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toHaveCount(0);
+  await openFolderProfiles(page);
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
+  const dialog = page.getByRole('dialog', { name: 'Profiles for Work', exact: true });
+  await dialog.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(card).toHaveAccessibleName('Saving 1 change');
+  await openFolderProfiles(page);
+  await expect(dialog.getByText('Not on GitHub yet', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('refuse-config'));
+    window.dispatchEvent(new Event('release-config'));
+  });
+  await openPage(page, 'Settings');
+  await openPage(page, 'Repositories');
+  await page.getByRole('checkbox', { name: 'Select lunch/docs', exact: true }).check();
+  await newFolder(page, 'Later');
+  await expect(card).toHaveAccessibleName(/ changes? not saved$/u);
+  await openPage(page, 'Settings');
+  await card.click();
+  const saves = page.getByRole('region', { name: 'Repository list', exact: true });
+  await expect(saves).toContainText('LaterCreate folder');
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await saves.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.account-menu > summary')).toBeFocused();
+});
+
 test('a move and a delete go on behind the page, and say so on the rows and in the header', async ({ page }) => {
   await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');

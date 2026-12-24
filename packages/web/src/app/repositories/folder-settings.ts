@@ -29,7 +29,9 @@ export class FolderSettings {
   }
 
   readonly count = computed(() => this.#repositories.folder(this.#name)?.repositories.length ?? 0);
-  readonly dirty = computed(() => {
+  /** Saved here, and not yet in the repository that keeps the settings. */
+  readonly onItsWay = computed(() => this.#repositories.preferences.hasPending(repositoryFoldersKey));
+  readonly edited = computed(() => {
     const current = this.#repositories.folder(this.#name);
     const configurations = [
       this.#saved.value,
@@ -38,16 +40,14 @@ export class FolderSettings {
         applyOnMove: current?.applyProfilesOnMove ?? false,
       },
     ];
-    return (
-      this.#repositories.preferences.hasPending(repositoryFoldersKey) ||
-      configurations.some(
-        (saved) =>
-          this.applyOnMove.value !== saved.applyOnMove ||
-          this.layers.value.length !== saved.layers.length ||
-          this.layers.value.some((layer, index) => layer !== saved.layers[index]),
-      )
+    return configurations.some(
+      (saved) =>
+        this.applyOnMove.value !== saved.applyOnMove ||
+        this.layers.value.length !== saved.layers.length ||
+        this.layers.value.some((layer, index) => layer !== saved.layers[index]),
     );
   });
+  readonly dirty = computed(() => this.onItsWay.value || this.edited.value);
   readonly canSave = computed(() => !this.#closed.value && this.saving.value === undefined && this.dirty.value);
   readonly canSaveAndApply = computed(() => this.canSave.value && this.count.value > 0 && this.layers.value.length > 0);
   readonly canApply = computed(
@@ -67,11 +67,9 @@ export class FolderSettings {
     this.error.value = undefined;
     const configuration = { layers: [...this.layers.value], applyOnMove: this.applyOnMove.value };
     try {
-      const saved = await this.#repositories.setFolderProfiles(
-        this.#name,
-        configuration.layers,
-        configuration.applyOnMove,
-      );
+      const saving = this.#repositories.setFolderProfiles(this.#name, configuration.layers, configuration.applyOnMove);
+      // The header's card says how a save to GitHub ends, so only an apply waits for it.
+      const saved = !andApply && this.onItsWay.value ? true : await saving;
       if (this.#closed.value) {
         return false;
       }

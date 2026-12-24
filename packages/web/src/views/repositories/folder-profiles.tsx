@@ -171,6 +171,7 @@ export function FolderProfilesDialog({
   const saving = settings.saving.value;
   const count = settings.count.value;
   const dirty = settings.dirty.value;
+  const edited = settings.edited.value;
   const applyHint =
     count === 0
       ? 'No repositories in this folder yet. You can still save your folder settings.'
@@ -218,7 +219,9 @@ export function FolderProfilesDialog({
         <header>
           <div class="folder-settings-heading">
             <h2 id="folder-profiles-heading">Profiles for {name}</h2>
-            <span class={dirty ? 'pill pill-drift' : 'pill'}>{dirty ? 'Unsaved changes' : 'Saved'}</span>
+            <span class={dirty ? 'pill pill-drift' : 'pill'}>
+              {edited ? 'Unsaved changes' : dirty ? 'Not on GitHub yet' : 'Saved'}
+            </span>
           </div>
           <p class="muted small">
             {count} {count === 1 ? 'repository' : 'repositories'} in this folder
@@ -269,7 +272,7 @@ export function FolderProfilesDialog({
                 dialog.current?.close();
               }}
             >
-              {dirty ? 'Cancel' : 'Close'}
+              {edited ? 'Cancel' : 'Close'}
             </button>
             <button
               class="button"
