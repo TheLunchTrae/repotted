@@ -1,6 +1,7 @@
+import { computed } from '@preact/signals';
 import { type InstallationMissingPermissions, permissionsInProse } from '@repotted/core';
 import type { ComponentChildren, JSX, RefObject } from 'preact';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ChangeOnce } from '../apply/change-once.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
@@ -575,6 +576,11 @@ const folderMenuDialogs = [
   { kind: 'delete', label: 'Delete folder' },
 ] as const;
 
+/** Unlike `useComputed`, it computes again when an input that isn't a signal changes. */
+function useComputedFrom(compute: () => boolean, inputs: readonly unknown[]): boolean {
+  return useMemo(() => computed(compute), inputs).value;
+}
+
 interface RowProps {
   readonly repository: Repository;
   readonly repositories: Repositories;
@@ -584,9 +590,13 @@ interface RowProps {
 }
 
 function RepositoryRow({ repository, repositories, assignments, phone, withOwner }: RowProps): JSX.Element {
-  const opened = repositories.opened.value;
+  const opened = useComputedFrom(
+    () => repositories.opened.value?.full_name === repository.full_name,
+    [repositories, repository],
+  );
+  const selected = useComputedFrom(() => repositories.isSelected(repository), [repositories, repository]);
   const [owner = '', name = repository.full_name] = repository.full_name.split('/');
-  const hidden = repositories.isHidden(repository);
+  const hidden = useComputedFrom(() => repositories.isHidden(repository), [repositories, repository]);
   const order = repositories.sortOrder.value;
   const byPush = order === 'pushed-newest' || order === 'pushed-oldest';
   return (
@@ -595,7 +605,7 @@ function RepositoryRow({ repository, repositories, assignments, phone, withOwner
         class="select-box"
         type="checkbox"
         aria-label={`Select ${repository.full_name}`}
-        checked={repositories.isSelected(repository)}
+        checked={selected}
         onChange={(event) => {
           repositories.select(repository, event.currentTarget.checked);
         }}
@@ -604,9 +614,9 @@ function RepositoryRow({ repository, repositories, assignments, phone, withOwner
         class="row"
         type="button"
         data-repository={repository.full_name}
-        aria-pressed={opened?.full_name === repository.full_name}
+        aria-pressed={opened}
         onClick={() => {
-          repositories.open(opened?.full_name === repository.full_name ? undefined : repository);
+          repositories.open(opened ? undefined : repository);
         }}
       >
         <span class="row-name">
@@ -617,7 +627,7 @@ function RepositoryRow({ repository, repositories, assignments, phone, withOwner
               class="row-pushed muted small"
               title={repository.pushed_at === null ? undefined : new Date(repository.pushed_at).toLocaleString()}
             >
-              {pushedLabel(repository.pushed_at, Date.now())}
+              {pushedLabel(repository.pushed_at, repositories.listReadAt.value)}
             </span>
           )}
         </span>
@@ -659,8 +669,11 @@ function FolderSection({
   }, []);
   const searching = repositories.search.value.trim() !== '';
   const count = folder.repositories.length;
-  const everyShownRepositorySelected =
-    count > 0 && folder.repositories.every((repository) => repositories.isSelected(repository));
+  const everyShownRepositorySelected = useComputedFrom(
+    () =>
+      folder.repositories.length > 0 && folder.repositories.every((repository) => repositories.isSelected(repository)),
+    [repositories, folder],
+  );
   return (
     <section class="folder" aria-label={folder.name} ref={section}>
       <div class="folder-heading">
