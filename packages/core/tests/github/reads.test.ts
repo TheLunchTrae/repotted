@@ -10,7 +10,7 @@ import { applyPlan } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
 import { createPlan, OwnerMismatchError } from '../../src/plan/plan.js';
 import type { Profile } from '../../src/profiles/schema.js';
-import { createBatch, planBatch } from '../../src/staging/batch.js';
+import { applyBatch, createBatch, parseBatchPlan, planBatch } from '../../src/staging/batch.js';
 import { FakeFleet, FakeGitHub } from '../support/fake-github.js';
 
 const repo = parseRepo('lunch/app');
@@ -231,16 +231,36 @@ describe('reading one repository', () => {
 });
 
 describe('reading before a write, or for many repositories', () => {
-  test('apply reads one at a time, and a read that fails is its last request', async () => {
+  test('an apply reads again in a few round trips, then writes one at a time, or not at all when a read fails', async () => {
     const github = repositoryWithEverySection();
     const plan = await createPlan(github, repo, everySection);
     const applying = roundTrips(github);
     await applyPlan(applying, plan);
-    expect(applying.mostOpen).toBe(1);
+    expect(applying.count).toBeLessThanOrEqual(3 + plan.changes.length);
+    expect(github.calls.slice(-plan.changes.length)).toEqual(github.writes);
 
-    const dropped = repositoryWithEverySection().fail(`GET ${base}/pages`, connectionDropped());
-    await expect(applyPlan(dropped, plan)).rejects.toThrow('fetch failed');
-    expect(dropped.calls.at(-1)?.path).toBe(`${base}/pages`);
+    for (const failure of [connectionDropped(), rateLimit()]) {
+      const failing = repositoryWithEverySection().fail(`GET ${base}/pages`, failure);
+      await expect(applyPlan(roundTrips(failing), plan)).rejects.toBe(failure);
+      expect(failing.writes).toEqual([]);
+    }
+  });
+
+  test('a batch applies with one request at a time', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'repotted-reads-'));
+    try {
+      const profile = path.join(folder, 'profile.yaml');
+      await writeFile(profile, JSON.stringify(everySection));
+      const batch = path.join(folder, 'batch');
+      await createBatch(batch, { profiles: [profile], repositories: ['lunch/app', 'lunch/api'] });
+      const fleet = new FakeFleet(['lunch/app', 'lunch/api'].map((name) => repositoryWithEverySection(name)));
+      const applying = roundTrips(fleet);
+      const results = await applyBatch(applying, parseBatchPlan(await planBatch(fleet, batch)));
+      expect(results.map((result) => result.status)).toEqual(['applied', 'applied']);
+      expect(applying.mostOpen).toBe(1);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   test('a batch reads four repositories at a time, one read each, and one that fails sends no more', async () => {

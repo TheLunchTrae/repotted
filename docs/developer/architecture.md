@@ -444,9 +444,10 @@ A capture or a plan of one repository sends its reads side by side, at most 16
 at a time, through `begin` and `withReadLimit` in `github/reads.ts`. It awaits them in a
 fixed order, so its warnings and the failure it reports don't depend on which
 answer arrives first. A rate limit, or a failure that ends the work, keeps the
-reads that haven't been sent from being sent. The plan that an apply makes
-before it writes, and each repository of a batch, reads one at a time, to stay
-within GitHub's rate limits.
+reads that haven't been sent from being sent. The plan that an apply of one
+repository makes before it writes reads the same way. Each repository of a
+batch, or of several applies queued in the web app, reads one at a time, to
+stay within GitHub's rate limits, as does an apply that carries on.
 
 ## Apply
 

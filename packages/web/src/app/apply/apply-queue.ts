@@ -16,6 +16,7 @@ import {
   type Plan,
   resumeApply,
   StalePlanError,
+  withReadLimit,
 } from '@repotted/core';
 import * as z from 'zod/mini';
 
@@ -497,16 +498,18 @@ export class ApplyQueue {
   async #drain(): Promise<void> {
     // A failed read leaves the profiles as they are known, which an entry's check then refuses if they differ.
     await this.#options.assignmentsLoaded.catch(() => undefined);
+    let isFirst = true;
     while (this.#next() !== undefined) {
       await this.#options.profilesMoved();
       const entry = this.#next();
       if (entry !== undefined) {
-        await this.#write(entry);
+        await this.#write(entry, isFirst && this.progress.value?.total === 1);
+        isFirst = false;
       }
     }
   }
 
-  async #write(entry: Entry): Promise<void> {
+  async #write(entry: Entry, isOnlyApply: boolean): Promise<void> {
     this.#writing.value = entry.id;
     const waiter = this.#waiters.get(entry.id);
     this.#waiters.delete(entry.id);
@@ -515,14 +518,17 @@ export class ApplyQueue {
       await this.#replace({ ...entry, hasBegun: true });
       await this.#options.filesKept();
       const plan = waiter?.plan ?? entry.plan;
-      const applied = await (entry.hasBegun ? resumeApply : applyPlan)(this.#options.github, plan, () => {
-        checkAssignment(
-          this.#options.assignments,
-          entry.repository,
-          entry.assignmentKey,
-          entry.record?.kind === 'added' ? entry.record.profile : undefined,
-        );
-      });
+      const apply = (github: GitHub): Promise<Plan['changes']> =>
+        (entry.hasBegun ? resumeApply : applyPlan)(github, plan, () => {
+          checkAssignment(
+            this.#options.assignments,
+            entry.repository,
+            entry.assignmentKey,
+            entry.record?.kind === 'added' ? entry.record.profile : undefined,
+          );
+        });
+      const { github } = this.#options;
+      const applied = await (isOnlyApply ? apply(github) : withReadLimit(github, 1, apply));
       const recorded = this.#record(entry);
       this.#recording.add(entry.id);
       this.#entries.value = this.#entries.value.filter((other) => other.id !== entry.id);

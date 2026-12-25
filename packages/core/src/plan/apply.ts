@@ -89,7 +89,7 @@ function hasReviewedOwnership(current: Plan, reviewed: Plan): boolean {
  * plan only runs when that yields exactly the reviewed changes.
  */
 export async function applyPlan(github: GitHub, reviewed: Plan, beforeWrite?: () => void): Promise<readonly Change[]> {
-  const current = await withReadLimit(github, 1, (limited) => replan(limited, reviewed));
+  const current = await replan(github, reviewed);
   if (
     !isDeepEqual(jsonValue(current.changes), jsonValue(reviewed.changes)) ||
     !hasReviewedOwnership(current, reviewed)
