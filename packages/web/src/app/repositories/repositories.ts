@@ -136,6 +136,8 @@ export class Repositories {
   readonly error = signal<string | undefined>(undefined);
   /** Undefined until the first list arrives. */
   readonly list = signal<RepositoryList | undefined>(undefined);
+  /** The moment every row counts back from to say how long ago a push was. */
+  readonly listReadAt = computed(() => (this.list.value === undefined ? 0 : Date.now()));
   readonly search = signal('');
   readonly preferences: SharedPreferences;
   readonly showHidden = signal(false);

@@ -627,7 +627,7 @@ function RepositoryRow({ repository, repositories, assignments, phone, withOwner
               class="row-pushed muted small"
               title={repository.pushed_at === null ? undefined : new Date(repository.pushed_at).toLocaleString()}
             >
-              {pushedLabel(repository.pushed_at, Date.now())}
+              {pushedLabel(repository.pushed_at, repositories.listReadAt.value)}
             </span>
           )}
         </span>
