@@ -661,8 +661,9 @@ const inputsOfMemberPlans = new WeakMap<MemberPlan, string>();
  * A member that cannot be planned, as when the App is not installed on it or
  * its staged apply no longer resolves, is a failure of its own, and the rest
  * are planned all the same. A member keeps its plan in `earlier`, and GitHub
- * is not read for it, while its staged apply and profiles give the same one;
- * what changed on GitHub since then is found when it is applied.
+ * is not read for it, while its staged apply and profiles give the same one
+ * and none of its changes is locked; what changed on GitHub since then is found
+ * when it is applied.
  */
 export async function planBatch(github: GitHub, folder: string, earlier?: BatchPlan): Promise<BatchPlan> {
   const batch = await readBatch(folder);
@@ -672,7 +673,7 @@ export async function planBatch(github: GitHub, folder: string, earlier?: BatchP
       // Read before the plan, so one made while they change is made again next time.
       const inputs = await planInputsBesidesGitHub(member.file).catch(() => undefined);
       const earlierPlan = earlier?.plans.find((plan) => plan.file === member.file);
-      if (inputs !== undefined && earlierPlan !== undefined && inputsOfMemberPlans.get(earlierPlan) === inputs) {
+      if (inputs !== undefined && earlierPlan?.locks.length === 0 && inputsOfMemberPlans.get(earlierPlan) === inputs) {
         return { member, plan: earlierPlan };
       }
       const plan = await withReadLimit(github, 1, (limited) => planMember(limited, batch, member));

@@ -681,9 +681,9 @@ and selecting it puts it back. **Remove from batch**, on a repository that is
 left out or couldn't be compared, takes it and its pending apply out of the
 batch.
 
-Leaving something out or putting it back reads only what it changes from
-GitHub again, along with repositories that couldn't be compared. **Review
-again** reads every repository again.
+Leaving something out or putting it back reads from GitHub again only the
+repositories it changes, those that wait for access, and those that couldn't
+be compared. **Review again** reads every repository again.
 
 Click **Apply to N repositories** to confirm the list of repositories that
 will change, and then **Apply now** to write them, one repository at a time.
