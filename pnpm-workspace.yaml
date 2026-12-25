@@ -1,8 +1,6 @@
 packages:
   - packages/*
 
-savePrefix: '^'
-
 # Delay newly resolved versions for three days; OpenSSF reports that most
 # malicious packages are classified by OSV.dev within that window. A frozen
 # install checks locked versions against it too. Registry removal is not

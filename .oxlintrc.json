@@ -1,11 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "env": {
-    "builtin": true,
-    "es2024": true
-  },
-  "ignorePatterns": ["**/build/**", "**/coverage/**", "**/dist/**", "**/node_modules/**"],
-  "plugins": [],
+  "plugins": ["import"],
   "jsPlugins": [
     "eslint-plugin-regexp",
     {
@@ -84,6 +79,21 @@
     "require-yield": "error",
     "use-isnan": "error",
     "valid-typeof": "error",
+    "no-duplicate-imports": "error",
+    "import/no-commonjs": [
+      "error",
+      {
+        "allowConditionalRequire": false
+      }
+    ],
+    "standards/no-default-export": "error",
+    "import/extensions": [
+      "error",
+      "always",
+      {
+        "ignorePackages": true
+      }
+    ],
     "regexp/confusing-quantifier": "warn",
     "regexp/control-character-escape": "error",
     "regexp/match-any": "error",
@@ -147,27 +157,6 @@
   },
   "overrides": [
     {
-      "files": ["**/*.{cjs,cts,js,jsx,mjs,mts,ts,tsx}"],
-      "plugins": ["import"],
-      "rules": {
-        "no-duplicate-imports": "error",
-        "import/no-commonjs": [
-          "error",
-          {
-            "allowConditionalRequire": false
-          }
-        ],
-        "standards/no-default-export": "error",
-        "import/extensions": [
-          "error",
-          "always",
-          {
-            "ignorePackages": true
-          }
-        ]
-      }
-    },
-    {
       "files": [
         "packages/*/*.{cts,mts,ts,tsx}",
         "packages/*/src/**/*.{cts,mts,ts,tsx}",
@@ -176,14 +165,9 @@
       "plugins": ["typescript"],
       "rules": {
         "no-redeclare": "off",
-        "no-undef": "off",
         "no-array-constructor": "error",
-        "no-implied-eval": "off",
         "no-unused-expressions": "error",
         "no-useless-constructor": "error",
-        "no-throw-literal": "off",
-        "prefer-promise-reject-errors": "off",
-        "require-await": "off",
         "typescript/await-thenable": "error",
         "typescript/ban-ts-comment": [
           "error",
@@ -206,7 +190,6 @@
           }
         ],
         "typescript/no-deprecated": "error",
-        "typescript/no-duplicate-enum-values": "error",
         "typescript/no-duplicate-type-constituents": "error",
         "typescript/no-dynamic-delete": "error",
         "typescript/no-empty-object-type": "error",
@@ -226,7 +209,6 @@
         "typescript/no-misused-new": "error",
         "typescript/no-misused-promises": "error",
         "typescript/no-misused-spread": "error",
-        "typescript/no-mixed-enums": "error",
         "typescript/no-namespace": "error",
         "typescript/no-non-null-asserted-nullish-coalescing": "error",
         "typescript/no-non-null-asserted-optional-chain": "error",
@@ -253,11 +235,8 @@
         "typescript/no-unsafe-unary-minus": "error",
         "typescript/no-useless-default-assignment": "error",
         "typescript/no-wrapper-object-types": "error",
-        "typescript/parameter-properties": "error",
         "typescript/only-throw-error": "error",
         "typescript/prefer-as-const": "error",
-        "typescript/prefer-literal-enum-member": "error",
-        "typescript/prefer-namespace-keyword": "error",
         "typescript/prefer-promise-reject-errors": "error",
         "typescript/prefer-reduce-type-parameter": "error",
         "typescript/prefer-return-this-type": "error",
@@ -273,12 +252,7 @@
             "allowRegExp": false
           }
         ],
-        "typescript/restrict-template-expressions": [
-          "error",
-          {
-            "allowNumber": true
-          }
-        ],
+        "typescript/restrict-template-expressions": "error",
         "typescript/return-await": ["error", "error-handling-correctness-only"],
         "typescript/triple-slash-reference": "error",
         "typescript/unbound-method": "error",
@@ -287,14 +261,12 @@
         "no-empty-function": "error",
         "typescript/adjacent-overload-signatures": "error",
         "typescript/array-type": "error",
-        "typescript/ban-tslint-comment": "error",
         "typescript/class-literal-property-style": "error",
         "typescript/consistent-generic-constructors": "error",
         "typescript/consistent-indexed-object-style": "error",
         "typescript/consistent-type-assertions": [
           "error",
           {
-            "assertionStyle": "as",
             "objectLiteralTypeAssertions": "never"
           }
         ],
@@ -326,12 +298,7 @@
         "eqeqeq": "error",
         "no-eval": "error",
         "no-else-return": "error",
-        "no-param-reassign": [
-          "error",
-          {
-            "props": false
-          }
-        ],
+        "no-param-reassign": "error",
         "no-sequences": "error",
         "no-useless-computed-key": "error",
         "no-useless-return": "error",
@@ -339,13 +306,6 @@
         "object-shorthand": "error",
         "prefer-const": "error",
         "yoda": "error",
-        "no-unused-vars": [
-          "error",
-          {
-            "argsIgnorePattern": "^_",
-            "varsIgnorePattern": "^_"
-          }
-        ],
         "no-use-before-define": "error",
         "typescript/no-unsafe-type-assertion": "error",
         "typescript/consistent-type-exports": [
@@ -354,13 +314,7 @@
             "fixMixedExportsWithInlineTypeSpecifier": true
           }
         ],
-        "typescript/consistent-type-imports": [
-          "error",
-          {
-            "prefer": "type-imports",
-            "fixStyle": "separate-type-imports"
-          }
-        ],
+        "typescript/consistent-type-imports": "error",
         "typescript/no-import-type-side-effects": "error",
         "typescript/prefer-readonly": "error",
         "typescript/switch-exhaustiveness-check": "error",
@@ -369,11 +323,7 @@
           {
             "allowString": false,
             "allowNumber": false,
-            "allowNullableBoolean": false,
-            "allowNullableString": false,
-            "allowNullableNumber": false,
-            "allowNullableObject": false,
-            "allowAny": false
+            "allowNullableObject": false
           }
         ],
         "standards/no-enum": "error",

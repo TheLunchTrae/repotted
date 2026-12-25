@@ -4,9 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.ts",
     "check": "wrangler deploy --dry-run",
-    "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "layout": "playwright test -c tests/layout"
   },

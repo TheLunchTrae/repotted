@@ -5,23 +5,7 @@ pnpm = "12"
 
 [tasks."ts:install"]
 description = "Install the locked TypeScript dependencies with pnpm"
-depends = ["ts:lock:check"]
 run = "pnpm install --frozen-lockfile"
-
-[tasks."ts:lock"]
-description = "Refresh the pnpm lockfile"
-run = "pnpm install"
-
-[tasks."ts:lock:check"]
-description = "Ensure the pnpm lockfile is present"
-run = """
-if [ ! -f pnpm-lock.yaml ]; then
-  echo "pnpm-lock.yaml is required for TypeScript CI. Run mise run ts:lock and commit the generated lockfile." >&2
-  exit 1
-fi
-"""
-# mise runs inline tasks with cmd on Windows, so the POSIX check needs its own form.
-run_windows = "if not exist pnpm-lock.yaml (echo pnpm-lock.yaml is required for TypeScript CI. Run mise run ts:lock and commit the generated lockfile. 1>&2 & exit /b 1)"
 
 [tasks."ts:fmt"]
 description = "Format TypeScript"
@@ -93,14 +77,9 @@ depends = ["ts:install"]
 # Not part of ts:standards:check, which runs without a browser. Install
 # Playwright's Chromium once with
 # `pnpm --filter @repotted/web exec playwright install chromium`, or set
-# CHROMIUM_PATH to a Chromium already on the machine. CI runs this when a
-# change touches the web app; see .github/workflows/quality.yml.
+# CHROMIUM_PATH to a Chromium already on the machine. CI runs this too; see
+# .github/workflows/quality.yml.
 run = "pnpm --filter @repotted/web run layout"
-
-[tasks."ts:standards"]
-description = "Run the TypeScript standards workflow with autofixes"
-depends = ["ts:install"]
-run = "pnpm run standards"
 
 [tasks."ts:standards:check"]
 description = "Run the TypeScript standards CI gate"

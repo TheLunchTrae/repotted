@@ -838,11 +838,9 @@ in the release workflows:
 
 A preview deploys a Preview named for the run's branch, one of Cloudflare's
 [Worker Previews](https://developers.cloudflare.com/workers/previews/), under
-the same `repotted` Worker. The name is the branch made a DNS label: lowercase,
-with each run of other characters turned into a hyphen and cut to 40
-characters, so `feature/Sign-in` would be `feature-sign-in`. Deploy Web runs
-only on main, so today that is the `main` Preview. Previews of other branches
-would also need the branch rule loosened in the workflow and the environment,
+the same `repotted` Worker. Deploy Web runs only on main, so today that is the
+`main` Preview. Previews of other branches would need the branch rule loosened
+in the workflow and the environment, a branch name that is a valid DNS label,
 and each Preview's callback URL added to the Repotted App.
 
 repotted.dev keeps serving its own version, and

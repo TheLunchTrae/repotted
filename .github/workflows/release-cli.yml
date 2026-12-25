@@ -9,7 +9,6 @@ on:
       publish:
         description: Publish a release of the version in packages/cli/package.json (main only)
         type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -19,7 +18,6 @@ permissions:
 # wait in a group of their own for each branch, so they never hold up a release.
 concurrency:
   group: ${{ inputs.publish && 'release-cli' || format('release-cli-test-build-{0}', github.ref) }}
-  cancel-in-progress: false
   queue: max
 
 defaults:
@@ -36,7 +34,6 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     env:
       MISE_LOCKED: '1'
-      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,11 +80,8 @@ jobs:
             refuse "npm already has repotted $version. Bump version in packages/cli/package.json to release."
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      # No cache: a release builds only from the locked, checksummed downloads.
       - name: Run the mandatory gate
         uses: ./.github/actions/gate
-        with:
-          cache: false
       # pnpm pack runs prepack, which builds, and replaces workspace: ranges.
       - name: Pack the verified build
         run: |
@@ -146,17 +140,14 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          package-manager-cache: false
-      # Trusted publishing needs npm 11.5.1 or later. Provenance comes with it;
-      # NPM_CONFIG_PROVENANCE makes the publish fail if it cannot be made.
-      - name: Install an npm that supports trusted publishing
-        run: npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
       # npm may have taken an earlier attempt that still failed, such as one
       # that timed out after the upload, so a re-run that finds this exact
       # tarball there goes on to the release.
       - name: Publish the verified tarball with OIDC
         working-directory: release
         env:
+          # Trusted publishing makes provenance anyway; this fails the publish
+          # when it can't be made.
           NPM_CONFIG_PROVENANCE: 'true'
         run: |
           tarball="$(echo ./*.tgz)"
@@ -244,17 +235,7 @@ jobs:
             while read -r id; do
               gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
             done
-          previous="$(
-            {
-              gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/v")'
-              echo "$VERSION"
-            } | sort -uV | awk -v current="$VERSION" '$0 == current { exit } /^[0-9]+\.[0-9]+\.[0-9]+$/ { last = $0 } END { print last }'
-          )"
-          notes=(--generate-notes)
-          if [[ -n $previous ]]; then
-            notes+=(--notes-start-tag "v$previous")
-          fi
-          gh release create "$tag" ./* --draft --target "$GITHUB_SHA" --title "$tag" "${notes[@]}"
+          gh release create "$tag" ./* --draft --target "$GITHUB_SHA" --title "$tag" --generate-notes
           if ! gh release edit "$tag" --draft=false --latest; then
             echo "::error::GitHub refused to publish $tag. A tag ruleset that blocks creating v* tags stops the release; the draft stays, and re-running this job replaces it."
             exit 1

@@ -31,7 +31,7 @@ workflow's own token, so they show as made by github-actions.
 The Release CLI workflow, `.github/workflows/release-cli.yml`, releases the
 version in `packages/cli/package.json`, such as `0.3.0` as `v0.3.0`. It
 refuses the version when the `v` tag exists or npm already has it. Then it
-runs the gate on that commit, as Quality does but without Quality's caches,
+runs the gate on that commit, as Quality does but without Quality's cache,
 and packs `packages/cli` with `pnpm pack`, which builds the bundle and
 replaces the `workspace:` range. A test build stops there.
 
@@ -39,7 +39,7 @@ A release then records a build provenance attestation for the tarball with
 [`actions/attest`](https://github.com/actions/attest), publishes it to npm
 with trusted publishing and provenance, and only after npm accepts it creates
 the `v` tag and a release with the tarball and `SHA256SUMS.txt`, with notes
-generated since the last `v` tag.
+GitHub generates since the release it picks as the previous one.
 
 The publish job skips the upload when npm already has this exact tarball, as
 after an attempt that timed out once npm had it, so re-running it goes on to

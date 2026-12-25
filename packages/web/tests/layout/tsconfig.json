@@ -4,8 +4,7 @@
   // types need both. harness.tsx runs in the page and is checked with the web app.
   "extends": "../../../../tsconfig.json",
   "compilerOptions": {
-    "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "tsBuildInfoFile": ".tsbuildinfo"
+    "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
   "include": ["*.ts"],
   "exclude": []

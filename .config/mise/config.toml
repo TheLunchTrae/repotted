@@ -16,25 +16,10 @@ description = "Scan the working tree for secrets"
 wait_for = ["ts:install"]
 run = "gitleaks dir . --redact --no-banner"
 
-[tasks.fmt]
-description = "Format the project"
-depends = ["ts:fmt"]
-
-[tasks."fmt:check"]
-description = "Check formatting"
-depends = ["ts:fmt:check"]
-
-[tasks.lint]
-description = "Lint and analyze"
-depends = ["ts:lint"]
-
-[tasks.test]
-description = "Run the tests"
-depends = ["ts:test"]
-
 [tasks.standards]
 description = "Run standards workflows and available autofixes"
-depends = ["ts:standards"]
+depends = ["ts:install"]
+run = "pnpm run standards"
 
 [tasks."standards:check"]
 description = "Run the standards CI gate"

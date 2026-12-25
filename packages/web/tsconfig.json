@@ -14,8 +14,7 @@
       "node:fs": ["./src/engine/files.ts"],
       "node:fs/promises": ["./src/engine/files.ts"],
       "node:path": ["./src/engine/path.ts"]
-    },
-    "tsBuildInfoFile": ".tsbuildinfo"
+    }
   },
   "include": ["src/**/*", "tests/**/*"],
   // The layout test runs under Node; tests/layout/tsconfig.json checks it.
