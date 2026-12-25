@@ -156,6 +156,36 @@ rulesets:
     await expect(loading).rejects.toThrow(`${duplicate} appears more than once`);
   });
 
+  test('points at the prefix of a repeated autolink, by its place in the file', async () => {
+    const file = await write(
+      'autolinks-duplicate.yaml',
+      'autolinks: [{ key_prefix: T-, draft: true }, { key_prefix: A-, url_template: "https://x.y/<num>" }, { key_prefix: A-, url_template: "https://x.z/<num>" }]\n',
+    );
+    await expect(loadProfile(file)).rejects.toMatchObject({
+      problems: [{ file, path: ['autolinks', 2, 'key_prefix'] }],
+    });
+  });
+
+  test('points at the file an entry comes from, and its place in that file', async () => {
+    const earlier = await write(
+      'conflict-base.yaml',
+      'labels: [{ name: wip, draft: true }, { name: bug, renamed_from: [defect] }]\n',
+    );
+    const file = await write(
+      'conflict-own.yaml',
+      'labels: [{ name: soon, draft: true }, { name: docs, renamed_from: [bug] }, { name: defect }]\n',
+    );
+
+    const loading = loadTogether(earlier, file);
+    await expect(loading).rejects.toMatchObject({
+      problems: [
+        { file: earlier, path: ['labels', 1, 'renamed_from', 0] },
+        { file, path: ['labels', 1, 'renamed_from', 0] },
+      ],
+    });
+    await expect(loading).rejects.toThrow(`→ at labels[1].renamed_from[0] in ${earlier}`);
+  });
+
   test('rejects deployment patterns without custom branch policies', async () => {
     const file = await write(
       'patterns.yaml',
@@ -172,6 +202,13 @@ rulesets:
     );
 
     await expect(loadProfile(file)).rejects.toThrow('Pattern "branch main" appears more than once');
+  });
+
+  test('keeps a custom property named absent when a later profile sets another', async () => {
+    const earlier = await write('property-absent.yaml', 'custom_properties: { absent: x, team: a }\n');
+    const file = await write('property-team.yaml', 'custom_properties: { team: b }\n');
+
+    expect((await loadTogether(earlier, file)).custom_properties).toEqual({ absent: 'x', team: 'b' });
   });
 
   test('replaces an earlier environment whose name differs only in case', async () => {
@@ -672,6 +709,64 @@ describe('editProfile', () => {
       editProfile(file, [{ list: 'rulesets', name: 'Main', entry: { name: 'Main', enforcement: 'sometimes' } }]),
     ).rejects.toBeInstanceOf(ProfileError);
     expect(await readFile(file, 'utf8')).toBe(text);
+  });
+
+  test('refuses a setting that shares its value, or part of it, with another through YAML anchors', async () => {
+    const text = [
+      'repository: { has_wiki: &off false, has_projects: *off, has_issues: &unused true }',
+      'merge: &merging { allow_squash_merge: true }',
+      'drafts: { merge: *merging }',
+      '',
+    ].join('\n');
+    const file = await write('settings-alias.yaml', text);
+
+    for (const edit of [
+      { path: ['repository', 'has_wiki'], value: true },
+      { path: ['repository', 'has_wiki'], value: undefined },
+      { path: ['repository'], value: undefined },
+      { path: ['merge', 'allow_squash_merge'], value: false },
+      { path: ['drafts', 'merge', 'allow_merge_commit'], value: true },
+      { path: ['drafts', 'merge', 'allow_squash_merge'], value: undefined },
+    ]) {
+      await expect(editProfile(file, [edit])).rejects.toThrow(
+        `Cannot edit ${edit.path.join('.')}: the file shares it, or part of it, with another setting through YAML anchors and aliases`,
+      );
+    }
+    expect(await readFile(file, 'utf8')).toBe(text);
+
+    const { profile: edited } = await editProfile(file, [
+      { path: ['repository', 'has_projects'], value: true },
+      { path: ['repository', 'has_issues'], value: false },
+    ]);
+    expect(edited.repository).toEqual({ has_wiki: false, has_projects: true, has_issues: false });
+  });
+
+  test('leaves a setting GitHub ignores where another copies it through a YAML alias', async () => {
+    const file = await write(
+      'ignored-alias.yaml',
+      [
+        'actions:',
+        '  allowed_actions: all',
+        '  selected_actions: { verified_allowed: &yes true }',
+        'repository: { has_wiki: *yes }',
+        '',
+      ].join('\n'),
+    );
+
+    await editProfile(file, [{ path: ['repository', 'has_issues'], value: true }]);
+
+    expect((await loadProfile(file)).repository).toEqual({ has_wiki: true, has_issues: true });
+  });
+
+  test.each([
+    ["isn't indented", 'rulesets:\n# The main one\n- name: Main\n  rules:\n  - type: deletion\n'],
+    ['is', 'rulesets:\n  # The main one\n  - name: Main\n    rules:\n      - type: deletion\n'],
+  ])('keeps the lines of a list that %s', async (_how, list) => {
+    const file = await write('list-indentation.yaml', `repository:\n  has_wiki: false\n${list}`);
+
+    await editProfile(file, [{ path: ['repository', 'has_wiki'], value: true }]);
+
+    expect(await readFile(file, 'utf8')).toBe(`repository:\n  has_wiki: true\n${list}`);
   });
 
   test('keeps Windows line endings, the indent width and the file mode', async () => {

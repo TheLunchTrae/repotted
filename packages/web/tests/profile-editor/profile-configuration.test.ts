@@ -151,6 +151,33 @@ test.each([
   await expect(resolveProfile(file)).resolves.toBeDefined();
 });
 
+test.each([
+  [
+    'an autolink draft',
+    'autolinks: [{ key_prefix: D-, draft: true }, { key_prefix: A-, url_template: "https://x.y/<num>" }, { key_prefix: B-, url_template: nope }]\n',
+    [2],
+  ],
+  ['an item that is not a map', 'labels: [42, { name: good, color: abcdef }, { name: bad, color: nope }]\n', [0, 2]],
+])('problems point at their own entries after %s', async (_what, text, positions) => {
+  const editor = await opened(text);
+  expect(editor.configurationProblems.value.map((problem) => problem.path[1])).toEqual(positions);
+});
+
+test("a referenced definition's problem names that definition, and removes nothing here", async () => {
+  await mkdir('/profiles', { recursive: true });
+  const definition = '/profiles/pushes.yaml';
+  await writeFile(definition, 'kind: ruleset\nrulesets: [{ name: Pushes, target: push }]\n');
+  const editor = await opened(
+    'owner_type: user\nreferences: { rulesets: [pushes.yaml] }\nrulesets: [{ name: Main, target: branch }]\n',
+  );
+
+  const problem = firstProblem(editor);
+  expect(problem).toMatchObject({ file: definition, path: ['rulesets', 0, 'target'] });
+  expect(editor.placeOfConfigurationProblem(problem)).toEqual({ kind: 'configuration', problem });
+  await editor.removeInvalidConfiguration(problem);
+  expect(editor.dirty.value).toBe(false);
+});
+
 test('pending entry changes retain their identity when another field becomes invalid', async () => {
   const editor = await opened('labels: [{ name: bug, color: abcdef, ignored: true }]\n');
   const label = editor.entries.value.labels[0];

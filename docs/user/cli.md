@@ -272,10 +272,12 @@ creates a new one and leaves the old one on the repository, unless an
 only when its old name is in [`renamed_from`](profiles.md#labels).
 
 An edit changes only what differs and keeps the rest of the file, including
-comments, line endings, and indent width, though YAML quoting and list
-indentation may change. It removes a section the edit leaves empty, along with
-any comment above it. It writes nothing when the result would not be a valid
-profile, and it refuses to edit a list that shares parts through YAML anchors
+comments, line endings, and indentation, though YAML quoting may change. One
+layout isn't kept: in a file indented by other than two spaces, lists that
+start in the column of their key are indented under it. It
+removes a section the edit leaves empty, along with any comment above it. It
+writes nothing when the result would not be a valid profile, and it refuses to
+edit a list, or a setting, that shares parts with another through YAML anchors
 and aliases.
 
 ## Check allowed action patterns

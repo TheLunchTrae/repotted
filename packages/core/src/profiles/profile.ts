@@ -84,6 +84,15 @@ function schemaError(source: string, noun: string, error: z.ZodError): ProfileEr
   });
 }
 
+/** For a profile merged from several files, whose problems can each be in another one. */
+function mergedProfileError(source: string, problems: readonly ConfigurationProblem[]): ProfileError {
+  const lines = problems.flatMap(({ file, path: at, message }) => [
+    `✖ ${message}`,
+    ...(at.length === 0 ? [] : [`  → at ${z.core.toDotPath(at)}${file === source ? '' : ` in ${file}`}`]),
+  ]);
+  return new ProfileError(`${source} is not a valid profile:\n${lines.join('\n')}`, { problems });
+}
+
 type OwnProfile = Omit<
   ProfileFile,
   'autolinks' | 'actions_policies' | 'rulesets' | 'environments' | 'labels' | 'drafts'
@@ -519,7 +528,9 @@ function mergeSettings(
     return new Map([['absent', { entry: true, file, path: ['absent'] }]]);
   }
   const merged = new Map(base);
-  merged.delete('absent');
+  if (section === 'pages') {
+    merged.delete('absent');
+  }
   // A group replaces a base's value that was not one, as a draft's may be, even a group that sets nothing.
   for (const [key, value] of Object.entries(override)) {
     if (isGroup(section, key, value)) {
@@ -601,12 +612,32 @@ function toProfile(merged: SourcedProfile): unknown {
   return Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
 }
 
-function validate(data: unknown, source: string): Profile {
-  const result = profile.safeParse(data);
-  if (!result.success) {
-    throw schemaError(source, 'profile', result.error);
+/** Merging moves entries between lists and leaves drafts out, so an entry's place in the merged list is not its place in a file. */
+function placeInItsFile(
+  at: readonly PropertyKey[],
+  data: unknown,
+  chain: readonly Link[],
+  source: string,
+): Pick<ConfigurationProblem, 'file' | 'path'> {
+  const [list, index, ...rest] = at;
+  const asMerged = { file: source, path: at };
+  if (typeof list !== 'string' || !isListSection(list) || typeof index !== 'number') {
+    return asMerged;
   }
-  return result.data;
+  const entries = getIn(data, [list]);
+  const entry: unknown = Array.isArray(entries) ? entries[index] : undefined;
+  if (!isRecord(entry)) {
+    return asMerged;
+  }
+  const { key } = listSectionEntries[list];
+  const name = key(entryName(list, entry));
+  for (const [depth, { file, layer }] of chain.entries()) {
+    const position = (layer[list] ?? []).findIndex((own) => !isDraft(own) && key(entryName(list, own)) === name);
+    if (position !== -1) {
+      return { file: depth === 0 ? source : file, path: [list, position, ...rest] };
+    }
+  }
+  return asMerged;
 }
 
 function problemLine({ path, message }: ValueProblem): string {
@@ -746,6 +777,8 @@ export interface ResolvedProfile {
 interface Link {
   /** The file's real path, so the same file always has the same name. */
   readonly file: string;
+  /** As the file has it, with the drafts among the entries. */
+  readonly layer: ProfileFile;
   readonly parsed: OwnProfile;
   readonly drafts: Drafts;
   /**
@@ -753,6 +786,10 @@ interface Link {
    * as itself or as a reference. Undefined for the first file and its references.
    */
   readonly listedAt: number | undefined;
+}
+
+function linkTo(file: string, { read, own, drafts }: ParsedLayer<LayerRead>, listedAt?: number): Link {
+  return { file, layer: read.layer, parsed: own, drafts, listedAt };
 }
 
 interface Chain<Read extends LayerRead> {
@@ -781,8 +818,7 @@ async function readListedProfile(file: string, listingFile: string | undefined, 
   if (resolved === listingFile) {
     throw new ProfileError(`${resolved} lists itself`);
   }
-  const parsed = parseLayer(text, resolved, profileLayer);
-  return { file: resolved, parsed: parsed.own, drafts: parsed.drafts, listedAt };
+  return linkTo(resolved, parseLayer(text, resolved, profileLayer), listedAt);
 }
 
 async function referencedLinks(link: Link, directory = path.dirname(link.file)): Promise<Link[]> {
@@ -808,7 +844,7 @@ async function referencedLinks(link: Link, directory = path.dirname(link.file)):
           }
           targets.set(key, read.file);
         }
-        links.push({ file: read.file, parsed: parsed.own, drafts: parsed.drafts, listedAt: link.listedAt });
+        links.push(linkTo(read.file, parsed, link.listedAt));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new ProfileError(`${link.file}: ${message}`, {
@@ -883,7 +919,7 @@ async function readChain<Read extends LayerRead>(
       problems: [{ file: first.file, path: ['extends'], message }],
     });
   });
-  const own: Link = { file: first.file, parsed: head.own, drafts: head.drafts, listedAt: undefined };
+  const own = linkTo(first.file, head);
   return {
     head: head.read,
     text,
@@ -1126,13 +1162,23 @@ function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adj
     toProfile(merged),
   );
   const adjusted = adjust === undefined ? { data, unmatched: [] } : adjust(data);
-  const applied = validate(adjusted.data, source);
+  const checked = profile.safeParse(adjusted.data);
+  if (!checked.success) {
+    throw mergedProfileError(
+      source,
+      checked.error.issues.map(({ path: at, message }) => ({
+        ...placeInItsFile(at, adjusted.data, chain, source),
+        message,
+      })),
+    );
+  }
+  const applied = checked.data;
   // Draft settings must suit the owner type too, as they apply once finished.
   const draftConflicts = draftOwnerConflicts(drafts, owner?.type);
   if (draftConflicts.length > 0) {
-    throw new ProfileError(
-      `${source} is not a valid profile:\n${draftConflicts.map(({ message, path: at }) => `✖ ${message}\n  → at ${at.join('.')}`).join('\n')}`,
-      { problems: draftConflicts.map(({ message, path: at }) => ({ file: source, path: at, message })) },
+    throw mergedProfileError(
+      source,
+      draftConflicts.map(({ message, path: at }) => ({ file: source, path: at, message })),
     );
   }
   return {
@@ -1206,8 +1252,7 @@ export async function resolveProfile(file: string, replacementText?: string): Pr
 
 /** For profile YAML that is not in a file, such as text an agent sends. References resolve from `directory`. */
 export async function parseProfile(text: string, directory: string): Promise<ResolvedProfile> {
-  const parsed = parseLayer(text, 'The profile', profileLayer);
-  const own = { file: 'The profile', parsed: parsed.own, drafts: parsed.drafts, listedAt: undefined };
+  const own = linkTo('The profile', parseLayer(text, 'The profile', profileLayer));
   return resolveChain([own, ...(await referencedLinks(own, directory)).toReversed()], 'The profile').resolved;
 }
 
@@ -1456,6 +1501,30 @@ export function holdsYamlAnchorOrAlias(node: Document | YAMLSeq): boolean {
   return shares;
 }
 
+/** Whether another part of the file, too, would change with what the path names, or lose what it copies. */
+function sharesPartsWithOtherSettings(document: Document, path: readonly string[]): boolean {
+  const copiedAnchors = new Set<string>();
+  visit(document, {
+    Alias: (_, { source }) => {
+      copiedAnchors.add(source);
+    },
+  });
+  const isCopied = (node: unknown): boolean =>
+    isNode(node) && node.anchor !== undefined && copiedAnchors.has(node.anchor);
+  const around = path.slice(1).map((_, index) => document.getIn(path.slice(0, index + 1), true));
+  if (around.some((node) => isAlias(node) || isCopied(node))) {
+    return true;
+  }
+  let holdsCopied = false;
+  const target = document.getIn(path, true);
+  if (isNode(target)) {
+    visit(target, (_, node) => {
+      holdsCopied ||= isCopied(node);
+    });
+  }
+  return holdsCopied;
+}
+
 /** A written entry takes the place of the one it replaces, and a new name goes at the end. */
 function editEntry(document: Document, edit: EntryEdit, seen: Set<string>): void {
   const { key, noun: kind } = listSectionEntries[edit.list];
@@ -1604,6 +1673,11 @@ async function editChain<Read extends LayerRead>(
       throw new ProfileError(`${key} is edited more than once`);
     }
     seen.add(key);
+    if (sharesPartsWithOtherSettings(document, edit.path)) {
+      throw new ProfileError(
+        `Cannot edit ${key}: the file shares it, or part of it, with another setting through YAML anchors and aliases`,
+      );
+    }
     if (edit.value !== undefined && edit.path.length === 1 && edit.path[0] === 'owner_type') {
       setOwnerType(document, edit.value);
       continue;
@@ -1636,7 +1710,7 @@ async function editChain<Read extends LayerRead>(
   const indent = /^( +)\S/mu.exec(original)?.[1]?.length ?? 2;
   const resolveEdited = async (): Promise<ResolvedLayer<Read>> => {
     const edited = parseLayer(document.toString({ lineWidth: 0, indent }), own.file, layer);
-    const editedLinks = [{ file: own.file, parsed: edited.own, drafts: edited.drafts, listedAt: undefined }, ...base];
+    const editedLinks = [linkTo(own.file, edited), ...base];
     const head = (await layer.settle?.(edited.read, path.dirname(own.file), listedProfiles)) ?? edited.read;
     return {
       head,
@@ -1654,7 +1728,7 @@ async function editChain<Read extends LayerRead>(
     }
     for (const { key } of activeSettings(section, settings).inactive) {
       const at = [section, ...key.split('.')];
-      if (!document.hasIn(at)) {
+      if (!document.hasIn(at) || sharesPartsWithOtherSettings(document, at)) {
         continue;
       }
       deleteLeavingNoEmptySection(document, at);
@@ -1692,9 +1766,9 @@ export async function editLayer<Read extends LayerRead>(
 }
 
 /**
- * Keeps the file's comments, line endings and indent width; YAML layout such
- * as quoting and list indentation may be normalized. The file changes only
- * when the result, with the definitions it references, is a valid profile.
+ * Keeps the file's comments, line endings and indentation; YAML layout such
+ * as quoting may be normalized. The file changes only when the result, with
+ * the definitions it references, is a valid profile.
  */
 export async function editProfile(file: string, edits: readonly ProfileEdit[]): Promise<ResolvedProfile> {
   return (await editLayer(file, edits, profileLayer)).resolved;
@@ -1834,8 +1908,7 @@ export function assertOwnSettings(text: string, repository: string): void {
 
 /** Throws when the text by itself, whatever it references, is not a profile, a definition or own settings. */
 export function assertProfileText(text: string, source: string): void {
-  const { own, drafts } = parseLayer(text, source, profileLayer);
-  resolveChain([{ file: source, parsed: own, drafts, listedAt: undefined }], source);
+  resolveChain([linkTo(source, parseLayer(text, source, profileLayer))], source);
 }
 
 /** A file that doesn't exist yet reads as own settings that set nothing. */
