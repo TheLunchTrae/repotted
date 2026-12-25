@@ -213,7 +213,7 @@ keeps them in `.repotted-preferences.json` beside the profiles and commits
 each change there through the contents API; otherwise it passes them to the
 browser's `Preferences`. The file is a JSON object keyed by preference key,
 such as `hidden-repositories`, `hidden-repository-owners`,
-`repository-folders`, `repository-profiles`, `profile-tags` and `profile-folders`, with keys in order so a commit changes only the values
+`repository-folders`, `repository-profiles` and `profile-folders`, with keys in order so a commit changes only the values
 that did. It is a hidden file, so a profile sync and the profile list leave
 it alone. Another list setting that should follow the user takes its own key
 in the same file, and changes it through `update`, as folders do. A choice
@@ -230,8 +230,7 @@ to correct. A new shared key adds how its entries are read there.
 Each commit's message comes from comparing the file as read with the file about
 to be written, in `src/app/preferences/preference-changes.ts`, which owns the
 shared keys and how their values are read, except `repository-profiles`, which
-`src/app/repositories/saved-assignments.ts` owns, `profile-tags`, which
-`src/app/repositories/repository-profiles.ts` owns, and `profile-folders`,
+`src/app/repositories/saved-assignments.ts` owns, and `profile-folders`,
 which `src/app/profiles/profile-folders.ts` owns.
 `src/app/preferences/assignment-changes.ts` words changes to repositories' and
 folders' profiles. A new shared key adds its wording to
@@ -384,7 +383,7 @@ parse go unmentioned there.
 
 `AssignedProfiles` (`src/app/repositories/assigned-profiles.ts`) tells
 `Profiles` which repositories and folders use a profile, takes it off
-them when it is deleted, and points them, the profile's tag and the saved
+them when it is deleted, and points them and the saved
 folders at its new path when it moves. In a config repository, core's
 `commitProfileChanges` puts the files and the changed
 `.repotted-preferences.json` in one commit through the git data API, since the

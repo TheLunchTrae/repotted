@@ -6,7 +6,7 @@ import type { SharedPreferences } from '../preferences/shared-preferences.js';
 import { ChangedSinceAsked } from '../profiles/background-work.js';
 import { profileFoldersKey, type SavedFolder, savedFoldersIn, withSavedFolders } from '../profiles/profile-folders.js';
 import type { ProfileAssignee, Profiles, ProfilesMove, ProfilesSource, ProfileUse } from '../profiles/profiles.js';
-import { profileTagsKey, type RepositoryProfiles, tagOverridesIn } from './repository-profiles.js';
+import type { RepositoryProfiles } from './repository-profiles.js';
 import { type Assignment, assignmentsIn, repositoryProfilesKey } from './saved-assignments.js';
 
 type Values = Readonly<Record<string, unknown>>;
@@ -136,7 +136,7 @@ function valuesNotNaming(values: Values, profilePaths: readonly string[]): Value
   };
 }
 
-const keysNamingProfiles = [repositoryProfilesKey, repositoryFoldersKey, profileTagsKey, profileFoldersKey] as const;
+const keysNamingProfiles = [repositoryProfilesKey, repositoryFoldersKey, profileFoldersKey] as const;
 
 /** With each moved file named by its new path. What that path still names from a file once deleted there gives way. */
 function afterMove<Item>(
@@ -164,7 +164,6 @@ function valuesAfterMove(values: Values, { files, savedFolders, folder, ordered 
     );
   const assignments = assignmentsIn(values[repositoryProfilesKey]);
   const folders = foldersIn(values[repositoryFoldersKey]);
-  const tags = tagOverridesIn(values[profileTagsKey]);
   const namesMoved = ({ profiles, applied = [] }: Assignment): boolean =>
     [...profiles, ...applied.map((item) => item.profile)].some((path) => files.has(path));
   return {
@@ -196,18 +195,6 @@ function valuesAfterMove(values: Values, { files, savedFolders, folder, ordered 
       ? {
           [repositoryFoldersKey]: folders.map((item) =>
             item.profiles === undefined ? item : { ...item, profiles: pathsAfterMove(item.profiles) },
-          ),
-        }
-      : {}),
-    ...(Object.keys(tags).some((path) => files.has(path))
-      ? {
-          [profileTagsKey]: Object.fromEntries(
-            afterMove(
-              Object.entries(tags),
-              files,
-              ([path]) => path,
-              ([, tag], path) => [path, tag],
-            ),
           ),
         }
       : {}),

@@ -7,7 +7,7 @@ import type { BrowserPreferences } from '../../src/app/preferences/preferences.j
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { type ProfileListing, Profiles, type ProfilesSource } from '../../src/app/profiles/profiles.js';
 import { assignableProfiles, AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
-import { profileTagsKey, RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
 import { mkdir, writeFile } from '../../src/engine/files.js';
 import { memory } from '../support/preferences.js';
@@ -324,11 +324,10 @@ const settingsWithBaseMoved = {
       },
     ]),
   ),
-  [profileTagsKey]: { 'shared/base.yaml': 'house', 'web.yaml': 'site' },
 };
 
-test('a moved profile stays assigned to every repository and folder, an empty one too, and keeps its tag', async () => {
-  const browser = memory({ ...settings, [profileTagsKey]: { 'base.yaml': 'house', 'web.yaml': 'site' } });
+test('a moved profile stays assigned to every repository and folder, an empty one too', async () => {
+  const browser = memory(settings);
   const { profiles, listed } = await openBrowser(browser);
 
   expect(await profiles.move([listed('base')], 'shared')).toBeUndefined();
@@ -341,12 +340,12 @@ test('a move renames the profile in what the app can read, and keeps the rest as
   const unreadable = {
     [repositoryFoldersKey]: [{ name: 'Later', profiles: ['web.yaml'] }],
     [repositoryProfilesKey]: { 'lunch/later': { applied } },
-    [profileTagsKey]: { 'web.yaml': 7 },
+    'profile-tags': { 'base.yaml': 'house' },
   };
   const browser = memory({
     [repositoryFoldersKey]: [...folders, ...unreadable[repositoryFoldersKey]],
     [repositoryProfilesKey]: { ...assignments, ...unreadable[repositoryProfilesKey] },
-    [profileTagsKey]: { 'base.yaml': 'house', ...unreadable[profileTagsKey] },
+    'profile-tags': unreadable['profile-tags'],
   });
   const { profiles, listed } = await openBrowser(browser);
 
@@ -358,15 +357,12 @@ test('a move renames the profile in what the app can read, and keeps the rest as
       ...settingsWithBaseMoved[repositoryProfilesKey],
       ...unreadable[repositoryProfilesKey],
     },
-    [profileTagsKey]: { 'shared/base.yaml': 'house', ...unreadable[profileTagsKey] },
+    'profile-tags': unreadable['profile-tags'],
   });
 });
 
 test('on GitHub, one commit moves the profile and points its assignments at it', async () => {
   const github = onGitHub();
-  github.write({
-    [settingsFile]: JSON.stringify({ ...settings, [profileTagsKey]: { 'base.yaml': 'house', 'web.yaml': 'site' } }),
-  });
   const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
   const commits = github.log().length;
 
@@ -475,7 +471,6 @@ test('a move on GitHub keeps what another browser and this one changed meanwhile
 
   expect(settingsOn(github)).toEqual({
     ...settingsWithBaseMoved,
-    [profileTagsKey]: undefined,
     'hidden-repositories': ['lunch/old'],
     [repositoryProfilesKey]: {
       ...settingsWithBaseMoved[repositoryProfilesKey],
@@ -502,14 +497,12 @@ test('a profile that an apply still uses stays where it is until the apply is fi
 test('what a deleted profile left under a path gives way to the profile that moves there', async () => {
   const old = { profile: 'shared/base.yaml', version: 'of the deleted one' };
   const browser = memory({
-    [profileTagsKey]: { 'base.yaml': 'house', 'shared/base.yaml': 'old' },
     [repositoryProfilesKey]: { 'lunch/app': { profiles: ['base.yaml'], applied: [old, ...applied] } },
   });
   const { profiles, listed } = await openBrowser(browser);
 
   expect(await profiles.move([listed('base')], 'shared')).toBeUndefined();
 
-  expect(browser.kept[profileTagsKey]).toEqual({ 'shared/base.yaml': 'house' });
   expect(browser.kept[repositoryProfilesKey]).toEqual({
     'lunch/app': { profiles: ['shared/base.yaml'], applied: [{ profile: 'shared/base.yaml', version: 'as applied' }] },
   });

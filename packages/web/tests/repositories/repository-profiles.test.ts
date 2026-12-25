@@ -101,25 +101,27 @@ test('a record kept for later is saved only over what was saved when its apply w
   expect(assignments.assignment('lunch/app')?.applied).toEqual(older);
 });
 
-test('makes a short tag of each name that is its own and not that of own settings, after the tags people chose', () => {
-  const tags = tagsFor(
-    ['npm-package.yaml', 'npm-cli.yaml', 'base.yaml', 'web/base.yaml', 'a-very-long-profile-name.yaml', 'public.yaml'],
-    { 'public.yaml': 'pub', 'base.yaml': 'npm' },
-  );
+test('makes a short tag of each name that is its own and not that of own settings', () => {
+  const tags = tagsFor([
+    'npm-package.yaml',
+    'npm-cli.yaml',
+    'npm.yaml',
+    'base.yaml',
+    'web/base.yaml',
+    'a-very-long-profile-name.yaml',
+  ]);
 
   expect(Object.fromEntries(tags)).toEqual({
-    'public.yaml': 'pub',
-    'base.yaml': 'npm',
     'a-very-long-profile-name.yaml': 'a',
-    'npm-cli.yaml': 'npm-cli',
+    'base.yaml': 'base',
+    'npm-cli.yaml': 'npm',
     'npm-package.yaml': 'npm-package',
-    'web/base.yaml': 'base',
+    'npm.yaml': 'npm2',
+    'web/base.yaml': 'base2',
   });
-  expect([...tagsFor(['own-rules.yaml', 'own.yaml'], { 'own.yaml': 'own' }).values()]).toEqual(['own-rules', 'own2']);
-  expect(tagsFor(['x/a.yaml', 'y/a.yaml', 'z/a.yaml'], {}).get('z/a.yaml')).toBe('a3');
-  expect(
-    tagsFor(['longer-than-twelve.yaml'], { 'longer-than-twelve.yaml': 'thirteen-long' }).get('longer-than-twelve.yaml'),
-  ).toBe('thirteen-lon');
+  expect([...tagsFor(['own-rules.yaml', 'own.yaml']).values()]).toEqual(['own-rules', 'own2']);
+  expect(tagsFor(['x/a.yaml', 'y/a.yaml', 'z/a.yaml']).get('z/a.yaml')).toBe('a3');
+  expect(tagsFor(['documentation.yaml']).get('documentation.yaml')).toBe('documentatio');
 });
 
 test('a saved ownership section the app does not offer is dropped without losing other assignments', () => {
