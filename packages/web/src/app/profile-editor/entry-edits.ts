@@ -11,6 +11,7 @@ import {
   labelProblem,
   namedRefTargetsProblem,
   refPatternsProblem,
+  type RefSide,
   statusChecksProblem,
 } from './entry-forms.js';
 import { ownUnsets, type ResolvedProfile } from './own-drafts.js';
@@ -40,11 +41,17 @@ export const entryNouns: Readonly<
 
 export type SaveMode = 'applies' | 'draft';
 
-/** The field of the entry's form a problem shows under; `entry` is the entry as a whole, shown above its fields. */
+/**
+ * The field of the entry's form a problem shows under. An actor's goes by its
+ * place in the list, and `entry` is the entry as a whole, shown above its fields.
+ */
 export type EntryField =
   | 'name'
   | 'workflow-paths'
+  | `${RefSide}-workflow-paths`
   | 'policy-rules'
+  | 'allowed-events'
+  | `actor-${number}-${'id' | 'type'}`
   | 'include-targets'
   | 'exclude-targets'
   | 'include-patterns'
@@ -161,12 +168,43 @@ function identity(list: EntryList, name: string): string {
 
 const colorProblem = 'The color is six hex digits, such as a2eeef, with or without #.';
 
-const fieldOfInvalidKey: Readonly<Record<EntryList, Readonly<Record<string, EntryField>>>> = {
-  actions_policies: { name: 'name', conditions: 'workflow-paths', rules: 'policy-rules' },
-  rulesets: { name: 'name' },
-  environments: { name: 'name' },
-  labels: { name: 'name', color: 'color' },
-};
+type InvalidValue = ReturnType<typeof entryValueProblems>[number];
+
+function invalidPolicyValue({ path, message }: InvalidValue): EntryProblem {
+  const [key, , side, listed, index, part] = path;
+  if (key === 'conditions') {
+    return { field: side === 'include' || side === 'exclude' ? `${side}-workflow-paths` : 'workflow-paths', message };
+  }
+  if (key !== 'rules') {
+    return { field: key === 'name' ? key : 'entry', message };
+  }
+  if (listed === 'allowed_events') {
+    return { field: 'allowed-events', message };
+  }
+  if (listed === 'allowed_actors' && typeof index === 'number' && (part === 'id' || part === 'type')) {
+    return {
+      field: `actor-${index}-${part}`,
+      message: part === 'id' ? "Enter the actor's numeric GitHub ID." : "Choose the actor's type.",
+    };
+  }
+  return { field: 'policy-rules', message };
+}
+
+/** A value the engine refuses, by the names the form has where the engine's are the file's. */
+function invalidValue(list: EntryList, entry: Entry, invalid: InvalidValue): EntryProblem {
+  if (list === 'actions_policies') {
+    return invalidPolicyValue(invalid);
+  }
+  const [key] = invalid.path;
+  if (key === 'prevent_self_review' && entry[key] === true) {
+    return {
+      field: 'entry',
+      message:
+        'Prevent self-review needs at least one required reviewer. Turn it off, or leave Required reviewers to GitHub.',
+    };
+  }
+  return { field: key === 'name' || key === 'color' ? key : 'entry', message: invalid.message };
+}
 
 /** What GitHub would refuse in one of the entry's own fields, past its name. `otherNames` are the list's other names, as GitHub knows them. */
 function fieldProblem(list: EntryList, entry: Entry, otherNames: readonly string[]): EntryProblem | undefined {
@@ -270,6 +308,8 @@ export class EntryEdits {
   readonly #changes = signal<ReadonlyMap<string, EntryChange>>(new Map());
   #changesSaveIsWriting: ReadonlyMap<string, EntryChange> = new Map();
   #lastNewEntryNumber = 0;
+  /** The key each entry goes by since a save added or renamed it, by every key it had before. */
+  readonly #keysSinceSaves = new Map<string, string>();
 
   readonly #slots = computed(() => perEntryList((list): readonly Slot[] => this.#slotsOf(list)));
 
@@ -294,6 +334,10 @@ export class EntryEdits {
     this.#saved.value = saved;
     if (saved === undefined) {
       return;
+    }
+    // An entry that has a key now is the one it stands for, whichever had it before.
+    for (const { key } of Object.values(this.#slots.value).flat()) {
+      this.#keysSinceSaves.delete(key);
     }
     // A change that takes out an entry that is already gone has nothing left to do.
     const changes = new Map(this.#changes.value);
@@ -489,6 +533,12 @@ export class EntryEdits {
       );
       return;
     }
+    for (const [key, { list, entry }] of writing) {
+      const slot = entry === undefined ? undefined : this.#slotNamed(list, nameOf(entry));
+      if (slot !== undefined && slot.key !== key) {
+        this.#followTo(key, slot.key);
+      }
+    }
     const left = new Map<string, EntryChange>();
     for (const [key, change] of this.#changes.value) {
       const was = writing.get(key);
@@ -516,6 +566,22 @@ export class EntryEdits {
       }
     }
     this.#changes.value = left;
+  }
+
+  /** The row of the entry that had `key` when it was opened, whatever a save named it since. */
+  rowOpenedAs(list: EntryList, key: string): EntryRow | undefined {
+    const rows = this.rows.value[list];
+    const since = this.#keysSinceSaves.get(key);
+    return rows.find((row) => row.key === key) ?? rows.find((row) => row.key === since);
+  }
+
+  #followTo(key: string, next: string): void {
+    for (const [earlier, current] of this.#keysSinceSaves) {
+      if (current === key) {
+        this.#keysSinceSaves.set(earlier, next);
+      }
+    }
+    this.#keysSinceSaves.set(key, next);
   }
 
   #some(test: (row: EntryRow) => boolean): boolean {
@@ -790,8 +856,6 @@ export class EntryEdits {
       return problem;
     }
     const invalid = entryValueProblems(list, entry)[0];
-    return invalid === undefined
-      ? undefined
-      : { field: fieldOfInvalidKey[list][String(invalid.path[0])] ?? 'entry', message: invalid.message };
+    return invalid === undefined ? undefined : invalidValue(list, entry, invalid);
   }
 }
