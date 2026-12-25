@@ -102,7 +102,7 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function endWithFullStop(text: string): string {
+export function endWithFullStop(text: string): string {
   return /[.!?]$/u.test(text) ? text : `${text}.`;
 }
 

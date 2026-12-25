@@ -403,7 +403,9 @@ same question for a part of a profile, a section or one of its keys, by the
 endpoint that holds it, so an editor can turn the part off before any plan.
 `listRepositories` also returns `missing_permissions`: each installation that
 holds a listed repository and hasn't accepted every permission in
-`permissionsTheRepottedAppAsksFor`, with its settings page.
+`permissionsTheRepottedAppAsksFor`, with its settings page. An installation
+whose repositories GitHub refuses to list goes in `refused_installations`, and
+the others still load.
 Apply checks neither: GitHub decides at the write, and `failureReason` in
 `format.ts` turns a lasting `402`, `403` or `422` into a short reason.
 

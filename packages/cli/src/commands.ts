@@ -79,6 +79,7 @@ import { z } from 'zod';
 
 import {
   definedTokenVariables,
+  endWithFullStop,
   enterCode,
   installUrl,
   NotSignedInError,
@@ -1100,7 +1101,12 @@ async function repos(io: Io, args: string[]): Promise<number> {
       `The Repotted App on ${installation.owner} doesn't have the ${permissionsInProse(installation.permissions)} yet. Repotted can't read or change what needs ${them} until an owner of ${installation.owner} accepts ${them}${where}\n`,
     );
   }
-  if (list.repositories.length === 0) {
+  for (const { owner, reason, settings_url: settingsUrl } of list.refused_installations) {
+    io.err(
+      `GitHub won't list the repositories of ${owner}, so they're left out: ${endWithFullStop(reason)} An owner of ${owner} can check the App's installation: ${settingsUrl}\n`,
+    );
+  }
+  if (list.repositories.length === 0 && list.refused_installations.length === 0) {
     io.err(
       list.source === 'installations'
         ? `The GitHub App is not installed on any repositories yet. Install it: ${installUrl}\n`

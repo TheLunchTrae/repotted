@@ -38,7 +38,12 @@ function repositoriesWithFolder(folder: readonly string[]): Repositories {
   const github = new FakeGitHub();
   const shared = new SharedPreferences(github, preferences, () => undefined);
   const repositories = new Repositories(github, { login: 'trae', name: null }, shared, preferences, () => undefined);
-  repositories.list.value = { source: 'admin', repositories: names.map(listed), missing_permissions: [] };
+  repositories.list.value = {
+    source: 'admin',
+    repositories: names.map(listed),
+    missing_permissions: [],
+    refused_installations: [],
+  };
   return repositories;
 }
 
