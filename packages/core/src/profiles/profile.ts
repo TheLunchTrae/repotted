@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { repoPattern } from '../github/client.js';
 import { isDeepEqual } from '../shared/equal.js';
 import { errorCode, replaceFile } from '../shared/files.js';
+import { deepFrozen, RecentResults } from '../shared/recent-results.js';
 import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
@@ -405,10 +406,16 @@ interface ParsedLayer<Read extends LayerRead> {
   readonly listedProfiles: readonly string[];
 }
 
-function parseLayer<Read extends LayerRead>(text: string, source: string, kind: Layer<Read>): ParsedLayer<Read> {
+const parsedTexts = new RecentResults<{ readonly data: unknown }>();
+
+function parsedText(text: string): unknown {
+  return parsedTexts.get(text, () => ({ data: parse(text) })).data;
+}
+
+function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, kind: Layer<Read>): ParsedLayer<Read> {
   let data: unknown;
   try {
-    data = parse(text) ?? {};
+    data = parsedText(text) ?? {};
   } catch (error) {
     throw new ProfileError(`${source} is not valid YAML`, { cause: error });
   }
@@ -476,6 +483,17 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
     drafts: ownDrafts,
     listedProfiles: result.data.listedProfiles ?? [],
   };
+}
+
+const parsedProfileLayers = new RecentResults<ParsedLayer<LayerRead>>();
+
+function parseLayer<Read extends LayerRead>(text: string, source: string, kind: Layer<Read>): ParsedLayer<Read> {
+  if (!Object.is(kind, profileLayer)) {
+    return parseLayerAfresh(text, source, kind);
+  }
+  const parsed = parsedProfileLayers.get(`${source}\0${text}`, () => parseLayerAfresh(text, source, profileLayer));
+  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- kind is profileLayer here, so Read is LayerRead
+  return parsed as ParsedLayer<Read>;
 }
 
 /** `[key]`, or `[group, key]` inside a group such as `selected_actions`. */
@@ -1151,11 +1169,12 @@ function removalWarnings(links: readonly Link[]): OverrideWarning[] {
   return warnings;
 }
 
-function resolveChain(
-  chain: readonly Link[],
-  source: string,
-  adjust?: Adjust,
-): { resolved: ResolvedProfile; unmatched: readonly string[] } {
+interface ResolvedChain {
+  readonly resolved: ResolvedProfile;
+  readonly unmatched: readonly string[];
+}
+
+function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adjust): ResolvedChain {
   const owner = chainOwnerType(chain);
   const merged = chain
     .toReversed()
@@ -1219,6 +1238,27 @@ function resolveChain(
     },
     unmatched: adjusted.unmatched,
   };
+}
+
+/** By the first file's own layer, what it last resolved to, with the own layer of each file in the chain it had then. */
+const latestResolvedChains = new WeakMap<
+  OwnProfile,
+  { readonly layers: readonly OwnProfile[]; readonly result: ResolvedChain }
+>();
+
+function resolveChain(chain: readonly Link[], source: string, adjust?: Adjust): ResolvedChain {
+  const layers = chain.map((link) => link.parsed);
+  const [first] = layers;
+  if (first === undefined || adjust !== undefined || chain.some((link) => link.listedAt !== undefined)) {
+    return resolveChainAfresh(chain, source, adjust);
+  }
+  const latest = latestResolvedChains.get(first);
+  if (latest?.layers.length === layers.length && latest.layers.every((layer, index) => layer === layers[index])) {
+    return latest.result;
+  }
+  const result = deepFrozen(resolveChainAfresh(chain, source));
+  latestResolvedChains.set(first, { layers, result });
+  return result;
 }
 
 export async function resolveLayer<Read extends LayerRead>(
@@ -1289,7 +1329,7 @@ function repositoryNamedIn(value: unknown): string | undefined {
 
 /** Reference paths are relative to the file that contains them. */
 export function declaredReferences(text: string): string[] {
-  const value: unknown = parse(text);
+  const value = parsedText(text);
   if (!isRecord(value) || !isRecord(value['references'])) {
     return [];
   }
@@ -1303,6 +1343,9 @@ export function declaredReferences(text: string): string[] {
 }
 
 async function listFolder(root: string, folder: string, entries: Dirent[], listings: ProfileListing[]): Promise<void> {
+  for (const results of [parsedTexts, parsedProfileLayers]) {
+    results.makeRoomFor(listings.length + entries.length);
+  }
   const byName = (a: Dirent, b: Dirent): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   for (const entry of entries.filter((item) => /\.ya?ml$/iu.test(item.name) && !item.isDirectory()).sort(byName)) {
     let file = path.join(root, folder, entry.name);
@@ -1314,7 +1357,7 @@ async function listFolder(root: string, folder: string, entries: Dirent[], listi
     try {
       const text = await readFile(file, 'utf8');
       references = declaredReferences(text).map((reference) => path.resolve(path.dirname(file), reference));
-      const raw: unknown = parse(text);
+      const raw = parsedText(text);
       kind = isRecord(raw) ? profileFileKind.safeParse(raw['kind']).data : undefined;
       repository = kind === 'repository' ? repositoryNamedIn(raw) : undefined;
       // One that names no repository is nobody's own settings, so it lists as a file with a problem like any other.

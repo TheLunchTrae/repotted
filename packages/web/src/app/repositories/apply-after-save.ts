@@ -147,7 +147,7 @@ export class ApplyAfterSave {
       const changedLayers = new Map(
         [...layered.layers].flatMap(([file, settings]): [string, Set<string>][] => {
           const earlier = was?.layered.layers.get(file);
-          return earlier !== undefined && sameValue([...earlier], [...settings])
+          return earlier !== undefined && (earlier === settings || sameValue([...earlier], [...settings]))
             ? []
             : [[file, changedKeys(earlier, settings)]];
         }),

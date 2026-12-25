@@ -178,9 +178,14 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+const versionsOfResolvedProfiles = new WeakMap<object, string>();
+
 /** What the profile sets, with what it references, so an edit to a draft changes nothing. */
 export async function profileVersion(file: string): Promise<string> {
-  return sha256(stringifyProfile((await resolveProfile(file)).profile));
+  const { profile } = await resolveProfile(file);
+  const version = versionsOfResolvedProfiles.get(profile) ?? (await sha256(stringifyProfile(profile)));
+  versionsOfResolvedProfiles.set(profile, version);
+  return version;
 }
 
 /**
