@@ -84,42 +84,122 @@ function itemsByKey(
   return byKey;
 }
 
-function joinLists(versions: Versions, keyOf: (item: unknown) => string | undefined, prefer: Prefer): unknown {
+/** The keys of the entries that a label says it is the new name of. A draft renames nothing. */
+function keysOfLabelsRenamedBy(label: unknown): readonly string[] {
+  const oldNames = isRecord(label) && label['draft'] !== true ? label['renamed_from'] : undefined;
+  return Array.isArray(oldNames) ? (oldNames as unknown[]).flatMap((name) => entryKey('labels', { name }) ?? []) : [];
+}
+
+/**
+ * The items that can't stay together though each side's own list is right:
+ * one that says it replaces another the list still has, and two that say they
+ * replace the same one.
+ */
+function keysOfClashingReplacements(
+  items: ReadonlyMap<string, unknown>,
+  keysReplacedBy: (item: unknown) => readonly string[],
+): readonly string[] {
+  const replacements = new Map<string, string[]>();
+  for (const [key, item] of items) {
+    for (const replaced of keysReplacedBy(item)) {
+      replacements.set(replaced, [...(replacements.get(replaced) ?? []), key]);
+    }
+  }
+  return [...replacements].flatMap(([replaced, by]) =>
+    items.has(replaced) ? [replaced, ...by] : by.length > 1 ? by : [],
+  );
+}
+
+function joinLists(
+  versions: Versions,
+  keyOf: (item: unknown) => string | undefined,
+  prefer: Prefer,
+  keysReplacedBy: (item: unknown) => readonly string[] = () => [],
+): unknown {
   const { before, ...sides } = mapVersions(versions, (value) => itemsByKey(value, keyOf));
   const { ours, theirs } = sides;
   if (before === undefined || ours === undefined || theirs === undefined) {
     return settle(versions, prefer);
   }
-  const added = mapVersions({ before, ours, theirs }, (side) =>
-    [...(side ?? [])].flatMap(([key]) => (before.has(key) ? [] : [key])),
-  );
+  const lists = { ours, theirs };
+  const addedOnlyBy = (side: Side, other: Side): readonly string[] =>
+    [...lists[side].keys()].filter((key) => !before.has(key) && !lists[other].has(key));
+  // An added item that says what it replaces is no guess, and neither is where the replaced one went.
+  const addedWithoutSayingWhatItReplaces = (side: Side, other: Side): readonly string[] =>
+    addedOnlyBy(side, other).filter((key) => keysReplacedBy(lists[side].get(key)).length === 0);
   // Taking an item away and adding another is most likely giving it a new name. When the other side did
-  // something else with that item, keeping both sides' would make two of it.
-  const renamesWhatOtherChanged = (side: Side, other: Side): boolean =>
-    added[side].some((key) => !added[other].includes(key)) &&
-    [...before].some(([key, item]) => sides[side]?.has(key) !== true && !isDeepEqual(sides[other]?.get(key), item));
-  const renamed = {
-    ours: renamesWhatOtherChanged('ours', 'theirs'),
-    theirs: renamesWhatOtherChanged('theirs', 'ours'),
+  // something else with that item, keeping both sides' would make two of it. An item both sides took away
+  // can have two new names only where the other side added one too.
+  const countOfPossiblyRenamedBy = (side: Side, other: Side): number => {
+    const said = new Set([...lists[side].values()].flatMap(keysReplacedBy));
+    const takenAway = [...before].filter(([key]) => !lists[side].has(key) && !said.has(key));
+    const changedByOther = takenAway.filter(
+      ([key, item]) => lists[other].has(key) && !isDeepEqual(lists[other].get(key), item),
+    );
+    const takenAwayByBoth = takenAway.filter(([key]) => !lists[other].has(key));
+    return changedByOther.length + Math.min(takenAwayByBoth.length, addedOnlyBy(other, side).length);
   };
-  if (prefer === undefined && (renamed.ours || renamed.theirs)) {
+  const renamesWhatOtherChanged = (side: Side, other: Side): boolean =>
+    addedWithoutSayingWhatItReplaces(side, other).length > 0 && countOfPossiblyRenamedBy(side, other) > 0;
+  if (
+    prefer === undefined &&
+    (renamesWhatOtherChanged('ours', 'theirs') || renamesWhatOtherChanged('theirs', 'ours'))
+  ) {
     throw new ChangedOnBothSides();
   }
-  const other = prefer === 'ours' ? 'theirs' : 'ours';
-  const leftOut = new Set(renamed[other] ? added[other].filter((key) => !added[prefer ?? other].includes(key)) : []);
-  const joined = [...new Set([...theirs.keys(), ...ours.keys()])].flatMap((key) => {
+  const [preferred, other] = prefer === 'ours' ? (['ours', 'theirs'] as const) : (['theirs', 'ours'] as const);
+  const possibleNewNames = addedWithoutSayingWhatItReplaces(other, preferred);
+  // With more items added than taken away, some are new and nothing says which, so none is left out.
+  const leftOut = new Set(
+    possibleNewNames.length <= countOfPossiblyRenamedBy(other, preferred) ? possibleNewNames : [],
+  );
+  const joined = new Map<string, unknown>();
+  for (const key of new Set([...theirs.keys(), ...ours.keys()])) {
     const item = mapVersions({ before, ours, theirs }, (side) => side?.get(key));
     const value = leftOut.has(key) ? undefined : joinValue(item, () => settle(item, prefer));
-    return value === undefined ? [] : [value];
-  });
-  return joined.length === 0 ? undefined : joined;
+    if (value !== undefined) {
+      joined.set(key, value);
+    }
+  }
+  const differsFromPreferred = (key: string): boolean => !isDeepEqual(joined.get(key), lists[preferred].get(key));
+  // An item of the other side that didn't stay as that side has it replaces nothing after all.
+  const keysNoLongerReplaced = (): readonly string[] =>
+    [...lists[other]]
+      .filter(([key, item]) => !isDeepEqual(item, before.get(key)) && !isDeepEqual(item, joined.get(key)))
+      .flatMap(([, item]) => keysReplacedBy(item));
+  // The preferred side's list is right by itself, and each round brings the joined one closer to it.
+  for (;;) {
+    const unsettled = [...keysOfClashingReplacements(joined, keysReplacedBy), ...keysNoLongerReplaced()].filter(
+      differsFromPreferred,
+    );
+    if (unsettled.length === 0) {
+      break;
+    }
+    if (prefer === undefined) {
+      throw new ChangedOnBothSides();
+    }
+    for (const key of unsettled) {
+      const kept = lists[preferred].get(key);
+      if (kept === undefined) {
+        joined.delete(key);
+      } else {
+        joined.set(key, kept);
+      }
+    }
+  }
+  return joined.size === 0 ? undefined : [...joined.values()];
 }
 
 function joinAt(versions: Versions, place: readonly string[], prefer: Prefer): unknown {
   return joinValue(versions, () => {
     const [first = ''] = place;
     if (place.length === 1 && isListSection(first)) {
-      return joinLists(versions, (entry) => entryKey(first, entry), prefer);
+      return joinLists(
+        versions,
+        (entry) => entryKey(first, entry),
+        prefer,
+        first === 'labels' ? keysOfLabelsRenamedBy : undefined,
+      );
     }
     if (place.length === 2 && first === 'references') {
       return joinLists(versions, (reference) => path.join(String(reference)), prefer);

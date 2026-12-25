@@ -190,9 +190,13 @@ async function refKind(get: Get, repo: string, ref: string): Promise<'tag' | 'br
       throw error;
     }
   }
-  const name = segments(ref.split('/'));
-  if ((await getOrUndefinedIfMissing(get, `${repo}/git/ref/tags/${name}`)) !== undefined) {
+  const [, namespace, nameInNamespace = ref] = /^refs\/(tags|heads)\/(.+)$/u.exec(ref) ?? [];
+  const name = segments(nameInNamespace.split('/'));
+  if (namespace !== 'heads' && (await getOrUndefinedIfMissing(get, `${repo}/git/ref/tags/${name}`)) !== undefined) {
     return 'tag';
+  }
+  if (namespace === 'tags') {
+    return undefined;
   }
   return (await getOrUndefinedIfMissing(get, `${repo}/git/ref/heads/${name}`)) === undefined ? undefined : 'branch';
 }

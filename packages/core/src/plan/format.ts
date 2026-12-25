@@ -65,6 +65,16 @@ export function formatPlan(plan: Plan, locks: readonly Lock[] = []): string {
   return lines.join('\n');
 }
 
+/** Undefined when GitHub refused for another reason, such as a rate limit or an organization's policy. */
+function missingPermission({ cause, failed }: ApplyError): string | undefined {
+  return cause instanceof GitHubError &&
+    cause.status === 403 &&
+    !cause.rateLimited &&
+    /not accessible by/iu.test(cause.message)
+    ? requiredPermission(failed.request.method, failed.request.path)
+    : undefined;
+}
+
 /**
  * Only a `402`, `403` or `422` says something lasting about the repository, the
  * token or the App. A refusal for want of a permission names the permission;
@@ -76,21 +86,16 @@ export function failureReason(error: ApplyError): string | null {
   if (!(cause instanceof GitHubError) || ![402, 403, 422].includes(cause.status) || cause.rateLimited) {
     return null;
   }
-  if (cause.status === 403 && /not accessible by/iu.test(cause.message)) {
-    const { method, path } = error.failed.request;
-    return `Needs ${requiredPermission(method, path)}`;
-  }
-  return cause.message;
+  const permission = missingPermission(error);
+  return permission === undefined ? cause.message : `Needs ${permission}`;
 }
 
 export function describeFailure(error: ApplyError): string {
   const cause = error.cause instanceof Error ? error.cause.message : String(error.cause);
-  const { method, path } = error.failed.request;
+  const permission = missingPermission(error);
   const lines = [
     `${error.message}: ${cause}`,
-    ...(error.cause instanceof GitHubError && error.cause.status === 403
-      ? [`That change needs the ${requiredPermission(method, path)} permission.`]
-      : []),
+    ...(permission === undefined ? [] : [`That change needs the ${permission} permission.`]),
   ];
   if (error.applied.length > 0) {
     lines.push(

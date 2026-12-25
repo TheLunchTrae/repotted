@@ -324,8 +324,13 @@ joins the two instead (`joinProfileChanges` in the engine, which `syncFolder`
 uses when it is given `joinsChanges`, as the CLI doesn't), and reports a
 conflict when both sides changed the same setting or entry, or the two make no
 valid file together. The version then chosen settles only what clashes, and is
-taken whole when the rest doesn't fit with it. A repository's own settings made
-on both sides are joined as well, since they are about the same repository. That sync gives `syncFolder` an `inTurn`
+taken whole when the rest doesn't fit with it. A label that one side
+renames with `renamed_from` clashes with what the other side did to the label of
+the old name, and with another new name for it, so the chosen side's labels are
+kept for those and the file still fits. A rename that loses leaves the label of
+the old name as the chosen side has it. A repository's own settings made on both
+sides are joined as well, since they are about the same repository. That sync
+gives `syncFolder` an `inTurn`
 hook, so it takes a turn only to read the folder and to write what it pulled,
 never while it waits for GitHub, and a change made meanwhile goes with the
 next sync. Nothing about a save is queued as such: what GitHub lacks is

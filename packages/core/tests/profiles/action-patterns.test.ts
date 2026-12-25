@@ -186,6 +186,26 @@ describe('checkActionPatterns', () => {
     ]);
   });
 
+  test('looks a ref written in full up as it is written', async () => {
+    const github = gitHubAnswering({
+      '/repos/github/codeql-action': codeql,
+      '/repos/github/codeql-action/git/ref/tags/v3': { ref: 'refs/tags/v3' },
+      '/repos/github/codeql-action/git/ref/heads/main': { ref: 'refs/heads/main' },
+    });
+
+    expect(
+      await checkActionPatterns(github, [
+        'github/codeql-action@refs/tags/v3',
+        'github/codeql-action@refs/heads/main',
+        'github/codeql-action@refs/heads/v3',
+      ]),
+    ).toMatchObject([
+      { status: 'match', ref: 'refs/tags/v3', ref_kind: 'tag' },
+      { status: 'match', ref: 'refs/heads/main', ref_kind: 'branch' },
+      { status: 'missing_ref', ref: 'refs/heads/v3' },
+    ]);
+  });
+
   test('asks once for what patterns share, and answers each pattern given, in order', async () => {
     const github = gitHubAnswering({
       '/repos/github/codeql-action': codeql,

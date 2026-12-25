@@ -62,7 +62,7 @@ function isBranchName(branch: string): boolean {
 }
 
 function explainRefusedRead(error: unknown, repository: string, branch: string | undefined): unknown {
-  if (!(error instanceof GitHubError)) {
+  if (!(error instanceof GitHubError) || error.rateLimited) {
     return error;
   }
   if (error.status === 404 && branch !== undefined) {

@@ -258,6 +258,9 @@ describe('syncFolder', () => {
     await expect(refusedByRuleset).rejects.toThrow('needs a bypass for you or the Repotted App');
     github.refuseWrites = responseError(403, { message: 'Resource not accessible by integration', ...docs });
     await expect(syncFolder(github, local)).rejects.toThrow('Contents permission, read and write');
+    const rateLimit = responseError(403, { message: 'API rate limit exceeded for user ID 7.' });
+    github.refuseWrites = rateLimit;
+    await expect(syncFolder(github, local)).rejects.toBe(rateLimit);
     github.refuseWrites = undefined;
     await expect(syncFolder(github, await folder(), { repository: 'lunch/missing' })).rejects.toThrow(
       'Repotted App must be installed on it',
@@ -299,6 +302,31 @@ describe('syncFolder', () => {
     expect(await text(path.join(directory, 'base.yaml'))).toBe(joined);
     expect(await profilesChangedSinceSync(directory)).toEqual([]);
   });
+
+  test.each(['local', 'remote'] as const)(
+    'keeping the %s side of a label recolored there and renamed on the other keeps what else the other changed',
+    async (prefer) => {
+      const before = `${base}labels:\n  - name: bug\n    color: d73a4a\n`;
+      const recolored = before.replace('d73a4a', '"000000"');
+      const renamedWithMore = `repository:\n  has_wiki: true\nrulesets:\n  - name: Main\n    enforcement: active\nlabels:\n  - name: defect\n    color: d73a4a\n    renamed_from:\n      - bug\n  - name: added\n    color: ffffff\n`;
+      const github = new FakeGitRepository();
+      github.write({ 'base.yaml': before });
+      const directory = await folder();
+      await syncFolder(github, directory, { repository: 'lunch/config' });
+      await writeFile(path.join(directory, 'base.yaml'), prefer === 'local' ? recolored : renamedWithMore);
+      github.write({ 'base.yaml': prefer === 'local' ? renamedWithMore : recolored });
+      expect((await syncFolder(github, directory, { joinsChanges: true })).conflicts).toEqual(['base.yaml']);
+
+      await syncFolder(github, directory, { joinsChanges: true, prefer });
+
+      const sent = github.files()['base.yaml'] ?? '';
+      expect(sent.match(/(?<=^ {2}- name: ).*/gmu)?.toSorted()).toEqual(['Main', 'added', 'bug']);
+      expect(sent).toContain('has_wiki: true');
+      expect(sent).toContain('color: "000000"');
+      expect(sent).not.toContain('renamed_from');
+      expect(await text(path.join(directory, 'base.yaml'))).toBe(github.files()['base.yaml']);
+    },
+  );
 
   test('a joined file whose push is refused is left as a change made here', async () => {
     const github = new FakeGitRepository();
@@ -918,6 +946,11 @@ describe('commitProfileChanges', () => {
     return { github, directory };
   }
 
+  async function commitOfLastSync(directory: string): Promise<unknown> {
+    const state: unknown = JSON.parse(await readFile(path.join(directory, syncStateFile), 'utf8'));
+    return Reflect.get(Object(state), 'commit');
+  }
+
   test('lands the deletes and the change to the file beside them in one commit, and takes them out of the folder and its record', async () => {
     const { github, directory } = await synced({
       'profiles/base.yaml': base,
@@ -932,12 +965,14 @@ describe('commitProfileChanges', () => {
     expect(github.log()).toHaveLength(before + 1);
     expect(github.log()[0]).toBe('Delete profile: base; take word: base');
     expect(await profilesChangedSinceSync(directory)).toEqual([]);
-    expect(await syncFolder(github, directory)).toMatchObject({ pulled: [], pushed: [], conflicts: [] });
+    const commit = await commitOfLastSync(directory);
+    expect(await syncFolder(github, directory)).toMatchObject({ commit, pulled: [], pushed: [], conflicts: [] });
     expect(await profileTextsByPath(directory)).toEqual({ 'app.yaml': app });
   });
 
   test('builds on a commit that lands first, changing the file as that commit left it', async () => {
     const { github, directory } = await synced({ 'profiles/base.yaml': base, 'profiles/.settings.json': 'base' });
+    const lastSynced = await commitOfLastSync(directory);
     github.beforeRefUpdate = () => {
       github.write({ 'profiles/.settings.json': 'base web' });
     };
@@ -945,6 +980,7 @@ describe('commitProfileChanges', () => {
     await commitProfileChanges(github, directory, { files: new Map([['base.yaml', null]]), companion: taking('base') });
 
     expect(github.files()).toEqual({ 'profiles/.settings.json': ' web' });
+    expect(await commitOfLastSync(directory)).toBe(lastSynced);
   });
 
   test('deletes a version the folder holds, though the sync that pulled it failed before recording it', async () => {
