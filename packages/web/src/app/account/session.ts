@@ -12,6 +12,9 @@ const lockName = 'repotted-session';
 const refreshMarginMs = 5 * 60 * 1000;
 // Longer than the Worker waits on GitHub, so the Worker's own answer arrives first.
 const workerTimeoutMs = 20_000;
+// A page that was closed or reloaded partway through a renewal has spent the
+// refresh token this page sent, and the new one may still be on its way.
+const waitForEarlierRenewalMs = 1000;
 const gitHubApi = 'https://api.github.com';
 
 const tokenAnswer = z.object({
@@ -57,6 +60,10 @@ const workerErrorAnswer = z.object({
   error: z.string(),
   gitHubAnswer: z.string(),
 });
+
+async function didGitHubRefuseRefreshToken(response: Response): Promise<boolean> {
+  return response.status === 401 && workerErrorAnswer.safeParse(await response.json().catch(() => undefined)).success;
+}
 
 async function tokenRefreshFailure(response: Response): Promise<SessionUnavailableReason> {
   const answer = workerErrorAnswer.safeParse(await response.json().catch(() => undefined));
@@ -106,8 +113,9 @@ export class Session {
 
   /**
    * Signs this browser out. It holds the lock, so a refresh that another tab
-   * started can't store new tokens after the cookies are cleared. Other tabs
-   * keep the access token they hold until it expires.
+   * started can't store new tokens after the cookies are cleared, unless that
+   * tab closes first: its lock goes, but its request lives on. Other tabs keep
+   * the access token they hold until it expires.
    */
   async signOut(): Promise<void> {
     await navigator.locks.request(lockName, async () => {
@@ -141,10 +149,18 @@ export class Session {
 
   async #renew(accessTokenToReplace: string | undefined): Promise<string | undefined> {
     return navigator.locks.request(lockName, async () => {
-      const response = await this.#postToWorker(
-        '/api/auth/token',
-        accessTokenToReplace === undefined ? undefined : { replace: accessTokenToReplace },
-      );
+      const requestToken = (): Promise<Response> =>
+        this.#postToWorker(
+          '/api/auth/token',
+          accessTokenToReplace === undefined ? undefined : { replace: accessTokenToReplace },
+        );
+      let response = await requestToken();
+      if (await didGitHubRefuseRefreshToken(response)) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, waitForEarlierRenewalMs);
+        });
+        response = await requestToken();
+      }
       if (response.status === 401) {
         this.#current = undefined;
         return undefined;
@@ -174,6 +190,8 @@ export class Session {
     try {
       return await fetch(path, {
         method: 'POST',
+        // The new cookies are stored even when the page is closed or reloaded before the answer arrives.
+        keepalive: true,
         ...(body === undefined
           ? {}
           : {
