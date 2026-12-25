@@ -1,58 +1,24 @@
 import { editProfile, previewProfile, profileFileJsonSchema, resolveProfile } from '@repotted/core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
-import { stagedStore } from '../../src/app/apply/apply.js';
 import {
   deployKeysBypassActor,
   withBypassActorAdded,
   withBypassListManaged,
   withBypassMode,
 } from '../../src/app/profile-editor/bypass-actors.js';
-import type { EntryList, EntryRow } from '../../src/app/profile-editor/entry-edits.js';
+import type { EntryRow } from '../../src/app/profile-editor/entry-edits.js';
 import {
   type EditorStore,
   nameOfPlace,
   ProfileEditor,
   profileStore,
-  type SettingRow,
 } from '../../src/app/profile-editor/profile-editor.js';
 import { type SettingField, settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { entry, field, heldSave, opened, row, write } from '../support/profile-editor.js';
 
 const base = '# Every repository starts here.\nrepository:\n  has_wiki: false\nmerge:\n  allow_squash_merge: true\n';
-
-async function opened(files: Record<string, string>, name = 'web.yaml', store?: EditorStore): Promise<ProfileEditor> {
-  await mkdir('/profiles', { recursive: true });
-  for (const [file, text] of Object.entries(files)) {
-    await writeFile(`/profiles/${file}`, text);
-  }
-  const editor = new ProfileEditor(`/profiles/${name}`, undefined, store);
-  await editor.load();
-  return editor;
-}
-
-/** An apply's one-off edits, in `web.yaml`, over the profiles that file names. */
-const openedApply = (files: Record<string, string>): Promise<ProfileEditor> => opened(files, 'web.yaml', stagedStore);
-
-function field(path: string): SettingField {
-  const found = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((item) => item.path.join('.') === path);
-  if (found === undefined) {
-    throw new Error(`The editor has no setting ${path}.`);
-  }
-  return found;
-}
-
-function row(editor: ProfileEditor, path: string): SettingRow | undefined {
-  return editor.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((item) => item.field.path.join('.') === path);
-}
 
 function section(editor: ProfileEditor, name: string) {
   return editor.sections.value.find((item) => item.section.section === name);
@@ -64,11 +30,8 @@ function group(editor: ProfileEditor, sectionName: string, title: string) {
 
 const labels = (fields: readonly SettingField[] | undefined) => fields?.map((item) => item.label);
 
-/** Runs a save straight away, as the profiles' queue does when nothing is ahead of it. */
-const write = (work: () => Promise<void>): Promise<void> => work();
-
 test('shows each setting with the profile that sets it, and nothing for one no profile sets', async () => {
-  const editor = await openedApply({
+  const editor = await opened({
     'base.yaml': base,
     'web.yaml': 'apply_to: lunch/app\nextends: base.yaml\nrepository:\n  has_issues: false\n',
   });
@@ -99,7 +62,7 @@ test('a change shows at once, saves only what changed, and keeps the rest of the
 });
 
 test("removing a setting here lets the base profile's value apply again", async () => {
-  const editor = await openedApply({
+  const editor = await opened({
     'base.yaml': base,
     'web.yaml': 'apply_to: lunch/app\nextends: base.yaml\nrepository:\n  has_wiki: true\n',
   });
@@ -549,16 +512,8 @@ labels:
     color: d73a4a
 `;
 
-function entry(editor: ProfileEditor, list: EntryList, name: string): EntryRow {
-  const found = editor.entries.value[list].find((row) => row.entry?.['name'] === name || row.savedName === name);
-  if (found === undefined) {
-    throw new Error(`The editor has no ${list} entry ${name}.`);
-  }
-  return found;
-}
-
 test('lists each ruleset, environment, and label with the profile that sets it', async () => {
-  const editor = await openedApply({
+  const editor = await opened({
     'base.yaml': entries,
     'web.yaml': 'apply_to: lunch/app\nextends: base.yaml\nenvironments:\n  - name: production\n    wait_timer: 5\n',
   });
@@ -687,7 +642,7 @@ test('an entry the engine refuses says why and holds the save back', async () =>
 });
 
 test("changing a base profile's entry writes it here, over the base's", async () => {
-  const editor = await openedApply({ 'base.yaml': entries, 'web.yaml': 'apply_to: lunch/app\nextends: base.yaml\n' });
+  const editor = await opened({ 'base.yaml': entries, 'web.yaml': 'apply_to: lunch/app\nextends: base.yaml\n' });
   const main = entry(editor, 'rulesets', 'Main');
 
   await editor.changeEntry(main, { ...main.entry, enforcement: 'disabled' });
@@ -702,19 +657,13 @@ test('an entry changed again while a save runs stays unsaved under its new name'
   const editor = await opened({ 'web.yaml': entries });
   const main = entry(editor, 'rulesets', 'Main');
   await editor.changeEntry(main, { ...main.entry, name: 'Default' });
-  const held = Promise.withResolvers<undefined>();
-
-  const saving = editor.save(async (work) => {
-    await held.promise;
-    await work();
-  });
+  const finishSave = heldSave(editor);
   await editor.changeEntry(entry(editor, 'rulesets', 'Default'), {
     ...main.entry,
     name: 'Default',
     enforcement: 'evaluate',
   });
-  held.resolve(undefined);
-  await saving;
+  await finishSave();
 
   expect(await readFile('/profiles/web.yaml', 'utf8')).toContain('enforcement: active');
   expect(editor.dirty.value).toBe(true);
@@ -865,15 +814,9 @@ test('an entry put back to what it was while a save writes it stays changed, and
   const editor = await opened({ 'web.yaml': entries });
   const main = entry(editor, 'rulesets', 'Main');
   await editor.changeEntry(main, { ...main.entry, enforcement: 'evaluate' });
-  const held = Promise.withResolvers<undefined>();
-
-  const saving = editor.save(async (work) => {
-    await held.promise;
-    await work();
-  });
+  const finishSave = heldSave(editor);
   await editor.changeEntry(entry(editor, 'rulesets', 'Main'), { ...main.entry });
-  held.resolve(undefined);
-  await saving;
+  await finishSave();
 
   expect(await readFile('/profiles/web.yaml', 'utf8')).toContain('enforcement: evaluate');
   expect(entry(editor, 'rulesets', 'Main')).toMatchObject({ unsaved: true, outOfDate: false });
@@ -911,15 +854,9 @@ test('a save writes nothing over an entry that changed in its turn, even when it
 test('an entry taken out and put back while the save runs is still there to put back afterwards', async () => {
   const editor = await opened({ 'web.yaml': entries });
   await editor.takeOut(entry(editor, 'labels', 'bug'));
-  const held = Promise.withResolvers<undefined>();
-
-  const saving = editor.save(async (work) => {
-    await held.promise;
-    await work();
-  });
+  const finishSave = heldSave(editor);
   await editor.resetEntry(entry(editor, 'labels', 'bug'));
-  held.resolve(undefined);
-  await saving;
+  await finishSave();
 
   expect(await readFile('/profiles/web.yaml', 'utf8')).not.toContain('bug');
   expect(editor.dirty.value).toBe(true);
@@ -938,14 +875,9 @@ test("the order a form leaves an entry's keys in never reads as a change, here o
   expect(editor.dirty.value).toBe(false);
 
   await editor.changeEntry(main, { ...rest, enforcement: 'evaluate' });
-  const held = Promise.withResolvers<undefined>();
-  const saving = editor.save(async (work) => {
-    await held.promise;
-    await work();
-  });
+  const finishSave = heldSave(editor);
   await editor.changeEntry(entry(editor, 'rulesets', 'Main'), { ...rest, enforcement: 'evaluate', target: 'tag' });
-  held.resolve(undefined);
-  await saving;
+  await finishSave();
 
   expect(entry(editor, 'rulesets', 'Main')).toMatchObject({ unsaved: true, outOfDate: false, applyProblem: undefined });
   expect(editor.canSave.value).toBe(true);
@@ -1240,7 +1172,7 @@ test.each([
   ['squash', 'merge: { allow_squash_merge: false }', 'merge.squash_merge_commit_message', 'PR_BODY'],
 ])('omits %s settings disabled by a base when saving', async (_name, baseText, key, value) => {
   const original = 'apply_to: lunch/app\nextends: base.yaml\n';
-  const editor = await openedApply({ 'base.yaml': baseText, 'web.yaml': original });
+  const editor = await opened({ 'base.yaml': baseText, 'web.yaml': original });
 
   await editor.set(field(key), value);
 
@@ -1256,7 +1188,7 @@ test.each(['code_scanning_default_setup', 'code_quality_setup'])(
   'validates configured %s with Actions disabled by a base before saving',
   async (key) => {
     const original = 'apply_to: lunch/app\nextends: base.yaml\n';
-    const editor = await openedApply({ 'base.yaml': 'actions: { enabled: false }', 'web.yaml': original });
+    const editor = await opened({ 'base.yaml': 'actions: { enabled: false }', 'web.yaml': original });
     const setup = field(`security.${key}.state`);
 
     await editor.set(setup, 'configured');

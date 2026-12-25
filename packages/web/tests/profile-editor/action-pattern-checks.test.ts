@@ -8,6 +8,7 @@ import {
 } from '../../src/app/profile-editor/action-pattern-checks.js';
 import { ActionSearch } from '../../src/app/profile-editor/action-search.js';
 import { GitHubAppLookup } from '../../src/app/profile-editor/bypass-actors.js';
+import { field } from '../support/profile-editor.js';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -256,17 +257,7 @@ test('a checked pattern links to the repository it names, or to the owner of a w
 
 test("an editor's list is followed as it is typed, and only while GitHub shows it", async () => {
   const { ProfileEditor } = await import('../../src/app/profile-editor/profile-editor.js');
-  const { settingSections } = await import('../../src/app/profile-editor/setting-fields.js');
-  const { mkdir, rm, writeFile } = await import('../../src/engine/files.js');
-  const field = (path: string): (typeof settingSections)[number]['groups'][number]['fields'][number] => {
-    const found = settingSections
-      .flatMap((section) => section.groups.flatMap((group) => group.fields))
-      .find((item) => item.path.join('.') === path);
-    if (found === undefined) {
-      throw new Error(`The editor has no setting ${path}.`);
-    }
-    return found;
-  };
+  const { mkdir, writeFile } = await import('../../src/engine/files.js');
   await mkdir('/profiles', { recursive: true });
   await writeFile(
     '/profiles/web.yaml',
@@ -314,13 +305,11 @@ test("an editor's list is followed as it is typed, and only while GitHub shows i
   vi.advanceTimersByTime(600);
   expect(github.runs).toHaveLength(3);
   expect(github.runs[2]).toEqual(['new/one']);
-
-  await rm('/', { recursive: true });
 });
 
 test('the patterns that match nothing come off the list together, and Undo puts them back', async () => {
   const { ProfileEditor } = await import('../../src/app/profile-editor/profile-editor.js');
-  const { mkdir, readFile, rm, writeFile } = await import('../../src/engine/files.js');
+  const { mkdir, readFile, writeFile } = await import('../../src/engine/files.js');
   await mkdir('/profiles', { recursive: true });
   const saved =
     'actions:\n  allowed_actions: selected\n  selected_actions:\n    patterns_allowed:\n      - actions/*\n      - gone/away@v1\n      - octo-org/deploy@v1\n      - "bad pattern"\n';
@@ -360,6 +349,4 @@ test('the patterns that match nothing come off the list together, and Undo puts 
     'bad pattern',
   ]);
   expect(editor.dirty.value).toBe(false);
-
-  await rm('/', { recursive: true });
 });

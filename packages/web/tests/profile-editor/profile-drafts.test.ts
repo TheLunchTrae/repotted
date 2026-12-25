@@ -1,55 +1,10 @@
 import { resolveProfile } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
-import { stagedStore } from '../../src/app/apply/apply.js';
-import type { EntryList, EntryRow } from '../../src/app/profile-editor/entry-edits.js';
-import { ProfileEditor, type SettingRow } from '../../src/app/profile-editor/profile-editor.js';
-import { type SettingField, settingSections } from '../../src/app/profile-editor/setting-fields.js';
-import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { readFile, writeFile } from '../../src/engine/files.js';
+import { entry, field, heldSave, opened, row, write } from '../support/profile-editor.js';
 
 const file = '/profiles/web.yaml';
-
-/** A file that names `apply_to` opens as an apply's one-off edits over the profiles it names. */
-async function opened(files: Record<string, string>): Promise<ProfileEditor> {
-  await mkdir('/profiles', { recursive: true });
-  for (const [name, text] of Object.entries(files)) {
-    await writeFile(`/profiles/${name}`, text);
-  }
-  const store = files['web.yaml']?.startsWith('apply_to:') === true ? stagedStore : undefined;
-  const editor = new ProfileEditor(file, undefined, store);
-  await editor.load();
-  return editor;
-}
-
-function field(path: string): SettingField {
-  const found = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((item) => item.path.join('.') === path);
-  if (found === undefined) {
-    throw new Error(`The editor has no setting ${path}.`);
-  }
-  return found;
-}
-
-function row(editor: ProfileEditor, path: string): SettingRow | undefined {
-  return editor.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((item) => item.field.path.join('.') === path);
-}
-
-function entry(editor: ProfileEditor, list: EntryList, name: string): EntryRow {
-  const found = editor.entries.value[list].find((item) => item.entry?.['name'] === name || item.savedName === name);
-  if (found === undefined) {
-    throw new Error(`The editor has no ${list} entry ${name}.`);
-  }
-  return found;
-}
-
-const write = (work: () => Promise<void>): Promise<void> => work();
 
 const ruleset = (name: string, extra = ''): string =>
   `  - name: ${name}\n    target: branch\n    enforcement: active\n    conditions:\n      ref_name:\n        include: ["~DEFAULT_BRANCH"]\n        exclude: []\n    rules:\n      - type: deletion\n${extra}`;
@@ -370,19 +325,10 @@ test('a change made while a draft is being saved stays unsaved, on the draft as 
   await editor.set(field('repository.has_wiki'), true);
   const main = entry(editor, 'rulesets', 'Main');
   await editor.changeEntry(main, { ...main.entry, enforcement: 'disabled' });
-  let release = (): void => undefined;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  const saving = editor.save(async (work) => {
-    await held;
-    await work();
-  }, 'draft');
+  const finishSave = heldSave(editor, 'draft');
   await editor.set(field('repository.has_issues'), false);
   await editor.changeEntry(entry(editor, 'rulesets', 'Main'), { ...main.entry, enforcement: 'evaluate' });
-  release();
-  await saving;
+  await finishSave();
 
   expect(editor.saveError.value).toBeUndefined();
   const saved = await resolveProfile(file);

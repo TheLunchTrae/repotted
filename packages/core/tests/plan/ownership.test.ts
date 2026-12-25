@@ -7,25 +7,20 @@ import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
 import { createStagedApply, editStagedApply, planStagedApply, resolveStagedApply } from '../../src/staging/staged.js';
-import { answered, FakeGitHub, liveEnvironment } from '../support/fake-github.js';
+import { answered, FakeGitHub, liveEnvironment, liveRuleset } from '../support/fake-github.js';
+import { holdRequests } from '../support/hold-requests.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
 const repo = parseRepo('lunch/app');
-const ruleset = (id: number, name: string) => ({
-  id,
-  name,
-  target: 'branch',
-  enforcement: 'active',
-  bypass_actors: [],
-  rules: [{ type: 'deletion' }],
-});
 
 test('prunes once after merging the entire combination and never prunes an excluded entry', async () => {
   const { directory, write } = await temporaryFolder(onTestFinished);
   const first = await write('base.yaml', 'rulesets: [{name: Main}]\n');
   const second = await write('service.yaml', 'rulesets: [{name: Release}]\n');
   const staged = path.join(directory, 'apply.yaml');
-  const github = new FakeGitHub({ rulesets: [ruleset(1, 'Main'), ruleset(2, 'Release'), ruleset(3, 'Legacy')] });
+  const github = new FakeGitHub({
+    rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Release'), liveRuleset(3, 'Legacy')],
+  });
   await createStagedApply(staged, 'lunch/app', [first, second], ['rulesets']);
   const reviewed = await planStagedApply(github, staged);
   expect(reviewed.plan.changes.map((change) => [change.action, change.target])).toEqual([['delete', 'Legacy']]);
@@ -43,14 +38,14 @@ test('prunes once after merging the entire combination and never prunes an exclu
 
 test('an explicitly owned empty section prunes all pages and stale plans cannot delete newly added entries', async () => {
   const github = new FakeGitHub({
-    rulesets: Array.from({ length: 101 }, (_, index) => ruleset(index + 1, `Rule ${index}`)),
+    rulesets: Array.from({ length: 101 }, (_, index) => liveRuleset(index + 1, `Rule ${index}`)),
   });
   expect((await createPlan(github, repo, {})).changes).toEqual([]);
   const reviewed = parsePlan(
     JSON.parse(JSON.stringify(await createPlan(github, repo, {}, [], { authoritative: ['rulesets'] }))),
   );
   expect(reviewed.changes).toHaveLength(101);
-  github.state.rulesets.push(ruleset(102, 'New'));
+  github.state.rulesets.push(liveRuleset(102, 'New'));
   await expect(applyPlan(github, reviewed)).rejects.toBeInstanceOf(StalePlanError);
   expect(github.writes).toEqual([]);
   const fresh = await createPlan(github, repo, {}, [], { authoritative: ['rulesets'] });
@@ -102,7 +97,7 @@ test('refused and truncated reads block ownership instead of implying empty stat
 });
 
 test('ambiguous live targets cannot be pruned by name', async () => {
-  const github = new FakeGitHub({ rulesets: [ruleset(1, 'Same'), ruleset(2, 'Same')] });
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Same'), liveRuleset(2, 'Same')] });
   await expect(createPlan(github, repo, {}, [], { authoritative: ['rulesets'] })).rejects.toThrow('duplicate names');
   expect(github.writes).toEqual([]);
 });
@@ -124,7 +119,7 @@ test('excluding either identity of a label rename cannot turn it into a deletion
 });
 
 test('drafts do not silently shield unexpected live entries from explicit ownership', async () => {
-  const github = new FakeGitHub({ rulesets: [ruleset(1, 'Draft')] });
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Draft')] });
   const plan = await createPlan(github, repo, {}, [{ section: 'rulesets', target: 'Draft' }], {
     authoritative: ['rulesets'],
   });
@@ -186,7 +181,7 @@ test.each([
     const source = await write('base.yaml', 'rulesets: []\n');
     const staged = path.join(directory, 'apply.yaml');
     await createStagedApply(staged, 'lunch/app', [source], ['rulesets']);
-    const fake = new FakeGitHub({ rulesets: [ruleset(1, 'Legacy')] });
+    const fake = new FakeGitHub({ rulesets: [liveRuleset(1, 'Legacy')] });
     const planned = (await planStagedApply(fake, staged)).plan;
     const reviewed =
       kind === 'staged'
@@ -195,31 +190,15 @@ test.each([
             ...planned,
             source: { profile: source },
           };
-    let release = (): void => undefined;
-    let entered = (): void => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const reading = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    const github: GitHub = {
-      request: async (...args) => {
-        if (args[0] === 'GET') {
-          entered();
-          await held;
-        }
-        return fake.request(...args);
-      },
-    };
+    const github = holdRequests(fake, (method) => method === 'GET');
     const applying = applyPlan(github, reviewed);
-    await reading;
+    await github.entered;
     if (change === 'edit') {
       await writeFile(source, 'rulesets: [{ name: Legacy }]\n');
     } else {
       await rm(source);
     }
-    release();
+    github.release();
     await expect(applying).rejects.toThrow();
     expect(fake.writes).toEqual([]);
     expect(fake.state.rulesets.map((item) => item.name)).toEqual(['Legacy']);

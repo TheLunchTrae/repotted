@@ -4,15 +4,12 @@ import { FakeGitRepository } from '../../core/tests/support/fake-git.js';
 import { Notifications } from '../src/app/notifications.js';
 import { Profiles } from '../src/app/profiles/profiles.js';
 import { profileConfirmation } from '../src/views/layout/notifications.js';
+import { memory } from './support/preferences.js';
 
 afterEach(() => vi.useRealTimers());
 
 test('a local copy never claims GitHub success and failed syncs or conflicts keep their durable notices', () => {
-  const profiles = new Profiles(
-    new FakeGitRepository(),
-    { read: () => undefined, write: () => undefined },
-    () => undefined,
-  );
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   profiles.markProblem.value = 'A previous repository could not be unmarked';
   expect(profileConfirmation(profiles, 'Saved.')).toEqual({ message: 'Saved.', detail: 'Available in this tab.' });
   profiles.source.value = { kind: 'repository', repository: 'lunch/config', path: 'profiles' };

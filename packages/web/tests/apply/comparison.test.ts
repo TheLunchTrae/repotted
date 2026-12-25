@@ -1,7 +1,7 @@
 import { createPlan, parseRepo } from '@repotted/core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
-import { answered, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeGitHub, installedAccount } from '../../../core/tests/support/fake-github.js';
 import {
   type CompareRow,
   compareSections,
@@ -12,11 +12,7 @@ import {
   reviewOfWarnings,
   reviewSections,
 } from '../../src/app/apply/comparison.js';
-import { mkdir, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { mkdir, writeFile } from '../../src/engine/files.js';
 
 const profile = { file: '/profiles/web.yaml', name: 'web' };
 
@@ -80,14 +76,7 @@ test('a comparison says what the profile would change, by section, and leaves ou
 test('the search and the filter narrow the differences, and a new comparison clears them', async () => {
   await saved(text);
   const github = new FakeGitHub({
-    account: {
-      login: 'lunch',
-      name: null,
-      repositories: [],
-      installations: [
-        { id: 1, permissions: { administration: 'write' }, repositories: [{ full_name: 'lunch/app', private: true }] },
-      ],
-    },
+    account: installedAccount({ administration: 'write' }),
   });
   const comparison = new Comparison(github, () => undefined);
   await comparison.compare('lunch/app', profile);

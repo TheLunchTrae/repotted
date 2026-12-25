@@ -16,7 +16,14 @@ export default defineConfig({
       { test: { name: 'node', include: ['packages/{core,cli}/tests/**/*.test.ts', 'scripts/**/*.test.mjs'] } },
       // The web app's tests run the engine as the page does, on its in-memory
       // files, and the Worker on a stand-in for the runtime's sockets.
-      { resolve: { alias: webTestAliases }, test: { name: 'web', include: ['packages/web/tests/**/*.test.ts'] } },
+      {
+        resolve: { alias: webTestAliases },
+        test: {
+          name: 'web',
+          include: ['packages/web/tests/**/*.test.ts'],
+          setupFiles: ['packages/web/tests/support/empty-files.ts'],
+        },
+      },
     ],
   },
 });

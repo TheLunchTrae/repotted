@@ -1,25 +1,14 @@
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { answered, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeGitHub, installedAccount } from '../../../core/tests/support/fake-github.js';
+import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import type { Preferences } from '../../src/app/preferences/preferences.js';
-import { type ProfileFolderNode, type ProfileListing, Profiles } from '../../src/app/profiles/profiles.js';
+import { Profiles } from '../../src/app/profiles/profiles.js';
 import { mkdir, readdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
-
-function memory(start: Record<string, unknown> = {}): Preferences & { readonly kept: Record<string, unknown> } {
-  const kept = { ...start };
-  return {
-    kept,
-    read: (key) => kept[key],
-    write: (key, value) => {
-      kept[key] = value;
-    },
-  };
-}
+import { memory } from '../support/preferences.js';
+import { field } from '../support/profile-editor.js';
+import { drawn, listed, writeFiles } from '../support/profile-files.js';
 
 const base = 'repository:\n  has_wiki: false\n';
 const web = 'merge:\n  allow_squash_merge: true\n';
@@ -46,31 +35,6 @@ function repository(): RepositoryWithFailingSyncs {
   return github;
 }
 
-async function inBrowser(files: Record<string, string>): Promise<void> {
-  for (const [file, text] of Object.entries(files)) {
-    await mkdir(`/profiles/browser/${file}`.replace(/\/[^/]+$/u, ''), { recursive: true });
-    await writeFile(`/profiles/browser/${file}`, text);
-  }
-}
-
-function drawn(node: ProfileFolderNode, indent = ''): string[] {
-  return [
-    ...node.profiles.map((profile) => `${indent}${profile.name}`),
-    ...node.folders.flatMap((folder) => [
-      `${indent}${folder.name}/ ${folder.count}${folder.open ? '' : ' closed'}`,
-      ...(folder.open ? drawn(folder, `${indent}  `) : []),
-    ]),
-  ];
-}
-
-function listed(profiles: Profiles, name: string): ProfileListing {
-  const listing = profiles.listings.value.find((item) => item.name === name);
-  if (listing === undefined) {
-    throw new Error(`The list should have ${name}.`);
-  }
-  return listing;
-}
-
 async function connected(github: FakeGitRepository, preferences: Preferences = memory()): Promise<Profiles> {
   const profiles = new Profiles(github, preferences, () => undefined);
   expect(await profiles.connect(' lunch/config ', '/profiles/', false)).toBeUndefined();
@@ -78,7 +42,7 @@ async function connected(github: FakeGitRepository, preferences: Preferences = m
 }
 
 test('profiles start in this browser, listed with their subfolders', async () => {
-  await inBrowser({ 'base.yaml': base, 'teams/web.yaml': web, 'teams/ios/app.yaml': base, '.hidden/x.yaml': base });
+  await writeFiles({ 'base.yaml': base, 'teams/web.yaml': web, 'teams/ios/app.yaml': base, '.hidden/x.yaml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
 
   await profiles.refresh();
@@ -89,7 +53,7 @@ test('profiles start in this browser, listed with their subfolders', async () =>
 });
 
 test('the page gets turns while profiles are first listed, and none before a change is listed', async () => {
-  await inBrowser({ 'a.yaml': base, 'b.yaml': web, 'teams/c.yaml': base, 'teams/d.yaml': web });
+  await writeFiles({ 'a.yaml': base, 'b.yaml': web, 'teams/c.yaml': base, 'teams/d.yaml': web });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => (now += 20));
@@ -124,7 +88,7 @@ test('an unread profile folder becomes empty only after a successful read, and a
 });
 
 test('a search shows what it finds inside closed folders, and a closed folder hides what it holds', async () => {
-  await inBrowser({ 'base.yaml': base, 'teams/web.yaml': web, 'teams/ios/app.yaml': base });
+  await writeFiles({ 'base.yaml': base, 'teams/web.yaml': web, 'teams/ios/app.yaml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
 
@@ -154,7 +118,7 @@ test('connecting a repository pulls its profiles and remembers it', async () => 
 });
 
 test('connecting can add the profiles kept in the browser, except names the repository copy has', async () => {
-  await inBrowser({ 'base.yaml': 'repository:\n  has_wiki: true\n', 'mine.yaml': base });
+  await writeFiles({ 'base.yaml': 'repository:\n  has_wiki: true\n', 'mine.yaml': base });
   const github = repository();
   const profiles = new Profiles(github, memory(), () => undefined);
   await profiles.refresh();
@@ -170,7 +134,7 @@ test('connecting can add the profiles kept in the browser, except names the repo
 });
 
 test('a repository that cannot be reached leaves the profiles where they were and no copy behind', async () => {
-  await inBrowser({ 'mine.yaml': base });
+  await writeFiles({ 'mine.yaml': base });
   const github = repository().fail(answered(404, 'Not Found'));
   const preferences = memory();
   const profiles = new Profiles(github, preferences, () => undefined);
@@ -186,7 +150,7 @@ test('a repository that cannot be reached leaves the profiles where they were an
 });
 
 test('a failed change to a copy that had synced takes back only what the try copied in', async () => {
-  await inBrowser({ 'mine.yaml': base });
+  await writeFiles({ 'mine.yaml': base });
   const github = repository();
   const profiles = new Profiles(github, memory(), () => undefined);
   await profiles.connect('lunch/config', 'profiles', false);
@@ -281,7 +245,7 @@ test('an open profile shows its file, follows a sync, and closes when the sync r
 });
 
 test('going back to the browser lists its profiles and leaves the repository as it is', async () => {
-  await inBrowser({ 'mine.yaml': base });
+  await writeFiles({ 'mine.yaml': base });
   const github = repository();
   const preferences = memory();
   const profiles = await connected(github, preferences);
@@ -365,7 +329,7 @@ test('a sign-in refused while connecting is reported as signed out, and the reas
 });
 
 test('a new profile starts empty, in the folder asked for, and opens', async () => {
-  await inBrowser({ 'base.yaml': `owner_type: organization\n${base}`, 'any.yaml': base });
+  await writeFiles({ 'base.yaml': `owner_type: organization\n${base}`, 'any.yaml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
 
@@ -389,7 +353,7 @@ test('a new profile starts empty, in the folder asked for, and opens', async () 
 
 test('a new file is offered only the folders of its own kind', async () => {
   const ruleset = 'kind: ruleset\nrulesets: [{ name: Main }]\n';
-  await inBrowser({
+  await writeFiles({
     'base.yaml': base,
     'definitions/ruleset/Main.yaml': ruleset,
     'definitions/ruleset/broken.yaml': 'kind: [',
@@ -419,7 +383,7 @@ test('a new file is offered only the folders of its own kind', async () => {
 });
 
 test('a new profile never takes a name that is there, whatever its case, or one no file can have', async () => {
-  await inBrowser({ 'Base.yaml': base, 'teams/web.yml': base });
+  await writeFiles({ 'Base.yaml': base, 'teams/web.yml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
   const start = { kind: 'empty' } as const;
@@ -443,16 +407,10 @@ test('a new profile never takes a name that is there, whatever its case, or one 
 });
 
 test('a capture makes a profile of the repository, holds its name while it reads, and stays quiet about what its owner type can never hold', async () => {
-  const github = new FakeGitHub(
-    { repository: { has_wiki: false, allow_forking: true }, ownerType: 'User' },
-    'trae/site',
+  const github = holdRequests(
+    new FakeGitHub({ repository: { has_wiki: false, allow_forking: true }, ownerType: 'User' }, 'trae/site'),
   );
-  const held = Promise.withResolvers<undefined>();
-  const request: FakeGitHub['request'] = async (method, path, body) => {
-    await held.promise;
-    return github.request(method, path, body);
-  };
-  const profiles = new Profiles({ request }, memory(), () => undefined);
+  const profiles = new Profiles(github, memory(), () => undefined);
   await profiles.refresh();
   const capture = {
     name: 'site',
@@ -464,7 +422,7 @@ test('a capture makes a profile of the repository, holds its name while it reads
   const capturing = profiles.create(capture);
   expect(profiles.nameProblem('Site', '')).toBe('Another capture is making Site.yaml.');
   expect(profiles.listings.value).toEqual([]);
-  held.resolve(undefined);
+  github.release();
 
   expect(await capturing).toBeUndefined();
   expect(profiles.nameProblem('other', '')).toBeUndefined();
@@ -478,14 +436,7 @@ test('a capture the installation lacks a permission for links to where an owner 
   const github = new FakeGitHub(
     {
       ownerType: 'User',
-      account: {
-        login: 'trae',
-        name: null,
-        repositories: [],
-        installations: [
-          { id: 4, permissions: { metadata: 'read' }, repositories: [{ full_name: 'trae/site', private: false }] },
-        ],
-      },
+      account: installedAccount({ metadata: 'read' }, ['trae/site']),
     },
     'trae/site',
   ).fail('GET /repos/trae/site/pages', answered(403, 'Resource not accessible by integration'));
@@ -506,7 +457,7 @@ test('a capture the installation lacks a permission for links to where an owner 
   });
   expect(uncaptured).toMatchObject({
     needsAppPermission: true,
-    installationSettingsUrl: 'https://github.com/settings/installations/4',
+    installationSettingsUrl: 'https://github.com/settings/installations/1',
   });
 });
 
@@ -653,7 +604,7 @@ test('a capture that failed is made when it is tried again, and one that is stop
 });
 
 test('a capture whose folder went meanwhile makes nothing, and says to choose another', async () => {
-  await inBrowser({ 'teams/web.yaml': web });
+  await writeFiles({ 'teams/web.yaml': web });
   const github = new FakeGitHub({}, 'trae/site');
   const profiles = new Profiles(github, memory(), () => undefined);
   await profiles.refresh();
@@ -671,7 +622,7 @@ test('a capture whose folder went meanwhile makes nothing, and says to choose an
 });
 
 test('a capture that lands leaves the Undo of the profile that is open', async () => {
-  await inBrowser({ 'web.yaml': web });
+  await writeFiles({ 'web.yaml': web });
   const profiles = new Profiles(new FakeGitHub({}, 'trae/site'), memory(), () => undefined);
   await profiles.refresh();
   await profiles.select(listed(profiles, 'web'));
@@ -690,7 +641,7 @@ test('a capture that lands leaves the Undo of the profile that is open', async (
 });
 
 test('the profiles that reference a definition are named before it is deleted', async () => {
-  await inBrowser({
+  await writeFiles({
     'base.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n',
     'mid.yaml': 'references: { rulesets: [base.yaml] }\n',
     'teams/leaf.yaml': 'references: { rulesets: [../base.yaml] }\n',
@@ -709,22 +660,18 @@ test('the profiles that reference a definition are named before it is deleted', 
 test('a new profile asked for during a sync is checked against what the sync brings in', async () => {
   const github = new FakeGitRepository();
   github.write({ 'profiles/Base.yaml': base, 'profiles/teams/web.yml': web.replace('../base.yaml', '../Base.yaml') });
-  const held = Promise.withResolvers<undefined>();
-  const request = vi.fn<FakeGitRepository['request']>(async (method, path, body) => {
-    await held.promise;
-    return github.request(method, path, body);
-  });
+  const held = holdRequests(github);
   const preferences = memory({
     'profiles-source': { kind: 'repository', repository: 'lunch/config', path: 'profiles' },
   });
-  const profiles = new Profiles({ request }, preferences, () => undefined);
+  const profiles = new Profiles(held, preferences, () => undefined);
   const start = { kind: 'empty' } as const;
 
   // The first sync of the visit is under way, so nothing is listed yet.
   const syncing = profiles.refresh();
   const first = profiles.create({ name: 'base', folder: '', start, ownerType: undefined });
   const second = profiles.create({ name: 'web', folder: 'teams', start, ownerType: undefined });
-  held.resolve(undefined);
+  held.release();
   await syncing;
 
   expect(await first).toBe('Base.yaml is already in the profiles folder.');
@@ -792,7 +739,7 @@ test('a profile made while GitHub is out of reach is kept here for the next sync
 });
 
 test('a delete asked of a list that has since changed deletes nothing', async () => {
-  await inBrowser({ 'base.yaml': base });
+  await writeFiles({ 'base.yaml': base });
   const profiles = await connected(repository());
   const [listed] = profiles.listings.value;
   if (listed === undefined) {
@@ -825,15 +772,8 @@ test('unsaved changes outlast a look at another profile, hold a move back, and a
   const profiles = await connected(github);
   const [first, second] = profiles.listings.value;
   await profiles.select(first);
-  const editor = profiles.editor.value;
-  const wiki = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.key === 'has_wiki')?.field;
-  if (editor === undefined || wiki === undefined) {
-    throw new Error('The open profile should have an editor with a wiki setting.');
-  }
-
-  await editor.set(wiki, true);
+  const editor = profiles.editor.value!;
+  await editor.set(field('repository.has_wiki'), true);
   await profiles.select(second);
   expect([...profiles.unsaved.value]).toEqual([`${copy}/base.yaml`]);
   await profiles.keepInBrowser();
@@ -858,15 +798,8 @@ test('what runs before a save reads the profile as it was', async () => {
   const github = repository();
   const profiles = await connected(github);
   await profiles.select(profiles.listings.value.find((item) => item.name === 'base'));
-  const editor = profiles.editor.value;
-  const wiki = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.key === 'has_wiki')?.field;
-  if (editor === undefined || wiki === undefined) {
-    throw new Error('The open profile should have an editor with a wiki setting.');
-  }
   const before = await readFile(`${copy}/base.yaml`, 'utf8');
-  await editor.set(wiki, true);
+  await profiles.editor.value!.set(field('repository.has_wiki'), true);
   const read: string[] = [];
 
   await profiles.save('applies', async () => {
@@ -929,43 +862,32 @@ test('a repair saved while GitHub has another correction is a choice between the
 });
 
 test('closing the open profile leaves none open, and its unsaved changes wait for it to open again', async () => {
-  await inBrowser({ 'base.yaml': base });
+  await writeFiles({ 'base.yaml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
-  const [listed] = profiles.listings.value;
-  await profiles.select(listed);
-  const editor = profiles.editor.value;
-  const field = editor?.sections.value[0]?.groups[1]?.rows[0]?.field;
-  if (listed === undefined || editor === undefined || field === undefined) {
-    throw new Error('The open profile should have an editor.');
-  }
-  await editor.set(field, false);
+  const listing = listed(profiles, 'base');
+  await profiles.select(listing);
+  const editor = profiles.editor.value!;
+  await editor.set(field('repository.has_issues'), false);
 
   await profiles.select(undefined);
   expect(profiles.selected.value).toBeUndefined();
   expect(profiles.editor.value).toBeUndefined();
   expect(profiles.opened.value).toBeUndefined();
-  expect([...profiles.unsaved.value]).toEqual([listed.file]);
+  expect([...profiles.unsaved.value]).toEqual([listing.file]);
 
-  await profiles.select(listed);
+  await profiles.select(listing);
   expect(profiles.editor.value).toBe(editor);
   expect(editor.dirty.value).toBe(true);
 });
 
 test('every unsaved profile is saved or discarded at once, and one that cannot be saved keeps its changes', async () => {
-  await inBrowser({ 'base.yaml': base, 'other.yaml': base });
+  await writeFiles({ 'base.yaml': base, 'other.yaml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
   const change = async (index: number, value: unknown): Promise<void> => {
     await profiles.select(profiles.listings.value[index]);
-    const editor = profiles.editor.value;
-    const wiki = editor?.sections.value
-      .flatMap((section) => section.groups.flatMap((group) => group.rows))
-      .find((row) => row.field.key === 'has_wiki')?.field;
-    if (editor === undefined || wiki === undefined) {
-      throw new Error('The open profile should have an editor with a wiki setting.');
-    }
-    await editor.set(wiki, value);
+    await profiles.editor.value!.set(field('repository.has_wiki'), value);
   };
   await change(0, true);
   await change(1, true);
@@ -995,14 +917,7 @@ test('saving every profile leaves one with a draft unsaved, and says when the sy
   const profiles = await connected(github);
   const change = async (name: string): Promise<void> => {
     await profiles.select(profiles.listings.value.find((listing) => listing.name === name));
-    const editor = profiles.editor.value;
-    const wiki = editor?.sections.value
-      .flatMap((section) => section.groups.flatMap((group) => group.rows))
-      .find((row) => row.field.key === 'has_wiki')?.field;
-    if (editor === undefined || wiki === undefined) {
-      throw new Error('The open profile should have an editor with a wiki setting.');
-    }
-    await editor.set(wiki, true);
+    await profiles.editor.value!.set(field('repository.has_wiki'), true);
   };
   await change('drafted');
 
@@ -1032,19 +947,14 @@ test('saving every profile leaves one with a draft unsaved, and says when the sy
 });
 
 test('a deleted profile takes its unsaved changes with it', async () => {
-  await inBrowser({ 'base.yaml': base });
+  await writeFiles({ 'base.yaml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
-  const [listed] = profiles.listings.value;
-  await profiles.select(listed);
-  const editor = profiles.editor.value;
-  const field = editor?.sections.value[0]?.groups[1]?.rows[0]?.field;
-  if (listed === undefined || editor === undefined || field === undefined) {
-    throw new Error('The open profile should have an editor.');
-  }
-  await editor.set(field, false);
+  const listing = listed(profiles, 'base');
+  await profiles.select(listing);
+  await profiles.editor.value!.set(field('repository.has_issues'), false);
 
-  await profiles.remove([listed]);
+  await profiles.remove([listing]);
 
   expect(profiles.unsaved.value.size).toBe(0);
   expect(profiles.editor.value).toBeUndefined();
@@ -1082,14 +992,8 @@ test('unsaved changes hold back a move to another repository, and a save waits i
   const profiles = new Profiles({ request }, memory(), () => undefined);
   await profiles.connect('lunch/config', 'profiles', false);
   await profiles.select(profiles.listings.value[0]);
-  const editor = profiles.editor.value;
-  const wiki = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.key === 'has_wiki')?.field;
-  if (editor === undefined || wiki === undefined) {
-    throw new Error('The open profile should have an editor with a wiki setting.');
-  }
-  await editor.set(wiki, true);
+  const editor = profiles.editor.value!;
+  await editor.set(field('repository.has_wiki'), true);
 
   expect(await profiles.connect('lunch/other', '', false)).toBe('Save or reset your unsaved changes first.');
   expect(profiles.source.value).toMatchObject({ repository: 'lunch/config' });
@@ -1108,7 +1012,7 @@ test('unsaved changes hold back a move to another repository, and a save waits i
 });
 
 test("a sign-in refused while a profile's action patterns are checked is reported as signed out", async () => {
-  await inBrowser({
+  await writeFiles({
     'ci.yaml':
       'actions:\n  allowed_actions: selected\n  selected_actions:\n    patterns_allowed:\n      - octo-org/deploy\n',
   });
@@ -1129,7 +1033,7 @@ test("a sign-in refused while a profile's action patterns are checked is reporte
 });
 
 test('a sign-in refused while actions are searched for is reported as signed out', async () => {
-  await inBrowser({ 'ci.yaml': 'actions:\n  allowed_actions: selected\n' });
+  await writeFiles({ 'ci.yaml': 'actions:\n  allowed_actions: selected\n' });
   const signedOut = vi.fn();
   const request = vi.fn(() => Promise.reject(answered(401, 'Bad credentials')));
   const profiles = new Profiles({ request }, memory(), signedOut);
@@ -1181,7 +1085,7 @@ test('a move is one commit, keeps a .yml name, and opens the folder it went to',
 });
 
 test('a folder that matches another in case only, or runs through a profile, is refused', async () => {
-  await inBrowser({ 'base.yaml': base, 'Teams/web.yaml': web, 'apps/ios/app.yaml': base, 'loose.yaml': base });
+  await writeFiles({ 'base.yaml': base, 'Teams/web.yaml': web, 'apps/ios/app.yaml': base, 'loose.yaml': base });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
   const before = drawn(profiles.tree.value);
@@ -1223,7 +1127,7 @@ test('a write that fails partway takes back what the move wrote, and nothing is 
 });
 
 test('a move that would replace a profile, would move one with unsaved changes, or holds one that does not load, moves nothing', async () => {
-  await inBrowser({
+  await writeFiles({
     'base.yaml': base,
     'teams/base.yaml': base,
     'teams/web.yaml': web,
@@ -1240,14 +1144,7 @@ test('a move that would replace a profile, would move one with unsaved changes, 
   expect(await profiles.move([listed(profiles, 'web')], '../out')).toBe('../out is not a folder a profile can go in.');
 
   await profiles.select(profiles.listings.value.find((listing) => listing.file.endsWith('/teams/web.yaml')));
-  const editor = profiles.editor.value;
-  const squash = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.key === 'allow_squash_merge')?.field;
-  if (editor === undefined || squash === undefined) {
-    throw new Error('The open profile should have an editor with a squash merge setting.');
-  }
-  await editor.set(squash, false);
+  await profiles.editor.value!.set(field('merge.allow_squash_merge'), false);
   expect(await profiles.move([listed(profiles, 'web')], '')).toBe('Save or reset the changes to web first.');
 
   expect(drawn(profiles.tree.value)).toEqual(before);
@@ -1255,7 +1152,7 @@ test('a move that would replace a profile, would move one with unsaved changes, 
 });
 
 test('renaming a folder moves the profiles in it and under it, and refuses a name another folder has', async () => {
-  await inBrowser({
+  await writeFiles({
     'base.yaml': base,
     'teams/web.yaml': web,
     'teams/ios/app.yaml': base,
@@ -1305,7 +1202,7 @@ test('deleting the selected profiles together commits once', async () => {
 });
 
 test('reference saves preserve unrelated inline values', async () => {
-  await inBrowser({
+  await writeFiles({
     'trusted.yaml': 'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active }]\n',
     'service.yaml': 'repository:\n  has_wiki: false\n',
   });
@@ -1321,7 +1218,7 @@ test('reference saves preserve unrelated inline values', async () => {
 });
 
 test('definitions duplicate across folders without changing their source', async () => {
-  await inBrowser({
+  await writeFiles({
     'trusted.yaml': 'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active }]\n',
   });
   const profiles = new Profiles(new FakeGitHub(), memory(), () => undefined);
@@ -1342,7 +1239,7 @@ test('definitions duplicate across folders without changing their source', async
 });
 
 test('reference controls treat equivalent paths as the same source', async () => {
-  await inBrowser({
+  await writeFiles({
     'trusted.yaml': 'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active }]\n',
     'service.yaml': 'references: { actions_policies: [./shared/../trusted.yaml] }\n',
   });
@@ -1355,7 +1252,7 @@ test('reference controls treat equivalent paths as the same source', async () =>
 });
 
 test('a duplicate whose source disappeared reports an error without leaving a destination', async () => {
-  await inBrowser({ 'source.yaml': base });
+  await writeFiles({ 'source.yaml': base });
   const profiles = new Profiles(new FakeGitHub(), memory(), () => undefined);
   await profiles.refresh();
   const source = profiles.listings.value[0];

@@ -3,21 +3,17 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import * as files from '../../src/engine/files.js';
+import { memory } from '../support/preferences.js';
+import { field } from '../support/profile-editor.js';
 
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  await files.rm('/', { recursive: true });
 });
 
 async function setup(): Promise<Profiles> {
-  const profiles = new Profiles(
-    new FakeGitRepository(),
-    { read: () => undefined, write: () => undefined },
-    () => undefined,
-  );
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
   await profiles.create({ name: 'API', folder: 'apps', start: { kind: 'empty' }, ownerType: undefined });
   return profiles;
@@ -69,15 +65,8 @@ test('saving a reusable policy preserves general Actions settings and unrelated 
   const profiles = await setup();
   const listing = profiles.selected.value!;
   const editor = profiles.editor.value!;
-  const fields = settingSections.flatMap((section) => section.groups.flatMap((group) => group.fields));
-  await editor.set(
-    fields.find((field) => field.path.join('.') === 'actions.default_workflow_permissions')!,
-    'read',
-  );
-  await editor.set(
-    fields.find((field) => field.path.join('.') === 'repository.has_wiki')!,
-    false,
-  );
+  await editor.set(field('actions.default_workflow_permissions'), 'read');
+  await editor.set(field('repository.has_wiki'), false);
   const entry = {
     name: 'Release',
     enforcement: 'active',

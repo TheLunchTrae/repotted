@@ -1,27 +1,16 @@
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
-import { type SettingField, settingSections } from '../../src/app/profile-editor/setting-fields.js';
+import { settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import {
   matchesSearch,
   searchSynonymsBySettingPath,
   searchWords,
 } from '../../src/app/profile-editor/setting-search.js';
-import { mkdir, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { mkdir, writeFile } from '../../src/engine/files.js';
+import { field, write } from '../support/profile-editor.js';
 
 const fields = settingSections.flatMap((section) => section.groups.flatMap((group) => group.fields));
-
-function field(path: string): SettingField {
-  const found = fields.find((item) => item.path.join('.') === path);
-  if (found === undefined) {
-    throw new Error(`The editor has no setting ${path}.`);
-  }
-  return found;
-}
 
 function find(query: string): string[] {
   const words = searchWords(query);
@@ -131,7 +120,6 @@ test('a setting hidden for the value of the one above it is not found', async ()
 
 test('a save or a discard finds again, so what it settled leaves the filters', async () => {
   const editor = await opened('repository:\n  has_wiki: false\ndrafts:\n  repository:\n    has_projects: true\n');
-  const write = (work: () => Promise<void>): Promise<void> => work();
   await editor.set(field('repository.has_wiki'), true);
   editor.filter('unsaved', true);
   expect(found(editor)).toEqual(['repository.has_wiki']);

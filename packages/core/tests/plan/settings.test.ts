@@ -10,7 +10,7 @@ import { describeFailure } from '../../src/plan/format.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { editProfile, parseProfile, resolveProfilesTogether, stringifyProfile } from '../../src/profiles/profile.js';
 import { profile as profileSchema, type Profile } from '../../src/profiles/schema.js';
-import { answered, FakeGitHub, type FakeState, liveEnvironment } from '../support/fake-github.js';
+import { answered, FakeGitHub, type FakeState, liveEnvironment, liveRuleset } from '../support/fake-github.js';
 
 const repo = parseRepo('lunch/app');
 
@@ -405,22 +405,10 @@ describe('capture of every section', () => {
   test('leaves out, with a warning, a whole ruleset or environment a profile cannot hold', async () => {
     const github = new FakeGitHub({
       rulesets: [
-        {
-          id: 1,
-          name: 'Queue',
-          target: 'branch',
-          enforcement: 'active',
-          bypass_actors: [],
+        liveRuleset(1, 'Queue', {
           rules: [{ type: 'deletion' }, { type: 'merge_queue', parameters: { merge_method: 'FAST_FORWARD' } }],
-        },
-        {
-          id: 2,
-          name: 'Keep',
-          target: 'branch',
-          enforcement: 'active',
-          bypass_actors: [],
-          rules: [{ type: 'deletion' }],
-        },
+        }),
+        liveRuleset(2, 'Keep'),
       ],
       environments: [liveEnvironment('slow', { wait_timer: 50_000 })],
     });

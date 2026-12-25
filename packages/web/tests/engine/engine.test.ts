@@ -14,14 +14,10 @@ import {
   planBatch,
   planStagedApply,
 } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { mkdir, readdir, readFile, rm, rmdir, watchFiles, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
 
 async function names(folder: string): Promise<string[]> {
   return (await readdir(folder, { withFileTypes: true })).map((entry) => entry.name).sort();

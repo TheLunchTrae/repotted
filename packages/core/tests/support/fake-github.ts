@@ -10,6 +10,18 @@ interface StoredRuleset {
   rules: { type: string; parameters?: Record<string, unknown> }[];
 }
 
+export function liveRuleset(id: number, name: string, changes: Partial<StoredRuleset> = {}): StoredRuleset {
+  return {
+    id,
+    name,
+    target: 'branch',
+    enforcement: 'active',
+    bypass_actors: [],
+    rules: [{ type: 'deletion' }],
+    ...changes,
+  };
+}
+
 interface StoredEnvironment {
   name: string;
   wait_timer: number;
@@ -82,6 +94,22 @@ export interface FakeAccount {
   name: string | null;
   installations?: FakeInstallation[];
   repositories: FakeRepository[];
+}
+
+/** The owner of `repositories`, whose one installation reaches them all with `permissions`. */
+export function installedAccount(permissions: Record<string, string>, repositories = ['lunch/app']): FakeAccount {
+  return {
+    login: repositories[0]?.split('/')[0] ?? 'lunch',
+    name: null,
+    repositories: [],
+    installations: [
+      {
+        id: 1,
+        permissions,
+        repositories: repositories.map((full_name) => ({ full_name, private: true, permissions: { admin: true } })),
+      },
+    ],
+  };
 }
 
 /**
@@ -873,9 +901,9 @@ export class FakeGitHub implements GitHub {
  * to the first fake.
  */
 export class FakeFleet implements GitHub {
-  readonly fakes: readonly FakeGitHub[];
+  readonly fakes: readonly (GitHub & { readonly fullName: string })[];
 
-  constructor(fakes: readonly FakeGitHub[]) {
+  constructor(fakes: FakeFleet['fakes']) {
     this.fakes = fakes;
   }
 

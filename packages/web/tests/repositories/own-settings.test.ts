@@ -1,25 +1,21 @@
 import { signal } from '@preact/signals';
 import { listProfiles } from '@repotted/core';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { FakeFleet, FakeGitHub, liveRuleset } from '../../../core/tests/support/fake-github.js';
 import { Apply, type ApplyState } from '../../src/app/apply/apply.js';
 import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
-import type { Change } from '../../src/app/preferences/shared-preferences.js';
-import type { ProfileEditor, SettingRow } from '../../src/app/profile-editor/profile-editor.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import { reviewAssignedProfiles } from '../../src/app/repositories/profile-reviews.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
-import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-import { dirname } from '../../src/engine/path.js';
+import { readFile, writeFile } from '../../src/engine/files.js';
 import { statusSentence } from '../../src/views/repositories/repository-profiles.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { memory, store } from '../support/preferences.js';
+import { row } from '../support/profile-editor.js';
+import { writeFiles } from '../support/profile-files.js';
 
 const folder = '/profiles';
 const place = 'repositories/lunch/app.yaml';
@@ -33,24 +29,10 @@ actions:
   selected_actions: { additional_patterns_allowed: ['octo/build@*'] }
 `;
 
-function store(start: Record<string, unknown> = {}) {
-  const values = signal(start);
-  return {
-    read: (key: string) => values.value[key],
-    save: (key: string, change: Change) => {
-      values.value = { ...values.value, [key]: change(values.value[key]) };
-      return Promise.resolve(true);
-    },
-  };
-}
-
 async function using(texts: Readonly<Record<string, string>>, start?: Record<string, unknown>) {
   const listings = signal<Awaited<ReturnType<typeof listProfiles>>>([]);
   const write = async (more: Readonly<Record<string, string>>): Promise<void> => {
-    for (const [name, text] of Object.entries(more)) {
-      await mkdir(dirname(`${folder}/${name}`), { recursive: true });
-      await writeFile(`${folder}/${name}`, text);
-    }
+    await writeFiles(more, folder);
     listings.value = await listProfiles(folder);
   };
   await write(texts);
@@ -62,12 +44,6 @@ async function using(texts: Readonly<Record<string, string>>, start?: Record<str
 }
 
 const profileFile = (name: string) => ({ file: `${folder}/${name}`, name, folder });
-
-function rowOf(editor: ProfileEditor | undefined, key: string): SettingRow | undefined {
-  return editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.path.join('.') === key);
-}
 
 describe('own settings among what a repository uses', () => {
   test('come last, after its folder and its own profiles, whatever the case of its name', async () => {
@@ -129,14 +105,7 @@ describe('own settings among what a repository uses', () => {
 
   test('apply alone with full ownership, are recorded, and count as changed after an edit', async () => {
     const github = new FakeGitHub({
-      rulesets: ['Mine', 'Stray'].map((name, id) => ({
-        id: id + 1,
-        name,
-        target: 'branch',
-        enforcement: 'active',
-        bypass_actors: [],
-        rules: [{ type: 'deletion' }],
-      })),
+      rulesets: [liveRuleset(1, 'Mine'), liveRuleset(2, 'Stray')],
     });
     const mine =
       'kind: repository\napply_to: lunch/app\nrulesets: [{ name: Mine, target: branch, enforcement: active, bypass_actors: [], rules: [{ type: deletion }] }]\n';
@@ -235,7 +204,7 @@ describe('a profile picked for a repository with own settings', () => {
     const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
 
     await apply.start('lunch/app', profileFile('Lockdown.yaml'));
-    const field = rowOf(apply.editor.value, 'repository.has_wiki')?.field;
+    const field = row(apply.editor.value, 'repository.has_wiki')?.field;
     expect(apply.state.value).toMatchObject({ kind: 'editing', hasProfileToSaveTo: true });
     if (field === undefined) {
       throw new Error('The editor has no row for the wiki');
@@ -301,17 +270,7 @@ describe('the editor of own settings', () => {
   async function opened(files: Readonly<Record<string, string>> = {}) {
     const github = new FakeGitRepository();
     github.write({ 'profiles/Lockdown.yaml': lockdown, ...files });
-    const kept: Record<string, unknown> = {};
-    const profiles = new Profiles(
-      github,
-      {
-        read: (key) => kept[key],
-        write: (key, value) => {
-          kept[key] = value;
-        },
-      },
-      () => undefined,
-    );
+    const profiles = new Profiles(github, memory(), () => undefined);
     expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
     await profiles.openOwnSettings('lunch/app', `${copy}/${place}`, under);
     return { github, profiles, editor: profiles.ownSettingsEditor('lunch/app') };
@@ -319,11 +278,11 @@ describe('the editor of own settings', () => {
 
   test('shows the profiles under them, and its first save makes and commits the file', async () => {
     const { github, profiles, editor } = await opened();
-    expect(rowOf(editor, 'actions.selected_actions.patterns_allowed')).toMatchObject({
+    expect(row(editor, 'actions.selected_actions.patterns_allowed')).toMatchObject({
       value: ['jdx/mise-action@*'],
       source: 'Lockdown.yaml',
     });
-    const field = rowOf(editor, added)?.field;
+    const field = row(editor, added)?.field;
     if (editor === undefined || field === undefined) {
       throw new Error('The editor has no row for added patterns');
     }
@@ -332,7 +291,7 @@ describe('the editor of own settings', () => {
     expect([...profiles.unsaved.value]).toEqual([`${copy}/${place}`]);
     expect(profiles.unsavedNames.value).toEqual(["lunch/app's own settings"]);
     await profiles.refresh();
-    expect(rowOf(profiles.ownSettingsEditor('lunch/app'), added)).toMatchObject({ unsaved: true });
+    expect(row(profiles.ownSettingsEditor('lunch/app'), added)).toMatchObject({ unsaved: true });
 
     await profiles.saveOwnSettings('lunch/app');
     await reachedGitHub(profiles);
@@ -342,7 +301,7 @@ describe('the editor of own settings', () => {
     );
     expect(github.log()[0]).toBe('Create own settings: lunch/app');
     expect(profiles.listings.value.find((listing) => listing.repository === 'lunch/app')?.problem).toBeNull();
-    expect(rowOf(editor, added)).toMatchObject({ source: 'here', unsaved: false });
+    expect(row(editor, added)).toMatchObject({ source: 'here', unsaved: false });
 
     await editor.set(field, undefined);
     await profiles.saveOwnSettings('lunch/app');
@@ -355,7 +314,7 @@ describe('the editor of own settings', () => {
     const { github, profiles, editor } = await opened({
       [`profiles/${place}`]: 'kind: repository\napply_to: lunch/app\nrepository: { has_wiki: broken }\n',
     });
-    const field = rowOf(editor, 'repository.has_wiki')?.field;
+    const field = row(editor, 'repository.has_wiki')?.field;
     expect(editor?.configurationProblems.value).toHaveLength(1);
     if (editor === undefined || field === undefined) {
       throw new Error('The editor has no row for the wiki');
@@ -397,8 +356,8 @@ describe('the editor of own settings', () => {
     const { github, profiles, editor } = await opened({
       [`profiles/${place}`]: 'kind: repository\napply_to: lunch/app\nmerge: { allow_squash_merge: false }\n',
     });
-    const squash = rowOf(editor, 'merge.allow_squash_merge')?.field;
-    const wiki = rowOf(editor, 'repository.has_wiki')?.field;
+    const squash = row(editor, 'merge.allow_squash_merge')?.field;
+    const wiki = row(editor, 'repository.has_wiki')?.field;
     if (editor === undefined || squash === undefined || wiki === undefined) {
       throw new Error('The editor has no rows for squash merging and the wiki');
     }
@@ -444,11 +403,11 @@ describe('the editor of own settings', () => {
 
     await writeFile(`${copy}/Lockdown.yaml`, lockdown);
     await editor?.load();
-    expect(rowOf(editor, added)).toMatchObject({ value: ['octo/build@*'] });
+    expect(row(editor, added)).toMatchObject({ value: ['octo/build@*'] });
     expect(editor?.loadError.value).toBeUndefined();
     expect(profiles.unsaved.value.size).toBe(0);
 
-    const field = rowOf(editor, 'repository.has_wiki')?.field;
+    const field = row(editor, 'repository.has_wiki')?.field;
     if (editor === undefined || field === undefined) {
       throw new Error('The editor has no row for the wiki');
     }
@@ -467,7 +426,7 @@ describe('the editor of own settings', () => {
       [`profiles/${place}`]: `${geode}references: { rulesets: [../../definitions/ruleset/main.yaml] }\n`,
     });
     const main = profiles.listings.value.filter((listing) => listing.kind === 'ruleset');
-    const field = rowOf(editor, 'repository.has_wiki')?.field;
+    const field = row(editor, 'repository.has_wiki')?.field;
     if (editor === undefined || field === undefined) {
       throw new Error('The editor has no row for the wiki');
     }

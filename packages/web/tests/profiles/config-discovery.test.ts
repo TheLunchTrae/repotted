@@ -1,49 +1,18 @@
 import { type GitHub, GitHubError } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
+import { FakeFleet } from '../../../core/tests/support/fake-github.js';
+import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import type { Preferences } from '../../src/app/preferences/preferences.js';
 import { ConfigDiscovery } from '../../src/app/profiles/config-discovery.js';
 import { configTopic, markerFile, readMarkedFolder } from '../../src/app/profiles/config-marker.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import type { Repository } from '../../src/app/repositories/repositories.js';
-import { mkdir, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { memory } from '../support/preferences.js';
+import { writeFiles } from '../support/profile-files.js';
 
 const base = 'repository:\n  has_wiki: false\n';
-
-function memory(start: Record<string, unknown> = {}): Preferences & { readonly kept: Record<string, unknown> } {
-  const kept = { ...start };
-  return {
-    kept,
-    read: (key) => kept[key],
-    write: (key, value) => {
-      kept[key] = value;
-    },
-  };
-}
-
-/** Each repository answers the requests under its own path. */
-class Account implements GitHub {
-  readonly #repositories: readonly FakeGitRepository[];
-
-  constructor(...repositories: FakeGitRepository[]) {
-    this.#repositories = repositories;
-  }
-
-  request(...[method, path, body]: Parameters<GitHub['request']>): Promise<unknown> {
-    const repository = this.#repositories.find((each) => {
-      const prefix = `/repos/${each.fullName}`;
-      return path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}?`);
-    });
-    return repository === undefined
-      ? Promise.reject(new GitHubError(404, `Not Found: ${method} ${path}`))
-      : repository.request(method, path, body);
-  }
-}
 
 function configRepository(name: string, files: Record<string, string>, topics = [configTopic]): FakeGitRepository {
   const repository = new FakeGitRepository(name);
@@ -70,20 +39,13 @@ function setUp(
   return { profiles, discovery: new ConfigDiscovery(github, profiles, () => undefined) };
 }
 
-async function inBrowser(files: Record<string, string>): Promise<void> {
-  await mkdir('/profiles/browser', { recursive: true });
-  for (const [file, text] of Object.entries(files)) {
-    await writeFile(`/profiles/browser/${file}`, text);
-  }
-}
-
 test('an empty browser uses the one repository with the topic, in the folder its marker names', async () => {
   const config = configRepository('trae/config', {
     'profiles/base.yaml': base,
     [markerFile]: '{ "folder": "profiles" }\n',
   });
   const preferences = memory();
-  const { profiles, discovery } = setUp(new Account(config), preferences);
+  const { profiles, discovery } = setUp(new FakeFleet([config]), preferences);
   await profiles.refresh();
 
   await discovery.look(listed(config));
@@ -97,7 +59,7 @@ test('an empty browser uses the one repository with the topic, in the folder its
 
 test('it looks once a visit, however often the list loads', async () => {
   const config = configRepository('trae/config', { [markerFile]: '{"folder": ""}' });
-  const { discovery } = setUp(new Account(config));
+  const { discovery } = setUp(new FakeFleet([config]));
 
   await discovery.look(listed(config));
   discovery.dismiss();
@@ -107,9 +69,9 @@ test('it looks once a visit, however often the list loads', async () => {
 });
 
 test('a browser that holds profiles asks before using the repository, offering to add them', async () => {
-  await inBrowser({ 'mine.yaml': base, 'yours.yaml': base });
+  await writeFiles({ 'mine.yaml': base, 'yours.yaml': base });
   const config = configRepository('trae/config', { [markerFile]: '{"folder": "profiles"}' });
-  const { profiles, discovery } = setUp(new Account(config));
+  const { profiles, discovery } = setUp(new FakeFleet([config]));
   await profiles.refresh();
 
   await discovery.look(listed(config));
@@ -131,7 +93,7 @@ test('two repositories with the topic are offered to pick from, with the folder 
   const first = configRepository('trae/config', { [markerFile]: '{"folder": "profiles"}' });
   const second = configRepository('lunch/org-config', { [markerFile]: '{"folder": ""}' });
   const plain = configRepository('trae/site', {}, ['website']);
-  const { profiles, discovery } = setUp(new Account(first, second, plain));
+  const { profiles, discovery } = setUp(new FakeFleet([first, second, plain]));
 
   await discovery.look(listed(first, second, plain));
 
@@ -160,7 +122,7 @@ test.each([
     'trae/config',
     marker === undefined ? { 'README.md': '#' } : { [markerFile]: marker },
   );
-  const { profiles, discovery } = setUp(new Account(config));
+  const { profiles, discovery } = setUp(new FakeFleet([config]));
 
   await discovery.look(listed(config));
 
@@ -179,7 +141,7 @@ test('a marker naming its folder with slashes around it names the same folder', 
 test('no repository with the topic leaves the browser as it is', async () => {
   const site = configRepository('trae/site', {}, []);
   const archived = configRepository('trae/old-config', { [markerFile]: '{"folder": ""}' });
-  const { profiles, discovery } = setUp(new Account(site, archived));
+  const { profiles, discovery } = setUp(new FakeFleet([site, archived]));
 
   await discovery.look([...listed(site), { ...listed(archived)[0]!, archived: true }]);
 
@@ -189,7 +151,7 @@ test('no repository with the topic leaves the browser as it is', async () => {
 
 test('a place this browser already keeps profiles in stands, even the browser itself', async () => {
   const config = configRepository('trae/config', { [markerFile]: '{"folder": ""}' });
-  const { profiles, discovery } = setUp(new Account(config), memory({ 'profiles-source': { kind: 'browser' } }));
+  const { profiles, discovery } = setUp(new FakeFleet([config]), memory({ 'profiles-source': { kind: 'browser' } }));
 
   await discovery.look(listed(config));
 
@@ -199,9 +161,9 @@ test('a place this browser already keeps profiles in stands, even the browser it
 
 test('keeping profiles in the browser is saved, so the next visit does not ask', async () => {
   const config = configRepository('trae/config', { [markerFile]: '{"folder": ""}' });
-  await inBrowser({ 'mine.yaml': base });
+  await writeFiles({ 'mine.yaml': base });
   const preferences = memory();
-  const { profiles, discovery } = setUp(new Account(config), preferences);
+  const { profiles, discovery } = setUp(new FakeFleet([config]), preferences);
   await profiles.refresh();
   await discovery.look(listed(config));
 
@@ -209,7 +171,7 @@ test('keeping profiles in the browser is saved, so the next visit does not ask',
 
   expect(discovery.state.value).toEqual({ status: 'done' });
   expect(preferences.kept['profiles-source']).toEqual({ kind: 'browser' });
-  const next = setUp(new Account(config), preferences);
+  const next = setUp(new FakeFleet([config]), preferences);
   await next.discovery.look(listed(config));
   expect(next.discovery.state.value).toEqual({ status: 'done' });
 });
@@ -217,7 +179,7 @@ test('keeping profiles in the browser is saved, so the next visit does not ask',
 test('a choice made in Settings while the markers are read stands over the one found', async () => {
   const config = configRepository('trae/config', { [markerFile]: '{"folder": ""}' });
   const other = configRepository('trae/other', {}, []);
-  const { profiles, discovery } = setUp(new Account(config, other));
+  const { profiles, discovery } = setUp(new FakeFleet([config, other]));
   const connecting = profiles.connect('trae/other', '', false);
 
   await discovery.look(listed(config, other));
@@ -230,7 +192,7 @@ test('a choice made in Settings while the markers are read stands over the one f
 test('connecting marks the repository and moving away unmarks it, keeping its other topics', async () => {
   const first = configRepository('trae/config', {}, ['infra']);
   const second = configRepository('trae/next', {}, []);
-  const { profiles } = setUp(new Account(first, second));
+  const { profiles } = setUp(new FakeFleet([first, second]));
 
   expect(await profiles.connect('trae/config', '/profiles/', false)).toBeUndefined();
 
@@ -254,7 +216,7 @@ test('connecting marks the repository and moving away unmarks it, keeping its ot
 
 test('connecting to a folder elsewhere in the same repository rewrites its marker and keeps the topic', async () => {
   const config = configRepository('trae/config', {}, []);
-  const { profiles } = setUp(new Account(config));
+  const { profiles } = setUp(new FakeFleet([config]));
   await profiles.connect('trae/config', 'profiles', false);
 
   await profiles.connect('trae/config', 'teams', false);
@@ -266,7 +228,7 @@ test('connecting to a folder elsewhere in the same repository rewrites its marke
 test('a repository chosen before repositories were marked gets its mark', async () => {
   const config = configRepository('trae/config', { 'profiles/base.yaml': base }, []);
   const { profiles, discovery } = setUp(
-    new Account(config),
+    new FakeFleet([config]),
     memory({ 'profiles-source': { kind: 'repository', repository: 'trae/config', path: 'profiles' } }),
   );
   await profiles.refresh();
@@ -296,7 +258,7 @@ test('a topic GitHub refuses still connects, saying a new browser will not find 
 test('a marker that cannot be read leaves that folder to name, and still offers the others', async () => {
   const readable = configRepository('trae/config', { [markerFile]: '{"folder": "profiles"}' });
   const refused = configRepository('lunch/org-config', { [markerFile]: '{"folder": ""}' });
-  const account = new Account(readable, refused);
+  const account = new FakeFleet([readable, refused]);
   const github: GitHub = {
     request: (method, path, body) =>
       path.startsWith('/repos/lunch/org-config/contents/')
@@ -334,24 +296,13 @@ test('a sign-in GitHub refuses while markers are read goes to the sign-in page',
 
 test('a profile made here while the marker is read is asked about rather than left behind', async () => {
   const config = configRepository('trae/config', { [markerFile]: '{"folder": ""}' });
-  let release: () => void = () => undefined;
-  const markerRead = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const github: GitHub = {
-    request: async (method, path, body) => {
-      if (path.endsWith(`/contents/${markerFile}`)) {
-        await markerRead;
-      }
-      return config.request(method, path, body);
-    },
-  };
+  const github = holdRequests(config, (_method, path) => path.endsWith(`/contents/${markerFile}`));
   const { profiles, discovery } = setUp(github);
 
   const looking = discovery.look(listed(config));
-  await inBrowser({ 'mine.yaml': base });
+  await writeFiles({ 'mine.yaml': base });
   await profiles.refresh();
-  release();
+  github.release();
   await looking;
 
   expect(profiles.source.value).toEqual({ kind: 'browser' });
@@ -361,7 +312,7 @@ test('a profile made here while the marker is read is asked about rather than le
 test('a repository whose topic was taken off since keeps it off', async () => {
   const left = configRepository('trae/config', { [markerFile]: '{\n  "folder": ""\n}\n' }, []);
   const { discovery } = setUp(
-    new Account(left),
+    new FakeFleet([left]),
     memory({ 'profiles-source': { kind: 'repository', repository: 'trae/config', path: '' } }),
   );
 
@@ -399,7 +350,7 @@ test('a marker commit GitHub refuses says so, unless another browser wrote the s
 
 test('profiles kept at the root of the repository leave its marker out of the list', async () => {
   const config = configRepository('trae/config', { 'base.yaml': base }, []);
-  const { profiles } = setUp(new Account(config));
+  const { profiles } = setUp(new FakeFleet([config]));
 
   await profiles.connect('trae/config', '', false);
 

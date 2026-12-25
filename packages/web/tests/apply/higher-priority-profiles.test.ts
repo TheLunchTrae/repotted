@@ -1,6 +1,6 @@
 import { type Signal, signal } from '@preact/signals';
 import { listProfiles } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { Apply } from '../../src/app/apply/apply.js';
@@ -9,14 +9,12 @@ import { reviewSections } from '../../src/app/apply/comparison.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
-import { mkdir, rm, writeFile } from '../../src/engine/files.js';
+import { writeFile } from '../../src/engine/files.js';
+import { store } from '../support/preferences.js';
+import { writeFiles } from '../support/profile-files.js';
 
 const folder = '/profiles';
 const base = { file: `${folder}/base.yaml`, name: 'base', folder };
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
 
 interface Uses {
   readonly folderProfiles?: readonly string[];
@@ -28,12 +26,8 @@ async function assignmentsOf(
   uses: Readonly<Record<string, Uses>>,
   listings: Signal<Awaited<ReturnType<typeof listProfiles>>> = signal([]),
 ): Promise<RepositoryProfiles> {
-  await mkdir(`${folder}/apps`, { recursive: true });
-  await mkdir(`${folder}/repositories/lunch`, { recursive: true });
-  for (const [name, text] of Object.entries(texts)) {
-    await writeFile(`${folder}/${name}`, text);
-  }
-  const values = signal<Record<string, unknown>>({
+  await writeFiles(texts, folder);
+  const preferences = store({
     [repositoryFoldersKey]: Object.entries(uses).flatMap(([repository, { folderProfiles }]) =>
       folderProfiles === undefined
         ? []
@@ -44,16 +38,7 @@ async function assignmentsOf(
     ),
   });
   listings.value = await listProfiles(folder);
-  return new RepositoryProfiles(
-    {
-      read: (key) => values.value[key],
-      save: (key, change) => {
-        values.value = { ...values.value, [key]: change(values.value[key]) };
-        return Promise.resolve(true);
-      },
-    },
-    { listings, listed: signal(true), folder: signal(folder) },
-  );
+  return new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
 }
 
 function rows(apply: Apply): string[] {
@@ -250,9 +235,9 @@ test('own settings that a sync brings in during an apply are never left out of i
   const batch = new BatchApply(github, () => undefined, assignments);
   await batch.start(['lunch/app', 'lunch/api'], base);
 
-  await writeFile(
-    `${folder}/repositories/lunch/app.yaml`,
-    'kind: repository\napply_to: lunch/app\nrepository: { has_projects: true }\n',
+  await writeFiles(
+    { 'repositories/lunch/app.yaml': 'kind: repository\napply_to: lunch/app\nrepository: { has_projects: true }\n' },
+    folder,
   );
   listings.value = await listProfiles(folder);
 

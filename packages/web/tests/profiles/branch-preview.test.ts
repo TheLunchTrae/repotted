@@ -1,24 +1,10 @@
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import type { Preferences } from '../../src/app/preferences/preferences.js';
 import { BranchPreview, type PreviewState } from '../../src/app/profiles/branch-preview.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import { mkdir, readdir, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
-
-function memory(): Preferences {
-  const kept: Record<string, unknown> = {};
-  return {
-    read: (key) => kept[key],
-    write: (key, value) => {
-      kept[key] = value;
-    },
-  };
-}
+import { memory } from '../support/preferences.js';
 
 const base = 'repository:\n  has_wiki: false\nlabels:\n  - name: bug\n    color: d73a4a\n';
 const rules = 'kind: ruleset\nrulesets:\n  - name: Main\n    enforcement: active\n';

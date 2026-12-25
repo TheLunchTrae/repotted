@@ -1,19 +1,12 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
-import { answered, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeFleet, FakeGitHub, installedAccount } from '../../../core/tests/support/fake-github.js';
 import { pageQueue } from '../../src/app/apply/apply-queue.js';
 import { Apply, type ImportStart } from '../../src/app/apply/apply.js';
-import { type SettingField, settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { noAssignments } from '../../src/app/repositories/assignment-review.js';
 import { mkdir, readFile, readdir, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
-
-function neverField(): SettingField {
-  throw new Error('The editor has no such setting.');
-}
+import { GitHubWithHeldRequests } from '../support/held-github.js';
+import { field } from '../support/profile-editor.js';
 
 const profile = { file: '/profiles/web.yaml', name: 'web', folder: '/profiles' };
 const text = `repository:
@@ -102,14 +95,7 @@ test('a change left out stays out of this apply, and the profile keeps it', asyn
 test('an apply waits while GitHub would refuse a change, since it would stop there', async () => {
   await saved();
   const github = new FakeGitHub({
-    account: {
-      login: 'lunch',
-      name: null,
-      repositories: [],
-      installations: [
-        { id: 1, permissions: { administration: 'write' }, repositories: [{ full_name: 'lunch/app', private: true }] },
-      ],
-    },
+    account: installedAccount({ administration: 'write' }),
   });
   const apply = new Apply(github, () => undefined);
 
@@ -188,48 +174,12 @@ test('an apply that cannot be reviewed says why and can be tried again, from the
   expect(rows(apply)).toEqual(['repository.has_projects', 'repository.has_wiki', 'new label']);
 });
 
-class GitHubWithHeldReads extends FakeGitHub {
-  heldRequests = 0;
-  #gate: Promise<void> | undefined;
-  #open: () => void = () => undefined;
-
-  hold(): void {
-    this.#gate = new Promise((resolve) => {
-      this.#open = resolve;
-    });
-  }
-
-  async release(): Promise<void> {
-    this.#open();
-    this.#gate = undefined;
-    // What waited lands over a few turns of the engine's own awaits.
-    for (let turn = 0; turn < 50; turn += 1) {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    }
-  }
-
-  override async request(...args: Parameters<FakeGitHub['request']>): Promise<unknown> {
-    if (this.#gate !== undefined) {
-      this.heldRequests += 1;
-    }
-    await this.#gate;
-    return super.request(...args);
-  }
-}
-
-function fleet(app: FakeGitHub, other: FakeGitHub): FakeGitHub['request'] {
-  // What isn't about a repository, such as the account's installations, is never held.
-  return (method, path, body) => (path.startsWith('/repos/lunch/app') ? app : other).request(method, path, body);
-}
-
 test('a review that lands late changes nothing: apply writes the plan on the page, to its repository', async () => {
   await saved('repository:\n  has_wiki: false\n');
   await writeFile('/profiles/other.yaml', 'repository:\n  has_issues: false\n');
-  const app = new GitHubWithHeldReads();
+  const app = new GitHubWithHeldRequests();
   const other = new FakeGitHub({}, 'lunch/other');
-  const apply = new Apply({ request: fleet(app, other) }, () => undefined);
+  const apply = new Apply(new FakeFleet([other, app]), () => undefined);
 
   await apply.start('lunch/app', profile);
   await apply.review();
@@ -258,10 +208,10 @@ test('a review that lands late changes nothing: apply writes the plan on the pag
 test('another apply started while one writes takes the page, and the first ends in the queue', async () => {
   await saved();
   await writeFile('/profiles/other.yaml', 'repository:\n  has_issues: false\n');
-  const app = new GitHubWithHeldReads();
+  const app = new GitHubWithHeldRequests();
   const other = new FakeGitHub({}, 'lunch/other');
   const applied = vi.fn();
-  const apply = new Apply({ request: fleet(app, other) }, () => undefined, undefined, undefined, undefined, applied);
+  const apply = new Apply(new FakeFleet([other, app]), () => undefined, undefined, undefined, undefined, applied);
   await apply.start('lunch/app', profile);
   await apply.review();
 
@@ -291,10 +241,10 @@ test('another apply started while one writes takes the page, and the first ends 
 test('an apply that fails after its page moved on is the queue’s to say, and is not reviewed again', async () => {
   await saved();
   await writeFile('/profiles/other.yaml', 'repository:\n  has_issues: false\n');
-  const app = new GitHubWithHeldReads();
+  const app = new GitHubWithHeldRequests();
   app.fail('PATCH /repos/lunch/app', answered(422, 'Validation Failed'), 1);
   const other = new FakeGitHub({}, 'lunch/other');
-  const github = { request: fleet(app, other) };
+  const github = new FakeFleet([other, app]);
   const queue = pageQueue(github, () => undefined, noAssignments);
   const apply = new Apply(github, () => undefined, undefined, undefined, queue);
   await apply.start('lunch/app', profile);
@@ -385,10 +335,7 @@ test('an apply opens on its one-off edits, which change this apply only and can 
   expect(writes(github)).toEqual([]);
 
   // An edit that isn't saved is saved to the apply on the way to the review, never to the profile.
-  const issues = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((field) => field.path.join('.') === 'repository.has_issues');
-  await editor?.set(issues ?? neverField(), false);
+  await editor?.set(field('repository.has_issues'), false);
   await apply.review();
 
   expect(await readFile(profile.file, 'utf8')).toBe(text);
@@ -435,10 +382,7 @@ test('settings are changed once, with no profile, from the repository as it is',
     builtIn: false,
     leftOut: [],
   });
-  const wiki = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((field) => field.path.join('.') === 'repository.has_wiki');
-  await apply.editor.value?.set(wiki ?? neverField(), false);
+  await apply.editor.value?.set(field('repository.has_wiki'), false);
   // With no profile to save to, the edits stay in the apply.
   await apply.saveToProfile();
   expect(apply.editor.value?.dirty.value).toBe(true);
@@ -448,14 +392,6 @@ test('settings are changed once, with no profile, from the repository as it is',
   expect(apply.state.value).toMatchObject({ kind: 'applied', changes: 1 });
   expect(github.state.repository).toMatchObject({ has_wiki: false });
 });
-
-function setting(path: string): SettingField {
-  return (
-    settingSections
-      .flatMap((section) => section.groups.flatMap((group) => group.fields))
-      .find((field) => field.path.join('.') === path) ?? neverField()
-  );
-}
 
 test('edits saved to the profile take a turn among its syncs, and a refusal says why and keeps them in the apply', async () => {
   await saved();
@@ -470,7 +406,7 @@ test('edits saved to the profile take a turn among its syncs, and a refusal says
     },
   );
   await apply.start('lunch/app', profile);
-  await apply.editor.value?.set(setting('repository.has_issues'), false);
+  await apply.editor.value?.set(field('repository.has_issues'), false);
 
   await apply.saveToProfile();
 
@@ -479,7 +415,7 @@ test('edits saved to the profile take a turn among its syncs, and a refusal says
   expect(apply.editError.value).toBeUndefined();
 
   // The profile becomes unreadable under the apply: the edit can't be saved to it, and stays in the apply.
-  await apply.editor.value?.set(setting('repository.has_projects'), true);
+  await apply.editor.value?.set(field('repository.has_projects'), true);
   await apply.review();
   await apply.backToEdits();
   const file = apply.editor.value?.file ?? '';
@@ -502,23 +438,18 @@ test('what an apply leaves out is named on its edits, and put back there to be e
   await apply.leaveOut('repository.has_wiki', false);
 
   expect(apply.state.value).toMatchObject({ kind: 'editing', leftOut: [] });
-  await apply.editor.value?.set(setting('repository.has_wiki'), true);
+  await apply.editor.value?.set(field('repository.has_wiki'), true);
   expect(apply.editor.value?.unsavedChangesProblem.value).toBeUndefined();
 });
 
-const installedWithoutPages = {
-  login: 'lunch',
-  name: null,
-  installations: [
-    {
-      id: 1,
-      selection: 'all' as const,
-      permissions: { administration: 'write', contents: 'write', metadata: 'read', actions: 'write', issues: 'write' },
-      repositories: [{ full_name: 'lunch/app', private: true, permissions: { admin: true } }],
-    },
-  ],
-  repositories: [],
+const permissionsWithoutPages = {
+  administration: 'write',
+  contents: 'write',
+  metadata: 'read',
+  actions: 'write',
+  issues: 'write',
 };
+const installedWithoutPages = installedAccount(permissionsWithoutPages);
 
 function pagesTurnedOff(apply: Apply): boolean {
   const pages = apply.editor.value?.sections.value.find((section) => section.section.section === 'pages');
@@ -540,7 +471,7 @@ test("one-off edits turn off what the repository's installation was not given, o
 
 test('one-off edits open without waiting for what the installation was given', async () => {
   await saved();
-  const github = new GitHubWithHeldReads({ account: installedWithoutPages });
+  const github = new GitHubWithHeldRequests({ account: installedWithoutPages });
   const apply = new Apply(github, () => undefined);
   github.hold();
 
@@ -554,20 +485,14 @@ test('one-off edits open without waiting for what the installation was given', a
 
 test('an access read that lands after its editor was left changes neither that editor nor the one open now', async () => {
   await saved();
-  const github = new GitHubWithHeldReads({ account: installedWithoutPages });
+  const github = new GitHubWithHeldRequests({ account: installedWithoutPages });
   const apply = new Apply(github, () => undefined);
   github.hold();
   await apply.startWithoutProfile('lunch/app');
   const left = apply.editor.value;
 
   await apply.close();
-  github.state.account = {
-    ...installedWithoutPages,
-    installations: installedWithoutPages.installations.map((installation) => ({
-      ...installation,
-      permissions: { ...installation.permissions, pages: 'write' },
-    })),
-  };
+  github.state.account = installedAccount({ ...permissionsWithoutPages, pages: 'write' });
   await apply.startWithoutProfile('lunch/app');
   await github.release();
 
@@ -627,7 +552,7 @@ test('backing out discards the changes', async () => {
   const github = new FakeGitHub();
   const apply = new Apply(github, () => undefined);
   await apply.start('lunch/app', profile);
-  await apply.editor.value?.set(setting('repository.has_issues'), false);
+  await apply.editor.value?.set(field('repository.has_issues'), false);
   await apply.review();
   await apply.leaveOut('labels/bug', true);
 
@@ -665,7 +590,7 @@ test('a failed review retried as another apply starts cannot take over that new 
   await writeFile('/profiles/other.yaml', 'repository: { has_issues: false }\n');
   const app = new FakeGitHub().fail('GET /repos/lunch/app/labels', answered(500, 'Server Error'), 1);
   const other = new FakeGitHub({}, 'lunch/other');
-  const apply = new Apply({ request: fleet(app, other) }, () => undefined);
+  const apply = new Apply(new FakeFleet([other, app]), () => undefined);
   await apply.start('lunch/app', profile);
   await apply.review();
   expect(apply.state.value).toMatchObject({ kind: 'failed' });
@@ -712,10 +637,7 @@ test('one-off edits are held, saved to the apply or not, until they are saved to
   await apply.start('lunch/app', profile);
   expect(apply.holdsOneOffEdits.value).toBe(false);
 
-  const issues = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((field) => field.path.join('.') === 'repository.has_issues');
-  await apply.editor.value?.set(issues ?? neverField(), false);
+  await apply.editor.value?.set(field('repository.has_issues'), false);
   expect(apply.holdsOneOffEdits.value).toBe(true);
 
   await apply.review();
@@ -725,7 +647,7 @@ test('one-off edits are held, saved to the apply or not, until they are saved to
   await apply.saveToProfile();
   expect(apply.holdsOneOffEdits.value).toBe(false);
 
-  await apply.editor.value?.set(issues ?? neverField(), true);
+  await apply.editor.value?.set(field('repository.has_issues'), true);
   await apply.close();
   expect(apply.holdsOneOffEdits.value).toBe(false);
   expect(await pending()).toEqual([]);
@@ -736,7 +658,7 @@ test("an apply's edit that turns off what the profile sets waits for a yes, and 
   const apply = new Apply(new FakeGitHub(), () => undefined);
   await apply.start('lunch/app', profile);
   const editor = apply.editor.value;
-  const enabled = setting('actions.enabled');
+  const enabled = field('actions.enabled');
 
   await editor?.choose(enabled, false);
   const enabledRow = () =>

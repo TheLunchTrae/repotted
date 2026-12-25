@@ -14,6 +14,7 @@ import {
   FakeFleet,
   FakeGitHub,
   gitHubAnswering,
+  installedAccount,
   liveEnvironment,
 } from '../../core/tests/support/fake-github.js';
 import { temporaryFolder } from '../../core/tests/support/temporary-folder.js';
@@ -246,18 +247,7 @@ rulesets:
 
   test('marks the changes the App may not make, in the plan and its text', async () => {
     const github = new FakeGitHub({
-      account: {
-        login: 'lunch',
-        name: null,
-        repositories: [],
-        installations: [
-          {
-            id: 4,
-            permissions: { administration: 'read' },
-            repositories: [{ full_name: 'lunch/app', private: false, permissions: { admin: true } }],
-          },
-        ],
-      },
+      account: installedAccount({ administration: 'read' }),
     });
     const profile = path.join(directory, 'wiki.yaml');
     await writeFile(profile, 'repository: { has_wiki: false }\n');
@@ -626,18 +616,7 @@ describe('action commands', () => {
 
 describe('account commands', () => {
   const { pages: _pages, ...everyPermissionButPages } = everyPermission;
-  const account = {
-    login: 'lunch',
-    name: 'Lunch',
-    installations: [
-      {
-        id: 1,
-        permissions: everyPermissionButPages,
-        repositories: [{ full_name: 'lunch/app', private: true, permissions: { admin: true } }],
-      },
-    ],
-    repositories: [],
-  };
+  const account = { ...installedAccount(everyPermissionButPages), name: 'Lunch' };
   const signedOut = {
     github: () => Promise.reject(new NotSignedInError('Not signed in to GitHub. Run repotted login.')),
   };

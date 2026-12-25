@@ -1,15 +1,13 @@
 import { createPlan, type GitHub, parseRepo } from '@repotted/core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { responseError } from '../../../core/src/github/client.js';
 import { answered, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { ApplyQueue, type ApplyQueueOptions, type ApplyRequest } from '../../src/app/apply/apply-queue.js';
 import { assignmentKey, noAssignments, type ProfileAssignments } from '../../src/app/repositories/assignment-review.js';
-import { mkdir, readdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { mkdir, readdir, readFile, writeFile } from '../../src/engine/files.js';
+import { GitHubWithHeldRequests } from '../support/held-github.js';
 
 const minute = 60_000;
 const queuedAt = Date.UTC(2026, 0, 1, 12);
@@ -93,27 +91,6 @@ async function closedTab(
   return fleet;
 }
 
-class GitHubWithHeldRequests extends FakeGitHub {
-  #gate: Promise<void> | undefined;
-  #open: () => void = () => undefined;
-
-  hold(): void {
-    this.#gate = new Promise((resolve) => {
-      this.#open = resolve;
-    });
-  }
-
-  release(): void {
-    this.#open();
-    this.#gate = undefined;
-  }
-
-  override async request(...args: Parameters<FakeGitHub['request']>): Promise<unknown> {
-    await this.#gate;
-    return super.request(...args);
-  }
-}
-
 class GitHubCountingOpenReads extends FakeGitHub {
   #open = 0;
   mostReadsOpen = 0;
@@ -165,7 +142,7 @@ test('queued plans are kept as files, written one repository at a time in order,
   });
   expect(queue.progress.value).toEqual({ finished: 0, total: 2, repository: 'lunch/app' });
   expect(writes(api)).toEqual([]);
-  app.release();
+  await app.release();
 
   expect((await Promise.all(outcomes)).map((outcome) => outcome.applied.length)).toEqual([2, 2]);
   expect(writes(app)).toEqual(['PATCH /repos/lunch/app', 'POST /repos/lunch/app/labels']);
@@ -532,29 +509,14 @@ test("entries a page lets go stay queued and end as no page's: a failure is kept
 test('an entry let go while it is written tells its page how it ended, and keeps its failure', async () => {
   const app = new FakeGitHub({}, 'lunch/app');
   app.fail('POST /repos/lunch/app/labels', answered(422, 'Validation Failed'), 1);
-  let entered = (): void => undefined;
-  let release = (): void => undefined;
-  const writingBegan = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const { queue } = queueFor({
-    request: async (method, path, body) => {
-      if (method !== 'GET') {
-        entered();
-        await held;
-      }
-      return app.request(method, path, body);
-    },
-  });
+  const github = holdRequests(app, (method) => method !== 'GET');
+  const { queue } = queueFor(github);
 
   const page = {};
   const outcome = queue.add(await requestFor(app), page);
-  await writingBegan;
+  await github.entered;
   queue.letGo(page);
-  release();
+  github.release();
 
   await expect(outcome).rejects.toThrow('Failed to create triage');
   expect(statuses(queue)).toEqual(['lunch/app failed']);

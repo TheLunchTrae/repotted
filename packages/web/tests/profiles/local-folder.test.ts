@@ -1,7 +1,6 @@
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import type { Preferences } from '../../src/app/preferences/preferences.js';
 import {
   type LocalFolder,
   type LocalFolders,
@@ -9,11 +8,10 @@ import {
   syncLocalFolder,
 } from '../../src/app/profiles/local-folder.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
-import { mkdir, readFile, rm, watchFiles, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { readFile, rm, watchFiles, writeFile } from '../../src/engine/files.js';
+import { memory } from '../support/preferences.js';
+import { field } from '../support/profile-editor.js';
+import { writeFiles } from '../support/profile-files.js';
 
 class InMemoryLocalFolder implements LocalFolder {
   readonly name: string;
@@ -78,25 +76,8 @@ class FakeLocalFolders implements LocalFolders {
   }
 }
 
-function memory(): Preferences {
-  const kept: Record<string, unknown> = {};
-  return {
-    read: (key) => kept[key],
-    write: (key, value) => {
-      kept[key] = value;
-    },
-  };
-}
-
 const base = 'repository:\n  has_wiki: false\n';
 const working = '/profiles/folder';
-
-async function here(files: Record<string, string>, folder = working): Promise<void> {
-  for (const [file, text] of Object.entries(files)) {
-    await mkdir(`${folder}/${file}`.replace(/\/[^/]+$/u, ''), { recursive: true });
-    await writeFile(`${folder}/${file}`, text);
-  }
-}
 
 function names(profiles: Profiles): string[] {
   return profiles.listings.value.map((listing) => profiles.pathOf(listing));
@@ -108,7 +89,7 @@ test('a first sync brings each side what the other has and deletes nothing, and 
     'teams/web.yaml': 'labels: [{ name: bug }]\n',
     '.hidden.yaml': 'x',
   });
-  await here({ 'mine.yaml': 'merge: {}\n' });
+  await writeFiles({ 'mine.yaml': 'merge: {}\n' }, working);
 
   expect(await syncLocalFolder(working, disk)).toEqual({
     pulled: ['base.yaml', 'teams/web.yaml'],
@@ -120,7 +101,7 @@ test('a first sync brings each side what the other has and deletes nothing, and 
   expect(disk.kept.get('mine.yaml')).toBe('merge: {}\n');
 
   // A change here, a change there, and a deletion on each side.
-  await here({ 'base.yaml': 'repository:\n  has_wiki: true\n' });
+  await writeFiles({ 'base.yaml': 'repository:\n  has_wiki: true\n' }, working);
   disk.kept.set('teams/web.yaml', 'labels: [{ name: bug }]\nmerge: {}\n');
   disk.kept.set('new.yaml', 'labels: []\n');
   await rm(`${working}/mine.yaml`);
@@ -143,7 +124,7 @@ test('a first sync brings each side what the other has and deletes nothing, and 
 test('a profile changed on both sides stays as it is in both until one side is kept', async () => {
   const disk = new InMemoryLocalFolder('config', { 'base.yaml': base, 'other.yaml': base });
   await syncLocalFolder(working, disk);
-  await here({ 'base.yaml': 'mine\n', 'other.yaml': 'mine too\n' });
+  await writeFiles({ 'base.yaml': 'mine\n', 'other.yaml': 'mine too\n' }, working);
   disk.kept.set('base.yaml', 'theirs\n');
   disk.kept.set('other.yaml', 'theirs too\n');
 
@@ -174,7 +155,7 @@ test('a profile changed on both sides stays as it is in both until one side is k
 
 test('a profile that cannot be written fails the sync without holding up the rest, and what was settled stays settled', async () => {
   const disk = new InMemoryLocalFolder('config', { 'theirs.yaml': base });
-  await here({ 'a.yaml': 'a\n', 'refused.yaml': 'r\n', 'z.yaml': 'z\n' });
+  await writeFiles({ 'a.yaml': 'a\n', 'refused.yaml': 'r\n', 'z.yaml': 'z\n' }, working);
 
   expect(await syncLocalFolder(working, disk)).toMatchObject({
     failures: ['refused.yaml: The browser refused to write refused.yaml'],
@@ -194,7 +175,7 @@ test('a profile that cannot be written fails the sync without holding up the res
 test('a profile made here is never written over a file in the folder whose name differs only in case', async () => {
   const disk = new InMemoryLocalFolder('config', { 'Team.yaml': 'theirs\n' });
   await syncLocalFolder(working, disk);
-  await here({ 'team.yaml': 'mine\n' });
+  await writeFiles({ 'team.yaml': 'mine\n' }, working);
 
   expect(await syncLocalFolder(working, disk)).toEqual({
     pulled: [],
@@ -244,7 +225,7 @@ test('a working copy is replaced record first, so one cut short never reads as p
 test('profiles kept in a folder on the computer sync with it on each change, and the folder is remembered', async () => {
   const folders = new FakeLocalFolders();
   folders.next = new InMemoryLocalFolder('config', { 'base.yaml': base });
-  await here({ 'local.yaml': 'merge: {}\n', 'Base.yaml': 'not this one\n' }, '/profiles/browser');
+  await writeFiles({ 'local.yaml': 'merge: {}\n', 'Base.yaml': 'not this one\n' });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined, folders);
   await profiles.refresh();
 
@@ -274,7 +255,7 @@ test('profiles kept in a folder on the computer sync with it on each change, and
 
 test('picking no folder, or one that cannot be read, leaves the profiles where they are', async () => {
   const folders = new FakeLocalFolders();
-  await here({ 'local.yaml': 'merge: {}\n' }, '/profiles/browser');
+  await writeFiles({ 'local.yaml': 'merge: {}\n' });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined, folders);
   await profiles.refresh();
 
@@ -357,14 +338,7 @@ test('a folder the browser no longer has says so, and unsaved changes hold a cha
   expect(later.needsFolderAccess.value).toBe(false);
 
   await later.select(later.listings.value[0]);
-  const editor = later.editor.value;
-  const wiki = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.key === 'has_wiki')?.field;
-  if (editor === undefined || wiki === undefined) {
-    throw new Error('The open profile should have an editor with a wiki setting.');
-  }
-  await editor.set(wiki, true);
+  await later.editor.value!.set(field('repository.has_wiki'), true);
   folders.next = new InMemoryLocalFolder('other');
   expect(await later.useFolder(false)).toBe('Save or reset your unsaved changes first.');
   expect(later.source.value).toEqual({ kind: 'folder', name: 'config' });
@@ -420,7 +394,7 @@ test('a new profile is checked against the folder as it is now, and a folder tha
   expect(disk.kept.has('team.yaml')).toBe(false);
 
   // A folder that refuses a write is not the one used, or remembered.
-  await here({ 'refused.yaml': 'r\n' }, '/profiles/browser');
+  await writeFiles({ 'refused.yaml': 'r\n' });
   await profiles.keepInBrowser();
   folders.next = new InMemoryLocalFolder('strict');
   expect(await profiles.useFolder(true)).toContain('refused to write');
@@ -459,23 +433,13 @@ test('unsaved changes made while the picker is open still hold a change of folde
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined, folders);
   await profiles.useFolder(false);
   await profiles.select(profiles.listings.value[0]);
-  const editor = profiles.editor.value;
-  const wiki = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.key === 'has_wiki')?.field;
-  if (editor === undefined || wiki === undefined) {
-    throw new Error('The open profile should have an editor with a wiki setting.');
-  }
 
   // The picker is held open while the user changes a setting.
-  let picked: (folder: LocalFolder | undefined) => void = () => undefined;
-  folders.pick = () =>
-    new Promise((resolve) => {
-      picked = resolve;
-    });
+  const picking = Promise.withResolvers<LocalFolder | undefined>();
+  folders.pick = () => picking.promise;
   const using = profiles.useFolder(false);
-  await editor.set(wiki, true);
-  picked(new InMemoryLocalFolder('other'));
+  await profiles.editor.value!.set(field('repository.has_wiki'), true);
+  picking.resolve(new InMemoryLocalFolder('other'));
 
   expect(await using).toBe('Save or reset your unsaved changes first.');
   expect(profiles.source.value).toEqual({ kind: 'folder', name: 'config' });

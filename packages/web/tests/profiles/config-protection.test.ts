@@ -1,14 +1,11 @@
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { answered, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { Apply } from '../../src/app/apply/apply.js';
-import { settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { ConfigProtection } from '../../src/app/profiles/config-protection.js';
-import { readFile, rm } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { readFile } from '../../src/engine/files.js';
+import { field } from '../support/profile-editor.js';
 
 function personal(): FakeGitHub {
   return new FakeGitHub({ ownerType: 'User' });
@@ -70,13 +67,7 @@ test("one-off edits to an apply of the protection can't be saved to it", async (
   await apply.start('lunch/app', profile);
   expect(apply.state.value).toMatchObject({ kind: 'editing', fromProfile: true, builtIn: true });
 
-  const wiki = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((field) => field.path.join('.') === 'repository.has_wiki');
-  if (wiki === undefined) {
-    throw new Error('The editor has a wiki setting.');
-  }
-  await apply.editor.value?.set(wiki, false);
+  await apply.editor.value?.set(field('repository.has_wiki'), false);
   await apply.saveToProfile();
 
   expect(await readFile(profile.file, 'utf8')).toBe(before);
@@ -134,23 +125,13 @@ test("a check that can't read the repository says why, and a refused sign-in sig
 });
 
 test('a check that lands after the profiles left the repository changes nothing', async () => {
-  const github = personal();
-  let release = (): void => undefined;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const slow = {
-    request: async (...args: Parameters<FakeGitHub['request']>): Promise<unknown> => {
-      await held;
-      return github.request(...args);
-    },
-  };
-  const protection = new ConfigProtection(slow, () => undefined);
+  const github = holdRequests(personal());
+  const protection = new ConfigProtection(github, () => undefined);
 
   const checking = protection.check('lunch/app');
   expect(protection.state.value).toEqual({ kind: 'checking', repository: 'lunch/app' });
   protection.forget();
-  release();
+  github.release();
   await checking;
 
   expect(protection.state.value).toEqual({ kind: 'idle' });

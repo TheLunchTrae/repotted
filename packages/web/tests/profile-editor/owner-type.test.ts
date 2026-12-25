@@ -1,43 +1,10 @@
 import { resolveProfile } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
-import { ProfileEditor, type SettingRow } from '../../src/app/profile-editor/profile-editor.js';
-import { type SettingField, settingSections } from '../../src/app/profile-editor/setting-fields.js';
-import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { readFile, writeFile } from '../../src/engine/files.js';
+import { field, opened, row, write } from '../support/profile-editor.js';
 
 const file = '/profiles/web.yaml';
-const write = (work: () => Promise<void>): Promise<void> => work();
-
-async function opened(files: Record<string, string>): Promise<ProfileEditor> {
-  await mkdir('/profiles', { recursive: true });
-  for (const [name, text] of Object.entries(files)) {
-    await writeFile(`/profiles/${name}`, text);
-  }
-  const editor = new ProfileEditor(file);
-  await editor.load();
-  return editor;
-}
-
-function field(path: string): SettingField {
-  const found = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((item) => item.path.join('.') === path);
-  if (found === undefined) {
-    throw new Error(`The editor has no setting ${path}.`);
-  }
-  return found;
-}
-
-function row(editor: ProfileEditor, path: string): SettingRow | undefined {
-  return editor.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((item) => item.field.path.join('.') === path);
-}
-
 const organization = `owner_type: organization
 repository:
   allow_forking: true
@@ -167,18 +134,15 @@ test("a referenced definition's type holds even when the file repeats it, so the
 
 test('a change to a setting the new type lacks, made while the type change waits, goes with its row', async () => {
   const editor = await opened({ 'web.yaml': 'owner_type: organization\nrepository:\n  has_wiki: false\n' });
-  let release = (): void => undefined;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const held = Promise.withResolvers<undefined>();
 
   const changing = editor.changeOwnerType(async (work) => {
-    await held;
+    await held.promise;
     await work();
   }, 'user');
   await editor.set(field('repository.allow_forking'), true);
   await editor.set(field('repository.has_wiki'), true);
-  release();
+  held.resolve(undefined);
   await changing;
 
   expect(editor.saveError.value).toBeUndefined();

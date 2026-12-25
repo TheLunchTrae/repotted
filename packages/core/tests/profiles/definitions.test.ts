@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { type GitHub, parseRepo } from '../../src/github/client.js';
+import { parseRepo } from '../../src/github/client.js';
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
@@ -17,6 +17,7 @@ import {
 } from '../../src/profiles/profile.js';
 import { createStagedApply, planStagedApply } from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
+import { holdRequests } from '../support/hold-requests.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
 const { directory: folder, write } = await temporaryFolder();
@@ -202,21 +203,11 @@ test.each(['profile', 'staged'] as const)('a policy edit during %s revalidation 
   const fake = new FakeGitHub();
   const planned = (await planStagedApply(fake, staged)).plan;
   const reviewed = kind === 'staged' ? planned : { ...planned, source: { profile: file } };
-  const held = Promise.withResolvers<undefined>();
-  const reading = Promise.withResolvers<undefined>();
-  const github: GitHub = {
-    request: async (...args) => {
-      if (args[0] === 'GET') {
-        reading.resolve(undefined);
-        await held.promise;
-      }
-      return fake.request(...args);
-    },
-  };
+  const github = holdRequests(fake, (method) => method === 'GET');
   const applying = applyPlan(github, reviewed);
-  await reading.promise;
+  await github.entered;
   await writeFile(file, policyText('disabled'));
-  held.resolve(undefined);
+  github.release();
   await expect(applying).rejects.toThrow('changed while');
   expect(fake.writes).toEqual([]);
 });

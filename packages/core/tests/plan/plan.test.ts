@@ -13,7 +13,7 @@ import { EnvironmentSettingsError } from '../../src/plan/sections/environments.j
 import { MergeSettingsError } from '../../src/plan/sections/repository.js';
 import { resolveProfile, resolveProfilesTogether } from '../../src/profiles/profile.js';
 import type { Profile } from '../../src/profiles/schema.js';
-import { answered, FakeGitHub, liveEnvironment } from '../support/fake-github.js';
+import { answered, FakeGitHub, liveEnvironment, liveRuleset } from '../support/fake-github.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
 const examples = path.join(import.meta.dirname, '../../../../examples');
@@ -214,24 +214,8 @@ drafts:
   test('creates a replacement ruleset before deleting the ones it replaces', async () => {
     const github = new FakeGitHub({
       rulesets: [
-        {
-          id: 1,
-          name: 'Main: Block Creation',
-          target: 'branch',
-          enforcement: 'active',
-          bypass_actors: [],
-          conditions: mainBranch,
-          rules: [{ type: 'creation' }],
-        },
-        {
-          id: 2,
-          name: 'Main: Block Deletion',
-          target: 'branch',
-          enforcement: 'active',
-          bypass_actors: [],
-          conditions: mainBranch,
-          rules: [{ type: 'deletion' }],
-        },
+        liveRuleset(1, 'Main: Block Creation', { conditions: mainBranch, rules: [{ type: 'creation' }] }),
+        liveRuleset(2, 'Main: Block Deletion', { conditions: mainBranch }),
       ],
     });
     const desired: Profile = {
@@ -261,18 +245,13 @@ drafts:
   test('shows no change for a bypass actor ID that GitHub ignores', async () => {
     const github = new FakeGitHub({
       rulesets: [
-        {
-          id: 9,
-          name: 'Main: Owners Bypass',
-          target: 'branch',
-          enforcement: 'active',
+        liveRuleset(9, 'Main: Owners Bypass', {
           bypass_actors: [
             { actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' },
             { actor_id: null, actor_type: 'DeployKey', bypass_mode: 'always' },
           ],
           conditions: mainBranch,
-          rules: [{ type: 'deletion' }],
-        },
+        }),
       ],
     });
     const desired: Profile = {
@@ -293,15 +272,10 @@ drafts:
   test('still shows a bypass mode change for an actor whose ID GitHub ignores', async () => {
     const github = new FakeGitHub({
       rulesets: [
-        {
-          id: 9,
-          name: 'Main: Owners Bypass',
-          target: 'branch',
-          enforcement: 'active',
+        liveRuleset(9, 'Main: Owners Bypass', {
           bypass_actors: [{ actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' }],
           conditions: mainBranch,
-          rules: [{ type: 'deletion' }],
-        },
+        }),
       ],
     });
     const desired: Profile = {
@@ -370,11 +344,7 @@ drafts:
   test('keeps what a named ruleset leaves out when it updates the ruleset', async () => {
     const github = new FakeGitHub({
       rulesets: [
-        {
-          id: 4,
-          name: 'Main: Require Approval',
-          target: 'branch',
-          enforcement: 'active',
+        liveRuleset(4, 'Main: Require Approval', {
           bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'exempt' }],
           conditions: mainBranch,
           rules: [
@@ -390,7 +360,7 @@ drafts:
               },
             },
           ],
-        },
+        }),
       ],
     });
     const desired: Profile = {
@@ -421,12 +391,7 @@ drafts:
   test('keeps live keys inside listed items, such as a status check app id', async () => {
     const github = new FakeGitHub({
       rulesets: [
-        {
-          id: 6,
-          name: 'Checks',
-          target: 'branch',
-          enforcement: 'active',
-          bypass_actors: [],
+        liveRuleset(6, 'Checks', {
           rules: [
             {
               type: 'required_status_checks',
@@ -436,7 +401,7 @@ drafts:
               },
             },
           ],
-        },
+        }),
       ],
     });
     const desired: Profile = {
@@ -977,16 +942,7 @@ drafts:
 describe('capture', () => {
   test('reads bypass actors that GitHub returns without an id or mode, with the ID GitHub keeps', async () => {
     const github = new FakeGitHub({
-      rulesets: [
-        {
-          id: 3,
-          name: 'Org admins',
-          target: 'branch',
-          enforcement: 'active',
-          bypass_actors: [{ actor_type: 'OrganizationAdmin' }],
-          rules: [],
-        },
-      ],
+      rulesets: [liveRuleset(3, 'Org admins', { bypass_actors: [{ actor_type: 'OrganizationAdmin' }] })],
     });
 
     const { profile } = await captureProfile(github, repo);

@@ -11,7 +11,7 @@ import {
   resolveStagedApply,
   saveStagedEdits,
 } from '../../src/staging/staged.js';
-import { FakeGitHub } from '../support/fake-github.js';
+import { FakeGitHub, liveRuleset } from '../support/fake-github.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
 const { directory, write } = await temporaryFolder();
@@ -37,14 +37,6 @@ async function applyOfFirst(texts: Readonly<Record<string, string>>): Promise<st
 
 const ruleset = (enforcement: string): string =>
   `rulesets: [{ name: Main, target: branch, enforcement: ${enforcement}, rules: [{ type: deletion }] }]\n`;
-const live = (id: number, name: string) => ({
-  id,
-  name,
-  target: 'branch',
-  enforcement: 'evaluate',
-  bypass_actors: [],
-  rules: [],
-});
 
 test('leaves out what another of the repository’s profiles overrides, and says which one', async () => {
   const staged = await applyOfFirst({
@@ -79,7 +71,11 @@ test('a one-off edit applies over every profile, so it is not left out', async (
 
 test('full ownership in an apply of one profile keeps what the repository’s other profiles supply', async () => {
   const github = new FakeGitHub({
-    rulesets: [live(1, 'Main'), live(2, 'Tags'), live(3, 'Legacy')],
+    rulesets: [
+      liveRuleset(1, 'Main', { enforcement: 'evaluate' }),
+      liveRuleset(2, 'Tags', { enforcement: 'evaluate' }),
+      liveRuleset(3, 'Legacy', { enforcement: 'evaluate' }),
+    ],
     labels: [
       { id: 1, name: 'defect', color: 'd73a4a', description: null, default: false },
       { id: 2, name: 'stale', color: 'cccccc', description: null, default: false },

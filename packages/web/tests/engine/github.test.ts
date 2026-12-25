@@ -1,13 +1,10 @@
 import { currentUser, GitHubError } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
-import type { Session } from '../../src/app/account/session.js';
+import { Session } from '../../src/app/account/session.js';
 import { sessionGitHub } from '../../src/engine/github.js';
 
-function session(fetchGitHub: Session['fetchGitHub']): Session {
-  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- a Session can't be built without a browser's locks, and the client calls only fetchGitHub
-  return { fetchGitHub } as unknown as Session;
-}
+const session = (fetchGitHub: Session['fetchGitHub']): Session => Object.assign(new Session(), { fetchGitHub });
 
 test('sends each request through the session by its path and query, with the body', async () => {
   const fetchGitHub = vi.fn<Session['fetchGitHub']>(() => Promise.resolve(Response.json({ id: 7 })));

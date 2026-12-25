@@ -1,6 +1,6 @@
 import { type Signal, signal } from '@preact/signals';
 import { listProfiles } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, type MockInstance, test, vi } from 'vitest';
 
 import type { Confirmation } from '../../src/app/notifications.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
@@ -8,19 +8,17 @@ import type { ProfileListing } from '../../src/app/profiles/profiles.js';
 import { ApplyAfterSave } from '../../src/app/repositories/apply-after-save.js';
 import { profileVersion, RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
-import { mkdir, rm, writeFile } from '../../src/engine/files.js';
+import { writeFile } from '../../src/engine/files.js';
+import { store } from '../support/preferences.js';
+import { writeFiles } from '../support/profile-files.js';
 
 const folder = '/profiles';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
 
 interface Opened {
   readonly applyAfterSave: ApplyAfterSave;
   readonly assignments: RepositoryProfiles;
   readonly said: Confirmation[];
-  readonly saves: { count: number };
+  readonly saves: MockInstance;
   readonly page: { canAsk: boolean };
   readonly markApplied: (...repositories: string[]) => Promise<void>;
   readonly save: (name: string, text: string) => Promise<void>;
@@ -31,24 +29,13 @@ async function open(
   start: { readonly folders?: unknown; readonly repositories: Readonly<Record<string, object>> },
   inView: readonly string[],
 ): Promise<Opened> {
-  await mkdir(`${folder}/repositories/lunch`, { recursive: true });
-  for (const [name, text] of Object.entries(texts)) {
-    await writeFile(`${folder}/${name}`, text);
-  }
+  await writeFiles(texts, folder);
   const listings: Signal<readonly ProfileListing[]> = signal(await listProfiles(folder));
-  const values = signal<Record<string, unknown>>({
+  const preferences = store({
     [repositoryFoldersKey]: start.folders,
     [repositoryProfilesKey]: start.repositories,
   });
-  const saves = { count: 0 };
-  const preferences = {
-    read: (key: string) => values.value[key],
-    save: (key: string, change: (current: unknown) => unknown): Promise<boolean> => {
-      saves.count += 1;
-      values.value = { ...values.value, [key]: change(values.value[key]) };
-      return Promise.resolve(true);
-    },
-  };
+  const saves = vi.spyOn(preferences, 'save');
   const assignments = new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
   const said: Confirmation[] = [];
   const page = { canAsk: true };
@@ -76,7 +63,7 @@ async function open(
           assignments.authoritativeOf(repository),
         );
       }
-      saves.count = 0;
+      saves.mockClear();
     },
     save: async (name, text) => {
       const before = await applyAfterSave.readRepositories();
@@ -138,7 +125,7 @@ test('a repository that gets the setting from a later profile is not asked about
   });
   expect(assignments.status('lunch/docs')).toEqual({ kind: 'current' });
   expect(assignments.status('lunch/api')).toMatchObject({ kind: 'changed', changed: ['base.yaml'] });
-  expect(saves.count).toBe(1);
+  expect(saves).toHaveBeenCalledOnce();
   expect(said).toEqual([]);
 });
 

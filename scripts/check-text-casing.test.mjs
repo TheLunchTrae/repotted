@@ -1,38 +1,16 @@
-import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { execPath } from 'node:process';
-import { promisify } from 'node:util';
-import { afterAll, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
-const run = promisify(execFile);
-const script = path.join(import.meta.dirname, 'check-text-casing.mjs');
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-casing-')));
-await run('git', ['init', '--quiet'], { cwd: directory });
+import { checkedFolder } from './support/checked-folder.mjs';
 
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
-async function check(files) {
-  for (const [name, text] of Object.entries(files)) {
-    await mkdir(path.join(directory, path.dirname(name)), { recursive: true });
-    await writeFile(path.join(directory, name), text);
-  }
-  try {
-    await run(execPath, [script], { cwd: directory });
-    return [];
-  } catch (error) {
-    return error.stderr.trim().split('\n');
-  }
-}
+const { directory, git, check } = await checkedFolder('check-text-casing.mjs');
 
 test('reports capitalized words in labels and messages unless they name something', async () => {
   // Committed, then deleted from the working tree.
   await mkdir(path.join(directory, 'packages/web/src/views'), { recursive: true });
   await writeFile(path.join(directory, 'packages/web/src/views/old.tsx'), 'export const Old = () => <p>Old</p>;\n');
-  await run('git', ['add', 'packages/web/src/views/old.tsx'], { cwd: directory });
+  await git('add', 'packages/web/src/views/old.tsx');
   await rm(path.join(directory, 'packages/web/src/views/old.tsx'));
 
   const violations = await check({

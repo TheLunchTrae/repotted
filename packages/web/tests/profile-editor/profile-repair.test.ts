@@ -1,17 +1,13 @@
 import { resolveProfile } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
-import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
+import { heldSave, write } from '../support/profile-editor.js';
 
 const file = '/profiles/teams/web.yaml';
 const invalid = 'repository: [\n';
 const corrected = '# Keep this comment.\r\nrepository:\r\n  has_wiki: true\r\n';
-const write = (work: () => Promise<void>): Promise<void> => work();
 
 async function opened(text = invalid): Promise<ProfileEditor> {
   await mkdir('/profiles/teams', { recursive: true });
@@ -89,14 +85,9 @@ test('a whole-file save refuses a change made while it waits in the queue', asyn
   const editor = await opened();
   const repair = repairOf(editor);
   await repair.type(corrected);
-  const release = Promise.withResolvers<undefined>();
-  const saving = editor.save(async (work) => {
-    await release.promise;
-    await work();
-  });
+  const finishSave = heldSave(editor);
   await writeFile(file, '# Someone else\nrepository:\n  has_wiki: false\n');
-  release.resolve(undefined);
-  await saving;
+  await finishSave();
   expect(repair.saveError.value).toContain('changed elsewhere');
   expect(await readFile(file, 'utf8')).toContain('# Someone else');
   expect(repair.text.value).toBe(corrected);
@@ -117,15 +108,10 @@ test('text typed while saving stays unsaved, including a return to the original 
   const editor = await opened();
   const repair = repairOf(editor);
   await repair.type(corrected);
-  const release = Promise.withResolvers<undefined>();
-  const saving = editor.save(async (work) => {
-    await release.promise;
-    await work();
-  });
+  const finishSave = heldSave(editor);
   await repair.type(invalid);
   await editor.load();
-  release.resolve(undefined);
-  await saving;
+  await finishSave();
   expect(await readFile(file, 'utf8')).toBe(corrected);
   expect(repairOf(editor)).toBe(repair);
   expect(repair.text.value).toBe(invalid);
