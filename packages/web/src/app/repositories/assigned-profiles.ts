@@ -3,6 +3,7 @@ import { type CompanionFile, sameName } from '@repotted/core';
 import type { ApplyQueue } from '../apply/apply-queue.js';
 import { type Folder, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
+import { ChangedSinceAsked } from '../profiles/background-work.js';
 import { profileFoldersKey, type SavedFolder, savedFoldersIn, withSavedFolders } from '../profiles/profile-folders.js';
 import type { ProfileAssignee, Profiles, ProfilesMove, ProfilesSource, ProfileUse } from '../profiles/profiles.js';
 import { profileTagsKey, type RepositoryProfiles, tagOverridesIn } from './repository-profiles.js';
@@ -95,7 +96,7 @@ function valuesWithout(
 ): Values {
   const assignees = assigneesIn(values, profilePaths);
   if (!assignees.every((assignee) => isConfirmed(assignee, confirmed))) {
-    throw new Error('The assignments changed since you were asked. Check the list, then delete again.');
+    throw new ChangedSinceAsked('The assignments changed since you were asked. Check the list, then delete again.');
   }
   const folders = foldersWithout(foldersIn(values[repositoryFoldersKey]), profilePaths);
   const isAssignedTo = (kind: ProfileAssignee['kind']): boolean => assignees.some((assignee) => assignee.kind === kind);

@@ -181,6 +181,160 @@ test('trying a delete again leaves a file that was made at its path since the pr
   expect(shown(profiles)).toEqual(['apps/base.yaml', 'base.yaml', 'site.yaml']);
 });
 
+test('a delete stops at a version GitHub got from elsewhere, and has to be asked for again', async () => {
+  const { github, profiles } = await opened();
+  const theirs = 'repository: { has_issues: false, description: Theirs }\n';
+  github.write({ 'base.yaml': theirs });
+
+  expect(await profiles.remove([listed(profiles, 'base')], [], () => undefined)).toBeUndefined();
+  await ended(profiles);
+
+  const [failed] = profiles.backgroundChanges.list.value;
+  expect(failed?.progress).toEqual({
+    status: 'failed',
+    problem: 'base.yaml changed on GitHub, so nothing was deleted. Look at what changed, then delete again.',
+    hasToBeAskedAnew: true,
+  });
+  expect(github.files()['base.yaml']).toBe(theirs);
+  expect(await files.readFile(listed(profiles, 'base').file, 'utf8')).toBe(theirs);
+
+  await profiles.backgroundChanges.tryAgain(failed?.id ?? 0);
+  expect(github.files()['base.yaml']).toBe(theirs);
+
+  await profiles.remove([listed(profiles, 'base')], [], () => undefined);
+  await ended(profiles);
+  expect(github.files()['base.yaml']).toBeUndefined();
+});
+
+test('a delete stops at a version that reaches GitHub just before its commit', async () => {
+  const { github, profiles } = await opened();
+  const theirs = 'repository: { description: Theirs }\n';
+  github.beforeNextCommit = () => {
+    github.write({ 'base.yaml': theirs });
+  };
+
+  await profiles.remove([listed(profiles, 'base')], [], () => undefined);
+  await ended(profiles);
+
+  expect(profiles.backgroundChanges.list.value[0]?.progress).toMatchObject({
+    problem: 'base.yaml changed on GitHub, so nothing was deleted. Look at what changed, then delete again.',
+    hasToBeAskedAnew: true,
+  });
+  expect(github.files()['base.yaml']).toBe(theirs);
+});
+
+test('a delete stops at a version that a sync under way brought in before the list shows it', async () => {
+  const { github, profiles } = await opened();
+  const theirs = 'repository: { description: Theirs }\n';
+  await profiles.select(listed(profiles, 'site'));
+  await profiles.editor.value!.set(field('repository.has_issues'), true);
+  github.write({ 'base.yaml': theirs });
+  const base = listed(profiles, 'base');
+  github.beforeNextCommit = async () => {
+    expect(await files.readFile(base.file, 'utf8')).toBe(theirs);
+    await profiles.remove([base], [], () => undefined);
+  };
+
+  await profiles.save();
+  await vi.waitFor(() => {
+    expect(profiles.backgroundChanges.list.value[0]?.progress.problem).toMatch(/^base\.yaml changed on GitHub/u);
+  });
+
+  expect(github.files()['base.yaml']).toBe(theirs);
+});
+
+test('a delete stops at a version that connecting again brought in before the list shows it', async () => {
+  const { github, profiles } = await opened();
+  const theirs = 'repository: { description: Theirs }\n';
+  github.write({ 'base.yaml': theirs });
+  const base = listed(profiles, 'base');
+  await files.writeFile(listed(profiles, 'site').file, 'repository: { has_issues: true }\n');
+  github.beforeNextCommit = async () => {
+    expect(await files.readFile(base.file, 'utf8')).toBe(theirs);
+    await profiles.remove([base], [], () => undefined);
+  };
+
+  expect(await profiles.connect(source.repository, source.path, false)).toBeUndefined();
+  await vi.waitFor(() => {
+    expect(profiles.backgroundChanges.list.value[0]?.progress.problem).toMatch(/^base\.yaml changed on GitHub/u);
+  });
+
+  expect(github.files()['base.yaml']).toBe(theirs);
+});
+
+test('a delete goes ahead when only a move made here changed its profile, or GitHub no longer has it', async () => {
+  const { github, profiles } = await opened({
+    'gone.yaml': noWiki,
+    'site.yaml': `references: { rulesets: [definitions/ruleset/main.yaml] }\n${noWiki}`,
+    'definitions/ruleset/main.yaml': ruleset,
+  });
+  github.write({ 'gone.yaml': null });
+  github.hold();
+  await profiles.move([listed(profiles, 'main')], 'definitions/ruleset/shared', () => undefined);
+  await profiles.remove([listed(profiles, 'site'), listed(profiles, 'gone')], [], () => undefined);
+
+  github.release();
+  await ended(profiles);
+
+  expect(profiles.backgroundChanges.list.value).toEqual([]);
+  expect(Object.keys(github.files())).toEqual(['definitions/ruleset/shared/main.yaml']);
+  expect(github.log()[0]).toBe('Delete profile: site');
+});
+
+test('a commit that deletes a definition or own settings is named as the header names it', async () => {
+  const { github, profiles } = await opened({
+    'definitions/ruleset/Main.yaml': ruleset,
+    'repositories/lunch/app.yaml': `kind: repository\napply_to: lunch/app\n${noWiki}`,
+  });
+  const names: (string | undefined)[] = [];
+  for (const name of ['Main', 'app']) {
+    await profiles.remove([listed(profiles, name)], [], () => undefined);
+    names.push(profiles.backgroundChanges.list.value[0]?.name);
+    await ended(profiles);
+  }
+
+  expect(names).toEqual(['Delete ruleset: Main', 'Delete own settings: lunch/app']);
+  expect(github.log().slice(0, 2)).toEqual(names.toReversed());
+});
+
+test.each([
+  ['a duplicate key', 'references:\n  rulesets: [definitions/ruleset/main.yaml]\nmerge: {}\nmerge: {}\n'],
+  [
+    'a bad indent',
+    'references:\n  rulesets: [definitions/ruleset/main.yaml]\nrepository:\n  has_wiki: false\n has_issues: true\n',
+  ],
+])('a profile that %s keeps from being read stays as it is while another moves', async (_what, broken) => {
+  const { github, profiles } = await opened({
+    'base.yaml': noWiki,
+    'broken.yaml': broken,
+    'definitions/ruleset/main.yaml': ruleset,
+  });
+
+  await profiles.move([listed(profiles, 'base')], 'apps', () => undefined);
+  await ended(profiles);
+
+  expect(profiles.backgroundChanges.list.value).toEqual([]);
+  expect(shown(profiles)).toEqual(['apps/base.yaml', 'broken.yaml', 'definitions/ruleset/main.yaml']);
+  expect(github.files()['broken.yaml']).toBe(broken);
+});
+
+test('a move writes only the profiles that name what moved', async () => {
+  const byHand = `references:\n  rulesets:\n  - ./definitions/ruleset/main.yaml\n${noWiki}`;
+  const { github, profiles } = await opened({
+    'base.yaml': noWiki,
+    'site.yaml': byHand,
+    'definitions/ruleset/main.yaml': ruleset,
+  });
+
+  await profiles.move([listed(profiles, 'base')], 'apps', () => undefined);
+  await ended(profiles);
+  expect(github.files()['site.yaml']).toBe(byHand);
+
+  await profiles.move([listed(profiles, 'main')], 'definitions/ruleset/shared', () => undefined);
+  await ended(profiles);
+  expect(github.files()['site.yaml']).toContain('- definitions/ruleset/shared/main.yaml');
+});
+
 test('a dismissed change is not made', async () => {
   const { github, profiles } = await opened();
   github.refuse(new Error("GitHub can't be reached."));
@@ -326,6 +480,25 @@ test('trying a move again says so when its profile has gone elsewhere meanwhile'
   expect(onMade).not.toHaveBeenCalled();
   expect(profiles.backgroundChanges.list.value[0]?.progress.problem).toMatch(/moved or deleted since/u);
   expect(shown(profiles)).toEqual(['site.yaml', 'tools/base.yaml']);
+});
+
+test('trying a move again leaves a file that was made at the old path since', async () => {
+  const { github, profiles } = await opened();
+  github.refuse(new Error("GitHub can't be reached."));
+  await profiles.move([listed(profiles, 'base')], 'apps', () => undefined);
+  await ended(profiles);
+  github.refuse(undefined);
+  await profiles.move([listed(profiles, 'base')], 'tools', () => undefined);
+  await ended(profiles);
+  await profiles.create({ name: 'base', folder: '', start: { kind: 'empty' }, ownerType: undefined });
+
+  await profiles.backgroundChanges.tryAgain(profiles.backgroundChanges.list.value[0]?.id ?? 0);
+
+  expect(profiles.backgroundChanges.list.value[0]?.progress).toMatchObject({
+    problem: 'What was to move has been moved or deleted since, so nothing was changed.',
+    hasToBeAskedAnew: true,
+  });
+  expect(shown(profiles)).toEqual(['base.yaml', 'site.yaml', 'tools/base.yaml']);
 });
 
 test('a path is followed through every move and up to a delete', async () => {

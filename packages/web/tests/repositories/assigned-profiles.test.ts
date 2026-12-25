@@ -255,6 +255,31 @@ test('an assignment made elsewhere since the question was asked refuses the dele
   expect(github.files()['profiles/base.yaml']).toBeUndefined();
 });
 
+test('a delete behind the page that a new assignment refuses has to be asked for again', async () => {
+  const github = onGitHub();
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  const agreed = profiles.assigneesOf([listed('base')]);
+  github.write({
+    [settingsFile]: JSON.stringify({
+      ...settings,
+      [repositoryProfilesKey]: { ...assignments, 'lunch/new': { profiles: ['base.yaml'] } },
+    }),
+  });
+
+  expect(await profiles.remove([listed('base')], agreed, () => undefined)).toBeUndefined();
+  await vi.waitFor(() => {
+    expect(profiles.backgroundChanges.underWay.value).toEqual([]);
+  });
+
+  expect(profiles.backgroundChanges.list.value[0]?.progress).toEqual({
+    status: 'failed',
+    problem: 'The assignments changed since you were asked. Check the list, then delete again.',
+    hasToBeAskedAnew: true,
+  });
+  expect(github.files()['profiles/base.yaml']).toBe(profileText);
+  expect(profiles.assigneesOf([listed('base')]).map(({ name }) => name)).toContain('lunch/new');
+});
+
 test('changes still waiting to be saved go in the commit of the delete', async () => {
   const github = onGitHub();
   const { profiles, preferences, listed } = await open(github, memory({ 'profiles-source': repositorySource }));

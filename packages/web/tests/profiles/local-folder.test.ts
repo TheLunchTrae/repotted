@@ -195,6 +195,24 @@ test('a profile made here is never written over a file in the folder whose name 
   await expect(readFile(`${working}/team.yaml`, 'utf8')).rejects.toThrow();
 });
 
+test.each([
+  ['Team.yaml', 'team.yaml'],
+  ['team.yaml', 'Team.yaml'],
+])('deleting %s here frees its name for %s, made here before the next sync', async (deleted, made) => {
+  const disk = new InMemoryLocalFolder('config', { [deleted]: 'old\n' });
+  await syncLocalFolder(working, disk);
+  await rm(`${working}/${deleted}`);
+  await writeFiles({ [made]: 'new\n' }, working);
+
+  expect(await syncLocalFolder(working, disk)).toEqual({
+    pulled: [],
+    pushed: ['Team.yaml', 'team.yaml'],
+    conflicts: [],
+    failures: [],
+  });
+  expect([...disk.kept]).toEqual([[made, 'new\n']]);
+});
+
 test('a working copy is replaced record first, so one cut short never reads as profiles deleted here', async () => {
   const disk = new InMemoryLocalFolder('config', { 'one.yaml': base, 'two.yaml': base });
   await syncLocalFolder(working, disk);
@@ -440,6 +458,26 @@ test('unsaved changes made while the picker is open still hold a change of folde
 
   expect(await using).toBe('Save or reset your unsaved changes first.');
   expect(profiles.source.value).toEqual({ kind: 'folder', name: 'config' });
+});
+
+test.each([
+  ['definition', 'kind: ruleset\nrulesets: [{ name: Main }]\n'],
+  ['profile', 'rulesets: [{ name: Main }]\n'],
+])('a %s changed in the folder is brought in rather than deleted unseen', async (_kind, definition) => {
+  const folders = new FakeLocalFolders();
+  folders.next = new InMemoryLocalFolder('config', { 'main.yaml': definition });
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined, folders);
+  await profiles.useFolder(false);
+  const theirs = definition.replace('Main', 'Theirs');
+  folders.next.kept.set('main.yaml', theirs);
+
+  expect(await profiles.remove(profiles.listings.value, [], () => undefined)).toBe(
+    'main.yaml changed in the folder, so nothing was deleted. Look at what changed, then delete again.',
+  );
+  expect(folders.next.kept.get('main.yaml')).toBe(theirs);
+
+  expect(await profiles.remove(profiles.listings.value, [], () => undefined)).toBeUndefined();
+  expect(folders.next.kept.size).toBe(0);
 });
 
 test('a profile that cannot be written is said, and a conflict found in the same sync still shows', async () => {

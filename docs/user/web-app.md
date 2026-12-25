@@ -513,7 +513,10 @@ each change with the saves on their way and lists it by the name of its commit.
 Changes are made one at a time, in the order you asked for them.
 
 If one can't be made, nothing of it has changed. The card turns red and says
-why: **Try again** makes the same change, and **Dismiss** drops it. One that
+why: **Try again** makes the same change, and **Dismiss** drops it. When what
+you agreed to has changed since, such as a profile to delete that was changed on
+GitHub or assigned to something else, or one to move that is no longer there,
+there is only **Dismiss**: look at what changed, then ask for it again. One that
 fails doesn't hold back those after it.
 
 This browser doesn't keep changes that are still waiting, so it asks before you
@@ -1248,11 +1251,17 @@ When a profile is assigned to repositories or folders, the question lists
 them, and **Unassign and delete** takes the profile off all of them as it
 deletes it. When your profiles are kept on GitHub, both are in the same
 commit. If GitHub can't be reached or refuses the commit, nothing is deleted
-or unassigned, and the question says why. Settings that were already applied to the
-repositories stay as they are. If the profile was assigned to anything else
-since the question opened, Repotted adds it to the list and asks again. A
-profile that changed on GitHub since the last sync is brought in first, so you
-can look at it before you delete it.
+or unassigned, and the card in the header
+[says why](#moves-and-deletes-on-github). Settings that were already applied to the
+repositories stay as they are.
+
+If the profile was assigned to anything else since the question opened, nothing is
+deleted. For profiles kept in the browser or in a folder, the question says so and
+lists it, so you can agree again. For profiles kept on GitHub, the question has
+closed by then, so the card says so: check the list, then delete again. The same
+goes for a profile that changed on GitHub, or in the folder on your computer,
+since your list was last read. The new version is brought in, so you can look at
+it before you delete it.
 
 ### Keep profiles on GitHub
 
@@ -1261,7 +1270,11 @@ them, and clearing the site's data deletes them. To have them follow you to
 any browser, keep them in a GitHub repository instead. In
 [Settings](#settings), click **Use a GitHub repository…**, name the
 repository, and optionally a folder in it. An empty repository works: select
-the box that adds the profiles from this browser to start it with them. The Repotted
+the box that adds the profiles from this browser to start it with them. In a
+repository that already has profiles, one whose name is taken there is left out,
+and stays in this browser. The same goes for a reusable item, so a profile
+added this way that uses one of a taken name uses the repository's version of
+it from then on. The Repotted
 App must be installed on the repository with the Contents permission.
 
 From then on, [**Sync**](#sync-and-refresh), at the top of every page, brings

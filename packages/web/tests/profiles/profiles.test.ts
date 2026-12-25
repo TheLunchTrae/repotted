@@ -150,6 +150,23 @@ test('connecting can add the profiles kept in the browser, except names the repo
   expect(profiles.sync.value).toEqual({ status: 'synced', pulled: 0, pushed: 1 });
 });
 
+test.each(['base.yaml', 'Base.yaml'])(
+  'adding the profiles kept in the browser leaves out %s when a repository not used here before has base.yaml',
+  async (name) => {
+    await writeFiles({ [name]: web, 'mine.yaml': base });
+    const github = repository();
+    const profiles = new Profiles(github, memory(), () => undefined);
+    await profiles.refresh();
+
+    expect(await profiles.connect('lunch/config', 'profiles', true)).toBeUndefined();
+
+    expect(profiles.conflicts.value).toEqual([]);
+    expect(profiles.sync.value).toEqual({ status: 'synced', pulled: 2, pushed: 1 });
+    expect(drawn(profiles.tree.value)).toEqual(['base', 'mine', 'teams/ 1', '  web']);
+    expect(github.files()['profiles/base.yaml']).toBe(base);
+  },
+);
+
 test('a repository that cannot be reached leaves the profiles where they were and no copy behind', async () => {
   await writeFiles({ 'mine.yaml': base });
   const github = repository().fail(answered(404, 'Not Found'));

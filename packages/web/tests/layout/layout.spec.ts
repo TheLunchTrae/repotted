@@ -759,6 +759,34 @@ test('a move GitHub refuses can be tried again from the header', async ({ page }
   await expect(page.getByRole('region', { name: 'Shared', exact: true })).toBeVisible();
 });
 
+test('a delete of a profile that changed on GitHub can be dismissed, but not tried again', async ({ page }) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Profiles');
+  // A sync still under way would bring the pushed version in, and the list would show it.
+  await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeEnabled();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('push-config-file', {
+        detail: { path: 'base.yaml', text: 'repository: { description: Theirs }\n' },
+      }),
+    ),
+  );
+  await page.getByText('base', { exact: true }).click();
+  await page.getByRole('button', { name: 'Delete profile', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /elete/u }).click();
+
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toHaveAccessibleName('1 change not saved');
+  await card.click();
+  const moves = page.getByRole('region', { name: 'Moves and deletes', exact: true });
+  await expect(moves).toContainText('base.yaml changed on GitHub, so nothing was deleted.');
+  await expect(moves.getByRole('button', { name: /^Try again/u })).toHaveCount(0);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await moves.getByRole('button', { name: /^Dismiss/u }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('button.row[data-profile$="base.yaml"]')).toBeVisible();
+});
+
 test('signing out waits for a save that is under way', async ({ page }) => {
   await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');
