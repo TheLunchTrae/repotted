@@ -5,10 +5,7 @@ import { Account, signInFailure } from '../../src/app/account/account.js';
 import { Session, SessionUnavailableError } from '../../src/app/account/session.js';
 import { sessionGitHub } from '../../src/engine/github.js';
 
-function session(signOut: () => Promise<void> = () => Promise.resolve()): Session {
-  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- a Session can't be built without a browser's locks and fetch, and Account calls nothing else on it
-  return { signOut } as unknown as Session;
-}
+const session = (signOut = () => Promise.resolve()): Session => Object.assign(new Session(), { signOut });
 
 const signedIn = { status: 'signed-in', user: { login: 'lunch', name: null } };
 

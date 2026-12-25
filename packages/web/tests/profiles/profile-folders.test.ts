@@ -1,15 +1,13 @@
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
-import { type ProfileFolderNode, type ProfileListing, Profiles } from '../../src/app/profiles/profiles.js';
+import { type ProfileListing, Profiles } from '../../src/app/profiles/profiles.js';
 import { AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
-import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { readFile, rm, writeFile } from '../../src/engine/files.js';
+import { memory } from '../support/preferences.js';
+import { drawn, writeFiles } from '../support/profile-files.js';
 
 const ruleset = 'kind: ruleset\nrulesets: [{ name: Main }]\n';
 const profile = 'repository:\n  has_wiki: false\n';
@@ -19,18 +17,8 @@ async function opened(files: Readonly<Record<string, string>>): Promise<{
   readonly kept: Record<string, unknown>;
   readonly listed: (path: string) => ProfileListing;
 }> {
-  for (const [file, text] of Object.entries(files)) {
-    await mkdir(`/profiles/browser/${file}`.replace(/\/[^/]+$/u, ''), { recursive: true });
-    await writeFile(`/profiles/browser/${file}`, text);
-  }
-  const kept: Record<string, unknown> = {};
-  const browser = {
-    read: (key: string) => kept[key],
-    write: (key: string, value: unknown) => {
-      kept[key] = value;
-      return true;
-    },
-  };
+  await writeFiles(files);
+  const browser = memory();
   const github = new FakeGitRepository();
   const profiles = new Profiles(github, browser, () => undefined);
   const preferences = new SharedPreferences(github, browser, () => undefined);
@@ -40,7 +28,7 @@ async function opened(files: Readonly<Record<string, string>>): Promise<{
   await profiles.refresh();
   return {
     profiles,
-    kept,
+    kept: browser.kept,
     listed: (path) => {
       const found = profiles.listings.value.find((listing) => profiles.pathOf(listing) === path);
       if (found === undefined) {
@@ -49,16 +37,6 @@ async function opened(files: Readonly<Record<string, string>>): Promise<{
       return found;
     },
   };
-}
-
-function drawn(node: ProfileFolderNode, indent = ''): string[] {
-  return [
-    ...node.profiles.map((listing) => `${indent}${listing.name}`),
-    ...node.folders.flatMap((folder) => [
-      `${indent}${folder.name}/ ${folder.count}${folder.open ? '' : ' closed'}`,
-      ...(folder.open ? drawn(folder, `${indent}  `) : []),
-    ]),
-  ];
 }
 
 test("a library shows its folders without where its files are, and none of the other pages'", async () => {

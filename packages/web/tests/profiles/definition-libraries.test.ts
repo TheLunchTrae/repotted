@@ -1,20 +1,15 @@
 import { resolveProfile } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
-import { settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
-import { readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(() => rm('/', { recursive: true }));
+import { readFile, writeFile } from '../../src/engine/files.js';
+import { memory } from '../support/preferences.js';
+import { field } from '../support/profile-editor.js';
 
 async function setup(): Promise<Profiles> {
-  const kept = new Profiles(
-    new FakeGitRepository(),
-    { read: () => undefined, write: () => undefined },
-    () => undefined,
-  );
+  const kept = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await kept.refresh();
   await kept.create({
     name: 'production',
@@ -68,10 +63,7 @@ test('a shared edit refreshes consumers without losing unrelated unsaved profile
   const api = kept.listings.value.find((item) => item.name === 'API')!;
   await kept.select(api);
   const apiEditor = kept.editor.value!;
-  const wiki = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((field) => field.path.join('.') === 'repository.has_wiki')!;
-  await apiEditor.set(wiki, false);
+  await apiEditor.set(field('repository.has_wiki'), false);
   await kept.select(definition);
   const row = kept.editor.value!.entries.value.environments[0]!;
   await kept.editor.value!.changeEntry(row, { ...row.entry, wait_timer: 7 });
@@ -242,10 +234,7 @@ test.each([
     ...editor.references.value,
     environments: [...(editor.references.value.environments ?? []), 'definitions/staging.yaml'],
   });
-  const wiki = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((field) => field.path.join('.') === 'repository.has_wiki')!;
-  await editor.set(wiki, false);
+  await editor.set(field('repository.has_wiki'), false);
   await editor.save(async (work) => work());
   expect(editor.saveError.value).toBeUndefined();
   expect((await resolveProfile(file)).references).toEqual({

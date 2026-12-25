@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 import { type GitHub, GitHubError } from '../../../core/src/github/client.js';
-import { FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { FakeGitHub, installedAccount, liveRuleset } from '../../../core/tests/support/fake-github.js';
 import { temporaryFolder } from '../../../core/tests/support/temporary-folder.js';
 import { createServer } from '../../src/mcp/server.js';
 
@@ -46,14 +46,7 @@ describe('MCP server', () => {
   test('captures one named reusable ruleset and plans its direct application without unrelated sections', async () => {
     const github = new FakeGitHub({
       rulesets: [
-        {
-          id: 1,
-          name: 'Main',
-          target: 'branch',
-          enforcement: 'active',
-          bypass_actors: [],
-          rules: [{ type: 'deletion' }],
-        },
+        liveRuleset(1, 'Main'),
         { id: 2, name: 'Release', target: 'tag', enforcement: 'evaluate', bypass_actors: [], rules: [] },
       ],
     });
@@ -106,18 +99,7 @@ describe('MCP server', () => {
 
   test('marks the changes the App may not make', async () => {
     const github = new FakeGitHub({
-      account: {
-        login: 'lunch',
-        name: null,
-        repositories: [],
-        installations: [
-          {
-            id: 1,
-            permissions: { administration: 'read' },
-            repositories: [{ full_name: 'lunch/app', private: false }],
-          },
-        ],
-      },
+      account: installedAccount({ administration: 'read' }),
     });
     const client = await connect(github);
     const planned = await call(client, 'plan', { repository: 'lunch/app', profile: 'repository: { has_wiki: false }' });

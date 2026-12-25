@@ -1,13 +1,9 @@
 import { readProfileImport, resolveProfile } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 
 import { saveStagedImport, stageProfileImport } from '../../src/app/profiles/profile-import.js';
 import * as files from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await files.rm('/', { recursive: true });
-});
 
 const folder = '/profiles';
 const staging = '/imports';

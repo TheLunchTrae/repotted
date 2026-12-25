@@ -1,15 +1,11 @@
 import { resolveProfile } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
-import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
+import { heldSave, write } from '../support/profile-editor.js';
 
 const file = '/profiles/app.yaml';
-const write = (work: () => Promise<void>): Promise<void> => work();
 
 async function opened(text: string): Promise<ProfileEditor> {
   await mkdir('/profiles', { recursive: true });
@@ -223,14 +219,9 @@ test.each([
   }
   await editor.removeInvalidConfiguration(problem);
   expect(editor.canSave.value).toBe(true);
-  const held = Promise.withResolvers<undefined>();
-  const saving = editor.save(async (work) => {
-    await held.promise;
-    await work();
-  });
+  const finishSave = heldSave(editor);
   await writeFile(file, elsewhere);
-  held.resolve(undefined);
-  await saving;
+  await finishSave();
   expect(editor.saveError.value).toContain('changed elsewhere');
   expect(await readFile(file, 'utf8')).toBe(elsewhere);
   expect(editor.dirty.value).toBe(true);

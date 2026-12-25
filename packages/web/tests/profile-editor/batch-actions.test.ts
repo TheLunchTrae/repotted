@@ -1,37 +1,10 @@
 import { editProfile, previewProfile, resolveProfile } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
-import { stagedStore } from '../../src/app/apply/apply.js';
-import type { EntryList, EntryRow } from '../../src/app/profile-editor/entry-edits.js';
-import { ProfileEditor, type SettingRow } from '../../src/app/profile-editor/profile-editor.js';
-import { type SettingField, type SettingGroup, settingSections } from '../../src/app/profile-editor/setting-fields.js';
-import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
-
-/** A file that names `apply_to` opens as an apply's one-off edits over the profiles it names. */
-async function opened(files: Record<string, string>, name = 'web.yaml'): Promise<ProfileEditor> {
-  await mkdir('/profiles', { recursive: true });
-  for (const [file, text] of Object.entries(files)) {
-    await writeFile(`/profiles/${file}`, text);
-  }
-  const store = files[name]?.startsWith('apply_to:') === true ? stagedStore : undefined;
-  const editor = new ProfileEditor(`/profiles/${name}`, undefined, store);
-  await editor.load();
-  return editor;
-}
-
-const allFields = settingSections.flatMap((section) => section.groups.flatMap((group) => group.fields));
-
-function field(path: string): SettingField {
-  const found = allFields.find((item) => item.path.join('.') === path);
-  if (found === undefined) {
-    throw new Error(`The editor has no setting ${path}.`);
-  }
-  return found;
-}
+import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
+import { type SettingGroup, settingSections } from '../../src/app/profile-editor/setting-fields.js';
+import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
+import { entry, field, heldSave, opened, row, write } from '../support/profile-editor.js';
 
 function group(title: string): SettingGroup {
   const found = settingSections.flatMap((section) => section.groups).find((item) => item.title === title);
@@ -44,22 +17,6 @@ function group(title: string): SettingGroup {
 function batchOf(editor: ProfileEditor, title: string) {
   return editor.sections.value.flatMap((section) => section.groups).find((item) => item.group.title === title)?.batch;
 }
-
-function row(editor: ProfileEditor, path: string): SettingRow | undefined {
-  return editor.sections.value
-    .flatMap((section) => section.groups.flatMap((item) => item.rows))
-    .find((item) => item.field.path.join('.') === path);
-}
-
-function entry(editor: ProfileEditor, list: EntryList, name: string): EntryRow {
-  const found = editor.entries.value[list].find((item) => item.entry?.['name'] === name || item.savedName === name);
-  if (found === undefined) {
-    throw new Error(`The editor has no ${list} entry ${name}.`);
-  }
-  return found;
-}
-
-const write = (work: () => Promise<void>): Promise<void> => work();
 
 const base = 'security:\n  code_scanning_default_setup:\n    threat_model: remote\n';
 
@@ -239,14 +196,7 @@ test('a change made while a list batch previews takes away its undo', async () =
 test('batch actions and Undo do nothing while a save is writing', async () => {
   const editor = await opened({ 'base.yaml': base, 'web.yaml': codeScanning });
   await editor.set(field('security.vulnerability_alerts'), false);
-  let finishWriting = (): void => undefined;
-  const writing = new Promise<void>((resolve) => {
-    finishWriting = resolve;
-  });
-  const saving = editor.save(async (work) => {
-    await writing;
-    await work();
-  });
+  const finishSave = heldSave(editor);
   expect(editor.saving.value).toBe(true);
 
   await editor.removeAllIn(group('Code scanning'));
@@ -256,8 +206,7 @@ test('batch actions and Undo do nothing while a save is writing', async () => {
 
   await editor.resetAll({ offerUndo: true });
   expect(editor.batchDone.value).toBeUndefined();
-  finishWriting();
-  await saving;
+  await finishSave();
   expect(await readFile('/profiles/web.yaml', 'utf8')).toContain('query_suite: extended');
 });
 
@@ -314,15 +263,12 @@ test('a batch made while a fresh read waits loses its undo when the read finishe
   await mkdir('/profiles', { recursive: true });
   await writeFile('/profiles/web.yaml', 'repository:\n  has_wiki: false\n');
   let holdRead = false;
-  let finishRead = (): void => undefined;
-  const reading = new Promise<void>((resolve) => {
-    finishRead = resolve;
-  });
+  const reading = Promise.withResolvers<undefined>();
   const editor = new ProfileEditor('/profiles/web.yaml', undefined, {
     canHoldDrafts: true,
     resolve: async (file) => {
       if (holdRead) {
-        await reading;
+        await reading.promise;
       }
       return resolveProfile(file);
     },
@@ -342,7 +288,7 @@ test('a batch made while a fresh read waits loses its undo when the read finishe
   await editor.removeAllIn(features);
   expect(editor.batchDone.value).toBeDefined();
 
-  finishRead();
+  reading.resolve(undefined);
   await loading;
 
   expect(editor.batchDone.value).toBeUndefined();

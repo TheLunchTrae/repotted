@@ -3,23 +3,12 @@ import { GitHubError } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { browserPreferences, type BrowserPreferences } from '../../src/app/preferences/preferences.js';
+import { browserPreferences } from '../../src/app/preferences/preferences.js';
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
+import { memory } from '../support/preferences.js';
 
 const source = { kind: 'repository', repository: 'lunch/config', path: 'profiles' } as const;
 const file = `profiles/${preferencesFile}`;
-
-function memory(start: Record<string, unknown> = {}): BrowserPreferences & { readonly kept: Record<string, unknown> } {
-  const kept = { ...start };
-  return {
-    kept,
-    read: (key) => kept[key],
-    write: (key, value) => {
-      kept[key] = value;
-      return true;
-    },
-  };
-}
 
 function adding(name: string): (current: unknown) => unknown {
   return (current) => [...(Array.isArray(current) ? (current as unknown[]) : []), name];

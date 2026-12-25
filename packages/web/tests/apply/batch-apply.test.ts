@@ -1,15 +1,12 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
-import { answered, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeFleet, FakeGitHub, installedAccount } from '../../../core/tests/support/fake-github.js';
 import { ApplyQueue } from '../../src/app/apply/apply-queue.js';
 import { BatchApply } from '../../src/app/apply/batch-apply.js';
-import { type SettingField, settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { noAssignments } from '../../src/app/repositories/assignment-review.js';
 import { mkdir, readFile, readdir, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { GitHubWithHeldRequests } from '../support/held-github.js';
+import { field } from '../support/profile-editor.js';
 
 const profile = { file: '/profiles/web.yaml', name: 'web', folder: '/profiles' };
 const text = 'repository:\n  has_wiki: false\n  has_projects: false\n';
@@ -172,18 +169,11 @@ labels:
     color: d73a4a
 `);
   const { github, of } = fleet('lunch/app', 'lunch/api');
-  of('lunch/app').state.account = {
-    login: 'lunch',
-    name: null,
-    repositories: [],
-    installations: [
-      {
-        id: 1,
-        permissions: { administration: 'write', pages: 'write', issues: 'write' },
-        repositories: [{ full_name: 'lunch/app', private: true }],
-      },
-    ],
-  };
+  of('lunch/app').state.account = installedAccount({
+    administration: 'write',
+    pages: 'write',
+    issues: 'write',
+  });
   const batch = new BatchApply(github, () => undefined);
 
   await batch.start(['lunch/app', 'lunch/api'], profile);
@@ -246,23 +236,7 @@ test('a batch that cannot start says why and leaves nothing behind', async () =>
 
 test('a repository GitHub would refuse a change in needs access, and is not written', async () => {
   await saved('labels:\n  - name: new label\n    color: ffffff\n');
-  const app = new FakeGitHub(
-    {
-      account: {
-        login: 'lunch',
-        name: null,
-        repositories: [],
-        installations: [
-          {
-            id: 1,
-            permissions: { administration: 'write' },
-            repositories: [{ full_name: 'lunch/app', private: true }],
-          },
-        ],
-      },
-    },
-    'lunch/app',
-  );
+  const app = new FakeGitHub({ account: installedAccount({ administration: 'write' }) });
   const batch = new BatchApply(new FakeFleet([app]), () => undefined);
 
   await batch.start(['lunch/app'], profile);
@@ -335,32 +309,6 @@ test('nothing is applied from a batch that is being discarded', async () => {
   expect(batch.state.value).toEqual({ kind: 'idle' });
   expect(writes(of('lunch/app'))).toEqual([]);
 });
-
-class GitHubWithHeldRequests extends FakeGitHub {
-  #gate: Promise<void> | undefined;
-  #open: () => void = () => undefined;
-
-  hold(): void {
-    this.#gate = new Promise((resolve) => {
-      this.#open = resolve;
-    });
-  }
-
-  async release(): Promise<void> {
-    this.#open();
-    this.#gate = undefined;
-    for (let turn = 0; turn < 50; turn += 1) {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    }
-  }
-
-  override async request(...args: Parameters<FakeGitHub['request']>): Promise<unknown> {
-    await this.#gate;
-    return super.request(...args);
-  }
-}
 
 test('a late review changes nothing, and a batch started while one writes takes the page', async () => {
   await saved();
@@ -475,16 +423,6 @@ test('leaving while a batch starts cleans up even when its files are created lat
   expect(writes(of('lunch/app'))).toEqual([]);
 });
 
-function setting(path: string): SettingField {
-  const field = settingSections
-    .flatMap((section) => section.groups.flatMap((group) => group.fields))
-    .find((candidate) => candidate.path.join('.') === path);
-  if (field === undefined) {
-    throw new Error('The editor has no such setting.');
-  }
-  return field;
-}
-
 function oneOffRows(batch: BatchApply): string[] {
   return batch.members.value.map(
     (member) =>
@@ -501,8 +439,8 @@ test('a batch that changes settings once gives every repository the same edits a
 
   await batch.startWithoutProfile(['lunch/app', 'lunch/api']);
   expect(batch.state.value).toEqual({ kind: 'editing', profileName: '', repositories: ['lunch/app', 'lunch/api'] });
-  await batch.editor.value?.set(setting('repository.has_wiki'), false);
-  await batch.editor.value?.set(setting('repository.has_projects'), false);
+  await batch.editor.value?.set(field('repository.has_wiki'), false);
+  await batch.editor.value?.set(field('repository.has_projects'), false);
   await batch.review();
 
   expect(statuses(batch)).toEqual(['lunch/app changes 1', 'lunch/api changes 1']);
@@ -525,14 +463,14 @@ test('going back to the edits and changing them replaces what every repository g
   const { github, of } = fleet('lunch/app', 'lunch/api');
   const batch = new BatchApply(github, () => undefined);
   await batch.startWithoutProfile(['lunch/app', 'lunch/api']);
-  await batch.editor.value?.set(setting('repository.has_wiki'), false);
+  await batch.editor.value?.set(field('repository.has_wiki'), false);
   await batch.review();
   expect(batch.canEdit.value).toBe(true);
 
   await batch.backToEdits();
   expect(batch.state.value).toMatchObject({ kind: 'editing', repositories: ['lunch/app', 'lunch/api'] });
-  await batch.editor.value?.set(setting('repository.has_wiki'), undefined);
-  await batch.editor.value?.set(setting('repository.has_issues'), false);
+  await batch.editor.value?.set(field('repository.has_wiki'), undefined);
+  await batch.editor.value?.set(field('repository.has_issues'), false);
   await batch.review();
 
   expect(oneOffRows(batch)).toEqual([
@@ -548,7 +486,7 @@ test('an edit that is not valid keeps the batch on its edits, and leaving discar
   const batch = new BatchApply(github, () => undefined);
   await batch.startWithoutProfile(['lunch/app', 'lunch/api']);
   const editor = batch.editor.value;
-  await editor?.type(setting('repository.default_branch'), 'main dev');
+  await editor?.type(field('repository.default_branch'), 'main dev');
   expect(editor?.canSave.value).toBe(false);
 
   await batch.review();
@@ -575,12 +513,12 @@ test('a repository that refuses the edits is named and left out, so it is not ap
   const { github, of } = fleet('lunch/app', 'lunch/api');
   const batch = new BatchApply(github, () => undefined);
   await batch.startWithoutProfile(['lunch/app', 'lunch/api']);
-  await batch.editor.value?.set(setting('repository.has_wiki'), false);
+  await batch.editor.value?.set(field('repository.has_wiki'), false);
   await batch.review();
   const api = memberFile(batch, 'lunch/api');
   await batch.backToEdits();
   await writeFile(api, 'not: [a staged apply');
-  await batch.editor.value?.set(setting('repository.has_issues'), false);
+  await batch.editor.value?.set(field('repository.has_issues'), false);
 
   await batch.review();
 
@@ -623,7 +561,7 @@ test("a batch holds its one-off edits through the review, and lets go of them on
 
   await batch.startWithoutProfile(['lunch/app', 'lunch/api']);
   expect(batch.holdsOneOffEdits.value).toBe(false);
-  await batch.editor.value?.set(setting('repository.has_wiki'), false);
+  await batch.editor.value?.set(field('repository.has_wiki'), false);
   expect(batch.holdsOneOffEdits.value).toBe(true);
   await batch.review();
   expect(batch.holdsOneOffEdits.value).toBe(true);

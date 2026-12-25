@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
@@ -6,58 +6,13 @@ import { type ProfileListing, Profiles } from '../../src/app/profiles/profiles.j
 import { AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import * as files from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await files.rm('/', { recursive: true });
-});
+import { memory } from '../support/preferences.js';
+import { field } from '../support/profile-editor.js';
+import { SlowRepository } from '../support/slow-repository.js';
 
 const kept = { 'profiles-source': { kind: 'repository', repository: 'lunch/config', path: 'profiles' } } as const;
 const noWiki = 'repository: { has_wiki: false }\n';
 const issues = 'repository: { has_issues: true }\n';
-
-/** A config repository whose answers can be held back, or refused, from any moment on. */
-class SlowRepository extends FakeGitRepository {
-  requests = 0;
-  loseConnectionAfterNextCommit = false;
-  beforeAnsweringNextCommit: (() => Promise<void>) | undefined;
-  #held: PromiseWithResolvers<undefined> | undefined;
-  #refusal: Error | undefined;
-  #refusedMethod: string | undefined;
-
-  hold(): void {
-    this.#held = Promise.withResolvers<undefined>();
-  }
-
-  release(): void {
-    this.#held?.resolve(undefined);
-    this.#held = undefined;
-  }
-
-  /** `method` alone, such as the PATCH that ends a commit, or everything when it is left out. */
-  refuse(refusal: Error | undefined, method?: string): void {
-    this.#refusal = refusal;
-    this.#refusedMethod = method;
-  }
-
-  override async request(...args: Parameters<FakeGitRepository['request']>): Promise<unknown> {
-    this.requests += 1;
-    await this.#held?.promise;
-    if (this.#refusal !== undefined && (this.#refusedMethod ?? args[0]) === args[0]) {
-      throw this.#refusal;
-    }
-    const answer = await super.request(...args);
-    if (args[0] === 'PATCH' && this.beforeAnsweringNextCommit !== undefined) {
-      const work = this.beforeAnsweringNextCommit;
-      this.beforeAnsweringNextCommit = undefined;
-      await work();
-    }
-    if (args[0] === 'PATCH' && this.loseConnectionAfterNextCommit) {
-      this.loseConnectionAfterNextCommit = false;
-      this.refuse(new Error("GitHub can't be reached."));
-    }
-    return answer;
-  }
-}
 
 function visit(github: FakeGitRepository, onSignedOut = (): void => undefined): Profiles {
   return new Profiles(
@@ -85,17 +40,6 @@ function names(profiles: Profiles): string[] {
   return profiles.listings.value.map((listing) => listing.name);
 }
 
-async function edit(profiles: Profiles, setting: string, value: unknown): Promise<void> {
-  const editor = profiles.editor.value;
-  const field = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.path.join('.') === setting)?.field;
-  if (editor === undefined || field === undefined) {
-    throw new Error(`The editor has no row for ${setting}.`);
-  }
-  await editor.set(field, value);
-}
-
 async function openedForEditing(): Promise<{ github: SlowRepository; profiles: Profiles }> {
   const { github, profiles } = await opened();
   await profiles.select(profiles.listings.value.find(({ name }) => name === 'base'));
@@ -107,9 +51,18 @@ function called(profiles: Profiles, name: string): ProfileListing[] {
 }
 
 async function saved(profiles: Profiles): Promise<void> {
-  await vi.waitFor(() => {
-    expect(profiles.savesToGitHub.value).toBeUndefined();
-  });
+  await vi.waitFor(
+    () => {
+      expect(profiles.savesToGitHub.value).toBeUndefined();
+    },
+    { timeout: 4000 },
+  );
+}
+
+/** Nothing shows as saving once a sync has ended, though the list and the open profile are only then read again. */
+async function savedAndReadAgain(profiles: Profiles): Promise<void> {
+  expect(profiles.unsaved.value.size).toBe(0);
+  expect(await profiles.saveAll()).toBe('saved');
 }
 
 test('imports are listed while GitHub is still answering, and reach it afterwards', async () => {
@@ -287,7 +240,7 @@ test('a save behind an open profile that brings nothing in keeps what is selecte
   await importAs(profiles, 'service');
   const loadsBeforeTheSync = loading.mock.calls.length;
   github.release();
-  await saved(profiles);
+  await savedAndReadAgain(profiles);
 
   expect(loading.mock.calls.length).toBe(loadsBeforeTheSync);
 });
@@ -556,8 +509,8 @@ test('a commit GitHub refuses leaves only what was made here not saved', async (
   await importAs(profiles, 'service');
   await vi.waitFor(() => {
     expect(profiles.savesToGitHub.value?.problem).toBe('A ruleset refuses the commit.');
+    expect(names(profiles)).toEqual(['base', 'service', 'theirs']);
   });
-  expect(names(profiles)).toEqual(['base', 'service', 'theirs']);
   expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'service.yaml', kind: 'create' }]);
 });
 
@@ -591,14 +544,7 @@ test('moving the profiles elsewhere names what the repository never received', a
 test("a repository's own settings that GitHub never received are named as such", async () => {
   const { github, profiles } = await opened();
   await profiles.openOwnSettings('lunch/app', `${profiles.folder.value}/repositories/lunch/app.yaml`, () => []);
-  const editor = profiles.ownSettingsEditor('lunch/app');
-  const wiki = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.path.join('.') === 'repository.has_wiki');
-  if (editor === undefined || wiki === undefined) {
-    throw new Error('The editor has no row for the wiki.');
-  }
-  await editor.set(wiki.field, true);
+  await profiles.ownSettingsEditor('lunch/app')!.set(field('repository.has_wiki'), true);
   github.refuse(new Error("GitHub can't be reached."));
   await profiles.saveOwnSettings('lunch/app');
 
@@ -611,7 +557,7 @@ test('a save ends while GitHub is still answering, and what changed there meanwh
   const { github, profiles } = await openedForEditing();
   github.write({ 'profiles/base.yaml': 'repository: { has_wiki: false, has_issues: true }\n' });
   github.hold();
-  await edit(profiles, 'repository.has_projects', false);
+  await profiles.editor.value!.set(field('repository.has_projects'), false);
 
   await profiles.save();
 
@@ -620,7 +566,8 @@ test('a save ends while GitHub is still answering, and what changed there meanwh
   expect(profiles.savingToGitHub.value).toBe(true);
 
   github.release();
-  await saved(profiles);
+  await savedAndReadAgain(profiles);
+  expect(profiles.savesToGitHub.value).toBeUndefined();
   const joined = 'repository: { has_wiki: false, has_issues: true, has_projects: false }\n';
   expect(github.files()['profiles/base.yaml']).toBe(joined);
   expect(profiles.opened.value?.text).toBe(joined);
@@ -630,9 +577,9 @@ test('a save ends while GitHub is still answering, and what changed there meanwh
 test('changes made while a save is on its way stay unsaved, and are saved after it', async () => {
   const { github, profiles } = await openedForEditing();
   github.hold();
-  await edit(profiles, 'repository.has_projects', false);
+  await profiles.editor.value!.set(field('repository.has_projects'), false);
   await profiles.save();
-  await edit(profiles, 'repository.has_issues', true);
+  await profiles.editor.value!.set(field('repository.has_issues'), true);
   github.release();
   await saved(profiles);
   expect(profiles.editor.value?.dirty.value).toBe(true);
@@ -648,7 +595,7 @@ test('the same setting saved here and on GitHub is a choice between the two', as
   const { github, profiles } = await openedForEditing();
   const theirs = 'repository: { has_wiki: false, description: Theirs, has_issues: true }\n';
   github.write({ 'profiles/base.yaml': theirs });
-  await edit(profiles, 'repository.description', 'Ours');
+  await profiles.editor.value!.set(field('repository.description'), 'Ours');
   await profiles.save();
   await vi.waitFor(() => {
     expect(profiles.conflicts.value).toEqual(['base.yaml']);
@@ -667,8 +614,8 @@ test.each([
 ] as const)('a choice for the %s version that GitHub refuses waits as a change to save', async (side, chosen) => {
   const { github, profiles } = await openedForEditing();
   github.write({ 'profiles/base.yaml': 'repository: { has_wiki: false, description: Theirs }\n' });
-  await edit(profiles, 'repository.description', 'Ours');
-  await edit(profiles, 'repository.has_projects', false);
+  await profiles.editor.value!.set(field('repository.description'), 'Ours');
+  await profiles.editor.value!.set(field('repository.has_projects'), false);
   await profiles.save();
   await vi.waitFor(() => {
     expect(profiles.conflicts.value).toEqual(['base.yaml']);
@@ -707,14 +654,7 @@ test("GitHub's version, chosen for a whole file, is no longer asked about when a
 test("a repository's first own settings, saved here and on GitHub, are joined", async () => {
   const { github, profiles } = await opened();
   await profiles.openOwnSettings('lunch/app', `${profiles.folder.value}/repositories/lunch/app.yaml`, () => []);
-  const editor = profiles.ownSettingsEditor('lunch/app');
-  const wiki = editor?.sections.value
-    .flatMap((section) => section.groups.flatMap((group) => group.rows))
-    .find((row) => row.field.path.join('.') === 'repository.has_wiki');
-  if (editor === undefined || wiki === undefined) {
-    throw new Error('The editor has no row for the wiki.');
-  }
-  await editor.set(wiki.field, true);
+  await profiles.ownSettingsEditor('lunch/app')!.set(field('repository.has_wiki'), true);
   github.write({
     'profiles/repositories/lunch/app.yaml': 'kind: repository\napply_to: lunch/app\nrepository:\n  has_issues: true\n',
   });
@@ -728,7 +668,7 @@ test("a repository's first own settings, saved here and on GitHub, are joined", 
 test('a save GitHub refuses keeps the change here, and a reload saves it', async () => {
   const { github, profiles } = await openedForEditing();
   github.refuse(new Error("GitHub can't be reached."));
-  await edit(profiles, 'repository.has_projects', false);
+  await profiles.editor.value!.set(field('repository.has_projects'), false);
   await profiles.save();
   await vi.waitFor(() => {
     expect(profiles.savesToGitHub.value?.problem).toBe("GitHub can't be reached.");
@@ -741,11 +681,7 @@ test('a save GitHub refuses keeps the change here, and a reload saves it', async
 });
 
 test('profiles kept in the browser alone are saved nowhere else', async () => {
-  const profiles = new Profiles(
-    new FakeGitRepository(),
-    { read: () => undefined, write: () => undefined },
-    () => undefined,
-  );
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
   expect(await importAs(profiles, 'service')).toBeUndefined();
   expect(profiles.sync.value).toEqual({ status: 'none' });

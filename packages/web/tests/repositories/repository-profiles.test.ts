@@ -3,7 +3,8 @@ import { listProfiles } from '@repotted/core';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { answered, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeFleet, FakeGitHub, liveRuleset } from '../../../core/tests/support/fake-github.js';
+import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { Apply } from '../../src/app/apply/apply.js';
 import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
@@ -14,43 +15,18 @@ import { profileVersion, RepositoryProfiles, tagsFor } from '../../src/app/repos
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
 import * as files from '../../src/engine/files.js';
 import { mkdir, rm, writeFile } from '../../src/engine/files.js';
+import { memory, store } from '../support/preferences.js';
+import { writeFiles } from '../support/profile-files.js';
 
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  await rm('/', { recursive: true });
 });
 
 const folder = '/profiles';
 
-function store(start: Record<string, unknown> = {}): {
-  readonly kept: Record<string, unknown>;
-  read: (key: string) => unknown;
-  update: (key: string, change: Change) => void;
-  save: (key: string, change: Change) => Promise<boolean>;
-} {
-  const values = signal<Record<string, unknown>>({ ...start });
-  return {
-    get kept() {
-      return values.value;
-    },
-    read: (key) => values.value[key],
-    update: (key, change) => {
-      const value = change(values.value[key]);
-      const others = Object.entries(values.value).filter(([other]) => other !== key);
-      values.value = Object.fromEntries(value === undefined ? others : [...others, [key, value]]);
-    },
-    save(key, change) {
-      this.update(key, change);
-      return Promise.resolve(true);
-    },
-  };
-}
-
 async function profiles(texts: Readonly<Record<string, string>>): Promise<Signal<readonly ProfileListing[]>> {
-  await mkdir(`${folder}/web`, { recursive: true });
-  for (const [name, text] of Object.entries(texts)) {
-    await writeFile(`${folder}/${name}`, text);
-  }
+  await mkdir(folder, { recursive: true });
+  await writeFiles(texts, folder);
   return signal(await listProfiles(folder));
 }
 
@@ -312,30 +288,24 @@ test('a move review that lands late cannot advance a newer apply from its edits'
     }),
     { listings, listed: signal(true), folder: signal(folder) },
   );
-  let release = (): void => undefined;
-  let reading = (): void => undefined;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const entered = new Promise<void>((resolve) => {
-    reading = resolve;
-  });
+  const held = Promise.withResolvers<undefined>();
+  const entered = Promise.withResolvers<undefined>();
   const write = files.writeFile;
   vi.spyOn(files, 'writeFile').mockImplementationOnce(async (...args) => {
-    reading();
-    await held;
+    entered.resolve(undefined);
+    await held.promise;
     return write(...args);
   });
   const github = new FakeFleet([new FakeGitHub(), new FakeGitHub({}, 'lunch/other')]);
   const apply = new Apply(github, () => undefined);
   const batch = new BatchApply(github, () => undefined);
   const late = reviewAssignedProfiles(['lunch/app'], assignments, folder, apply, batch);
-  await entered;
+  await entered.promise;
   await apply.close();
   await apply.start('lunch/other', { file: `${folder}/base.yaml`, name: 'base', folder });
   expect(apply.state.value).toMatchObject({ kind: 'editing', repository: 'lunch/other' });
 
-  release();
+  held.resolve(undefined);
   await late?.work;
 
   expect(apply.state.value).toMatchObject({ kind: 'editing', repository: 'lunch/other' });
@@ -351,26 +321,10 @@ test.each(['single', 'batch'] as const)(
       }),
       { listings, listed: signal(true), folder: signal(folder) },
     );
-    let release = (): void => undefined;
     let writing = false;
-    let started = (): void => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const entered = new Promise<void>((resolve) => {
-      started = resolve;
-    });
     const app = new FakeGitHub();
     const fleet = new FakeFleet([app, new FakeGitHub({}, 'lunch/api')]);
-    const github = {
-      request: async (...args: Parameters<FakeGitHub['request']>): Promise<unknown> => {
-        if (writing && args[0] !== 'GET') {
-          started();
-          await held;
-        }
-        return fleet.request(...args);
-      },
-    };
+    const github = holdRequests(fleet, (method) => writing && method !== 'GET');
     const apply = new Apply(github, () => undefined);
     const batch = new BatchApply(github, () => undefined);
     const profile = { file: `${folder}/base.yaml`, name: 'base', folder };
@@ -381,7 +335,7 @@ test.each(['single', 'batch'] as const)(
     }
     writing = true;
     const pending = kind === 'single' ? apply.apply() : batch.apply();
-    await entered;
+    await github.entered;
 
     writing = false;
     const review = reviewAssignedProfiles(['lunch/api'], assignments, folder, apply, batch);
@@ -389,7 +343,7 @@ test.each(['single', 'batch'] as const)(
     await review?.work;
     expect(apply.state.value).toMatchObject({ kind: 'reviewed', repository: 'lunch/api' });
 
-    release();
+    github.release();
     await pending;
     expect(app.state.repository).toMatchObject({ has_wiki: false });
     expect(apply.state.value).toMatchObject({ kind: 'reviewed', repository: 'lunch/api' });
@@ -748,15 +702,6 @@ test('ownership belongs to each repository and survives refresh independently of
   expect(assignments.assignment('lunch/app')).toBeUndefined();
 });
 
-const liveRule = (id: number, name: string) => ({
-  id,
-  name,
-  target: 'branch',
-  enforcement: 'active',
-  bypass_actors: [],
-  rules: [],
-});
-
 test('a batch owns the complete inherited combination independently per repository and detects live drift', async () => {
   const listings = await profiles({
     'base.yaml': 'rulesets: [{ name: Main }]\n',
@@ -769,9 +714,11 @@ test('a batch owns the complete inherited combination independently per reposito
   assignments.setProfiles('lunch/app', ['service.yaml'], ['rulesets']);
   assignments.setProfiles('lunch/api', ['service.yaml']);
   await assignments.check();
-  const app = new FakeGitHub({ rulesets: [liveRule(1, 'Main'), liveRule(2, 'Release'), liveRule(3, 'Legacy')] });
+  const app = new FakeGitHub({
+    rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Release'), liveRuleset(3, 'Legacy')],
+  });
   const api = new FakeGitHub(
-    { rulesets: [liveRule(1, 'Main'), liveRule(2, 'Release'), liveRule(3, 'Legacy')] },
+    { rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Release'), liveRuleset(3, 'Legacy')] },
     'lunch/api',
   );
   const batch = new BatchApply(new FakeFleet([app, api]), () => undefined, assignments);
@@ -793,7 +740,7 @@ test('a batch owns the complete inherited combination independently per reposito
   expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
   expect(assignments.status('lunch/api')).toEqual({ kind: 'current' });
 
-  app.state.rulesets.push(liveRule(4, 'Manual'));
+  app.state.rulesets.push(liveRuleset(4, 'Manual'));
   await batch.startFromProfiles(members);
   expect(batch.members.value.find((member) => member.repository === 'lunch/app')?.sections).toMatchObject([
     { rows: [{ label: 'Manual', kind: 'removes' }] },
@@ -807,34 +754,13 @@ test.each(['browser', 'repository'] as const)(
     const listings = await profiles({ 'base.yaml': 'repository: { has_wiki: false }\n' });
     const names = ['lunch/app', 'lunch/api'];
     const initial = Object.fromEntries(names.map((name) => [name, { profiles: ['base.yaml'] }]));
-    const kept: Record<string, unknown> = { [repositoryProfilesKey]: initial };
+    const browser = memory({ [repositoryProfilesKey]: initial });
     const config = new FakeGitRepository();
-    config.write({ [`profiles/${preferencesFile}`]: JSON.stringify(kept) });
+    config.write({ [`profiles/${preferencesFile}`]: JSON.stringify(browser.kept) });
     let holdRecords = false;
-    let releaseRecords = (): void => undefined;
-    const recordsHeld = new Promise<void>((resolve) => {
-      releaseRecords = resolve;
-    });
+    const records = holdRequests(config, () => holdRecords);
     const confirm = vi.fn();
-    const preferences = new SharedPreferences(
-      {
-        request: async (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
-          if (holdRecords) {
-            await recordsHeld;
-          }
-          return config.request(...args);
-        },
-      },
-      {
-        read: (key) => kept[key],
-        write: (key, value) => {
-          kept[key] = value;
-          return true;
-        },
-      },
-      () => undefined,
-      confirm,
-    );
+    const preferences = new SharedPreferences(records, browser, () => undefined, confirm);
     if (destination === 'repository') {
       await preferences.use({ kind: 'repository', repository: 'lunch/config', path: 'profiles' });
     }
@@ -842,18 +768,7 @@ test.each(['browser', 'repository'] as const)(
     await assignments.check();
     const fleet = new FakeFleet(names.map((name) => new FakeGitHub({}, name)));
     let applying = false;
-    let release = (): void => undefined;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const github = {
-      request: async (...args: Parameters<FakeFleet['request']>): Promise<unknown> => {
-        if (applying && args[1] === '/repos/lunch/api') {
-          await held;
-        }
-        return fleet.request(...args);
-      },
-    };
+    const github = holdRequests(fleet, (_method, path) => applying && path === '/repos/lunch/api');
     const batch = new BatchApply(github, () => undefined, assignments, confirm);
     await batch.start(['lunch/app', 'lunch/api'], { file: `${folder}/base.yaml`, name: 'base' });
     applying = true;
@@ -862,7 +777,7 @@ test.each(['browser', 'repository'] as const)(
     try {
       await vi.waitFor(() => expect(assignments.status('lunch/app')).toEqual({ kind: 'current' }));
       expect(confirm).not.toHaveBeenCalled();
-      release();
+      github.release();
       if (destination === 'repository') {
         await vi.waitFor(() =>
           expect(batch.state.value).toMatchObject({
@@ -873,8 +788,8 @@ test.each(['browser', 'repository'] as const)(
         expect(confirm).not.toHaveBeenCalled();
       }
     } finally {
-      release();
-      releaseRecords();
+      github.release();
+      records.release();
       await work;
     }
     expect(confirm).toHaveBeenCalledExactlyOnceWith(2);
@@ -887,22 +802,8 @@ test('a batch keeps successful records without confirming a failed repository or
   const names = ['lunch/app', 'lunch/api'];
   const initial = Object.fromEntries(names.map((name) => [name, { profiles: ['base.yaml'] }]));
   const confirm = vi.fn();
-  const kept: Record<string, unknown> = { [repositoryProfilesKey]: initial };
-  let writable = true;
-  const preferences = new SharedPreferences(
-    new FakeGitRepository(),
-    {
-      read: (key) => kept[key],
-      write: (key, value) => {
-        if (writable) {
-          kept[key] = value;
-        }
-        return writable;
-      },
-    },
-    () => undefined,
-    confirm,
-  );
+  const browser = memory({ [repositoryProfilesKey]: initial });
+  const preferences = new SharedPreferences(new FakeGitRepository(), browser, () => undefined, confirm);
   const assignments = new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
   await assignments.check();
   const app = new FakeGitHub({}, 'lunch/app');
@@ -917,7 +818,7 @@ test('a batch keeps successful records without confirming a failed repository or
   expect(confirm).not.toHaveBeenCalled();
 
   await batch.reviewAgain();
-  writable = false;
+  browser.refuses = true;
   await batch.apply();
   expect(api.state.repository['has_wiki']).toBe(false);
   expect(assignments.status('lunch/api')).toEqual({ kind: 'not-applied' });
@@ -930,7 +831,7 @@ test('one-time ownership overrides never change the saved assignment or mark it 
   const assignments = new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
   assignments.setProfiles('lunch/app', ['base.yaml'], ['rulesets']);
   await assignments.check();
-  const github = new FakeGitHub({ rulesets: [liveRule(1, 'Keep')] });
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Keep')] });
   const apply = new Apply(
     github,
     () => undefined,
@@ -955,25 +856,9 @@ test.each(['single', 'batch'] as const)(
     const listings = await profiles({ 'base.yaml': 'rulesets: []\n' });
     const assignments = new RepositoryProfiles(store(), { listings, listed: signal(true), folder: signal(folder) });
     assignments.setProfiles('lunch/app', ['base.yaml'], ['rulesets']);
-    const fake = new FakeGitHub({ rulesets: [liveRule(1, 'Keep')] });
+    const fake = new FakeGitHub({ rulesets: [liveRuleset(1, 'Keep')] });
     let hold = false;
-    let release = (): void => undefined;
-    let entered = (): void => undefined;
-    const waiting = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const reading = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    const github = {
-      request: async (...args: Parameters<FakeGitHub['request']>): Promise<unknown> => {
-        if (hold && args[0] === 'GET') {
-          entered();
-          await waiting;
-        }
-        return fake.request(...args);
-      },
-    };
+    const github = holdRequests(fake, (method) => hold && method === 'GET');
     const apply = new Apply(
       github,
       () => undefined,
@@ -989,9 +874,9 @@ test.each(['single', 'batch'] as const)(
     }
     hold = true;
     const applying = kind === 'single' ? apply.apply() : batch.apply();
-    await reading;
+    await github.entered;
     assignments.setProfiles('lunch/app', ['base.yaml'], []);
-    release();
+    github.release();
     await applying;
     expect(fake.writes).toEqual([]);
     if (kind === 'single') {
@@ -1024,7 +909,7 @@ test('marking an unchanged assignment as applied rechecks live drift before reco
   );
   await apply.startReview('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base' }]);
   expect(apply.canRecordWithoutChanges.value).toBe(true);
-  github.state.rulesets.push(liveRule(1, 'Manual'));
+  github.state.rulesets.push(liveRuleset(1, 'Manual'));
   await apply.recordWithoutChanges();
   expect(apply.state.value).toMatchObject({
     kind: 'reviewed',
@@ -1041,7 +926,7 @@ test('an owned empty assignment can remove all entries and removal stops future 
     folder: signal(folder),
   });
   assignments.setProfiles('lunch/app', [], ['rulesets']);
-  const github = new FakeGitHub({ rulesets: [liveRule(1, 'Old')] });
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Old')] });
   const apply = new Apply(
     github,
     () => undefined,
@@ -1067,7 +952,7 @@ test('missing definitions change assignment status and block authoritative revie
   listings.value = await listProfiles(folder);
   await assignments.check();
   expect(assignments.status('lunch/app')).toMatchObject({ kind: 'missing', unreadable: ['service.yaml'] });
-  const github = new FakeGitHub({ rulesets: [liveRule(1, 'Preserve')] });
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Preserve')] });
   const apply = new Apply(
     github,
     () => undefined,
@@ -1136,22 +1021,12 @@ test('a batch can show an unrelated profile review after a late source loss, but
   const assignments = new RepositoryProfiles(store(), { listings, listed: signal(true), folder: signal(folder) });
   assignments.setProfiles('lunch/app', ['assigned.yaml']);
   const fake = new FakeGitHub();
-  const readingAccess = Promise.withResolvers<undefined>();
-  const releaseAccess = Promise.withResolvers<undefined>();
-  const github = {
-    request: async (...args: Parameters<FakeGitHub['request']>): Promise<unknown> => {
-      if (args[1].startsWith('/user/installations')) {
-        readingAccess.resolve(undefined);
-        await releaseAccess.promise;
-      }
-      return fake.request(...args);
-    },
-  };
+  const github = holdRequests(fake, (_method, path) => path.startsWith('/user/installations'));
   const batch = new BatchApply(github, () => undefined, assignments);
   const reviewing = batch.start(['lunch/app'], { file: `${folder}/once.yaml`, name: 'once' });
-  await readingAccess.promise;
+  await github.entered;
   await rm(`${folder}/once.yaml`);
-  releaseAccess.resolve(undefined);
+  github.release();
   await reviewing;
 
   expect(batch.state.value.kind).toBe('reviewed');

@@ -1,22 +1,15 @@
 import { resolveProfile } from '@repotted/core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import * as files from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await files.rm('/', { recursive: true });
-});
+import { memory } from '../support/preferences.js';
+import { field } from '../support/profile-editor.js';
 
 async function setup(): Promise<Profiles> {
-  const profiles = new Profiles(
-    new FakeGitRepository(),
-    { read: () => undefined, write: () => undefined },
-    () => undefined,
-  );
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await profiles.refresh();
   return profiles;
 }
@@ -36,10 +29,6 @@ const exported = [
   '',
 ].join('\n');
 
-const hasWiki = settingSections
-  .flatMap((section) => section.groups.flatMap((group) => group.fields))
-  .find((field) => field.path.join('.') === 'repository.has_wiki')!;
-
 test('an imported profile is added only on save, with its definitions saved as reusable', async () => {
   const profiles = await setup();
   expect(await profiles.startImport('service.yaml', exported)).toBeUndefined();
@@ -49,7 +38,7 @@ test('an imported profile is added only on save, with its definitions saved as r
   expect(await profiles.chooseImport('reusable')).toBeUndefined();
   const editor = profiles.importing.value!.editor!;
   expect(editor.loaded.value).toBe(true);
-  await editor.set(hasWiki, false);
+  await editor.set(field('repository.has_wiki'), false);
   expect(profiles.listings.value).toEqual([]);
 
   expect(await profiles.saveImport('service', '')).toBeUndefined();
@@ -82,7 +71,7 @@ test('an import saved as a draft keeps its changes in the draft', async () => {
   const profiles = await setup();
   await profiles.startImport('service.yaml', exported);
   await profiles.chooseImport('inside');
-  await profiles.importing.value!.editor!.set(hasWiki, false);
+  await profiles.importing.value!.editor!.set(field('repository.has_wiki'), false);
   expect(await profiles.saveImport('service', '', 'draft')).toBeUndefined();
   const saved = profiles.listings.value.find((listing) => listing.name === 'service')!;
   const resolved = await resolveProfile(saved.file);
@@ -145,7 +134,7 @@ test.each([false, true])(
     const profiles = await setup();
     await profiles.startImport('service.yaml', 'rulesets: [{ name: Main, draft: true, enforcement: active }]\n');
     if (changed) {
-      await profiles.importing.value!.editor!.set(hasWiki, false);
+      await profiles.importing.value!.editor!.set(field('repository.has_wiki'), false);
     }
     expect(await profiles.saveImport('service', '')).toBeUndefined();
     const saved = profiles.listings.value.find((listing) => listing.name === 'service')!;
@@ -176,7 +165,7 @@ test('a cancel while the save waits its turn behind a sync adds nothing', async 
     }
     return github.request(method, path, body);
   });
-  const profiles = new Profiles({ request }, { read: () => undefined, write: () => undefined }, () => undefined);
+  const profiles = new Profiles({ request }, memory(), () => undefined);
   expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
   await profiles.startImport('service.yaml', 'repository: { has_issues: true }\n');
 
@@ -199,7 +188,7 @@ test('a cancel while the save waits its turn behind a sync adds nothing', async 
 test('a different definition of the same name that a sync brings in before the choice refuses it', async () => {
   const github = new FakeGitRepository();
   github.write({ 'profiles/base.yaml': 'repository: { has_wiki: false }\n' });
-  const profiles = new Profiles(github, { read: () => undefined, write: () => undefined }, () => undefined);
+  const profiles = new Profiles(github, memory(), () => undefined);
   expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
   await profiles.startImport('service.yaml', exported);
   expect((await profiles.importedDefinitions()).map((item) => item.state)).toEqual(['new']);

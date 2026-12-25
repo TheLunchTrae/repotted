@@ -3,10 +3,10 @@ import { expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
-import type { BrowserPreferences } from '../../src/app/preferences/preferences.js';
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { FolderSettings } from '../../src/app/repositories/folder-settings.js';
 import { Repositories } from '../../src/app/repositories/repositories.js';
+import { memory } from '../support/preferences.js';
 
 const source = { kind: 'repository', repository: 'lunch/config', path: 'profiles' } as const;
 const file = `profiles/${preferencesFile}`;
@@ -18,23 +18,12 @@ async function opened({
   readonly remote?: boolean;
   readonly members?: readonly string[];
 } = {}) {
-  const kept: Record<string, unknown> = {
+  const browser = memory({
     [repositoryFoldersKey]: [{ name: 'Work', repositories: members, profiles: ['base.yaml'] }],
-  };
-  const storage = { writable: true };
-  const browser: BrowserPreferences = {
-    read: (key) => kept[key],
-    write: (key, value) => {
-      if (!storage.writable) {
-        return false;
-      }
-      kept[key] = value;
-      return true;
-    },
-  };
+  });
   const github = new FakeGitRepository('lunch/config');
   if (remote) {
-    github.write({ [file]: JSON.stringify(kept) });
+    github.write({ [file]: JSON.stringify(browser.kept) });
   }
   const preferences = new SharedPreferences(github, browser, () => undefined);
   if (remote) {
@@ -49,7 +38,7 @@ async function opened({
     () => undefined,
     review,
   );
-  return { settings: new FolderSettings('Work', repositories), repositories, review, github, storage };
+  return { settings: new FolderSettings('Work', repositories), repositories, review, github, browser };
 }
 
 test('Save changes the folder settings without applying; Apply uses those saved settings without another edit', async () => {
@@ -156,9 +145,9 @@ test('a second settings change queued during Save and apply cannot replace the v
 });
 
 test('refused browser storage keeps the dialog unsaved and does not apply', async () => {
-  const { settings, review, storage } = await opened();
+  const { settings, review, browser } = await opened();
   settings.layers.value = ['node.yaml'];
-  storage.writable = false;
+  browser.refuses = true;
 
   expect(await settings.save(true)).toBe(false);
   expect(settings.error.value).toContain("Couldn't save");

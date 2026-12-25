@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { answered } from '../../../core/tests/support/fake-github.js';
@@ -9,11 +9,9 @@ import { type ProfileListing, Profiles, type ProfilesSource } from '../../src/ap
 import { AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
 import { profileTagsKey, RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
-import { mkdir, rm, writeFile } from '../../src/engine/files.js';
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
+import { mkdir, writeFile } from '../../src/engine/files.js';
+import { memory } from '../support/preferences.js';
+import { listed, writeFiles } from '../support/profile-files.js';
 
 const profileText = 'repository:\n  has_wiki: false\n';
 const settingsFile = `profiles/${preferencesFile}`;
@@ -43,23 +41,6 @@ const settingsWithoutBase = {
   },
 };
 
-function memory(
-  start: Record<string, unknown>,
-): BrowserPreferences & { readonly kept: Record<string, unknown>; refuses: boolean } {
-  const kept = { ...start };
-  return {
-    kept,
-    refuses: false,
-    read: (key) => kept[key],
-    write(key, value) {
-      if (!this.refuses) {
-        kept[key] = value;
-      }
-      return !this.refuses;
-    },
-  };
-}
-
 interface Opened {
   readonly profiles: Profiles;
   readonly assigned: RepositoryProfiles;
@@ -86,13 +67,7 @@ async function open(github: FakeGitRepository, browser: BrowserPreferences): Pro
     assigned,
     beingApplied,
     preferences,
-    listed: (name) => {
-      const found = profiles.listings.value.find((listing) => listing.name === name);
-      if (found === undefined) {
-        throw new Error(`${name} should be listed.`);
-      }
-      return found;
-    },
+    listed: (name) => listed(profiles, name),
   };
 }
 
@@ -113,9 +88,7 @@ function settingsOn(github: FakeGitRepository): unknown {
 }
 
 async function openBrowser(browser: BrowserPreferences): Promise<Opened> {
-  await mkdir('/profiles/browser', { recursive: true });
-  await writeFile('/profiles/browser/base.yaml', profileText);
-  await writeFile('/profiles/browser/web.yaml', profileText);
+  await writeFiles({ 'base.yaml': profileText, 'web.yaml': profileText });
   return open(new FakeGitRepository(), browser);
 }
 

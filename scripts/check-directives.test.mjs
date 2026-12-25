@@ -1,33 +1,8 @@
-import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { execPath } from 'node:process';
-import { promisify } from 'node:util';
-import { afterAll, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
-const run = promisify(execFile);
-const script = path.join(import.meta.dirname, 'check-directives.mjs');
-// A real path: on macOS the temp folder is a symlink, and the child's cwd() is the real path it names files relative to.
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-directives-')));
-await run('git', ['init', '--quiet'], { cwd: directory });
+import { checkedFolder } from './support/checked-folder.mjs';
 
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
-async function check(files) {
-  for (const [name, text] of Object.entries(files)) {
-    await mkdir(path.join(directory, path.dirname(name)), { recursive: true });
-    await writeFile(path.join(directory, name), text);
-  }
-  try {
-    await run(execPath, [script], { cwd: directory });
-    return [];
-  } catch (error) {
-    return error.stderr.trim().split('\n');
-  }
-}
+const { check } = await checkedFolder('check-directives.mjs');
 
 test('reports malformed directives in comments and nothing in code or JSX text', async () => {
   const violations = await check({

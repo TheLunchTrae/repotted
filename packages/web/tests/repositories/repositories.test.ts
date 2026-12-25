@@ -2,11 +2,12 @@ import { type GitHub, GitHubError } from '@repotted/core';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { answered, type FakeAccount, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, type FakeAccount, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { hiddenOwnersKey } from '../../src/app/preferences/preference-changes.js';
 import type { BrowserPreferences } from '../../src/app/preferences/preferences.js';
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { refreshPause, Repositories, type Repository } from '../../src/app/repositories/repositories.js';
+import { memory } from '../support/preferences.js';
 
 const user = { login: 'Trae', name: null };
 
@@ -29,18 +30,6 @@ function account(names: readonly string[]): FakeAccount {
 }
 
 const everyone = ['zeta/site', 'trae/dotfiles', 'Acme/api', 'acme/web'];
-
-function memory(start: Record<string, unknown> = {}): BrowserPreferences & { readonly kept: Record<string, unknown> } {
-  const kept = { ...start };
-  return {
-    kept,
-    read: (key) => kept[key],
-    write: (key, value) => {
-      kept[key] = value;
-      return true;
-    },
-  };
-}
 
 function names(repositories: Repositories): string[] {
   return repositories.groups.value.flatMap((group) => [
@@ -446,10 +435,7 @@ test('with profiles in a repository, the list hides what its file holds and a hi
   const file = `profiles/${preferencesFile}`;
   config.write({ [file]: '{ "hidden-repositories": ["acme/web"], "hidden-repository-owners": ["zeta"] }' });
   const list = new FakeGitHub({ account: account(everyone) });
-  const github: GitHub = {
-    request: (method, path, body) =>
-      path.startsWith('/repos/lunch/config/') ? config.request(method, path, body) : list.request(method, path, body),
-  };
+  const github = new FakeFleet([list, config]);
   const browser = memory({ 'hidden-repositories': ['trae/dotfiles'] });
   const preferences = new SharedPreferences(github, browser, () => undefined);
   const reading = preferences.use({ kind: 'repository', repository: 'lunch/config', path: 'profiles' });

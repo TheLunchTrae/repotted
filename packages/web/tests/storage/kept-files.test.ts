@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { Apply } from '../../src/app/apply/apply.js';
@@ -23,10 +23,6 @@ function siteLocks(): SiteLocks {
     },
   };
 }
-
-afterEach(async () => {
-  await rm('/', { recursive: true });
-});
 
 async function text(kept: Promise<ReadonlyMap<string, Uint8Array>>): Promise<Record<string, string>> {
   return Object.fromEntries([...(await kept)].map(([file, content]) => [file, new TextDecoder().decode(content)]));

@@ -4,7 +4,6 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { AddressedRepository } from '../../src/app/navigation/addressed-repository.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
-import type { BrowserPreferences } from '../../src/app/preferences/preferences.js';
 import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import { Repositories, type Repository } from '../../src/app/repositories/repositories.js';
@@ -12,6 +11,7 @@ import { RepositoryProfiles } from '../../src/app/repositories/repository-profil
 import { RepositoriesPage } from '../../src/views/repositories/repositories.js';
 import { browser } from '../support/fake-browser.js';
 import { type FakeNode, stubDocument } from '../support/fake-document.js';
+import { memory } from '../support/preferences.js';
 
 const names = ['lunch/api', 'lunch/app', 'lunch/docs', 'trae/dotfiles', 'trae/site'];
 /** Drawing a row reads whether its repository is archived, as drawing the details of an opened one does. */
@@ -34,14 +34,7 @@ function listed(name: string): Repository {
 }
 
 function repositoriesWithFolder(folder: readonly string[]): Repositories {
-  const kept: Record<string, unknown> = { [repositoryFoldersKey]: [{ name: 'Lunch', repositories: folder }] };
-  const preferences: BrowserPreferences = {
-    read: (key) => kept[key],
-    write: (key, value) => {
-      kept[key] = value;
-      return true;
-    },
-  };
+  const preferences = memory({ [repositoryFoldersKey]: [{ name: 'Lunch', repositories: folder }] });
   const github = new FakeGitHub();
   const shared = new SharedPreferences(github, preferences, () => undefined);
   const repositories = new Repositories(github, { login: 'trae', name: null }, shared, preferences, () => undefined);
