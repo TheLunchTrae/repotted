@@ -6,7 +6,7 @@ in `packages/web`, and a preview of it runs on the same Worker at
 and handles the GitHub App's web sign-in on the same origin, so the sign-in
 needs no cross-origin requests and the client secret stays on the server. The
 page runs the [engine](#the-engine) itself and calls GitHub's API from the
-browser. It signs in and lists the user's repositories.
+browser.
 
 ## Layout
 
@@ -219,33 +219,21 @@ that changes often and matters to one browser, such as which folders are
 closed (`closed-repository-folders`), the list's sort order
 (`repository-sort-order`) and its filters (`repository-filters`), goes
 straight to the browser's `Preferences` instead, so it never makes a commit.
-Each commit's message comes from comparing the file as read with the file
-about to be written, in `src/app/preferences/preference-changes.ts`, which
-owns the shared keys and how their values are read, except
-`repository-profiles`, which `src/app/repositories/saved-assignments.ts`
-owns, and `profile-folders`, which `src/app/profiles/profile-folders.ts`
-owns. `src/app/preferences/assignment-changes.ts` names what changed in
-repositories' and folders' profiles: a profile assigned, taken off or put in
-another order, a change of full section ownership or of applying profiles on
-move, and an apply. An apply names only the profiles whose recorded version
-is new; one that records no new version, as after a reorder, reads
-`Apply profiles to repository: octo/app`. It names changes by profile, as in
-`Apply profiles base, web to repositories: octo/a, octo/b`, or by
-repository or folder, as in
-`Update profiles for repository octo/app: assign core/base, remove base`,
-whichever names every change in the subject, then whichever needs fewer
-clauses. A folder gone and one
-made that share repositories, or are the only ones and the old one was
-empty, count as a rename, so
-changes saved together still read as what was done. A change it has no line
-for, such as a list put in another order or a key it doesn't know, is named
-as `Update preference: <label or key>`, so a new shared key adds its wording
-there.
-Each of those keys is removed when its choice is back at the default, so a
-browser that never changed it keeps nothing. Sorting and filtering live in
-`src/app/repositories/sort-and-filters.ts`; `Repositories` applies them to
-its folders, owner groups and count. Nothing moves between the
-browser and the file when the profiles move.
+Each commit's message comes from comparing the file as read with the file about
+to be written, in `src/app/preferences/preference-changes.ts`, which owns the
+shared keys and how their values are read, except `repository-profiles`, which
+`src/app/repositories/saved-assignments.ts` owns, `profile-tags`, which
+`src/app/repositories/repository-profiles.ts` owns, and `profile-folders`,
+which `src/app/profiles/profile-folders.ts` owns.
+`src/app/preferences/assignment-changes.ts` words changes to repositories' and
+folders' profiles. A new shared key adds its wording to
+`preference-changes.ts`; a change with none is named as
+`Update preference: <label or key>`. Each of those keys is removed when its
+choice is back at the default, so a browser that never changed it keeps
+nothing. Sorting and filtering live in
+`src/app/repositories/sort-and-filters.ts`; `Repositories` applies them to its
+folders, owner groups and count. Nothing moves between the browser and the file
+when the profiles move.
 
 `Router` holds the page's address, and `Link` changes it without loading the
 page again. The Worker's asset config answers every path with `index.html`,
@@ -270,37 +258,28 @@ Enter in a field still submits the main answer.
 
 User-triggered completions use `Notifications` in `src/app/notifications.ts`.
 The signed-in shell owns its lifetime, so navigation preserves confirmations
-and sign-out disposes pending timers and ignores late completions. Profile
-confirmations check the sync, conflicts, and listing result before
-claiming success; browser copies are described as available in the tab.
-Shared preferences report saved keys after a successful write to their
-current destination. Batch actions confirm at the action boundary. Batch apply
-saves each repository's applied-profile record without a save confirmation,
-including on a later retry. It waits for those saves before confirming the
-successful batch once with its repository count; failures keep their durable
-results without a success toast. Other saves keep their own confirmations,
-even when they share a commit with a batch record.
+and sign-out disposes pending timers and ignores late completions. A batch
+apply saves each repository's applied-profile record without a confirmation,
+then confirms a successful batch once.
 `views/layout/notifications.tsx` draws one confirmation
 and pauses it while hovered, focused, obscured by a dialog, or in a hidden tab.
 
 Empty states offer a next action and search resets return focus to the field
-without changing other filters. `Profiles.listed` distinguishes a successful
-empty read from the initial unread state and resets when the source changes.
+without changing other filters. `Profiles.hasList` tells an empty list from one
+not read yet, and `Profiles.listed` turns true after the first sync, since the
+list an earlier visit left can miss what was added elsewhere. Both reset when
+the source changes.
 
 Pending page and lookup reads use `views/layout/loading.tsx`. Initial lists
 show decorative skeleton rows and one accessible status. A failed initial read
 keeps its error instead of drawing an empty state. Refreshes retain existing data. Batch progress uses completed
 repository counts from the apply state. Reduced motion stops spinner rotation.
 
-`views/layout/pending-button.tsx` owns pending button presentation. The label
-stays as it was when the action started. Idle text and the spinner with that
-text share a grid cell, keeping both presentations centred and the button size
-stable. Pending buttons stay focusable but suppress activation
-and expose `aria-busy` and `aria-disabled`. Existing operation signals drive
-buttons with a dedicated state. `usePendingAction` owns a control-local lock
-for shared profile operations; it starts work from the user gesture, releases
-the lock on fulfillment or rejection, and ignores state updates after unmount.
-Reduced motion stops spinner rotation.
+`views/layout/pending-button.tsx` owns pending button presentation. Pending
+buttons stay focusable, so focus isn't lost, but suppress activation.
+`usePendingAction` locks one control during a shared profile operation, and
+starts the work straight from the user gesture, which the browser's folder
+prompts need.
 
 `views/layout/sync-button.tsx` is the header's one control for reading again. It
 runs `Profiles.refresh` and `Repositories.refresh`, and draws its own pending
@@ -415,20 +394,21 @@ visit only, never in shared preferences, so opening a folder or selecting a
 profile commits nothing.
 
 A config repository is marked so a new browser can find it
-(`src/app/profiles/config-marker.ts`): the `repotted-config` topic, set
-through the topics API alongside the repository's other topics, and a
-hidden `.repotted.json` at the repository's root, `{ "folder": "<path>" }`,
-committed through the contents API like `.repotted-preferences.json`.
-`Profiles` moves the mark after each change of where profiles are kept that
-succeeds, taking the topic off the repository it left, and says in
-`markProblem` why when GitHub refuses. The marker's commit moves the default
-branch on, so the working copy syncs once more after it. `ConfigDiscovery`
-(`src/app/profiles/config-discovery.ts`) runs once a visit, when the
-repository list first loads, since each listed repository carries its
-`topics`: it marks a chosen repository that has neither the topic nor a
-marker, as one chosen before marks existed, and in a
-browser that has never chosen (`Profiles.chosen`), offers the marked
-repositories through `views/profiles/found-config.tsx`, above every page.
+(`src/app/profiles/config-marker.ts`): the `repotted-config` topic, set through
+the topics API alongside the repository's other topics, and a hidden
+`.repotted.json` at the repository's root, `{ "folder": "<path>" }`, committed
+through the contents API like `.repotted-preferences.json`. `Profiles` moves
+the mark after each change of where profiles are kept that succeeds, taking the
+topic off the repository it left, and says in `markProblem` why when GitHub
+refuses. The marker's commit moves the default branch on, so the working copy
+syncs once more after it. `ConfigDiscovery`
+(`src/app/profiles/config-discovery.ts`) runs once a visit, when the repository
+list first loads, since each listed repository carries its `topics`: it marks a
+chosen repository that has neither the topic nor a marker, as one chosen before
+marks existed, and in a browser that has never chosen (`Profiles.chosen`), uses
+a single marked repository straight away when its marker names a folder and the
+browser holds no profiles, and otherwise offers the marked repositories through
+`views/profiles/found-config.tsx`, above every page.
 
 `ProfileEditor` (`src/app/profile-editor/profile-editor.ts`) is the open profile's settings
 and its unsaved changes. `setting-fields.ts` lists the settings it offers,
@@ -484,23 +464,12 @@ staged apply's own validation checks them, and close the apply again when it
 refuses them.
 
 `SharedDefinition` adds a reference picker to each related profile editor
-tab. Profile creation leaves these choices to the editor; duplication
-retains existing references. An existing editor previews and saves
-`references` with its settings, checks the original file text before
-replacing that mapping, and refuses drafting reference edits.
-`ProfileEditor` retains optional reusable choices for new Actions policy, ruleset, and environment rows, includes them in dirty and save guards, and clears them on
-reset or a successful write. Entry removal makes its choice inactive;
-batch undo restores it with the entry. The profile store's `saveReusable`
-capability keeps these controls out of standalone definition and staged
-apply editors. `save-reusable-definitions.ts` validates destination names
-and effective configuration in the profiles' write turn, writes definitions
-exclusively, and replaces the corresponding new inline entries with relative references. A failed profile write removes every
-definition created by that attempt. Sync commits the complete change.
-Library links use the effective source
-files of referenced values. Saving a definition refreshes the existing
-editor cache, preserving unrelated edits. Consumer tracking includes cached
-unsaved references; deletion refreshes dependencies before checking its
-kind, dirty state, and profile consumers.
+tab. `ProfileEditor` keeps the choice to save a new Actions policy, ruleset, or
+environment as a reusable definition with its other unsaved changes, and the
+profile store's `saveReusable` capability keeps that choice out of standalone
+definition and staged apply editors. `save-reusable-definitions.ts` writes the
+definitions and the profile that references them in one write turn, or none of
+them.
 
 `readProfileForEditing` opens syntactically valid YAML even when the
 configuration cannot resolve. It retains known invalid values with
@@ -508,9 +477,7 @@ path-based problems and source files, and omits unknown keys. The editor
 shows field and area errors before a change is made. Unique entry names
 keep their row identities; unnamed or duplicate entries use their original
 list positions. Unknown keys enable a cleanup-only save without marking the
-profile as an unsaved user edit. The save preview lists those keys. Saving
-prunes unknown fields from the original YAML document while retaining known
-invalid values, comments, and open records such as rule parameters.
+profile as an unsaved user edit. The save preview lists those keys.
 Referenced files stay untouched. Syntax-repair saves use the same cleanup.
 Corrections edit the original document before validating
 the result. Planning still uses `resolveProfile`, which requires a valid
@@ -611,9 +578,9 @@ Repository folders keep optional `profiles` and `applyProfilesOnMove` fields
 alongside their membership in `repository-folders`. Omitted fields mean no
 layers and no review on move. `RepositoryProfiles.profilesOf` combines a
 repository's folder layers with its own, keeping the first occurrence of a
-path; the engine resolves shared ancestors once. `ownProfilesOf` supplies
-the editable repository list, so inherited layers are never copied into it.
-Folders are flat and inherit all their layers; there is no per-layer opt-out.
+path. `ownProfilesOf` supplies the editable repository list, so inherited
+layers are never copied into it. Folders are flat and inherit all their layers;
+there is no per-layer opt-out.
 
 A repository's own settings are the last of its layers. `RepositoryProfiles`
 finds them in the profile listings by the repository each file names, which
@@ -631,25 +598,18 @@ versions. `Profiles` keeps their editors with the profiles' own, over an
 `views/repositories/folder-profiles.tsx` draws both the header tags with their
 quick picker and the **Profiles** dialog. The picker appends a profile to the
 current saved list immediately; the dialog keeps edits local until saved.
-Header tags measure their intrinsic width with a `ResizeObserver` and
-collapse to a count when they exceed the available space. Phone headers
-keep one row with the tags on the right and selection in the folder menu.
-The tag names and count stay measurable while hidden. The header reserves
-the smaller of their intrinsic widths plus the picker, so a side panel
-cannot clip the badge. A phone's width budget comes from the full tag list
-even while collapsed. Measuring rendered widths avoids parsing CSS math
-expressions and lets the count expand when that budget grows.
+Header tags collapse to a count when they don't fit. The names and the count
+both stay measurable while hidden, so the names can come back, and the header
+reserves the smaller of their widths, so a side panel can't clip the badge.
+Phone headers keep one row with the tags on the right and selection in the
+folder menu.
 The header picker only saves the folder. `FolderSettings` in
 `app/repositories/folder-settings.ts` owns the dialog's draft, saved baseline,
 and pending save. **Save** opens no review, and leaves a commit to
 `SharedPreferences`, whose failure the header's card shows; it waits only for
 this browser's storage. **Save and apply** waits for persistence, then
 `Repositories.reviewFolderProfiles` reviews every stored member, independent
-of the list's visibility. **Apply** uses saved profiles and is unavailable
-while the draft differs from its baseline or current settings, or folder
-preferences are pending. A failed **Save and apply** retains the draft. A successful save
-whose review is blocked leaves **Apply** available. Closing the dialog lets
-a pending save finish without opening a late review.
+of the list's visibility.
 
 `Repositories.moveToFolder` calls its review callback only for repositories
 newly entering a known folder with the setting on and layers assigned.
@@ -743,15 +703,8 @@ repository once per key. That summary includes repositories with locked
 changes, marked as needing access; the heading and confirmation list only
 the ready repositories with changes and no locks.
 
-`action-pattern-checks.ts` asks GitHub what each allowed action pattern
-matches, with the engine's `checkActionPatterns`, and keeps the answers by
-pattern text. `action-search.ts` searches GitHub for repositories to add to
-the list, with the engine's `findActions`. `Profiles` gives each editor its
-own of both.
-
-`setting-search.ts` finds settings by the words typed: each must start a
-word of the setting's label, key, note, choices, group, tab, or the other
-names it lists, and a sub-option is also found by the setting it sits under.
+`action-pattern-checks.ts` and `action-search.ts` check and search for allowed
+action patterns with the engine's `checkActionPatterns` and `findActions`.
 
 The editor opens on the file's own [draft](architecture.md#drafts) and saves
 two ways: **Save** makes every row apply and takes out the draft, and
@@ -761,13 +714,13 @@ for settings and one for entries turn how a row ends into the engine's
 edits for each kind of save, so a preview, a save, and a save as a draft
 agree on what a row means.
 
-`keepFiles` (`src/app/storage/kept-files.ts`) keeps files under `/profiles` across
-visits: it loads what IndexedDB holds into memory before the app draws, then
-writes each change there in order, by the file's path. So a working copy,
-with saves that haven't reached GitHub, is there on the next visit. The
-engine's temporary files, pending applies and batches, and branch previews
-are not kept or restored. In a browser that gives the site no storage, the
-files last for the visit, and Settings says so.
+`keepFiles` (`src/app/storage/kept-files.ts`) keeps files under `/profiles` and
+`/queue` across visits: it loads what IndexedDB holds into memory before the
+app draws, then writes each change there in order, by the file's path. So a
+working copy, with saves that haven't reached GitHub, and the apply queue are
+there on the next visit. The engine's temporary files, pending applies and
+batches, and branch previews are not kept or restored. In a browser that gives
+the site no storage, the files last for the visit, and Settings says so.
 
 What is kept must be the files as they were at one moment, or a later sync
 can take a profile the browser lost for one the user deleted. So one tab
@@ -823,13 +776,13 @@ nothing. The gate runs it, and Vitest runs `packages/web/tests`.
 ## Deploy
 
 The Deploy Web workflow, `.github/workflows/deploy-web.yml`, deploys `main`.
-Like the [release workflows](releasing.md), only the owner starts it, with
-**Run workflow** on `main`; no push or other event does, so a merge never
-changes the site by itself. It runs `ts:web:check` from the locked downloads,
-then deploys the Worker.
+Like the [release workflow](releasing.md), only the owner starts it, with **Run
+workflow** on `main`; no push or other event does, so a merge never changes the
+site by itself. It runs `ts:web:check` from the locked downloads, then deploys
+the Worker.
 
 Its **Publish** input picks where, as Publish picks a test build or a release
-in the release workflows:
+in the release workflow:
 
 | Publish          | Command                            | Where it runs                       |
 | ---------------- | ---------------------------------- | ----------------------------------- |
@@ -856,14 +809,15 @@ and certificate for `*.preview.repotted.dev`; the first certificate can take a
 while to issue. The preview is public, as repotted.dev is, unless Cloudflare
 Access is put in front of it.
 
-The client ID is public, so it is a variable in `wrangler.jsonc`, the same ID as
-`app.clientId` in `packages/cli/src/auth/sign-in.ts`; a CLI test fails when they differ.
-Previews take none of the production variables, so it is set again in the
-`previews` block. The client secret is set once as the Worker secret
-`REPOTTED_APP_CLIENT_SECRET`, in the dashboard or with `wrangler secret put`,
-and once for Previews, as below. Wrangler never deletes a Worker's secrets:
-every deploy keeps the ones the version before it had, and every preview
-deployment the ones the Preview had, so the workflow never handles the secret.
+The client ID is public, so it is a variable in `wrangler.jsonc`, the same ID
+as `repottedGitHubApp.clientId` in `packages/cli/src/auth/sign-in.ts`; a CLI
+test fails when they differ. Previews take none of the production variables, so
+it is set again in the `previews` block. The client secret is set once as the
+Worker secret `REPOTTED_APP_CLIENT_SECRET`, in the dashboard or with
+`wrangler secret put`, and once for Previews, as below. Wrangler never deletes
+a Worker's secrets: every deploy keeps the ones the version before it had, and
+every preview deployment the ones the Preview had, so the workflow never
+handles the secret.
 
 A change to the Previews Base reaches only Previews created after it, so
 rotating the secret sets it in three places: production, the Previews Base, and
@@ -906,10 +860,6 @@ takes precedence over a custom domain on the same host and always runs the
 production version, so the preview's `/`, where sign-in returns, would get
 production's page. Add no Route, and delete any that exists.
 
-`preview_urls` is set to `false`, though that follows from `workers_dev`,
-because Wrangler leaves the Worker's Version URLs as they were when it is
-unset. The next publish turns them off.
-
 The Worker keeps nothing on the server between requests, so it needs no KV,
 R2, or D1, and the token no permission for them.
 
@@ -922,14 +872,10 @@ Before the first deploy:
    production, and `preview.repotted.dev`, enabled for Preview. Add no
    Route.
 3. Create the API token above.
-4. In the Repotted App's settings, add the callback URLs
-   `https://repotted.dev/api/auth/callback` and
-   `https://main.preview.repotted.dev/api/auth/callback`, keep **Expire user
-   authorization tokens** on, and generate a client secret.
+4. Set up the Repotted App as [Register the App](github-app.md#register-the-app)
+   lists, and generate a client secret.
 5. In the Worker's **Settings**, add the client secret as the secret
    `REPOTTED_APP_CLIENT_SECRET` under both **Production** and **Previews
-   Base**. A new Preview copies the base secrets when it is created, so set it
-   before the first preview; for a Preview that already exists, run
-   `wrangler preview secret put REPOTTED_APP_CLIENT_SECRET --name main`.
+   Base**, before the first preview.
 6. Create the `deploy-web` environment with the values above, limited to
    `main`.

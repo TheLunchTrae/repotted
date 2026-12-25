@@ -790,10 +790,14 @@ written is taken back.
 ### Shared definitions
 
 Open **Actions policies**, **Rulesets**, or **Environments** from the main
-navigation to create and edit shared definitions independently of profiles.
-In windows where those links need more room, they appear in the account
-menu. Each library lists its definitions; opening one shows its settings,
-**Used by** profiles, and assigned repositories.
+navigation to create and edit shared definitions independently of profiles. In
+windows where those links need more room, they appear in the account menu. Each
+library lists its definitions; opening one shows its settings, **Used by**
+profiles, and assigned repositories. **New Actions policy**, **New ruleset**,
+or **New environment** in a library makes one from nothing, from a repository,
+or as a copy of a saved definition. Enter its file name and, unless it is a
+copy, its name on GitHub in **Target name**. Definitions are kept and synced
+with your profiles.
 
 In a profile's **Actions policies**, **Rulesets**, or **Environments** tab, use
 **Use a reusable Actions policy**, **Use a reusable ruleset**, or
@@ -824,13 +828,13 @@ already used or saving fails, the choices stay available to correct and
 retry.
 
 Saving a definition updates the profiles linked to it, and a linked profile
-that is open for editing keeps its unsaved changes. Saving changes nothing
-on GitHub. Before a definition can be deleted, remove the references that
-use it. Repositories and folders it is assigned to are listed when you delete
-it, and it is [unassigned from them](#delete-a-profile). See
-[Manage reusable definitions](profiles.md#manage-reusable-definitions-in-the-web-app)
-for creation, capture, duplication, and storage, and
-[Import and export](#import-and-export) for moving them between places.
+that is open for editing keeps its unsaved changes. Saving changes nothing on
+GitHub. Before a definition can be deleted, remove the references that use it.
+Repositories and folders it is assigned to are listed when you delete it, and
+it is [unassigned from them](#delete-a-profile). See
+[How references resolve](profiles.md#how-references-resolve) for which entry
+wins, and [Import and export](#import-and-export) for moving them between
+places.
 
 Each library has folders of its own, which work as
 [folders of profiles](#organize-profiles) do: **New folder** beside the

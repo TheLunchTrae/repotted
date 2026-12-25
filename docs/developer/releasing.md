@@ -9,18 +9,14 @@ release: it checks, builds, attests, publishes, creates the tag, and
 publishes the GitHub release with its files. No other event starts the
 workflow, and nothing else creates its tags.
 
-The workflow takes the version from a file on `main`, which a pull request
-bumps before the release. A release refuses a version whose tag already
-exists.
-
-It takes one input, **Publish**, which is not selected by default. Only a
-run on `main` with Publish selected is the official release; one with it
-selected on another branch fails before it builds anything. A run without it
-is a test build: it does everything a release does up to the release itself,
-and attests, publishes, tags, and releases nothing. It reports what a release
-would refuse as warnings and goes on, so on another branch it builds a test
-package. A test build makes no attestation, so it leaves no record that could
-pass for a release's.
+The workflow takes one input, **Publish**, which is not selected by default.
+Only a run on `main` with Publish selected is the official release; one with it
+selected on another branch fails before it builds anything. A run without it is
+a test build: it does everything a release does up to the release itself, and
+attests, publishes, tags, and releases nothing. It reports what a release would
+refuse as warnings and goes on, so on another branch it builds a test package.
+A test build makes no attestation, so it leaves no record that could pass for a
+release's.
 
 Only the job that creates the release can write to the repository; every
 other job can at most read it. The tag and release are created with the
@@ -29,11 +25,12 @@ workflow's own token, so they show as made by github-actions.
 ## The CLI
 
 The Release CLI workflow, `.github/workflows/release-cli.yml`, releases the
-version in `packages/cli/package.json`, such as `0.3.0` as `v0.3.0`. It
-refuses the version when the `v` tag exists or npm already has it. Then it
-runs the gate on that commit, as Quality does but without Quality's cache,
-and packs `packages/cli` with `pnpm pack`, which builds the bundle and
-replaces the `workspace:` range. A test build stops there.
+version in `packages/cli/package.json`, such as `0.3.0` as `v0.3.0`; a pull
+request bumps it first. It refuses the version when the `v` tag exists or npm
+already has it. Then it runs the gate on that commit, as Quality does but
+without Quality's cache, and packs `packages/cli` with `pnpm pack`, which
+builds the bundle and replaces the `workspace:` range. A test build stops
+there.
 
 A release then records a build provenance attestation for the tarball with
 [`actions/attest`](https://github.com/actions/attest), publishes it to npm
@@ -49,8 +46,6 @@ the run's artifact, so it can be re-run after that artifact expires.
 npm accepts the publish only from a trusted publisher: this repository,
 `release-cli.yml`, and the `release-cli` environment, which holds nothing.
 Both the publish and the release jobs run in that environment.
-
-To release a change, bump `version` in `packages/cli/package.json`.
 
 ## Repository settings
 

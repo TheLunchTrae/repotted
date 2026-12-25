@@ -44,17 +44,10 @@ repository:
   delete_branch_on_merge: true
 ```
 
-Each reference supplies one environment. References apply after the profiles
-applied before this one and before inline environments in the referencing profile. An inline
-environment with the same name, in any case, replaces the whole referenced
-entry. Later profiles in an ordered combination and staged one-off edits use
-the same replacement rule. Two references in one profile must not supply the
-same target name.
-
-Editing a profile that uses a definition keeps its references intact. The resolved environment shows
-the file that supplies it. A missing file, a file of the wrong kind, invalid
-protection settings, or incompatible owner types blocks resolution. For example,
-a personal-account profile cannot use a referenced environment with team
+An inline environment with the same name, in any case, replaces the whole
+referenced one. [How references resolve](profiles.md#how-references-resolve)
+describes the full order, and what changing or removing a definition does. A
+personal-account profile cannot use a referenced environment with team
 reviewers.
 
 ## Apply and maintain the definition
@@ -74,21 +67,10 @@ controls.
 
 Use the definition wherever you choose a profile for a one-time staged apply or
 a saved repository assignment. Compare, review changes, and apply as usual.
-Editing a shared definition changes every profile that uses it, and marks
-every repository that it, or one of those profiles, is assigned to as changed.
-Saving the file does not write to GitHub, and a plan it changes must be
-reviewed again.
 
-Partial management is the default. Omitted wait timers, reviewers, self-review
-prevention, administrator bypass, and deployment policies keep their live
-values. Specifying
-`reviewers` replaces that list; specifying `branch_policies` manages the whole
-pattern list. See [Environments](profiles.md#environments) for these fields.
-Unrelated environments and other repository sections stay untouched. Environment
-secrets and variables are not part of a reusable definition and stay untouched.
-
-Removing a reference or deleting a definition stops management; it does not
-delete a live environment. Resolve known dependent profiles before deleting
-their definition. Moving or renaming the definition must preserve
-its references. To delete a live environment, use an explicit reviewed deletion;
-GitHub also deletes that environment's secrets and variables.
+Omitted protection settings keep their live values. Specifying `reviewers`
+replaces that list; specifying `branch_policies` manages the whole pattern
+list. See [Environments](profiles.md#environments) for these fields.
+Environment secrets and variables are not part of a reusable definition and
+stay untouched, unless you delete the live environment with `absent: true`:
+GitHub then deletes them too.

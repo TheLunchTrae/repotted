@@ -20,10 +20,8 @@ Environments are the exception: `plan/sections/environments.ts` turns GitHub's
 protection rules into `wait_timer`, `reviewers`, and `prevent_self_review`,
 reads `can_admins_bypass` from the environment itself, and reads
 `branch_policies` from a separate endpoint. The schema's objects strip unknown
-keys on load. Profile edits remove those keys from the saved
-YAML, including drafts; known draft values may remain unfinished or invalid.
-A rule's `parameters` and a ruleset's `conditions` are
-open records passed to GitHub as they are. A branch name, as `default_branch` or a Pages site's branch, and an
+keys on load. A rule's `parameters` and a ruleset's `conditions` are open records
+passed to GitHub as they are. A branch name, as `default_branch` or a Pages site's branch, and an
 environment's deployment pattern are checked by git's rules for a ref name in
 `ref-names.ts`, in words the web app shows as they are; a pattern may also
 hold fnmatch's `*`, `?`, and `[`. `settingValueProblems` and
@@ -110,19 +108,6 @@ reads as own settings that set nothing; an edit makes it, and one
 that leaves nothing in it takes it away. `own-settings-path.ts` says where
 each file goes in the profiles folder.
 
-### Reusable environments
-
-Reusable environment definitions use `kind: environment` and the existing
-`environments` schema with exactly one target name. `references.environments`
-resolves paths into source links before the consumer's inline layer. The named
-definition and reference collision checks use `environmentKey`, so a target
-has the same case-insensitive identity during resolution, editing, and planning.
-`captureDefinition` reads only environment protection and the repository owner;
-it refuses missing targets, unavailable reads, and owner-incompatible protection
-instead of saving a weaker or empty definition. The existing environment planner
-preserves omitted live protection fields and never reads or writes secrets or
-variables for these updates.
-
 ### Setting dependencies
 
 `profiles/setting-dependencies.ts` owns the conditions that make a setting
@@ -206,8 +191,9 @@ therefore says which of the two it edits, and writing an entry without
 `draft: true` over a draft finishes it in place. Draft names are unique among
 drafts, as entry names are among entries.
 
-Plans record the drafts they left out in `skipped`. Apply carries `skipped`
-over from the reviewed plan and compares only `changes`.
+Plans record the drafts they left out in `skipped`. Apply reads the drafts
+again with the plan's source, and compares only the changes, the ownership and
+the exclusions.
 
 `draft: true` is not `enforcement: disabled`: a disabled ruleset is GitHub
 state that apply writes, and a draft is never sent.
@@ -216,43 +202,31 @@ Sync moves profile files as they are, drafts included, so a draft follows its
 profile to every computer that syncs it.
 
 Every commit Repotted makes to a config repository gets its message from
-`configCommitMessage` in `packages/core/src/profiles/commit-messages.ts`,
-from a list of changes, each an action, a noun and a name, such as
-`Create profile: web/base`. Changes of one kind share a clause
-(`Hide repositories: a, b`) and kinds join with semicolons. The subject keeps
-within `longestCommitSubject` characters: each kind names as many as fit in
-the room the kinds after it need when counted, then `and N more`, and counts
-itself when not even one name fits, in the change's own `counted` words when
-its noun would count the wrong thing. When the subject leaves any change out,
-the body lists every one, up to `mostCommitBodyLines` lines. Changes that
-only follow from others, such as the assignments that go with a deleted
-profile, are passed apart: the subject names them when everything fits and
-counts them otherwise, as in `Delete profile: base and 5 more changes`. A
-move in the web app is named after what was asked for, such as
+`configCommitMessage` in `packages/core/src/profiles/commit-messages.ts`, such
+as `Create profile: web/base`: a sync, which describes its files with
+`profileFileChanges`, and the web app's preferences and marker commits alike.
+A move in the web app is named after what was asked for, such as
 `Move profiles to folder Apps: base, web`, and not the assignments it points at
-the new paths, since nothing about them changes. Sync describes
-its files with `profileFileChanges`, which reads a delete and a create of the
-same blob as a rename, or a move into another folder. The web app's
-preferences and marker commits use the same function.
+the new paths, since nothing about them changes.
 
-`editProfile` in the same file edits a profile in place for
-`repotted profile --set`, `--unset`, `--ruleset`, `--environment`, and the
-`--drop-` options. It works on the YAML document rather than the parsed value,
-so an edit changes only what differs and keeps comments, line endings, and
-indent width. Edits under `drafts` address settings and keys within their
+`editProfile` in `packages/core/src/profiles/profile.ts` edits a profile in
+place for `repotted profile --set`, `--unset`, `--ruleset`, `--environment`,
+and the `--drop-` options. It works on the YAML document rather than the parsed
+value, so an edit changes only what differs and keeps comments, line endings,
+and indent width. Edits under `drafts` address settings and keys within their
 groups. The web app saves through it, so a profile edited both by hand and in
-the app keeps both sets of changes, except inside an entry the app rewrites.
-An edit writes nothing when the result is not a
-valid profile, and it refuses a list that shares parts through YAML anchors
-and aliases, which an edit could leave dangling or expand.
+the app keeps both sets of changes, except inside an entry the app rewrites. An
+edit writes nothing when the result is not a valid profile, and it refuses a
+list that shares parts through YAML anchors and aliases, which an edit could
+leave dangling or expand.
 
 Every save runs `tidyProfileDocument` in `profiles/profile-fields.ts`, which
-removes unknown fields, including in drafts, and sets bypass actor IDs GitHub
-ignores to the ones it keeps through `settleIgnoredBypassActorIds`. The ruleset
-planner applies the same `bypassActorIdGitHubKeeps` from
-`profiles/bypass-actors.ts` to both sides of its comparison. The web app's
-repair editor saves raw text through `tidiedProfileText`, which tidies it the
-same way.
+removes unknown fields, including in drafts, keeps known invalid values and
+comments, and sets bypass actor IDs GitHub ignores to the ones it keeps through
+`settleIgnoredBypassActorIds`. The ruleset planner applies the same
+`bypassActorIdGitHubKeeps` from `profiles/bypass-actors.ts` to both sides of
+its comparison. The web app's repair editor saves raw text through
+`tidiedProfileText`, which tidies it the same way.
 
 `resolveProfile` also accepts replacement text for the file being resolved.
 It checks that text at the file's real path without writing, so an invalid
@@ -305,11 +279,13 @@ change to each list to hold that.
 
 A profile manages only what it names: a setting it leaves out keeps its live
 value, a ruleset, environment or label it doesn't name is left alone, and
-inside a ruleset a key it leaves out keeps its live value. Deleting a ruleset,
-an environment or a label needs an explicit `absent: true` entry. As a result, a profile can
-cover a repository one setting at a time, and every delete a partial-management plan makes
-appears in the profile as an `absent: true` entry. Explicit section ownership
-is the opt-in exception described under [Explicit section ownership](#explicit-section-ownership).
+inside a ruleset a key it leaves out keeps its live value. Deleting a whole
+ruleset, environment, label, Actions policy, autolink or Pages site needs an
+explicit `absent: true` entry, so a profile can cover a repository one setting
+at a time. Two smaller deletes show only in the plan: a deployment pattern that
+an environment's `branch_policies` leaves out, and the old one of an autolink
+that is remade. [Explicit section ownership](#explicit-section-ownership) is
+the opt-in exception.
 
 `packages/core/src/plan/match.ts` decides what counts as drift. A desired value
 only needs to be present in the live value, so defaults that GitHub fills in
@@ -455,13 +431,16 @@ send many at once, and one that carries on after it began.
 
 ## Apply
 
-`applyPlan` in `packages/core/src/plan/apply.ts` takes a reviewed plan, plans again from the plan's saved profile,
-and writes only when the new changes are exactly the reviewed ones. It runs the
-requests it computed itself, never the requests in the saved plan. A saved
-plan is a file that anyone could edit, so treating it as a description to
-check, not a script to run, means a changed file can at most cause a stale
-plan error. A repository that drifted since the plan gets no writes and a
-`StalePlanError` carrying the plan it needs now.
+`applyPlan` in `packages/core/src/plan/apply.ts` takes a reviewed plan, reads
+the plan's `source` again, plans from that, and writes only when the new
+changes, ownership and exclusions are exactly the reviewed ones. A plan without
+a source is planned from the profile saved in it. Apply runs the requests it
+computed itself, never the requests in the saved plan. A saved plan is a file
+that anyone could edit, so apply treats it as a description to check, not a
+script to run: an edited file can change which changes are applied, but can't
+slip in a request that Repotted wouldn't make for them. A repository that
+drifted since the plan gets no writes and a `StalePlanError` carrying the plan
+it needs now.
 
 Writes run one at a time in plan order. If one fails, apply stops and reports
 the changes it already made with the one that failed, as an `ApplyError`, so
@@ -489,8 +468,8 @@ over an earlier one: settings key by key, and a ruleset or environment whole
 by name. Its
 `exclude` list then takes values out of the resolved profile. Planning and
 applying use the engine unchanged, so a staged apply keeps every property of
-[Apply](#apply): the saved plan holds the profile it was made from, and apply
-plans again from that.
+[Apply](#apply): the saved plan names the staged file as its source, and apply
+reads it again and plans from that.
 
 The profile chain reads the staged file as a `Layer`, whose `LayerSchema`
 checks the whole file, its own keys included, and yields from one parse the
@@ -576,7 +555,7 @@ says, in `batch_profiles`, what the batch starts it from, so a program can
 tell a staged apply that was in progress before the batch from one the batch
 started. A manifest that names one `profile`, or null, reads as a list of one,
 or of none, and is saved as `profiles`. Published versions of the CLI write
-that form, and the web app keeps batches in the browser, so it is still read.
+that form, so it is still read.
 
 ## The CLI and the MCP server
 
@@ -603,21 +582,10 @@ ends the old one; [The GitHub App](github-app.md) describes the sign-in.
 
 `packages/core/src/profiles/action-patterns.ts` checks allowed action patterns and
 searches for actions, for `check-actions`, `find-actions` and the MCP tools
-of the same names. Both only read. GitHub saves any pattern, so a check
-parses each one as GitHub documents them and looks up only the parts it
-names exactly: the owner of a wildcard repository, or the repository, then
-its ref, then its path at that ref. A ref goes into the path of its lookup, so a ref
-git can't have, such as one with `..`, is not a pattern and is never asked
-about. A lookup's failure belongs to its
-pattern, so one pattern's failure leaves the others checked. Once GitHub
-limits a lookup, the patterns not yet looked up get the same error without a
-request; a rejected sign-in fails the command instead, so the caller hears
-`signed_out`, and nothing more is asked. Lookups
-are shared by path within one run, and 16 patterns run at once. GitHub has
-no API that searches the Marketplace's actions, so `findActions` searches
-repositories and lists the top of each for an action file; a repository
-GitHub fails to list counts as one without, and only a rate limit or a
-rejected sign-in fails the search.
+of the same names. Both only read. A lookup's failure belongs to its pattern,
+so one pattern's failure leaves the others checked. GitHub has no API that
+searches the Marketplace's actions, so `findActions` searches repositories, and
+a result may not be an action.
 
 The CLI ships to npm as one file bundled for Node, so shipped code uses only
 `node:` APIs, and `ts:node:check` runs the bundle under the oldest Node that
@@ -634,50 +602,49 @@ no CLI and reads no JSON output. [The web app](web-app.md) describes it.
 ## Reusable definitions
 
 A definition uses the profile storage, discovery, editor, and sync paths, with
-an explicit `kind` that constrains its section. `actions-policy` permits exactly one target name in `actions_policies`, its
-draft and unsets, and `owner_type`. A profile's `references.actions_policies`
-lists definitions relative to that profile. General Actions settings remain
-in the `actions` settings section. Definitions
-cannot inherit profiles or reference other definitions.
+an explicit `kind` (`actions-policy`, `ruleset`, or `environment`) that
+constrains it to its section, with exactly one target name there, an optional
+draft and unsets, and `owner_type`. A profile's `references.actions_policies`,
+`references.rulesets`, and `references.environments` list definitions by path,
+relative to that profile. General Actions settings remain in the `actions`
+settings section. Definitions cannot inherit profiles or reference other
+definitions.
 
-`readListed` refuses a profile listed twice, then expands each listed
-profile's reference links. Each referenced definition applies immediately before its consumer's
-inline layer. Reusing one definition from several consumers applies it at each
-consumer's position, so explicit later references keep their precedence. Source
-maps retain the definition's path. Normal resolved validation checks owner types
-and cross-section dependencies after merging. Editing works on the original
-YAML document and preserves references. Discovery retains declared references
-even when another field prevents resolution, so lifecycle dependency checks do
-not overlook invalid consumers.
+`readListed` refuses a profile listed twice, then expands each listed profile's
+reference links. Each referenced definition applies immediately before its
+consumer's inline layer, and an inline entry replaces a referenced one of the
+same name whole. Two references that supply one target are refused before that,
+since the replacement could hide the clash. Environment names match in any
+case, by `environmentKey`. Reusing one definition from several consumers
+applies it at each consumer's position, so explicit later references keep their
+precedence. Source maps retain the definition's path. Normal resolved
+validation checks owner types and cross-section dependencies after merging.
+Editing works on the original YAML document and preserves references. Discovery
+retains declared references even when another field prevents resolution, so
+lifecycle dependency checks do not overlook invalid consumers.
 
 Plans made from files record `source`: a profile path, a staged path, or inline
 text with its resolution directory. `applyPlan` resolves it again before reading
 live state and compares the regenerated requests with the reviewed requests.
 Missing definitions fail before any write. Assignment versions hash resolved
 settings, so transitive definition changes participate without another cache.
-`captureDefinition` reads only the selected section and repository owner metadata.
+`captureDefinition` reads only the selected section and repository owner
+metadata. It selects one exact name, or an environment's in any case, and
+refuses a missing or ambiguous target, an unavailable read, and environment
+protection the owner type can't have, instead of saving a weaker or empty
+definition. The planners keep live fields a definition leaves out, and never
+read or write an environment's secrets or variables.
 
 `plan/sections/action-policies.ts` reads `/actions/policies` with
 `has_parents=false`, follows pagination, filters repository-owned summaries,
 and loads each policy's details. A short page before the reported total refuses
-planning and capture. The API needs Administration write permission
-even for reads. Capture selects one exact name and refuses missing or ambiguous
-targets. The planner pairs by exact name, preserves omitted live fields and
-rule parameters, and creates and updates before deleting. Duplicate live names
+planning and capture. The API needs Administration write permission even for
+reads. The planner pairs by exact name, preserves omitted live fields and rule
+parameters, and creates and updates before deleting. Duplicate live names
 refuse planning. Explicit ownership reconciles repository policies only;
 inherited policies remain outside its reads and writes. The saved-plan schema,
 staged exclusions, drafts, source maps, and comparisons treat policies as named
 entries, independently of the general Actions settings.
-
-`kind: ruleset` constrains a file to one target name in `rulesets`, with an
-optional draft beside the applying entry. A profile's `references.rulesets`
-lists paths to these definitions. Resolution rejects two referenced files
-that supply the same target in one layer, before ordinary inline replacement
-can hide the collision. Inline rulesets replace a referenced entry whole by
-name, as they replace inherited entries. The existing ruleset planner retains
-its live ID and omitted fields. Capture selects one exact name from the
-complete repository-owned ruleset enumeration and refuses zero or multiple
-matches.
 
 ### Explicit section ownership
 

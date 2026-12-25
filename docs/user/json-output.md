@@ -12,15 +12,18 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   to that file.
 - `plan` prints the plan, the same document `--out` saves:
   `{ repository, desired, changes, skipped, warnings, source, access, locks }`.
+  With [full section ownership](profiles.md#full-section-ownership) it also has
+  `authoritative`, the sections it owns. A staged plan that leaves anything out
+  also has `exclude`, the keys of what it leaves alone.
   `source` is `{ profile }` for a profile or definition file and `{ staged }`
   for a staged apply, with an absolute path. Apply reads that source and its
   references again; moving or deleting a source requires a fresh plan.
   Each change is `{ section, action, target, fields, request }`: `action` is
   `create`, `update` or `delete`, `target` names what it writes for people to
   read, `fields` lists what it changes as `{ field, from, to }`, and `request`
-  is the write it makes. A change to an autolink, ruleset, environment or
-  label also has `entry`, `{ name }`, the entry it acts on as the profile
-  writes it: an autolink's key prefix, or the entry's name. A change to one
+  is the write it makes. A change to an autolink, Actions policy, ruleset,
+  environment or label also has `entry`, `{ name }`, the entry it acts on as
+  the profile writes it: an autolink's key prefix, or the entry's name. A change to one
   of an environment's branch policies names the environment there, with
   `branch_policy` as `{ name, type }`. Find a change's entry by `entry` rather
   than by `target`, since two targets can read the same. GitHub can't edit an
@@ -48,7 +51,8 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   `exclusions`, which says what leaves each change out of the staged apply.
   Each exclusion is `{ change, field, key, edited }`: `change` is the
   change's index in `changes`, `field` is the field it leaves out, or
-  null for a whole ruleset, environment, label, autolink or Pages site, and `key`
+  null for a whole Actions policy, ruleset, environment, label, autolink or
+  Pages site, and `key`
   is what `stage --exclude` takes. A field inside an object of settings gives
   the whole object, which GitHub writes at once. `edited` is true when the
   value is a one-off edit, which you undo rather than exclude. It also has
@@ -90,21 +94,26 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   1 when any repository is `locked`, `changed`, `stopped`, `stale`,
   `apply_failed` or `failed`.
 - `profile` prints
-  `{ chain, profile, drafts, warnings, sources, owner_source, owner_changes }`. `chain` is
-  the profile file, then each reusable definition it references, as real
-  paths, with links resolved. `profile` is the resolved profile without its
+  `{ chain, profile, drafts, warnings, sources, owner_source, owner_changes }`,
+  with `kind` for a reusable definition or a repository's own settings
+  (`actions-policy`, `ruleset`, `environment` or `repository`), and
+  `references`, the definitions it references as the file lists them, when it
+  has any. `chain` is the profile file, then each reusable definition it
+  references, as real paths, with links resolved. `profile` is the resolved profile without its
   [drafts](profiles.md#drafts): what a plan applies. `drafts` holds them, as
   `repository`, `merge`, `actions`, `security`, `custom_properties` and
-  `pages` objects of draft settings and `autolinks`, `rulesets`,
-  `environments` and `labels` lists of draft entries, each with `draft: true`,
+  `pages` objects of draft settings and `autolinks`, `actions_policies`,
+  `rulesets`, `environments` and `labels` lists of draft entries, each with
+  `draft: true`,
   and an `unset` list of what finishing the draft stops managing; a member
   with no drafts is left out. `warnings` says what stops each draft from
   applying as it stands. `sources` names the file that sets each value:
   `repository`, `merge`, `actions`, `security`, `custom_properties` and
   `pages` by key, with the keys inside an object of settings as
   `<object>.<key>`, such as `selected_actions.verified_allowed` under
-  `actions`, `autolinks` by key prefix, `rulesets`, `environments` and
-  `labels` by name, and `drafts` the same way for drafts, with `unset` by
+  `actions`, `autolinks` by key prefix, `actions_policies`, `rulesets`,
+  `environments` and `labels` by name, and `drafts` the same way for drafts,
+  with `unset` by
   each key it lists. A value whose file is `chain[0]` is set in the profile
   itself. `profile.owner_type` is the chain's [owner type](profiles.md#owner-type),
   and `owner_source` the file in `chain` that names it, or null for a profile
@@ -116,9 +125,10 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   `--preview`, `profile` prints `{ before, after }` instead: what the profile
   applies before and after the edits, each as profile YAML, and saves nothing.
 - `stage` prints
-  `{ file, repository, profiles, exclude, chain, profile, drafts, warnings, sources }`.
+  `{ file, repository, authoritative, profiles, exclude, chain, profile, drafts, warnings, sources }`.
   `file` is the staged apply's real path, first in `chain`, and `repository`
-  is the one it applies to. `profiles` lists the real paths of the profiles it
+  is the one it applies to. `authoritative` lists the sections it fully owns,
+  or is empty. `profiles` lists the real paths of the profiles it
   starts from, in the order they apply, and is empty when it starts from the
   repository as it is. `exclude` lists
   what it leaves out, as the file holds it. `profile` is what its plan brings
@@ -158,8 +168,10 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   `file` is a real path, with links resolved, as in `profile`'s `chain`.
   `problem` says why the profile cannot be used, or is null. `owner_type` is
   the profile's owner type, `user` or `organization`, or null for any owner or
-  a profile with a problem. A repository's
-  [own settings](profiles.md#a-repositorys-own-settings) also have
+  a profile with a problem. A reusable definition also has `kind`,
+  `actions-policy`, `ruleset` or `environment`, and a file with references has
+  `references`, their absolute paths. A repository's
+  [own settings](profiles.md#a-repositorys-own-settings) have
   `kind: repository`, and `repository` with the `owner/name` they are for.
 - `schema` prints the JSON Schema of a profile file, in Draft 7: the same
   document as without `--json`, on one line.

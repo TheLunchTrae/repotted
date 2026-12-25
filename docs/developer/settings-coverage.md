@@ -19,45 +19,27 @@ the YAML, the list of those in its `profile-editor.test.ts`), and this page.
 
 Most repository settings are fields of `GET` and `PATCH /repos/{owner}/{repo}`.
 The rest each live at an endpoint of their own under the repository.
-`packages/core/src/plan/endpoints.ts` describes those endpoints once, as data, and
-reads and plans them all the same way:
-
-- A `toggle` is on while a `GET` finds it on. `PUT` turns it on and `DELETE`
-  turns it off. A `presence` toggle, `vulnerability_alerts`, is on whenever
-  a `GET` finds it, so a `404` reads as off. The others say so in their
-  `enabled` field. GitHub answers `404` while `immutable_releases` is off,
-  and `automated_security_fixes` while Dependabot alerts are off, so those
-  read a `404` as off too (`missingIsOff`). For the rest, a `404` means the
-  repository doesn't have the feature.
-- A `field` is one field of an endpoint, kept in the profile under its name.
-  A field GitHub leaves out of its answer is unset, so a plan sets it.
-- An `object` is several fields of an endpoint, kept together in the profile
-  under the endpoint's key, such as `code_scanning_default_setup`. Its
-  `schema` is its object in `schema.ts`, which names its fields. GitHub sends
-  `null` for a field it leaves unset, so a `null` reads as unset unless the
-  schema takes `null` there. A write sends the fields the profile names, plus
-  the `carries` fields from the live value: every field for a `PUT`, which
-  replaces what it's sent, and none for a `PATCH`, unless the endpoint lists
-  its own. A carried `null` stays out. Three optional hooks keep a plan in
-  line with what GitHub keeps:
-  `fromGitHub` puts what GitHub reports in the form a write takes, `adjust`
-  fills in fields GitHub ties to the ones a profile names and leaves out,
-  with a warning, fields GitHub drops with the option chosen, and
-  `identifying` names fields that a capture leaves out.
+`packages/core/src/plan/endpoints.ts` describes those endpoints once, as data,
+and reads and plans them all the same way. Its `Endpoint` type says what each
+kind does and what a write carries over from the live value. Hooks on an
+endpoint keep a plan in line with what GitHub keeps: `fromGitHub` puts what
+GitHub reports in the form a write takes, `adjust` fills in fields GitHub ties
+to the ones a profile names and leaves out, with a warning, fields GitHub drops
+with the option chosen, `adjustWriteBody` takes out of the write what GitHub
+doesn't take, and `repositorySpecificFields` names fields a capture leaves
+out.
 
 These hooks are why a plan settles after one apply:
 
 - Dependabot runner labels and a runner group are dropped with standard
-  runners, except the empty ones GitHub reports there, and labeled runners
-  without exactly one label are skipped. An empty runner group stays out of
-  a write.
+  runners, and labeled runners without exactly one label are skipped. An empty
+  runner group stays out of a write.
 - A code scanning or code quality runner label is dropped with standard
   runners, which a configured setup uses when no runner type is set, and a
   labeled runner type or a `null` label that would leave labeled runners
-  without a label is skipped. A profile that sets the setup to not
-  configured leaves out a runner type or label without a warning, so it can
-  turn off an earlier profile's setup. One that names a runner for a setup the
-  repository leaves not configured gets a warning. GitHub's docs don't
+  without a label is skipped. A setup that is not configured, or that the
+  profile sets to that, leaves out a runner type or label with a warning, so a
+  profile can turn off an earlier profile's setup. GitHub's docs don't
   describe this: it follows how GitHub reports these settings, which reads
   `null` for the label with standard runners and for both fields while not
   configured, and the fake GitHub models it.
@@ -72,20 +54,12 @@ These hooks are why a plan settles after one apply:
   one repository's code, so `capture` leaves them out of code scanning and
   code quality.
 
-A setting the repository doesn't have, because of its plan, its owner or its
-visibility, reads as unavailable. A plan skips it with a warning that gives
-GitHub's reason, and `capture` leaves it out silently. A setting GitHub
-refuses to show, with a `403`, is skipped with a warning in both, and the
-warning names the permission it needs. A billed setting that GitHub answers
-with a `402` while the account has no payment method on file, as it can for
-the Actions cache limits, is skipped the same way, and its warning says a
-payment method is missing. A `403` on a write stops apply, and
-`describeFailure` names the permission too. Both come from
-`requiredPermission` in `packages/core/src/github/permissions.ts`, which records the
-permission GitHub's docs give for each endpoint that needs more than
-Administration. The same tables let `lockChanges` mark a planned change the
-App's installation wasn't granted, so a new endpoint that needs another
-permission gets its row there.
+[Checks at plan time](architecture.md#checks-at-plan-time) says what a plan, a
+capture and an apply do with a setting the repository doesn't have or GitHub
+refuses. The permission a warning names comes from
+`packages/core/src/github/permissions.ts`, which records the one GitHub's docs
+give for each endpoint that needs more than Administration, so a new endpoint
+that needs another permission gets its row there.
 
 ## What a profile covers
 
@@ -118,9 +92,6 @@ field of GitHub's: a plan joins it to `patterns_allowed`.
 
 ### `actions_policies`
 
-Policies use the repository Actions policies API, not Actions permissions.
-Reads and writes need Administration write permission. Organization and
-enterprise policies are inherited and remain outside repository management.
 Evaluation enforcement needs GitHub Enterprise.
 
 ### `security`
@@ -184,22 +155,6 @@ and saved edits, and to ignore them with a `not_applicable` warning during
 planning. [Setting dependencies](architecture.md#setting-dependencies) explains
 how it resolves the conditions against profiles and live state.
 
-| Setting                                                                                                                          | Depends on                              | While               | Shown  |
-| -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------- | ------ |
-| `pull_request_creation_policy`, `pull_request_creation_cap.enabled`                                                              | `has_pull_requests`                     | `false`             | Hidden |
-| `pull_request_creation_cap.max_open_pull_requests`, `.include_drafts`                                                            | `pull_request_creation_cap.enabled`     | `false`             | Hidden |
-| `merge_commit_title`, `merge_commit_message`                                                                                     | `allow_merge_commit`                    | `false`             | Hidden |
-| `squash_merge_commit_title`, `squash_merge_commit_message`                                                                       | `allow_squash_merge`                    | `false`             | Hidden |
-| `actions.allowed_actions`, `actions.sha_pinning_required`                                                                        | `actions.enabled`                       | `false`             | Hidden |
-| `actions.selected_actions.*`, the allowed action patterns among them                                                             | `actions.allowed_actions`               | `all`, `local_only` | Hidden |
-| The three options under fork pull request workflows in private repositories                                                      | `run_workflows_from_fork_pull_requests` | `false`             | Off    |
-| `automated_security_fixes`                                                                                                       | `vulnerability_alerts`                  | `false`             | Off    |
-| Dependabot's `runner_group`, code scanning's and code quality's `runner_label`                                                   | their `runner_type`                     | `standard`          | Off    |
-| Code scanning's `query_suite`, `threat_model`, `runner_type`                                                                     | `code_scanning_default_setup.state`     | `not-configured`    | Hidden |
-| Code quality's `ai_findings_option`, `runner_type`                                                                               | `code_quality_setup.state`              | `not-configured`    | Hidden |
-| Secret scanning's push protection, validity checks, non-provider patterns, AI detection and delegated bypass and alert dismissal | `security_and_analysis.secret_scanning` | `disabled`          | Off    |
-| `pages.source.branch`, `pages.source.path`                                                                                       | `pages.build_type`                      | `workflow`          | Hidden |
-
 A dependency carries down: a row under a hidden row is hidden too, whatever
 its own setting's value, and a row under an off row is off, unless its own
 setting hides it. Each field names only the one setting just above it, and
@@ -215,7 +170,7 @@ pages as Primer builds them: options that open under a checkbox or a choice
 are hidden, and options that stay listed beside a parent that is off are
 greyed. The fork pull request options and secret scanning's features are
 the least certain; if GitHub's page treats one differently, change its
-`hiddenRatherThanGreyedOut` in `setting-dependencies.ts` and this table.
+`hiddenRatherThanGreyedOut` in `setting-dependencies.ts`.
 
 With Actions turned off, only the options on the same card of GitHub's page
 are hidden. Workflow permissions, access, fork pull requests, artifacts and
@@ -225,7 +180,7 @@ them while Actions is off, and they apply as soon as it is turned back on.
 `actions.selected_actions.patterns_allowed` is a list in the editor, one
 pattern a line; GitHub takes at most 1000. An empty list allows no patterns.
 The editor checks each line against GitHub and searches for actions to add,
-through `repotted check-actions` and `repotted find-actions`.
+with the engine's `checkActionPatterns` and `findActions`.
 
 ## Owners
 
@@ -314,9 +269,9 @@ These have an API, but don't fit a profile:
   expiry.
 - The pull request creation cap's bypass list: GitHub documents no way to read
   it back.
-- Collaborators, team access, deploy keys, webhooks, secrets, variables,
-  runners and labels: access, credentials and content rather than settings,
-  and some hold secrets a profile file must never carry.
+- Collaborators, team access, deploy keys, webhooks, secrets, variables and
+  runners: access and credentials rather than settings, and some hold secrets a
+  profile file must never carry.
 - Classic branch protection: rulesets cover it and can do more.
 - Copilot code review settings: GitHub doesn't offer that endpoint to GitHub
   Apps or fine-grained tokens.

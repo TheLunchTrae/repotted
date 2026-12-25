@@ -12,10 +12,11 @@ const planSource = z.union([
   z.object({ staged: z.string().min(1) }),
 ]);
 
-// A saved plan's changes are never executed: apply re-plans from `desired`
-// and only compares, so a hand-edited file cannot smuggle in other requests.
-// It compares each change whole, and an object drops keys it doesn't name,
-// so every member of a change must be named here.
+// A saved plan's changes are never executed: apply plans again from `source`,
+// or from `desired` without one, and only compares, so a hand-edited file
+// cannot smuggle in a request Repotted would not make. It compares each change
+// whole, and an object drops keys it doesn't name, so every member of a change
+// must be named here.
 const savedWrite = {
   action: z.enum(['create', 'update', 'delete']),
   target: z.string(),
