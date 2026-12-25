@@ -131,7 +131,7 @@ describe('a repository list of many pages', () => {
     });
   }
 
-  /** Answers every open request together, so \`rounds\` is how many waits follow each other. */
+  /** Answers every open request together, so `rounds` is how many waits follow each other. */
   function answeredInRounds(github: GitHub) {
     let waiting: (() => void)[] = [];
     const seen = { rounds: 0, mostOpen: 0, paths: [] as string[] };
@@ -181,6 +181,9 @@ describe('a repository list of many pages', () => {
     const { github, seen } = answeredInRounds(account(5000).fail(/repositories\?per_page=100&page=17$/u, failure));
 
     await expect(listRepositories(github)).rejects.toBe(failure);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
     expect(seen.paths).not.toContain(pagePath(1, 26));
   });
 
@@ -204,7 +207,8 @@ describe('a repository list of many pages', () => {
     };
 
     const listed = (await listRepositories(github)).repositories.map((repository) => repository.full_name);
-    expect(listed).toEqual(repositories('owner-1', 450).map((repository) => repository.full_name));
+    const { full_name: added } = repositories('added', 1)[0] ?? {};
+    expect(listed).toEqual([added, ...repositories('owner-1', 450).map((repository) => repository.full_name)]);
   });
 
   test('is refused when a page comes short of the total', async () => {

@@ -209,9 +209,8 @@ export async function readAllPages<Item>(
 
 /**
  * Lists that give their total, with at most `limit` pages of all of them read
- * at once. A list whose total changes meanwhile is read again from its second
- * page, one page at a time: pages read out of order can each miss an entry
- * that moved between them.
+ * at once. A list whose total changes meanwhile is read again one page at a
+ * time: pages read out of order can each miss an entry that moved between them.
  */
 export async function readAllPagesOfLists<Item>(
   paths: readonly string[],
@@ -220,11 +219,15 @@ export async function readAllPagesOfLists<Item>(
 ): Promise<Item[][]> {
   const lists = await mapConcurrently(paths, limit, async (path) => {
     const firstPage = await fetchPage(pageUrl(path, 1));
-    return { path, firstPage, pageCount: Math.ceil((firstPage.total ?? 0) / pageSize) };
+    return {
+      path,
+      firstPage,
+      pageCount: firstPage.items.length < pageSize ? 1 : Math.ceil((firstPage.total ?? 0) / pageSize),
+    };
   });
   const laterPages = await mapConcurrently(
     lists.flatMap(({ path, pageCount }) =>
-      Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) => ({ path, page: index + 2 })),
+      Array.from({ length: pageCount - 1 }, (_, index) => ({ path, page: index + 2 })),
     ),
     limit,
     async ({ path, page }) => ({ path, ...(await fetchPage(pageUrl(path, page))) }),
@@ -233,7 +236,7 @@ export async function readAllPagesOfLists<Item>(
   for (const { path, firstPage } of lists) {
     const pages = laterPages.filter((page) => page.path === path);
     const totalHeld = pages.every((page) => page.total === firstPage.total);
-    complete.push(await readAllPages(path, fetchPage, totalHeld ? [firstPage, ...pages] : [firstPage]));
+    complete.push(await readAllPages(path, fetchPage, totalHeld ? [firstPage, ...pages] : []));
   }
   return complete;
 }
