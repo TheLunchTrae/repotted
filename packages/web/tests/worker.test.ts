@@ -64,8 +64,8 @@ async function startedSignIn(): Promise<{
   cookie: string;
 }> {
   const response = await call('/api/auth/sign-in');
-  const [cookie = ''] = cookies(response);
-  const [state = '', verifier = ''] = (cookie.split(';')[0] ?? '').split('=')[1]?.split('.') ?? [];
+  const [cookie = ''] = cookies(response)[0]?.split(';') ?? [];
+  const [state = '', verifier = ''] = cookie.split('=')[1]?.split('.') ?? [];
   return { state, verifier, cookie };
 }
 
@@ -111,9 +111,7 @@ describe('callback', () => {
     github.mockImplementation(() => Promise.resolve(Response.json(tokens)));
     vi.useFakeTimers({ toFake: ['Date'], now: 1_000_000 });
 
-    const response = await call(`/api/auth/callback?code=the-code&state=${state}`, {
-      headers: { Cookie: cookie.split(';')[0] ?? '' },
-    });
+    const response = await call(`/api/auth/callback?code=the-code&state=${state}`, { headers: { Cookie: cookie } });
     vi.useRealTimers();
 
     expect(response.status).toBe(302);
@@ -140,7 +138,7 @@ describe('callback', () => {
   ])('refuses a callback with %s without calling GitHub', async (_name, query, withCookie) => {
     const { state, cookie } = await startedSignIn();
     const response = await call(`/api/auth/callback?${query.replace('STATE', state)}`, {
-      headers: withCookie ? { Cookie: cookie.split(';')[0] ?? '' } : {},
+      headers: withCookie ? { Cookie: cookie } : {},
     });
 
     expect(response.headers.get('Location')).toBe('/?sign-in=expired');
@@ -158,7 +156,7 @@ describe('callback', () => {
   test('reports any other error from GitHub as a failed sign-in, not an expired one', async () => {
     const { state, cookie } = await startedSignIn();
     const response = await call(`/api/auth/callback?error=redirect_uri_mismatch&state=${state}`, {
-      headers: { Cookie: cookie.split(';')[0] ?? '' },
+      headers: { Cookie: cookie },
     });
 
     expect(response.headers.get('Location')).toBe('/?sign-in=failed&github-error=redirect_uri_mismatch');
@@ -186,9 +184,7 @@ describe('callback', () => {
     const { state, cookie } = await startedSignIn();
     github.mockImplementation(answer);
 
-    const response = await call(`/api/auth/callback?code=the-code&state=${state}`, {
-      headers: { Cookie: cookie.split(';')[0] ?? '' },
-    });
+    const response = await call(`/api/auth/callback?code=the-code&state=${state}`, { headers: { Cookie: cookie } });
 
     expect(response.headers.get('Location')).toBe(location);
     expect(cookies(response)).toEqual(['__Host-repotted-sign-in=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax']);
@@ -205,7 +201,7 @@ describe('logs', () => {
   test('logs what a sign-in, a refresh and a sign-out did, with no token, code, verifier, cookie or secret', async () => {
     const { state, verifier, cookie } = await startedSignIn();
     github.mockImplementation(() => Promise.resolve(Response.json(tokens)));
-    await call(`/api/auth/callback?code=the-code&state=${state}`, { headers: { Cookie: cookie.split(';')[0] ?? '' } });
+    await call(`/api/auth/callback?code=the-code&state=${state}`, { headers: { Cookie: cookie } });
     await call('/api/auth/token', {
       method: 'POST',
       headers: { Origin: origin, Cookie: '__Host-repotted-refresh=ghr_refresh' },
@@ -228,7 +224,7 @@ describe('logs', () => {
     const { state, cookie } = await startedSignIn();
     github.mockResolvedValue(Response.json({ error: 'incorrect_client_credentials' }));
 
-    await call(`/api/auth/callback?code=the-code&state=${state}`, { headers: { Cookie: cookie.split(';')[0] ?? '' } });
+    await call(`/api/auth/callback?code=the-code&state=${state}`, { headers: { Cookie: cookie } });
 
     expect(warned).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -244,7 +240,7 @@ describe('logs', () => {
     const { state, cookie } = await startedSignIn();
     github.mockResolvedValue(new Response('', { status: 525 }));
 
-    await call(`/api/auth/callback?code=the-code&state=${state}`, { headers: { Cookie: cookie.split(';')[0] ?? '' } });
+    await call(`/api/auth/callback?code=the-code&state=${state}`, { headers: { Cookie: cookie } });
 
     expect(warned).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -41,6 +41,18 @@ async function opened({
   return { settings: new FolderSettings('Work', repositories), repositories, review, github, browser };
 }
 
+function holdNextRequest(github: FakeGitRepository) {
+  const held = Promise.withResolvers<undefined>();
+  const entered = Promise.withResolvers<undefined>();
+  const request = github.request.bind(github);
+  vi.spyOn(github, 'request').mockImplementationOnce(async (...args) => {
+    entered.resolve(undefined);
+    await held.promise;
+    return request(...args);
+  });
+  return { held, entered };
+}
+
 test('Save changes the folder settings without applying; Apply uses those saved settings without another edit', async () => {
   const { settings, repositories, review, github } = await opened();
   settings.layers.value = ['base.yaml', 'node.yaml'];
@@ -66,14 +78,7 @@ test('Save changes the folder settings without applying; Apply uses those saved 
 test('Save and apply waits for persistence, ignores repeated actions, and reviews every member despite list filters', async () => {
   const { settings, repositories, review, github } = await opened({ remote: true });
   const commitsBefore = github.log().length;
-  const held = Promise.withResolvers<undefined>();
-  const entered = Promise.withResolvers<undefined>();
-  const request = github.request.bind(github);
-  vi.spyOn(github, 'request').mockImplementationOnce(async (...args) => {
-    entered.resolve(undefined);
-    await held.promise;
-    return request(...args);
-  });
+  const { held, entered } = holdNextRequest(github);
   repositories.search.value = 'not-a-member';
   settings.layers.value = ['base.yaml', 'node.yaml'];
   review.mockImplementation((names) => {
@@ -119,14 +124,7 @@ test('a failed settings save retains edits and opens no review until a retry suc
 
 test('a second settings change queued during Save and apply cannot replace the visible profiles in its review', async () => {
   const { settings, repositories, review, github } = await opened({ remote: true });
-  const held = Promise.withResolvers<undefined>();
-  const entered = Promise.withResolvers<undefined>();
-  const request = github.request.bind(github);
-  vi.spyOn(github, 'request').mockImplementationOnce(async (...args) => {
-    entered.resolve(undefined);
-    await held.promise;
-    return request(...args);
-  });
+  const { held, entered } = holdNextRequest(github);
   settings.layers.value = ['node.yaml'];
   const saving = settings.save(true);
   await entered.promise;
@@ -246,14 +244,7 @@ test('a folder deleted elsewhere during save is not recreated or reviewed', asyn
 
 test('changing preference destinations during save does not open a review with the other destination’s settings', async () => {
   const { settings, repositories, review, github } = await opened({ remote: true });
-  const held = Promise.withResolvers<undefined>();
-  const entered = Promise.withResolvers<undefined>();
-  const request = github.request.bind(github);
-  vi.spyOn(github, 'request').mockImplementationOnce(async (...args) => {
-    entered.resolve(undefined);
-    await held.promise;
-    return request(...args);
-  });
+  const { held, entered } = holdNextRequest(github);
   settings.layers.value = ['node.yaml'];
   const saving = settings.save(true);
   await entered.promise;
@@ -286,14 +277,7 @@ test('a busy apply leaves successfully saved settings ready for Apply after the 
 test('closing a dialog during a save lets it finish without opening a late review', async () => {
   const { settings, review, github } = await opened({ remote: true });
   const commitsBefore = github.log().length;
-  const held = Promise.withResolvers<undefined>();
-  const entered = Promise.withResolvers<undefined>();
-  const request = github.request.bind(github);
-  vi.spyOn(github, 'request').mockImplementationOnce(async (...args) => {
-    entered.resolve(undefined);
-    await held.promise;
-    return request(...args);
-  });
+  const { held, entered } = holdNextRequest(github);
   settings.layers.value = ['node.yaml'];
   const saving = settings.save(true);
   await entered.promise;

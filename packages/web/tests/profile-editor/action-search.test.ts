@@ -17,12 +17,7 @@ const checkout: FoundAction = {
   action_file: 'action.yml',
 };
 
-function held(): {
-  readonly asked: string[];
-  readonly find: (words: string) => Promise<FoundAction[]>;
-  readonly land: (found: FoundAction[]) => Promise<void>;
-  readonly fail: (error: Error) => Promise<void>;
-} {
+function held() {
   const asked: string[] = [];
   const waiting: { resolve: (found: FoundAction[]) => void; reject: (error: Error) => void }[] = [];
   const settle = async (): Promise<void> => {
@@ -31,16 +26,16 @@ function held(): {
   };
   return {
     asked,
-    find: (words) =>
-      new Promise((resolve, reject) => {
+    find: (words: string) =>
+      new Promise<FoundAction[]>((resolve, reject) => {
         asked.push(words);
         waiting.push({ resolve, reject });
       }),
-    land: async (found) => {
+    land: async (found: FoundAction[]) => {
       waiting.shift()?.resolve(found);
       await settle();
     },
-    fail: async (error) => {
+    fail: async (error: Error) => {
       waiting.shift()?.reject(error);
       await settle();
     },

@@ -21,6 +21,8 @@ const exported = [
   '        enforcement: active',
   '',
 ].join('\n');
+const activeMain = 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n';
+const disabledMain = 'kind: ruleset\nrulesets: [{ name: Main, enforcement: disabled }]\n';
 
 async function write(file: string, text: string): Promise<void> {
   await files.mkdir(file.slice(0, file.lastIndexOf('/')), { recursive: true });
@@ -60,10 +62,7 @@ test('reusable definitions resolve while staged and are saved to their library w
 });
 
 test('a definition already there with the same settings is used rather than copied', async () => {
-  await write(
-    '/profiles/definitions/ruleset/Main.yaml',
-    'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n',
-  );
+  await write('/profiles/definitions/ruleset/Main.yaml', activeMain);
   const staged = await stage('reusable');
   expect(staged.definitions.map((item) => [item.state, item.file])).toEqual([
     ['same', '/profiles/definitions/ruleset/Main.yaml'],
@@ -75,14 +74,12 @@ test('a definition already there with the same settings is used rather than copi
 });
 
 test("a definition with the same settings in one of the library's folders is used, and one with others is in no way", async () => {
-  const same = 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n';
-  const other = 'kind: ruleset\nrulesets: [{ name: Main, enforcement: disabled }]\n';
-  await write('/profiles/definitions/ruleset/branches/main.yaml', other);
+  await write('/profiles/definitions/ruleset/branches/main.yaml', disabledMain);
   expect((await stage('reusable')).definitions.map((item) => [item.state, item.file])).toEqual([
     ['new', '/profiles/definitions/ruleset/main.yaml'],
   ]);
 
-  await write('/profiles/definitions/ruleset/shared/Main.yaml', same);
+  await write('/profiles/definitions/ruleset/shared/Main.yaml', activeMain);
   await saveStagedImport(await stage('reusable'));
 
   expect(await files.readFile('/profiles/apps/service.yaml', 'utf8')).toContain(
@@ -92,16 +89,10 @@ test("a definition with the same settings in one of the library's folders is use
 });
 
 test('a definition used at staging that is renamed in case before save is referenced by its new name', async () => {
-  await write(
-    '/profiles/definitions/ruleset/Main.yaml',
-    'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n',
-  );
+  await write('/profiles/definitions/ruleset/Main.yaml', activeMain);
   const staged = await stage('reusable');
   await files.rm('/profiles/definitions/ruleset/Main.yaml');
-  await write(
-    '/profiles/definitions/ruleset/main.yaml',
-    'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n',
-  );
+  await write('/profiles/definitions/ruleset/main.yaml', activeMain);
   await saveStagedImport(staged);
   expect(parse(await files.readFile('/profiles/apps/service.yaml', 'utf8'))).toMatchObject({
     references: { rulesets: ['../definitions/ruleset/main.yaml'] },
@@ -110,10 +101,7 @@ test('a definition used at staging that is renamed in case before save is refere
 });
 
 test('a definition matched at staging that is gone at save is refused', async () => {
-  await write(
-    '/profiles/definitions/ruleset/Main.yaml',
-    'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n',
-  );
+  await write('/profiles/definitions/ruleset/Main.yaml', activeMain);
   const staged = await stage('reusable');
   await files.rm('/profiles/definitions/ruleset/Main.yaml');
   await expect(saveStagedImport(staged)).rejects.toThrow('main is no longer there.');
@@ -121,10 +109,7 @@ test('a definition matched at staging that is gone at save is refused', async ()
 });
 
 test('a taken name refuses to stage until the definition is renamed', async () => {
-  await write(
-    '/profiles/definitions/ruleset/main.yaml',
-    'kind: ruleset\nrulesets: [{ name: Main, enforcement: disabled }]\n',
-  );
+  await write('/profiles/definitions/ruleset/main.yaml', disabledMain);
   await expect(stage('reusable')).rejects.toThrow('A different definition named main is already there.');
   await expect(files.readdir(staging, { withFileTypes: true })).rejects.toThrow('ENOENT');
 
@@ -156,10 +141,7 @@ test('a profile already at the destination is kept, and the definitions written 
 
 test('a definition of the same name that arrives after staging is used when its settings match, and refused when not', async () => {
   const staged = await stage('reusable');
-  await write(
-    '/profiles/definitions/ruleset/Main.yaml',
-    'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n',
-  );
+  await write('/profiles/definitions/ruleset/Main.yaml', activeMain);
   await saveStagedImport(staged);
   expect(parse(await files.readFile('/profiles/apps/service.yaml', 'utf8'))).toMatchObject({
     references: { rulesets: ['../definitions/ruleset/Main.yaml'] },
@@ -167,10 +149,7 @@ test('a definition of the same name that arrives after staging is used when its 
   await expect(files.readFile('/profiles/definitions/ruleset/main.yaml', 'utf8')).rejects.toThrow('ENOENT');
 
   const again = await stage('reusable', { '../definitions/ruleset/main.yaml': 'other' });
-  await write(
-    '/profiles/definitions/ruleset/OTHER.yaml',
-    'kind: ruleset\nrulesets: [{ name: Main, enforcement: disabled }]\n',
-  );
+  await write('/profiles/definitions/ruleset/OTHER.yaml', disabledMain);
   await expect(saveStagedImport(again, '/profiles/apps/second.yaml')).rejects.toThrow(
     'A different definition named other is already there.',
   );

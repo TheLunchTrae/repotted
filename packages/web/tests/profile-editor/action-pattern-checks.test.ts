@@ -8,6 +8,8 @@ import {
 } from '../../src/app/profile-editor/action-pattern-checks.js';
 import { ActionSearch } from '../../src/app/profile-editor/action-search.js';
 import { GitHubAppLookup } from '../../src/app/profile-editor/bypass-actors.js';
+import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
+import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
 import { field } from '../support/profile-editor.js';
 
 beforeEach(() => {
@@ -22,12 +24,7 @@ function match(pattern: string): ActionPatternCheck {
   return { pattern, status: 'match', blocks: false, repository: pattern.split('@')[0] ?? pattern, archived: false };
 }
 
-function held(): {
-  readonly runs: string[][];
-  readonly check: (patterns: readonly string[]) => Promise<ActionPatternCheck[]>;
-  readonly land: (answer?: (pattern: string) => ActionPatternCheck) => Promise<void>;
-  readonly fail: (error: Error) => Promise<void>;
-} {
+function held() {
   const runs: string[][] = [];
   const waiting: {
     patterns: readonly string[];
@@ -36,8 +33,8 @@ function held(): {
   }[] = [];
   return {
     runs,
-    check: (patterns) =>
-      new Promise((resolve, reject) => {
+    check: (patterns: readonly string[]) =>
+      new Promise<ActionPatternCheck[]>((resolve, reject) => {
         runs.push([...patterns]);
         waiting.push({ patterns, resolve, reject });
       }),
@@ -47,7 +44,7 @@ function held(): {
       await Promise.resolve();
       await Promise.resolve();
     },
-    fail: async (error) => {
+    fail: async (error: Error) => {
       waiting.shift()?.reject(error);
       await Promise.resolve();
       await Promise.resolve();
@@ -256,8 +253,6 @@ test('a checked pattern links to the repository it names, or to the owner of a w
 });
 
 test("an editor's list is followed as it is typed, and only while GitHub shows it", async () => {
-  const { ProfileEditor } = await import('../../src/app/profile-editor/profile-editor.js');
-  const { mkdir, writeFile } = await import('../../src/engine/files.js');
   await mkdir('/profiles', { recursive: true });
   await writeFile(
     '/profiles/web.yaml',
@@ -308,8 +303,6 @@ test("an editor's list is followed as it is typed, and only while GitHub shows i
 });
 
 test('the patterns that match nothing come off the list together, and Undo puts them back', async () => {
-  const { ProfileEditor } = await import('../../src/app/profile-editor/profile-editor.js');
-  const { mkdir, readFile, writeFile } = await import('../../src/engine/files.js');
   await mkdir('/profiles', { recursive: true });
   const saved =
     'actions:\n  allowed_actions: selected\n  selected_actions:\n    patterns_allowed:\n      - actions/*\n      - gone/away@v1\n      - octo-org/deploy@v1\n      - "bad pattern"\n';

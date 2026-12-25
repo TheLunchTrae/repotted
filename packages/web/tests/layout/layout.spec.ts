@@ -109,14 +109,18 @@ async function leaveSavedChangeUnapplied(page: Page): Promise<void> {
   await expect(page.locator('dialog')).toHaveCount(0);
 }
 
+async function chooseOption(page: Page, group: string, option: string): Promise<void> {
+  await page
+    .getByRole('radiogroup', { name: group, exact: true })
+    .getByRole('radio', { name: option, exact: true })
+    .check();
+}
+
 /** The website profile turns projects off after base in every repository of the harness that uses both. */
 async function saveBaseWithSettings(page: Page, settings: Readonly<Record<string, 'On' | 'Off'>>): Promise<void> {
   await page.getByText('base', { exact: true }).click();
   for (const [setting, option] of Object.entries(settings)) {
-    await page
-      .getByRole('radiogroup', { name: setting, exact: true })
-      .getByRole('radio', { name: option, exact: true })
-      .check();
+    await chooseOption(page, setting, option);
   }
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 }
@@ -898,10 +902,7 @@ test("a skipped setting's Edit goes back to the edits at that setting", async ({
     .getByRole('tab', { name: /^Actions/u })
     .first()
     .click();
-  await page
-    .getByRole('radiogroup', { name: 'Actions by GitHub', exact: true })
-    .getByRole('radio', { name: 'On', exact: true })
-    .check();
+  await chooseOption(page, 'Actions by GitHub', 'On');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await leaveSavedChangeUnapplied(page);
   await expect(page.getByText('base saved.', { exact: true })).toBeVisible();
@@ -966,11 +967,8 @@ test('a profile search with no matches offers a focused reset', async ({ page })
 });
 
 test('an initial profile read shows loading and cannot report that the list is empty', async ({ page }) => {
+  await keepProfilesOnGitHub(page);
   await page.addInitScript(() => {
-    localStorage.setItem(
-      'repotted:profiles-source',
-      JSON.stringify({ kind: 'repository', repository: 'trae/repotted-config', path: '' }),
-    );
     const observer = new MutationObserver(() => {
       if (document.querySelector('.empty') !== null) {
         document.documentElement.setAttribute('data-empty-seen', 'true');
@@ -990,12 +988,7 @@ test('an initial profile read shows loading and cannot report that the list is e
 });
 
 test('retrying a failed first sync keeps an empty cache in the loading state', async ({ page }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      'repotted:profiles-source',
-      JSON.stringify({ kind: 'repository', repository: 'trae/repotted-config', path: '' }),
-    ),
-  );
+  await keepProfilesOnGitHub(page);
   await page.goto('/profiles?fail-first-sync');
   await expect(page.getByRole('alert').filter({ hasText: 'Config unavailable' })).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
@@ -1189,14 +1182,8 @@ test("a repository's own settings go over its profiles from its panel to its rev
   await expect(page.getByText(/over base, teams\/website\./u)).toBeVisible();
   await page.getByRole('tab', { name: 'Repository', exact: true }).click();
   await expect(page.getByText('From base.yaml.', { exact: true }).first()).toBeVisible();
-  await page
-    .getByRole('radiogroup', { name: 'Wiki', exact: true })
-    .getByRole('radio', { name: 'On', exact: true })
-    .check();
-  await page
-    .getByRole('radiogroup', { name: 'Issues', exact: true })
-    .getByRole('radio', { name: 'Off', exact: true })
-    .check();
+  await chooseOption(page, 'Wiki', 'On');
+  await chooseOption(page, 'Issues', 'Off');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 
   const layers = page.locator('.panel-profiles .layers');
@@ -1253,8 +1240,7 @@ test('shared changes reach profile forms and related tabs save relative referenc
 test('moving a library definition updates consumers without moving selected profiles', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByRole('checkbox', { name: 'Select base', exact: true }).check();
-  await page.locator('.account-menu > summary').click();
-  await page.getByRole('link', { name: 'Rulesets', exact: true }).click();
+  await openPage(page, 'Rulesets');
   await page.getByRole('checkbox', { name: 'Select Main', exact: true }).check();
   await expect(page.getByRole('heading', { name: '1 ruleset selected', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Move to a folder', exact: true }).selectOption('New folder…');
@@ -1264,8 +1250,7 @@ test('moving a library definition updates consumers without moving selected prof
   await expect(
     page.getByRole('region', { name: 'branches', exact: true }).getByRole('link', { name: /Main Used by 2 profiles/u }),
   ).toHaveAttribute('href', '/rulesets?definition=definitions%2Fruleset%2Fbranches%2FMain.yaml');
-  await page.locator('.account-menu > summary').click();
-  await page.getByRole('link', { name: 'Profiles', exact: true }).click();
+  await openPage(page, 'Profiles');
   await expect(page.getByRole('checkbox', { name: 'Select base', exact: true })).toBeChecked();
   await page.getByText('shared-api', { exact: true }).click();
   await page.getByRole('button', { name: 'Show YAML', exact: true }).click();
@@ -1440,11 +1425,7 @@ test('invalid profiles keep unsaved YAML across navigation and open the settings
   await yaml.fill('merge: [\n');
   await expect(save).toBeDisabled();
   await page.getByRole('link', { name: 'Repotted', exact: true }).click();
-  const profiles = page.getByRole('link', { name: 'Profiles', exact: true });
-  if (!(await profiles.isVisible())) {
-    await page.locator('.account-menu > summary').click();
-  }
-  await profiles.click();
+  await openPage(page, 'Profiles');
   await page.getByText('invalid', { exact: true }).click();
   await expect(yaml).toHaveValue('merge: [\n');
   await yaml.fill('# Repaired\nrepository:\n  has_wiki: true\n');
@@ -1483,11 +1464,7 @@ test('group actions sit beside the heading and above the description on phones',
   }
 });
 
-test("a list entry's checkbox takes taps across a 44px target", async ({ page }) => {
-  await page.goto('/profiles');
-  await page.getByText('unfinished', { exact: true }).click();
-  await page.getByRole('tab', { name: /^Labels/u }).click();
-  const checkbox = page.getByRole('checkbox', { name: 'Select unfinished', exact: true });
+async function expectTapsAcross44px(page: Page, checkbox: Locator): Promise<void> {
   await expect(checkbox).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const offsetsThatMiss = await checkbox.evaluate((element) => {
@@ -1507,6 +1484,14 @@ test("a list entry's checkbox takes taps across a 44px target", async ({ page })
       .map(([offsetX, offsetY]) => `${offsetX},${offsetY}`);
   });
   expect(offsetsThatMiss, "taps 20px from the box's center that miss it").toEqual([]);
+}
+
+test("a list entry's checkbox takes taps across a 44px target", async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('unfinished', { exact: true }).click();
+  await page.getByRole('tab', { name: /^Labels/u }).click();
+  const checkbox = page.getByRole('checkbox', { name: 'Select unfinished', exact: true });
+  await expectTapsAcross44px(page, checkbox);
 });
 
 test('folder settings offer Save, Apply without edits, and Save and apply for all members', async ({ page }) => {
@@ -1661,19 +1646,7 @@ test('folder profiles collapse and expand on resize while keeping one header row
   await page.setViewportSize({ width: 320, height: 568 });
   await expect(tags.getByText('2 profiles', { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(tags.getByText('base', { exact: true }))
-    .toBeVisible()
-    .catch(async (error: unknown) => {
-      const sizes = await tags.evaluate((element) => ({
-        viewport: innerWidth,
-        tags: element.querySelector('.folder-profile-names')?.getBoundingClientRect().width,
-        labels: element.querySelector('.folder-profile-names')?.textContent,
-        group: element.parentElement?.getBoundingClientRect().width,
-        picker: element.parentElement?.querySelector('.folder-profile-add')?.getBoundingClientRect().width,
-        style: element.parentElement?.getAttribute('style'),
-      }));
-      throw new Error(`Profile tags did not expand: ${JSON.stringify(sizes)}`, { cause: error });
-    });
+  await expect(tags.getByText('base', { exact: true })).toBeVisible();
   await expect(tags.getByText('website', { exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 667, height: 844 });
@@ -1858,25 +1831,7 @@ for (const [state, path] of [
 test("a repository's checkbox takes taps across a 44px target", async ({ page }) => {
   await page.goto('/');
   const checkbox = page.getByRole('checkbox', { name: 'Select lunch/api' });
-  await expect(checkbox).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
-  const offsetsThatMiss = await checkbox.evaluate((element) => {
-    element.scrollIntoView({ block: 'center' });
-    const box = element.getBoundingClientRect();
-    const centerX = box.left + box.width / 2;
-    const centerY = box.top + box.height / 2;
-    return [
-      [-20, 0],
-      [20, 0],
-      [0, -20],
-      [0, 20],
-    ]
-      .filter(
-        ([offsetX = 0, offsetY = 0]) => document.elementFromPoint(centerX + offsetX, centerY + offsetY) !== element,
-      )
-      .map(([offsetX, offsetY]) => `${offsetX},${offsetY}`);
-  });
-  expect(offsetsThatMiss, "taps 20px from the box's center that miss it").toEqual([]);
+  await expectTapsAcross44px(page, checkbox);
 });
 
 test('a batch shows labels and the affected repositories, keeping the confirmation in step with exclusions', async ({
@@ -1958,10 +1913,7 @@ test('Go to it focuses a bypass list whose mode no longer fits its target', asyn
   await page.getByText('Add bypass', { exact: true }).click();
   await page.getByRole('button', { name: 'Repository admin', exact: true }).click();
   await page.getByRole('combobox', { name: 'When Repository admin can bypass' }).selectOption('pull_request');
-  await page
-    .getByRole('radiogroup', { name: 'Applies to', exact: true })
-    .getByRole('radio', { name: 'Tags', exact: true })
-    .check();
+  await chooseOption(page, 'Applies to', 'Tags');
 
   await page.getByRole('button', { name: '1 thing to fix', exact: true }).click();
   await expect(page.getByRole('heading', { name: '1 thing to fix before you save' })).toBeVisible();
@@ -2214,17 +2166,10 @@ test('a problem with one way to keep reusable items leaves the other one open', 
 });
 
 test('a carried name a sync takes while the choice is open asks for another name', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
-  await page.getByRole('combobox', { name: /^Repository Any repository/u }).fill('trae/repotted-config');
-  await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
+  await moveProfilesToGitHub(page);
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
   await page.getByRole('button', { name: 'Sync', exact: true }).click();
-  if (!(await page.getByRole('link', { name: 'Profiles', exact: true }).isVisible())) {
-    await page.locator('.account-menu > summary').click();
-  }
-  await page.getByRole('link', { name: 'Profiles', exact: true }).click();
+  await openPage(page, 'Profiles');
   await importFile(
     page,
     'service.yaml',
@@ -2333,14 +2278,8 @@ test('named Actions policies edit workflow rules and link alongside general sett
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Release workflows');
   await page.getByRole('textbox', { name: /^Target name/u }).fill('Release');
   await page.getByRole('button', { name: 'Create definition', exact: true }).click();
-  await page
-    .getByRole('radiogroup', { name: 'Enforcement', exact: true })
-    .getByRole('radio', { name: 'Active', exact: true })
-    .check();
-  await page
-    .getByRole('radiogroup', { name: 'Workflow targeting', exact: true })
-    .getByRole('radio', { name: 'Selected workflows', exact: true })
-    .check();
+  await chooseOption(page, 'Enforcement', 'Active');
+  await chooseOption(page, 'Workflow targeting', 'Selected workflows');
   const save = page.getByRole('button', { name: /^Save(?: definition)?$/u });
   await expect(save).toBeDisabled();
   await page

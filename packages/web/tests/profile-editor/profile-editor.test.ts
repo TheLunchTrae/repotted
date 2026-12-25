@@ -1,4 +1,4 @@
-import { editProfile, previewProfile, profileFileJsonSchema, resolveProfile } from '@repotted/core';
+import { profileFileJsonSchema } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
 import {
@@ -561,22 +561,19 @@ test('a bypass list is written as set', async () => {
 test('a new entry needs a name no other has, in any case, before it can be saved', async () => {
   const editor = await opened({ 'web.yaml': entries });
 
-  const key = await editor.addEntry('labels', { name: '' });
-  const added = (): EntryRow => {
-    const found = editor.entries.value.labels.find((row) => row.key === key);
-    if (found === undefined) {
-      throw new Error('The new label should be listed.');
-    }
-    return found;
-  };
-  expect(added()).toMatchObject({ applyProblem: 'Give it a name.', savedName: undefined, source: undefined });
+  await editor.addEntry('labels', { name: '' });
+  expect(entry(editor, 'labels', '')).toMatchObject({
+    applyProblem: 'Give it a name.',
+    savedName: undefined,
+    source: undefined,
+  });
   expect(editor.canSave.value).toBe(false);
 
-  await editor.changeEntry(added(), { name: 'BUG' });
-  expect(added().applyProblem).toBe('The profile already has a label named BUG.');
+  await editor.changeEntry(entry(editor, 'labels', ''), { name: 'BUG' });
+  expect(entry(editor, 'labels', 'BUG').applyProblem).toBe('The profile already has a label named BUG.');
 
-  await editor.changeEntry(added(), { name: ' docs ', color: '0075ca' });
-  expect(added().applyProblem).toBeUndefined();
+  await editor.changeEntry(entry(editor, 'labels', 'BUG'), { name: ' docs ', color: '0075ca' });
+  expect(entry(editor, 'labels', ' docs ').applyProblem).toBeUndefined();
   await editor.save(write);
   expect(await readFile('/profiles/web.yaml', 'utf8')).toMatch(/- name: docs\n\s+color: 0075ca/u);
   expect(editor.entries.value.labels.map((row) => row.savedName)).toEqual(['bug', 'docs']);
@@ -1050,27 +1047,24 @@ test("text that can't be saved in a setting GitHub hides is listed, and named un
 
 test("an entry's problem names the field of its form it is in", async () => {
   const editor = await opened({ 'web.yaml': entries });
-  const key = await editor.addEntry('environments', { name: 'production' });
-  const production = (): EntryRow => {
-    const found = editor.entries.value.environments.find((item) => item.key === key);
-    if (found === undefined) {
-      throw new Error('The new environment is gone.');
-    }
-    return found;
-  };
+  await editor.addEntry('environments', { name: 'production' });
 
-  await editor.changeEntry(production(), {
+  await editor.changeEntry(entry(editor, 'environments', 'production'), {
     name: 'production',
     deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
     branch_policies: [{ name: 'main' }, { name: 'v 1', type: 'tag' }],
   });
-  expect(production()).toMatchObject({
+  const production = entry(editor, 'environments', 'production');
+  expect(production).toMatchObject({
     applyProblem: "v 1: a pattern can't have spaces.",
     applyProblemField: 'tag-patterns',
   });
 
-  await editor.changeEntry(production(), { ...production().entry, name: '' });
-  expect(production()).toMatchObject({ applyProblem: 'Give it a name.', applyProblemField: 'name' });
+  await editor.changeEntry(production, { ...production.entry, name: '' });
+  expect(entry(editor, 'environments', '')).toMatchObject({
+    applyProblem: 'Give it a name.',
+    applyProblemField: 'name',
+  });
 
   const main = entry(editor, 'rulesets', 'Main');
   await editor.changeEntry(main, {
@@ -1125,29 +1119,11 @@ test('a preview that ends after a later one does not replace what the later one 
 });
 
 test('invalid typed text leaves a pending save preview behind', async () => {
-  await mkdir('/profiles', { recursive: true });
-  await writeFile('/profiles/web.yaml', 'repository:\n  default_branch: main\n');
-  const held = Promise.withResolvers<undefined>();
-  let holdPreview = false;
-  const editor = new ProfileEditor('/profiles/web.yaml', undefined, {
-    canHoldDrafts: true,
-    resolve: resolveProfile,
-    edit: editProfile,
-    preview: async (file, changes) => {
-      const result = await previewProfile(file, changes);
-      if (holdPreview) {
-        await held.promise;
-      }
-      return result;
-    },
-  });
-  await editor.load();
+  const editor = await opened({ 'web.yaml': 'repository:\n  default_branch: main\n' });
   await editor.type(field('repository.default_branch'), 'develop');
-  holdPreview = true;
   const opening = editor.openPreview();
 
   await editor.type(field('repository.default_branch'), 'main dev');
-  held.resolve(undefined);
   await opening;
 
   expect(editor.canSave.value).toBe(false);

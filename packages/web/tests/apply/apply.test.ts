@@ -5,6 +5,7 @@ import { pageQueue } from '../../src/app/apply/apply-queue.js';
 import { Apply, type ImportStart } from '../../src/app/apply/apply.js';
 import { noAssignments } from '../../src/app/repositories/assignment-review.js';
 import { mkdir, readFile, readdir, rm, writeFile } from '../../src/engine/files.js';
+import { namesIn, writes } from '../support/applies.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
 import { field } from '../support/profile-editor.js';
 
@@ -31,19 +32,8 @@ function rows(apply: Apply): string[] {
     : [`not reviewed: ${state.kind}`];
 }
 
-function writes(github: FakeGitHub): string[] {
-  return github.calls.filter((call) => call.method !== 'GET').map((call) => `${call.method} ${call.path}`);
-}
-
 function problemOf(start: ImportStart): string {
   return start.kind === 'refused' ? start.problem : `not refused: ${start.kind}`;
-}
-
-async function pending(): Promise<string[]> {
-  return readdir('/apply', { withFileTypes: true }).then(
-    (entries) => entries.map((entry) => entry.name),
-    () => [],
-  );
 }
 
 test('an apply is reviewed first, writes nothing until asked, and then writes what was reviewed', async () => {
@@ -57,7 +47,7 @@ test('an apply is reviewed first, writes nothing until asked, and then writes wh
   expect(rows(apply)).toEqual(['repository.has_projects', 'repository.has_wiki', 'new label']);
   expect(apply.canApply.value).toBe(true);
   expect(writes(github)).toEqual([]);
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
 
   expect(apply.counts.value).toEqual({ changes: 2, locked: 0 });
   await apply.apply();
@@ -65,7 +55,7 @@ test('an apply is reviewed first, writes nothing until asked, and then writes wh
   expect(apply.state.value).toEqual({ kind: 'applied', repository: 'lunch/app', profileNames: ['web'], changes: 2 });
   expect(writes(github)).toEqual(['PATCH /repos/lunch/app', 'POST /repos/lunch/app/labels']);
   expect(github.state.repository).toMatchObject({ has_wiki: false, has_projects: false });
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test('a change left out stays out of this apply, and the profile keeps it', async () => {
@@ -144,7 +134,7 @@ test('a change GitHub refuses partway leaves the ones before it written and show
   expect(state.kind === 'reviewed' ? state.notice : '').toContain('stays written');
   expect(rows(apply)).toEqual(['new label']);
   expect(github.state.repository).toMatchObject({ has_wiki: false });
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
 });
 
 test('an apply that cannot be reviewed says why and can be tried again, from the start when it never began', async () => {
@@ -166,7 +156,7 @@ test('an apply that cannot be reviewed says why and can be tried again, from the
   await apply.start('lunch/app', profile);
   await apply.review();
   expect(apply.state.value).toMatchObject({ kind: 'failed' });
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
   await saved();
   await apply.reviewAgain();
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
@@ -195,7 +185,7 @@ test('a review that lands late changes nothing: apply writes the plan on the pag
   await app.release();
   await late;
 
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
   expect(apply.state.value).toMatchObject({ kind: 'reviewed', repository: 'lunch/other' });
   await apply.apply();
 
@@ -231,7 +221,7 @@ test('another apply started while one writes takes the page, and the first ends 
   expect(app.state.repository).toMatchObject({ has_wiki: false });
   expect(apply.state.value).toMatchObject({ kind: 'reviewed', repository: 'lunch/other' });
   expect(applied).not.toHaveBeenCalled();
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
 
   await apply.apply();
   expect(apply.state.value).toMatchObject({ kind: 'applied', repository: 'lunch/other' });
@@ -261,7 +251,7 @@ test('an apply that fails after its page moved on is the queue’s to say, and i
 
   expect(queue.applies.value).toMatchObject([{ repository: 'lunch/app', status: 'failed' }]);
   expect(app.calls.at(-1)).toMatchObject({ method: 'PATCH' });
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
 });
 
 test('a failure shown on the page that waited is not kept in the queue', async () => {
@@ -289,7 +279,7 @@ test('a failed review can be edited while its page is open', async () => {
 
   const state = apply.state.value;
   expect(state.kind === 'failed' ? state.message : '').toContain('make a copy of the profile');
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
 
   await apply.backToEdits();
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
@@ -514,9 +504,7 @@ test('an access read that fails turns nothing off, and one refused for a lost si
   await vi.waitFor(() => {
     expect(failing.calls.some((call) => call.path.startsWith('/user/installations'))).toBe(true);
   });
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
   expect(pagesTurnedOff(apply)).toBe(false);
   expect(signedOut).not.toHaveBeenCalled();
@@ -560,7 +548,7 @@ test('backing out discards the changes', async () => {
 
   expect(apply.state.value).toEqual({ kind: 'idle' });
   expect(apply.editor.value).toBeUndefined();
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
   expect(await readFile(profile.file, 'utf8')).toBe(text);
   expect(writes(github)).toEqual([]);
 
@@ -581,7 +569,7 @@ test('leaving while an apply starts cleans up even when its file is created late
 
   expect(apply.state.value).toEqual({ kind: 'idle' });
   expect(apply.editor.value).toBeUndefined();
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
   expect(writes(github)).toEqual([]);
 });
 
@@ -650,7 +638,7 @@ test('one-off edits are held, saved to the apply or not, until they are saved to
   await apply.editor.value?.set(field('repository.has_issues'), true);
   await apply.close();
   expect(apply.holdsOneOffEdits.value).toBe(false);
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test("an apply's edit that turns off what the profile sets waits for a yes, and the review shows them skipped", async () => {
@@ -699,7 +687,7 @@ test('an imported file is applied once, as the edits of an apply with no profile
   expect(github.state.labels.map((label) => label.name)).toContain('bug');
   expect(github.state.labels.map((label) => label.name)).not.toContain('later');
   expect(await readdir('/profiles', { withFileTypes: true }).catch(() => [])).toEqual([]);
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test('an imported file that cannot be applied says why and starts no apply', async () => {
@@ -710,7 +698,7 @@ test('an imported file that cannot be applied says why and starts no apply', asy
   );
   expect(apply.state.value).toEqual({ kind: 'idle' });
   expect(apply.imported.value).toBeUndefined();
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 
   expect(
     problemOf(await apply.startFromImport('lunch/app', 'web.yaml', 'references: { rulesets: [./main.yaml] }\n')),
@@ -727,7 +715,7 @@ test('an import that another start overtakes says so, and leaves the later apply
   expect(await overtaken).toEqual({ kind: 'overtaken' });
   expect(apply.state.value).toMatchObject({ kind: 'editing', repository: 'lunch/app' });
   expect(apply.imported.value).toBeUndefined();
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
 });
 
 test('imported settings for another owner type say to change the edits, since no profile can be copied', async () => {

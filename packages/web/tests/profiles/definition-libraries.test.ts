@@ -1,4 +1,4 @@
-import { resolveProfile } from '@repotted/core';
+import { type DefinitionKind, resolveProfile } from '@repotted/core';
 import { expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
@@ -8,17 +8,26 @@ import { readFile, writeFile } from '../../src/engine/files.js';
 import { memory } from '../support/preferences.js';
 import { field } from '../support/profile-editor.js';
 
-async function setup(): Promise<Profiles> {
-  const kept = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await kept.refresh();
-  await kept.create({
-    name: 'production',
-    definitionKind: 'environment',
-    targetName: 'production',
+async function createDefinition(
+  profiles: Profiles,
+  name: string,
+  definitionKind: DefinitionKind,
+  targetName: string,
+): Promise<void> {
+  await profiles.create({
+    name,
+    definitionKind,
+    targetName,
     folder: 'definitions',
     start: { kind: 'empty' },
     ownerType: undefined,
   });
+}
+
+async function setup(): Promise<Profiles> {
+  const kept = new Profiles(new FakeGitRepository(), memory(), () => undefined);
+  await kept.refresh();
+  await createDefinition(kept, 'production', 'environment', 'production');
   return kept;
 }
 
@@ -162,14 +171,7 @@ test('deleting a stale definition cannot delete a profile that replaced it', asy
 
 test('duplicate preserves existing shared references', async () => {
   const kept = await setup();
-  await kept.create({
-    name: 'approved',
-    definitionKind: 'actions-policy',
-    targetName: 'Approved',
-    folder: 'definitions',
-    start: { kind: 'empty' },
-    ownerType: undefined,
-  });
+  await createDefinition(kept, 'approved', 'actions-policy', 'Approved');
   await kept.create({
     name: 'Source',
     folder: 'sources',
@@ -202,22 +204,8 @@ test.each([
   [', environments: [definitions/production.yaml, 123]', ['definitions/production.yaml']],
 ] as const)('repairing a setting retains valid references from %s', async (extra, environments) => {
   const kept = await setup();
-  await kept.create({
-    name: 'approved',
-    definitionKind: 'actions-policy',
-    targetName: 'Approved',
-    folder: 'definitions',
-    start: { kind: 'empty' },
-    ownerType: undefined,
-  });
-  await kept.create({
-    name: 'staging',
-    definitionKind: 'environment',
-    targetName: 'staging',
-    folder: 'definitions',
-    start: { kind: 'empty' },
-    ownerType: undefined,
-  });
+  await createDefinition(kept, 'approved', 'actions-policy', 'Approved');
+  await createDefinition(kept, 'staging', 'environment', 'staging');
   const file = `${kept.folder.value}/repair.yaml`;
   await writeFile(
     file,

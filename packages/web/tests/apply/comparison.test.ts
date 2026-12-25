@@ -92,10 +92,9 @@ test('the search and the filter narrow the differences, and a new comparison cle
   expect(comparison.shown.value.map((section) => section.title)).toEqual(['Labels']);
   expect(comparison.shown.value[0]?.rows[0]?.lockReason).toBe('Needs Issues write');
   expect(comparison.counts.value).toEqual({ differences: 4, locked: 1, matches: 1 });
-  const compared = comparison.state.value;
-  expect(compared.kind === 'compared' && compared.appAccess !== 'install' && compared.appAccess !== undefined).toBe(
-    true,
-  );
+  expect(comparison.state.value).toMatchObject({
+    appAccess: { settings: 'https://github.com/settings/installations/1' },
+  });
 
   // Comparing again reads the profile as it is saved by then.
   await saved('repository:\n  has_wiki: false\n');

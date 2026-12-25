@@ -151,8 +151,7 @@ test("a ruleset's targets are refused where GitHub would refuse them or match no
     ...typo,
     rules: [{ type: 'required_status_checks', parameters: { required_status_checks: [] } }],
   };
-  expect(rulesetProblem(noChecks)).not.toBe(rulesetProblem(typo));
-  expect(rulesetProblem(noChecks)).toBeDefined();
+  expect(rulesetProblem(noChecks)).toBe('Name at least one status check that must pass.');
 });
 
 test('a rule turned off and on again comes back as saved, and rules the form has no box for stay', () => {

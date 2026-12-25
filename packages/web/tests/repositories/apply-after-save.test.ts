@@ -1,6 +1,6 @@
 import { type Signal, signal } from '@preact/signals';
 import { listProfiles } from '@repotted/core';
-import { expect, type MockInstance, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import type { Confirmation } from '../../src/app/notifications.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
@@ -14,21 +14,11 @@ import { writeFiles } from '../support/profile-files.js';
 
 const folder = '/profiles';
 
-interface Opened {
-  readonly applyAfterSave: ApplyAfterSave;
-  readonly assignments: RepositoryProfiles;
-  readonly said: Confirmation[];
-  readonly saves: MockInstance;
-  readonly page: { canAsk: boolean };
-  readonly markApplied: (...repositories: string[]) => Promise<void>;
-  readonly save: (name: string, text: string) => Promise<void>;
-}
-
 async function open(
   texts: Readonly<Record<string, string>>,
   start: { readonly folders?: unknown; readonly repositories: Readonly<Record<string, object>> },
   inView: readonly string[],
-): Promise<Opened> {
+) {
   await writeFiles(texts, folder);
   const listings: Signal<readonly ProfileListing[]> = signal(await listProfiles(folder));
   const preferences = store({
@@ -50,7 +40,7 @@ async function open(
     said,
     saves,
     page,
-    markApplied: async (...repositories) => {
+    markApplied: async (...repositories: string[]) => {
       for (const repository of repositories) {
         await assignments.recordApplied(
           repository,
@@ -65,7 +55,7 @@ async function open(
       }
       saves.mockClear();
     },
-    save: async (name, text) => {
+    save: async (name: string, text: string) => {
       const before = await applyAfterSave.readRepositories();
       await writeFile(`${folder}/${name}`, text);
       listings.value = await listProfiles(folder);
