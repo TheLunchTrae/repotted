@@ -67,6 +67,7 @@ async function tokenRefreshFailure(response: Response): Promise<SessionUnavailab
 
 export class Session {
   #current: Token | undefined;
+  #renewal: Promise<string | undefined> | undefined;
 
   accessToken(): Promise<string | undefined> {
     return this.#token(undefined);
@@ -126,11 +127,20 @@ export class Session {
     if (usable()) {
       return this.#current?.accessToken;
     }
-    return navigator.locks.request(lockName, async () => {
-      // Another call in this tab may have got a new token while this one waited.
-      if (usable()) {
-        return this.#current?.accessToken;
+    while (this.#renewal !== undefined) {
+      const renewed = await this.#renewal;
+      if (renewed === undefined || renewed !== accessTokenToReplace) {
+        return renewed;
       }
+    }
+    this.#renewal = this.#renew(accessTokenToReplace).finally(() => {
+      this.#renewal = undefined;
+    });
+    return this.#renewal;
+  }
+
+  async #renew(accessTokenToReplace: string | undefined): Promise<string | undefined> {
+    return navigator.locks.request(lockName, async () => {
       const response = await this.#postToWorker(
         '/api/auth/token',
         accessTokenToReplace === undefined ? undefined : { replace: accessTokenToReplace },

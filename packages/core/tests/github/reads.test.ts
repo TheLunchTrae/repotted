@@ -210,6 +210,15 @@ describe('reading one repository', () => {
     expect(sent).toEqual(['/limited', '/slow']);
   });
 
+  test('fails at a rate limit on any read, rather than leave out what it could not read', async () => {
+    const recorded = repositoryWithEverySection();
+    await captureProfile(recorded, repo);
+    for (const { path: limitedPath } of recorded.calls) {
+      const capturing = unreliable(repositoryWithEverySection(), new Map([[limitedPath, rateLimit()]]), () => 0);
+      await expect(captureProfile(capturing, repo), limitedPath).rejects.toMatchObject({ rateLimited: true });
+    }
+  });
+
   test('sends nothing more after the connection drops and the capture fails', async () => {
     const dropped = roundTrips(repositoryWithEverySection().fail(`GET ${base}`, connectionDropped()));
     await expect(captureProfile(dropped, repo)).rejects.toThrow('fetch failed');
@@ -234,7 +243,7 @@ describe('reading before a write, or for many repositories', () => {
     expect(dropped.calls.at(-1)?.path).toBe(`${base}/pages`);
   });
 
-  test('a batch reads four repositories at a time, one read each, and stops at a failure or a rate limit', async () => {
+  test('a batch reads four repositories at a time, one read each, and one that fails sends no more', async () => {
     const folder = await mkdtemp(path.join(tmpdir(), 'repotted-reads-'));
     try {
       const repositories = Array.from({ length: 6 }, (_, index) => `lunch/app-${index}`);
@@ -255,7 +264,7 @@ describe('reading before a write, or for many repositories', () => {
 
       const limited = repositories.map((name) => repositoryWithEverySection(name).fail(/./u, rateLimit()));
       expect((await planBatch(roundTrips(new FakeFleet(limited)), batch)).failures).toHaveLength(6);
-      expect(limited.flatMap((fake) => fake.calls).length).toBeLessThanOrEqual(4);
+      expect(limited.map((fake) => fake.calls.length)).toEqual([1, 1, 1, 1, 1, 1]);
     } finally {
       await rm(folder, { recursive: true, force: true });
     }

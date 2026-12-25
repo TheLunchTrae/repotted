@@ -94,7 +94,7 @@ export async function readResource(
   try {
     return { available: true, value: await github.request('GET', path) };
   } catch (error) {
-    if (!(error instanceof GitHubError)) {
+    if (!(error instanceof GitHubError) || error.rateLimited) {
       throw error;
     }
     if (error.status === 404 && valueWhen404MeansOffOrAbsent !== undefined) {

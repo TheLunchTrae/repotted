@@ -111,7 +111,7 @@ export async function readEnvironments(github: GitHub, repo: RepoRef): Promise<L
   } catch (error) {
     // A GitHub App without the Actions read permission gets a 403 listing
     // environments or their deployment patterns.
-    if (error instanceof GitHubError && error.status === 403) {
+    if (error instanceof GitHubError && error.status === 403 && !error.rateLimited) {
       return {
         available: false,
         cause: 'refused',

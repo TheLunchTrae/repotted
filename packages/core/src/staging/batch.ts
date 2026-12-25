@@ -662,15 +662,13 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, map: (item: 
 export async function planBatch(github: GitHub, folder: string): Promise<BatchPlan> {
   const batch = await readBatch(folder);
   const included = batch.members.filter((member) => !member.left_out);
-  const planned = await withReadLimit(github, planningConcurrency, (limited) =>
-    mapLimited(included, planningConcurrency, async (member) => {
-      try {
-        return { member, plan: await withReadLimit(limited, 1, (oneAtATime) => planMember(oneAtATime, batch, member)) };
-      } catch (error) {
-        return { member, error: memberError(error) };
-      }
-    }),
-  );
+  const planned = await mapLimited(included, planningConcurrency, async (member) => {
+    try {
+      return { member, plan: await withReadLimit(github, 1, (limited) => planMember(limited, batch, member)) };
+    } catch (error) {
+      return { member, error: memberError(error) };
+    }
+  });
   return {
     batch: batch.folder,
     id: batch.id,

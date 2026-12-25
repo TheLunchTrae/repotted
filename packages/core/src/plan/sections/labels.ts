@@ -27,7 +27,7 @@ export async function readLabels(github: GitHub, repo: RepoRef): Promise<LiveLab
       labels: labels.map((item) => ({ name: item.name, color: item.color, description: item.description ?? '' })),
     };
   } catch (error) {
-    if (error instanceof GitHubError && error.status === 403) {
+    if (error instanceof GitHubError && error.status === 403 && !error.rateLimited) {
       return refusedRead(error, path, 'labels');
     }
     throw error;
