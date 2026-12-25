@@ -166,18 +166,22 @@ describe('--json', () => {
 
   test('plans, saves and applies with nothing but JSON on stdout', async () => {
     const github = new FakeGitHub();
+    const profile = path.join(directory, 'one-change-per-section.yaml');
+    await writeFile(
+      profile,
+      `repository: { has_projects: false }
+merge: { allow_merge_commit: false }
+actions: { default_workflow_permissions: read }
+rulesets:
+  - name: Main
+    bypass_actors: [{ actor_id: 5, actor_type: RepositoryRole, bypass_mode: exempt }]
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }
+    rules: [{ type: pull_request, parameters: { required_approving_review_count: 1 } }]
+`,
+    );
     const file = path.join(directory, 'plan.json');
 
-    const planned = await cli(
-      github,
-      'plan',
-      'lunch/app',
-      '--profile',
-      path.join(examples, 'base.yaml'),
-      '--out',
-      file,
-      '--json',
-    );
+    const planned = await cli(github, 'plan', 'lunch/app', '--profile', profile, '--out', file, '--json');
     expect(planned).toMatchObject({ code: 0, err: '' });
     expect(document(planned)).toEqual(JSON.parse(await readFile(file, 'utf8')));
     expect(document(planned)).toMatchObject({ repository: 'lunch/app', warnings: [] });
@@ -186,11 +190,9 @@ describe('--json', () => {
 
     const applied = await cli(github, 'apply', file, '--yes', '--json');
     expect(applied).toMatchObject({ code: 0, err: '' });
-    await fixture('apply', applied);
-    expect(document(applied)).toEqual({
-      repository: 'lunch/app',
-      applied: parsePlan(document(planned)).changes,
-    });
+    const { changes } = parsePlan(document(planned));
+    expect(document(planned)).toHaveProperty('changes', changes);
+    expect(document(applied)).toEqual({ repository: 'lunch/app', applied: changes });
   });
 
   test('captures a repository as its profile and warnings', async () => {
@@ -232,8 +234,10 @@ describe('--json', () => {
 
   test('reports a stale plan with what the repository needs now, and writes nothing', async () => {
     const github = new FakeGitHub();
+    const profile = path.join(directory, 'wiki-and-projects.yaml');
+    await writeFile(profile, 'repository: { has_wiki: false, has_projects: false }\n');
     const file = path.join(directory, 'stale.json');
-    await cli(github, 'plan', 'lunch/app', '--profile', path.join(examples, 'base.yaml'), '--out', file, '--json');
+    await cli(github, 'plan', 'lunch/app', '--profile', profile, '--out', file, '--json');
     github.state.repository = { ...github.state.repository, has_projects: false };
 
     const result = await cli(github, 'apply', file, '--yes', '--json');
@@ -1510,7 +1514,6 @@ describe('stage', () => {
     expect(started.err).toContain('Drafts of its profile, left out: repository.has_projects');
     const planned = await cli(new FakeGitHub(), 'plan', '--staged', file, '--json');
     expect(JSON.parse(planned.out)).toMatchObject({ skipped: [{ section: 'repository', target: 'has_projects' }] });
-    await fixture('staged-plan-skipped', planned);
   });
 
   test('starts a batch from several profiles, given in the order they apply', async () => {

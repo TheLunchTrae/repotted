@@ -586,11 +586,12 @@ Tests run the real commands against the in-memory GitHub in
 `packages/core/tests/support/fake-github.ts`, and `main.ts` only wires in the token,
 the terminal, and the version. With `--json`, each command prints the
 documents described in [JSON output](../user/json-output.md).
-`commands.test.ts` holds each document to a fixture in
+`commands.test.ts` holds these documents to fixtures in
 `packages/cli/tests/fixtures`, with the test folder's paths and random ids as
 placeholders, so a change to what scripts read fails the tests until its
 fixture is written again with `pnpm vitest run -u`, and shows in review as a
-change to the file.
+change to the file. What `apply` prints is held to the changes of the plan it
+applied instead.
 
 `packages/cli/src/mcp/server.ts` serves `capture`, `plan`, and `apply`, and the two
 action lookups below. The server
