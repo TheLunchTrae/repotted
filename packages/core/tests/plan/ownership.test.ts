@@ -112,10 +112,37 @@ test('excluding either identity of a label rename cannot turn it into a deletion
     });
     await createStagedApply(file, 'lunch/app', [profile], ['labels']);
     expect((await planStagedApply(github, file)).plan.changes.map((change) => change.action)).toEqual(['update']);
-    await editStagedApply(file, [{ exclude: `labels/${name}`, excluded: true }]);
-    expect((await planStagedApply(github, file)).plan.changes).toEqual([]);
+    const excluded = await editStagedApply(file, [{ exclude: `labels/${name}`, excluded: true }]);
+    expect(excluded.warnings).toEqual([]);
+    const { plan } = await planStagedApply(github, file);
+    expect(plan.changes).toEqual([]);
+    expect(plan.warnings).toEqual([]);
     expect(github.writes).toEqual([]);
   }
+});
+
+test('excluding an entry that only ownership would delete is not said to leave nothing out', async () => {
+  const { directory, write } = await temporaryFolder(onTestFinished);
+  const profile = await write('profile.yaml', 'rulesets: [{ name: Main }]\n');
+  const file = path.join(directory, 'apply.yaml');
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Legacy')], ownerType: 'User' });
+  await createStagedApply(file, 'lunch/app', [profile], ['rulesets', 'labels']);
+
+  const excluded = await editStagedApply(file, [
+    { exclude: 'rulesets/Legacy', excluded: true },
+    { exclude: 'labels', excluded: true },
+  ]);
+
+  expect(excluded.warnings).toEqual([]);
+  const { plan } = await planStagedApply(github, file);
+  expect(plan.changes).toEqual([]);
+  expect(plan.warnings).toEqual([]);
+
+  const disowned = await editStagedApply(file, [{ authoritative: [] }]);
+  expect(disowned.warnings).toEqual([
+    'Excluding rulesets/Legacy leaves nothing out, since the profile sets nothing it names',
+    'Excluding labels leaves nothing out, since the profile sets nothing it names',
+  ]);
 });
 
 test('drafts do not silently shield unexpected live entries from explicit ownership', async () => {

@@ -28,9 +28,9 @@ import {
   planStagedApply,
   resolveStagedApply,
   type StagedApply,
+  stagedCanExclude,
   stagedExcludes,
   stagedRepository,
-  stagedSets,
 } from './staged.js';
 
 // Repositories are planned a few at a time and applied one at a time, in the
@@ -115,9 +115,13 @@ function memberProfiles(batch: Batch, member: BatchMember): readonly string[] {
   return member.profiles ?? batch.profiles;
 }
 
+function isWithin(folder: string, target: string): boolean {
+  const relative = path.relative(folder, target);
+  return !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
 async function removeEmptyFolders(topFolder: string, deepestFolder: string, keepTopFolder = false): Promise<void> {
-  const relative = path.relative(topFolder, deepestFolder);
-  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+  if (!isWithin(topFolder, deepestFolder)) {
     return;
   }
   for (let current = deepestFolder; !(keepTopFolder && current === topFolder); current = path.dirname(current)) {
@@ -133,10 +137,12 @@ async function removeEmptyFolders(topFolder: string, deepestFolder: string, keep
 }
 
 // The batch folder itself stays, since only ending the batch, or a failed start that made it, removes it.
+// Neither does a staged folder elsewhere, of which only the owner's folder goes.
 async function removeFiles(folder: string, files: readonly string[]): Promise<void> {
   for (const file of files) {
     await rm(file, { force: true });
-    await removeEmptyFolders(folder, path.dirname(file), true);
+    const ownerFolder = path.dirname(file);
+    await removeEmptyFolders(isWithin(folder, ownerFolder) ? folder : path.dirname(ownerFolder), ownerFolder, true);
   }
 }
 
@@ -290,10 +296,25 @@ function newStagedFile(folder: string, repository: string): string {
   return path.join(folder, repo.owner.toLowerCase(), `${repo.name.toLowerCase()}.yaml`);
 }
 
-// The staged applies it starts are removed again when any addition fails.
-async function addMembers(batch: Batch, additions: BatchAdditions): Promise<BatchMember[]> {
+interface AddedMembers {
+  readonly added: readonly BatchMember[];
+  /** Removes the staged applies it started and the folders it made for them, and nothing more. */
+  readonly undo: () => Promise<void>;
+}
+
+// Undone already when any addition fails.
+async function addMembers(batch: Batch, additions: BatchAdditions): Promise<AddedMembers> {
   const added: BatchMember[] = [];
   const started: string[] = [];
+  const madeFolders: { readonly top: string; readonly deepest: string }[] = [];
+  const undo = async (): Promise<void> => {
+    for (const file of started) {
+      await rm(file, { force: true });
+    }
+    for (const { top, deepest } of madeFolders.toReversed()) {
+      await removeEmptyFolders(top, deepest);
+    }
+  };
   const claim = (repository: string): void => {
     const taken = [...batch.members, ...added].find((member) => sameName(member.repository, repository));
     if (taken !== undefined) {
@@ -312,7 +333,11 @@ async function addMembers(batch: Batch, additions: BatchAdditions): Promise<Batc
       const name = `${repo.owner}/${repo.name}`;
       claim(name);
       const file = newStagedFile(stagedFolder, name);
-      await mkdir(path.dirname(file), { recursive: true });
+      const deepest = path.dirname(file);
+      const top = await mkdir(deepest, { recursive: true });
+      if (top !== undefined) {
+        madeFolders.push({ top, deepest });
+      }
       let staged: StagedApply;
       try {
         staged = await createStagedApply(file, name, typeof addition === 'string' ? batch.profiles : addition.profiles);
@@ -335,10 +360,10 @@ async function addMembers(batch: Batch, additions: BatchAdditions): Promise<Batc
       });
     }
   } catch (error) {
-    await removeFiles(batch.folder, started);
+    await undo();
     throw error;
   }
-  return added;
+  return { added, undo };
 }
 
 export interface BatchStart extends BatchAdditions {
@@ -367,15 +392,12 @@ export async function createBatch(folder: string, start: BatchStart): Promise<Ba
   const real = await realFolder(folder);
   const empty: Batch = { folder: real, id: crypto.randomUUID(), profiles, members: [] };
   try {
-    const members = await addMembers(empty, start);
-    const batch = { ...empty, members };
+    const { added, undo } = await addMembers(empty, start);
+    const batch = { ...empty, members: added };
     try {
       await writeFile(path.join(real, batchManifest), manifestText(batch), { flag: 'wx' });
     } catch (error) {
-      await removeFiles(
-        real,
-        members.filter((member) => !member.joined).map((member) => member.file),
-      );
+      await undo();
       throw new ProfileError(`Cannot start a batch in ${folder}`, { cause: error });
     }
     return batch;
@@ -389,7 +411,7 @@ export async function createBatch(folder: string, start: BatchStart): Promise<Ba
 
 export async function addToBatch(folder: string, additions: BatchAdditions): Promise<Batch> {
   const batch = await readBatch(folder);
-  const added = await addMembers(batch, additions);
+  const { added, undo } = await addMembers(batch, additions);
   try {
     return await changeBatch(folder, (current) => {
       // Another program may have added one of them since the batch was read.
@@ -401,10 +423,7 @@ export async function addToBatch(folder: string, additions: BatchAdditions): Pro
       return { ...current, members: [...current.members, ...added] };
     });
   } catch (error) {
-    await removeFiles(
-      batch.folder,
-      added.filter((member) => !member.joined).map((member) => member.file),
-    );
+    await undo();
     throw error;
   }
 }
@@ -450,14 +469,12 @@ export async function editEverywhere(folder: string, key: string, excluded: bool
   const batch = await readBatch(folder);
   const changed: string[] = [];
   const refused: { repository: string; message: string }[] = [];
-  let already = 0;
+  let isExcludedAlready = false;
   for (const member of batch.members) {
     try {
       const staged = await resolveStagedApply(member.file);
-      if (excluded && stagedExcludes(staged, key)) {
-        already += 1;
-      }
-      if (excluded ? !stagedSets(staged, key) : !stagedExcludes(staged, key)) {
+      isExcludedAlready ||= stagedExcludes(staged, key);
+      if (!(excluded ? stagedCanExclude(staged, key) : stagedExcludes(staged, key))) {
         continue;
       }
       await editStagedApply(member.file, [{ exclude: key, excluded }]);
@@ -471,8 +488,8 @@ export async function editEverywhere(folder: string, key: string, excluded: bool
       throw new ProfileError(`No repository in the batch excludes ${key}`);
     }
     throw new ProfileError(
-      already === batch.members.length
-        ? `Every repository in the batch already excludes ${key}`
+      isExcludedAlready
+        ? `Every repository in the batch that can exclude ${key} already excludes it`
         : `Cannot exclude ${key}: no repository's profile in the batch sets what it names`,
     );
   }

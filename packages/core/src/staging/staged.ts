@@ -96,6 +96,12 @@ function sets(layer: Readonly<Record<string, unknown>>, exclusion: Exclusion): b
   return exclusion.kind === 'section' ? layer[exclusion.section] !== undefined : setsWhatUnsetNames(layer, exclusion);
 }
 
+/** Full ownership deletes entries that no profile names, so leaving one out changes what applies. */
+function ownsWhatIsNamed(authoritative: readonly AuthoritativeSection[], exclusion: Exclusion): boolean {
+  const named = exclusion.kind === 'section' ? exclusion.section : exclusion.kind === 'entry' ? exclusion.list : null;
+  return authoritative.some((section) => section === named);
+}
+
 const stagedFields = {
   authoritative: authoritativeSchema.optional(),
   apply_to: z.string().regex(repoPattern, 'Use owner/name'),
@@ -172,7 +178,11 @@ function withoutExclusion(data: unknown, exclusion: Exclusion): unknown {
     : data;
 }
 
-function excluding(exclude: readonly string[], aliases: string[]): Adjust {
+function excluding(
+  exclude: readonly string[],
+  authoritative: readonly AuthoritativeSection[],
+  aliases: string[],
+): Adjust {
   return (data) => {
     aliases.length = 0;
     const labels = isRecord(data) && Array.isArray(data['labels']) ? data['labels'] : [];
@@ -188,16 +198,20 @@ function excluding(exclude: readonly string[], aliases: string[]): Adjust {
         aliases.push(...names.map((name) => `labels/${name}`));
       }
     }
+    const renamed = new Set(aliases.map(exclusionKey));
     const unmatched: string[] = [];
     const left = [...new Set([...exclude, ...aliases])].reduce<unknown>((current, key) => {
       const exclusion = parseExclusion(key);
-      const next = exclusion === undefined ? current : withoutExclusion(current, exclusion);
-      if (isDeepEqual(next, current)) {
+      if (exclusion === undefined) {
+        return current;
+      }
+      const next = withoutExclusion(current, exclusion);
+      if (isDeepEqual(next, current) && !renamed.has(exclusionKey(key)) && !ownsWhatIsNamed(authoritative, exclusion)) {
         unmatched.push(key);
       }
       return next;
     }, data);
-    return { data: left, unmatched: unmatched.filter((key) => exclude.includes(key)) };
+    return { data: left, unmatched };
   };
 }
 
@@ -207,8 +221,10 @@ interface StagedRead {
   readonly layer: ProfileFile;
   readonly adjust: Adjust;
   readonly listedProfiles: readonly string[];
-  /** What all of the repository's profiles give together, when this apply is of only some of them. */
+  /** What all of the repository's profiles give together, when the file names them. */
   readonly assignedSettings: SettingsByKey | undefined;
+  /** Those profiles by their real paths, in order, when this apply's own profiles are all among them. */
+  readonly assignedProfiles: readonly string[] | undefined;
   /** The keys of what this apply's profiles set and the repository gets from another of its profiles instead. */
   readonly leftToOtherProfiles: readonly string[];
 }
@@ -230,7 +246,10 @@ async function withoutWhatOthersOverride(
   if (assigned === undefined || listedProfiles.length === 0) {
     return read;
   }
-  const { settings: assignedSettings } = await layerSettings(assigned);
+  const { settings: assignedSettings, layers } = await layerSettings(assigned);
+  if (!listedProfiles.every((profile) => layers.has(profile))) {
+    return { ...read, assignedSettings };
+  }
   const applied = settingsByKey((await resolveProfilesTogether(listedProfiles)).profile);
   const leftToOtherProfiles = [...applied].flatMap(([key, value]) => {
     const exclusion = parseExclusion(key);
@@ -241,6 +260,7 @@ async function withoutWhatOthersOverride(
   return {
     ...read,
     assignedSettings,
+    assignedProfiles: [...layers.keys()],
     leftToOtherProfiles,
     adjust: (data) => read.adjust(sameWithout(leftToOtherProfiles, data)),
   };
@@ -251,7 +271,7 @@ const stagedLayer: Layer<StagedRead> = {
   schema: stagedFile.transform((own): StagedRead => {
     const {
       apply_to: _repository,
-      authoritative: _ownership,
+      authoritative = [],
       assigned_profiles: _assigned,
       exclude = [],
       extends: listed,
@@ -262,9 +282,10 @@ const stagedLayer: Layer<StagedRead> = {
       own,
       aliases,
       layer,
-      adjust: excluding(exclude, aliases),
+      adjust: excluding(exclude, authoritative, aliases),
       listedProfiles: listed === undefined ? [] : typeof listed === 'string' ? [listed] : listed,
       assignedSettings: undefined,
+      assignedProfiles: undefined,
       leftToOtherProfiles: [],
     };
   }),
@@ -480,13 +501,9 @@ export async function editStagedApply(file: string, edits: readonly StagedEdit[]
   return staged(
     await editLayer(file, fileEdits, {
       ...stagedLayer,
-      check: ({ unmatched, head }) => {
+      check: ({ unmatched }) => {
         // A new exclusion that leaves nothing out is most likely a mistyped name.
-        const missed = unmatched.find(
-          (key) =>
-            added.has(exclusionKey(key)) &&
-            head.own.authoritative?.some((section) => key === section || key.startsWith(`${section}/`)) !== true,
-        );
+        const missed = unmatched.find((key) => added.has(exclusionKey(key)));
         if (missed !== undefined) {
           throw new ProfileError(`Cannot exclude ${missed}: the profile it starts from sets nothing it names`);
         }
@@ -604,7 +621,7 @@ export async function saveStagedEdits(file: string): Promise<StagedApply> {
       `Cannot save ${overridden.join(', ')} to a profile: the own settings of ${before.repository} set it too and win, so change it there`,
     );
   }
-  const assigned = read.head.own.assigned_profiles?.map((profile) => path.resolve(path.dirname(before.file), profile));
+  const assigned = read.head.assignedProfiles;
   for (const later of assigned?.slice(assigned.indexOf(base) + 1) ?? []) {
     const overriddenThere = editsOverriddenBy((await resolveProfile(later)).profile, edits);
     if (overriddenThere.length > 0) {
@@ -658,11 +675,10 @@ export function stagedExcludes(staged: StagedApply, key: string): boolean {
 /** What stands in the staged apply itself, or that a warning names already, isn't said again. */
 async function overriddenInApply(
   staged: StagedApply,
-  { own }: StagedRead,
+  { own, assignedProfiles }: StagedRead,
   warnings: readonly OverrideWarning[],
 ): Promise<OverriddenSetting[]> {
-  const folder = path.dirname(staged.file);
-  const assigned = own.assigned_profiles?.map((profile) => path.resolve(folder, profile)) ?? staged.profiles;
+  const assigned = assignedProfiles ?? staged.profiles;
   if (assigned.length < 2) {
     return [];
   }
@@ -803,10 +819,25 @@ export async function planInputsBesidesGitHub(file: string): Promise<string> {
   ]);
 }
 
-/** False for a key excluded already, since the profile then no longer sets what it names. */
-export function stagedSets(staged: StagedApply, key: string): boolean {
+/** A label is left out under its old names too, since applying it would rename the label that has one. */
+function renamesLabelThatIsNamed(profile: StagedApply['profile'], exclusion: Exclusion): boolean {
+  return (profile.labels ?? []).some((label) =>
+    (('renamed_from' in label ? label.renamed_from : undefined) ?? []).some((oldName) =>
+      namesEntry(exclusion, 'labels', oldName),
+    ),
+  );
+}
+
+/** Whether excluding the key would leave anything out that isn't left out already. */
+export function stagedCanExclude(staged: StagedApply, key: string): boolean {
   const exclusion = parseExclusion(key);
-  return exclusion !== undefined && sets(staged.profile, exclusion);
+  return (
+    exclusion !== undefined &&
+    !stagedExcludes(staged, key) &&
+    (sets(staged.profile, exclusion) ||
+      renamesLabelThatIsNamed(staged.profile, exclusion) ||
+      ownsWhatIsNamed(staged.authoritative, exclusion))
+  );
 }
 
 export async function discardStagedApply(file: string): Promise<void> {
