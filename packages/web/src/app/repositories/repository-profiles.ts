@@ -7,11 +7,9 @@ import {
   resolveProfile,
   stringifyProfile,
 } from '@repotted/core';
-import * as z from 'zod/mini';
 
 import { basename, join, relative } from '../../engine/path.js';
 import { folderByLowerCaseRepository, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
-import { readableEntries } from '../preferences/readable-entries.js';
 import type { Change } from '../preferences/shared-preferences.js';
 import { reasonOf } from '../profile-editor/profile-repair.js';
 import type { ProfileListing } from '../profiles/profiles.js';
@@ -26,8 +24,6 @@ import {
   repositoryProfilesKey,
 } from './saved-assignments.js';
 
-/** By profile path, the tags people chose; every other profile has one made from its name. */
-export const profileTagsKey = 'profile-tags';
 export const longestTag = 12;
 
 export type AssignmentStatus =
@@ -80,18 +76,12 @@ export interface ProfilesInFolder {
 
 export const ownSettingsTag = 'own';
 
-export const savedTag = z.string();
-
 function keyOf(repository: string): string {
   return repository.toLowerCase();
 }
 
 function savedStateText(assignment: Assignment | undefined): string {
   return JSON.stringify(assignment ?? null);
-}
-
-export function tagOverridesIn(value: unknown): Readonly<Record<string, string>> {
-  return readableEntries(savedTag, value);
 }
 
 export function profileName(profilePath: string): string {
@@ -144,28 +134,13 @@ function tagCandidates(profilePath: string): string[] {
 }
 
 /**
- * A tag people chose comes first; the rest take the first word of the name,
- * or more of it when that is taken, and a number as a last resort, so every
- * profile's tag is its own.
+ * The first word of each name, or more of it when that is taken, and a number
+ * as a last resort, so every profile's tag is its own.
  */
-export function tagsFor(
-  profilePaths: readonly string[],
-  overrides: Readonly<Record<string, string>>,
-): ReadonlyMap<string, string> {
+export function tagsFor(profilePaths: readonly string[]): ReadonlyMap<string, string> {
   const tags = new Map<string, string>();
   const taken = new Set([ownSettingsTag]);
-  const sorted = [...new Set(profilePaths)].toSorted();
-  for (const profilePath of sorted) {
-    const chosen = overrides[profilePath]?.trim().slice(0, longestTag);
-    if (chosen !== undefined && chosen !== '' && !taken.has(chosen.toLowerCase())) {
-      tags.set(profilePath, chosen);
-      taken.add(chosen.toLowerCase());
-    }
-  }
-  for (const profilePath of sorted) {
-    if (tags.has(profilePath)) {
-      continue;
-    }
+  for (const profilePath of [...new Set(profilePaths)].toSorted()) {
     const candidates = tagCandidates(profilePath);
     let tag = candidates.find((candidate) => !taken.has(candidate.toLowerCase()));
     const stem = (candidates[0] ?? 'profile').slice(0, longestTag - 2);
@@ -207,7 +182,6 @@ export class RepositoryProfiles implements ProfileAssignments {
   }
 
   readonly #assignments = computed(() => assignmentsIn(this.#preferences.read(repositoryProfilesKey)));
-  readonly #tagOverrides = computed(() => tagOverridesIn(this.#preferences.read(profileTagsKey)));
   readonly #folders = computed(() => foldersIn(this.#preferences.read(repositoryFoldersKey)));
   readonly #folderByLowerCaseRepository = computed(() => folderByLowerCaseRepository(this.#folders.value));
 
@@ -242,14 +216,11 @@ export class RepositoryProfiles implements ProfileAssignments {
   readonly areProfilesListed = computed(() => this.#profiles.listed.value);
 
   readonly tags = computed(() =>
-    tagsFor(
-      [
-        ...[...this.#listed.value.keys()].filter((profilePath) => !this.#ownSettingsPaths.value.has(profilePath)),
-        ...Object.values(this.#assignments.value).flatMap((item) => item.profiles),
-        ...this.#folders.value.flatMap((folder) => folder.profiles ?? []),
-      ],
-      this.#tagOverrides.value,
-    ),
+    tagsFor([
+      ...[...this.#listed.value.keys()].filter((profilePath) => !this.#ownSettingsPaths.value.has(profilePath)),
+      ...Object.values(this.#assignments.value).flatMap((item) => item.profiles),
+      ...this.#folders.value.flatMap((folder) => folder.profiles ?? []),
+    ]),
   );
 
   /** The repositories, in lower case, that use any profile or have settings of their own. */

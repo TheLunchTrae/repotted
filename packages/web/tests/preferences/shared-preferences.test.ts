@@ -261,7 +261,7 @@ const unreadableAssignment = { applied: [] };
 const partlyReadable = {
   'hidden-repository-owners': [7, 'zeta'],
   'profile-folders': [{ folder: 'Old' }, { path: 'Web' }],
-  'profile-tags': { 'base.yaml': 'house', 'web.yaml': 3 },
+  'profile-tags': { 'base.yaml': 'house' },
   'repository-folders': [unreadableFolder, { name: 'Apps', repositories: ['lunch/app'] }],
   'repository-profiles': { 'lunch/api': unreadableAssignment, 'lunch/app': { profiles: ['base.yaml'] } },
 };
@@ -322,12 +322,12 @@ test('a commit that takes the preferences along leaves in the file what the app 
 
   await preferences.saveInCommit(
     source,
-    () => ({ 'profile-tags': { 'base.yaml': 'new' } }),
+    () => ({ 'repository-profiles': { 'lunch/web': { profiles: ['web.yaml'] } } }),
     ({ change }) => {
       written.push(change(JSON.stringify(partlyReadable)));
       return Promise.resolve();
     },
-    () => ({ 'profile-tags': { 'base.yaml': 'new' } }),
+    () => ({ 'repository-profiles': { 'lunch/web': { profiles: ['web.yaml'] } } }),
   );
 
   expect(written).toEqual([
@@ -336,9 +336,8 @@ test('a commit that takes the preferences along leaves in the file what the app 
         {
           'hidden-repository-owners': [7],
           'profile-folders': [{ folder: 'Old' }],
-          'profile-tags': { 'web.yaml': 3, 'base.yaml': 'new' },
           'repository-folders': [unreadableFolder],
-          'repository-profiles': { 'lunch/api': unreadableAssignment },
+          'repository-profiles': { 'lunch/api': unreadableAssignment, 'lunch/web': { profiles: ['web.yaml'] } },
         },
         null,
         2,

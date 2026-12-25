@@ -789,7 +789,7 @@ in, or out of every folder.
 
 A profile's folder is where its file is, so each of these moves files. The
 repositories and folders of repositories that use a moved profile keep using
-it, with its tag, and a move asks for no new apply. Every reference to a moved
+it, and a move asks for no new apply. Every reference to a moved
 reusable definition, and every reference a moved profile makes, is pointed at
 the new place in the same change, so nothing stops loading. When your
 profiles are kept on GitHub, all of it is one commit, named after what you

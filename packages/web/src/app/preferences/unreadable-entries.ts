@@ -2,7 +2,6 @@ import { isDeepEqual, isRecord } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { profileFoldersKey, savedFolder } from '../profiles/profile-folders.js';
-import { profileTagsKey, savedTag } from '../repositories/repository-profiles.js';
 import { repositoryProfilesKey, savedAssignment } from '../repositories/saved-assignments.js';
 import {
   hiddenOwnersKey,
@@ -22,7 +21,6 @@ const listItems: ReadonlyMap<string, z.ZodMiniType> = new Map<string, z.ZodMiniT
 
 const recordEntries: ReadonlyMap<string, z.ZodMiniType> = new Map<string, z.ZodMiniType>([
   [repositoryProfilesKey, savedAssignment],
-  [profileTagsKey, savedTag],
 ]);
 
 function unreadableItems(key: string, value: unknown): readonly unknown[] {
