@@ -608,6 +608,110 @@ describe('syncFolder', () => {
     expect((await syncFolder(github, directory)).pulled).toEqual(['needed.yaml']);
   });
 
+  function sentWrites(github: FakeGitRepository, from: number): string[] {
+    return github.calls
+      .slice(from)
+      .filter(({ method }) => method !== 'GET')
+      .map((call) => `${call.method} ${call.path.replace('/repos/lunch/config/git/', '')}`);
+  }
+
+  test('commits any number of profiles in as many writes as one', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    const made = Object.fromEntries(Array.from({ length: 200 }, (_, index) => [`${index}.yaml`, `# ${index}\n`]));
+    await Promise.all(Object.entries(made).map(([file, content]) => writeFile(path.join(directory, file), content)));
+    const before = github.calls.length;
+
+    await syncFolder(github, directory);
+
+    expect(sentWrites(github, before)).toEqual(['POST trees', 'POST commits', 'PATCH refs/heads/main']);
+    expect(github.files()).toEqual({ 'base.yaml': base, ...made });
+    expect((await syncFolder(github, directory)).pulled).toEqual([]);
+  });
+
+  test('names the blob of a moved profile instead of sending it again', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    await rename(path.join(directory, 'base.yaml'), path.join(directory, 'moved.yaml'));
+    const bodies: unknown[] = [];
+    const watched = {
+      request: (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
+        bodies.push(args[2]);
+        return github.request(...args);
+      },
+    };
+
+    await syncFolder(watched, directory);
+
+    expect(github.files()).toEqual({ 'moved.yaml': base });
+    expect(JSON.stringify(bodies)).not.toContain('has_wiki');
+  });
+
+  test('keeps the exact bytes of a file that is not plain UTF-8 text', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    const contents = {
+      'byte-order-mark.yaml': Buffer.from(`\uFEFF${app}`),
+      'cut-off-emoji.yaml': Buffer.from([0xf0, 0x9f, 0x98]),
+      'empty.yaml': Buffer.from(''),
+      'emoji.yaml': Buffer.from('# 😀 é\r\n'),
+    };
+    await Promise.all(
+      Object.entries(contents).map(([file, content]) => writeFile(path.join(directory, file), content)),
+    );
+    const before = github.calls.length;
+
+    await syncFolder(github, directory);
+
+    expect(sentWrites(github, before).filter((write) => write === 'POST blobs')).toHaveLength(3);
+    const elsewhere = await folder();
+    await syncFolder(github, elsewhere, { repository: 'lunch/config' });
+    for (const [file, content] of Object.entries(contents)) {
+      expect(await readFile(path.join(elsewhere, file))).toEqual(content);
+    }
+    expect((await syncFolder(github, directory)).pulled).toEqual([]);
+  });
+
+  test('spreads a large commit over trees, and moves nothing on the branch when GitHub refuses one', async () => {
+    const github = new FakeGitRepository();
+    const files = { 'base.yaml': base, 'c.yaml/old.yaml': base };
+    github.write(files);
+    const directory = await folder();
+    await syncFolder(github, directory, { repository: 'lunch/config' });
+    await rm(path.join(directory, 'c.yaml'), { recursive: true });
+    const made = Object.fromEntries(
+      ['a.yaml', 'b.yaml', 'c.yaml'].map((file) => [file, `# ${file}${'.'.repeat(600_000)}\n`]),
+    );
+    await Promise.all(Object.entries(made).map(([file, content]) => writeFile(path.join(directory, file), content)));
+    const trees: unknown[] = [];
+    const failing = {
+      request: (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
+        if (args[1].endsWith('/git/trees')) {
+          trees.push(args[2]);
+        }
+        return trees.length === 2 ? Promise.reject(new Error('Dropped.')) : github.request(...args);
+      },
+    };
+
+    await expect(syncFolder(failing, directory)).rejects.toThrow('Dropped.');
+    expect(github.files()).toEqual(files);
+    expect(trees[0]).toMatchObject({ tree: [{ path: 'c.yaml/old.yaml', sha: null }, { path: 'a.yaml' }] });
+    const before = github.calls.length;
+    github.beforeRefUpdate = () => github.write({ 'theirs.yaml': app });
+    await syncFolder(github, directory);
+
+    const oneAttempt = ['POST trees', 'POST trees', 'POST trees', 'POST commits', 'PATCH refs/heads/main'];
+    expect(sentWrites(github, before)).toEqual([...oneAttempt, ...oneAttempt]);
+    expect(github.files()).toEqual({ 'base.yaml': base, 'theirs.yaml': app, ...made });
+    expect(await profileTextsByPath(directory)).toEqual(github.files());
+  });
+
   test('names what was made, changed and deleted since the last sync, and everything before the first', async () => {
     const github = new FakeGitRepository();
     github.write({ 'base.yaml': base, 'old.yaml': base });

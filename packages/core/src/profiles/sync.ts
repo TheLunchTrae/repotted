@@ -400,35 +400,69 @@ interface TreeChange {
   readonly content: Uint8Array | null;
 }
 
+type BlobInTree = { readonly sha: string | null } | { readonly content: string };
+
+async function blobInTree(
+  github: GitHub,
+  repo: RepoRef,
+  content: Uint8Array | null,
+  blobIdsOnBranch: ReadonlySet<string>,
+): Promise<BlobInTree> {
+  if (content === null) {
+    return { sha: null };
+  }
+  const id = await gitBlobId(content);
+  if (blobIdsOnBranch.has(id)) {
+    return { sha: id };
+  }
+  // GitHub writes inline text out as UTF-8, so only bytes that decode and encode to themselves can go inline.
+  // Empty text goes as a blob too, in case GitHub reads it as content left out.
+  const text = new TextDecoder().decode(content);
+  if (text !== '' && (await gitBlobId(new TextEncoder().encode(text))) === id) {
+    return { content: text };
+  }
+  const body = { content: toBase64(content), encoding: 'base64' };
+  return { sha: sha.parse(await github.request('POST', `${repoPath(repo)}/git/blobs`, body)).sha };
+}
+
+// Cautious, for one request body. A larger commit is spread over trees that build on each other.
+const mostInlineTextLengthPerTree = 1_000_000;
+
 /** Commits onto `head` and fast-forwards the branch, which GitHub refuses once the branch moved past `head`. */
 async function commitToBranch(
   github: GitHub,
   repo: RepoRef,
   branch: string,
-  head: NonNullable<Remote['head']>,
+  { head, regularFiles }: { readonly head: NonNullable<Remote['head']> } & Pick<Remote, 'regularFiles'>,
   changes: readonly TreeChange[],
   message: string,
 ): Promise<string> {
-  const tree = [];
-  for (const { path: file, mode, content } of changes) {
-    const blob =
-      content === null
-        ? null
-        : sha.parse(
-            await github.request('POST', `${repoPath(repo)}/git/blobs`, {
-              content: toBase64(content),
-              encoding: 'base64',
-            }),
-          ).sha;
-    tree.push({ path: file, mode, type: 'blob', sha: blob });
+  const blobIdsOnBranch = new Set([...regularFiles.values()].map(({ id }) => id));
+  let tree = head.tree;
+  let entries: unknown[] = [];
+  let inlineTextLength = 0;
+  const buildOnTree = async (): Promise<void> => {
+    const body = { base_tree: tree, tree: entries };
+    tree = sha.parse(await github.request('POST', `${repoPath(repo)}/git/trees`, body)).sha;
+    entries = [];
+    inlineTextLength = 0;
+  };
+  // Every delete goes in the first tree: in a later one it could take out a file an earlier tree put in its place.
+  const deletesFirst = [...changes].sort((a, b) => Number(a.content !== null) - Number(b.content !== null));
+  for (const { path: file, mode, content } of deletesFirst) {
+    const blob = await blobInTree(github, repo, content, blobIdsOnBranch);
+    const textLength = 'content' in blob ? blob.content.length : 0;
+    if (inlineTextLength > 0 && inlineTextLength + textLength > mostInlineTextLengthPerTree) {
+      await buildOnTree();
+    }
+    entries.push({ path: file, mode, type: 'blob', ...blob });
+    inlineTextLength += textLength;
   }
-  const newTree = sha.parse(
-    await github.request('POST', `${repoPath(repo)}/git/trees`, { base_tree: head.tree, tree }),
-  ).sha;
+  await buildOnTree();
   const commit = sha.parse(
     await github.request('POST', `${repoPath(repo)}/git/commits`, {
       message,
-      tree: newTree,
+      tree,
       parents: [head.commit],
     }),
   ).sha;
@@ -767,7 +801,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
           github,
           repo,
           branch,
-          remote.head,
+          { ...remote, head: remote.head },
           toPush.map((file) => ({
             path: pathInRepository(prefix, file),
             mode: remote.files.get(file)?.mode ?? '100644',
@@ -977,7 +1011,7 @@ export async function commitProfileChanges(
         companionChange?.changes,
       );
       try {
-        await commitToBranch(github, repo, branch, remote.head, treeChanges, message);
+        await commitToBranch(github, repo, branch, { ...remote, head: remote.head }, treeChanges, message);
         await changeHere();
         return;
       } catch (error) {
