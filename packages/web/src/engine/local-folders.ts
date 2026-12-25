@@ -46,9 +46,7 @@ async function files(directory: Directory, prefix = ''): Promise<Map<string, str
       for (const [inner, text] of await files(entry, path)) {
         found.set(inner, text);
       }
-    } else if (entry.kind === 'directory') {
-      continue;
-    } else if (/\.ya?ml$/iu.test(entry.name)) {
+    } else if (entry.kind === 'file' && /\.ya?ml$/iu.test(entry.name)) {
       found.set(path, await (await entry.getFile()).text());
     }
   }

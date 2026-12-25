@@ -36,7 +36,7 @@ export {
   settingValueProblems,
   stringifyProfile,
 } from './profiles/profile.js';
-export { layerSettings } from './profiles/layered-settings.js';
+export { layerSettings, sectionOfSettingKey } from './profiles/layered-settings.js';
 export type { LayeredSettings, OverriddenSetting, SettingsByKey } from './profiles/layered-settings.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
@@ -93,6 +93,8 @@ export { settingCondition } from './profiles/setting-dependencies.js';
 export type { SettingCondition } from './profiles/setting-dependencies.js';
 
 export { captureDefinition } from './profiles/definitions.js';
+
+export { fromBase64, hexDigest, toBase64 } from './shared/bytes.js';
 
 export { authoritativeSchema, type AuthoritativeSection } from './plan/ownership.js';
 export { exportProfile, oneTimeSettings, readProfileImport, withBundledInside } from './profiles/profile-export.js';

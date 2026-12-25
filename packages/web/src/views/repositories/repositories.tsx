@@ -877,8 +877,7 @@ function RepositoryPanel({
   // A screen of its own takes the focus to the way back, since the row that opened it is gone. One opened by a
   // link as the page loads leaves the focus at the start of the page, before the navigation.
   useLayoutEffect(() => {
-    // Safari before 16.4 has no record of activation; treat it as active.
-    if (screen && ((navigator as { userActivation?: UserActivation }).userActivation?.hasBeenActive ?? true)) {
+    if (screen && navigator.userActivation.hasBeenActive) {
       back.current?.focus({ preventScroll: true });
     }
   }, [screen, repository.full_name]);
@@ -1324,8 +1323,6 @@ export function RepositoriesPage({
   };
   const fromApp = list?.source === 'installations';
   const total = list?.repositories.length ?? 0;
-  // On a phone a repository's details take the place of the list, unless selected ones take the panel, as they do
-  // beside the list.
   const phone = usePhone();
   // On a phone the details are a screen of their own, which leaves any selected repositories with the list.
   const toList = useAddressedRepository(address, repositories, phone);

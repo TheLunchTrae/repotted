@@ -1,6 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import {
   type AuthoritativeSection,
+  hexDigest,
   ownSettingsPath,
   repositoryOfOwnSettingsPath,
   resolveProfile,
@@ -173,17 +174,12 @@ export function tagsFor(
   return tags;
 }
 
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 const versionsOfResolvedProfiles = new WeakMap<object, string>();
 
 /** What the profile sets, with what it references, so an edit to a draft changes nothing. */
 export async function profileVersion(file: string): Promise<string> {
   const { profile } = await resolveProfile(file);
-  const version = versionsOfResolvedProfiles.get(profile) ?? (await sha256(stringifyProfile(profile)));
+  const version = versionsOfResolvedProfiles.get(profile) ?? (await hexDigest('SHA-256', stringifyProfile(profile)));
   versionsOfResolvedProfiles.set(profile, version);
   return version;
 }
@@ -197,10 +193,7 @@ export async function profileVersion(file: string): Promise<string> {
 export class RepositoryProfiles implements ProfileAssignments {
   readonly #preferences: PreferenceStore;
   readonly #profiles: ProfilesInFolder;
-  /** By profile path, the version of what it sets now, once read. */
-  readonly #versions = signal<ReadonlyMap<string, string>>(new Map());
-  /** Listed as readable, but they stopped resolving when their versions were read. */
-  readonly #unresolvable = signal<ReadonlySet<string>>(new Set());
+  readonly #read = signal<ReadVersions>({ versions: new Map(), unresolvable: new Set() });
   #checkTurn = 0;
 
   constructor(preferences: PreferenceStore, profiles: ProfilesInFolder) {
@@ -352,8 +345,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     const turn = (this.#checkTurn += 1);
     const read = await this.#readVersions();
     if (turn === this.#checkTurn) {
-      this.#versions.value = read.versions;
-      this.#unresolvable.value = read.unresolvable;
+      this.#read.value = read;
     }
   }
 
@@ -379,7 +371,7 @@ export class RepositoryProfiles implements ProfileAssignments {
   }
 
   status(repository: string): AssignmentStatus {
-    return this.#statusWith(repository, { versions: this.#versions.value, unresolvable: this.#unresolvable.value });
+    return this.#statusWith(repository, this.#read.value);
   }
 
   /** By repository, in lower case, by its profiles as they are saved now, without waiting for a check. */

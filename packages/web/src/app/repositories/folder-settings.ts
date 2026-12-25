@@ -1,12 +1,8 @@
-import { batch, computed, type Signal, signal } from '@preact/signals';
+import { computed, type Signal, signal } from '@preact/signals';
 
 import { repositoryFoldersKey } from '../preferences/preference-changes.js';
 import type { Repositories } from './repositories.js';
-
-interface Configuration {
-  readonly layers: readonly string[];
-  readonly applyOnMove: boolean;
-}
+import { isSameList } from './saved-assignments.js';
 
 export class FolderSettings {
   readonly layers: Signal<readonly string[]>;
@@ -16,7 +12,6 @@ export class FolderSettings {
 
   readonly #name: string;
   readonly #repositories: Repositories;
-  readonly #saved: Signal<Configuration>;
   readonly #closed = signal(false);
 
   constructor(name: string, repositories: Repositories) {
@@ -25,7 +20,6 @@ export class FolderSettings {
     const saved = repositories.folder(name);
     this.layers = signal<readonly string[]>(saved?.profiles ?? []);
     this.applyOnMove = signal(saved?.applyProfilesOnMove ?? false);
-    this.#saved = signal({ layers: this.layers.value, applyOnMove: this.applyOnMove.value });
   }
 
   readonly count = computed(() => this.#repositories.folder(this.#name)?.repositories.length ?? 0);
@@ -33,18 +27,9 @@ export class FolderSettings {
   readonly onItsWay = computed(() => this.#repositories.preferences.hasPending(repositoryFoldersKey));
   readonly edited = computed(() => {
     const current = this.#repositories.folder(this.#name);
-    const configurations = [
-      this.#saved.value,
-      {
-        layers: current?.profiles ?? [],
-        applyOnMove: current?.applyProfilesOnMove ?? false,
-      },
-    ];
-    return configurations.some(
-      (saved) =>
-        this.applyOnMove.value !== saved.applyOnMove ||
-        this.layers.value.length !== saved.layers.length ||
-        this.layers.value.some((layer, index) => layer !== saved.layers[index]),
+    return (
+      this.applyOnMove.value !== (current?.applyProfilesOnMove ?? false) ||
+      !isSameList(this.layers.value, current?.profiles ?? [])
     );
   });
   readonly dirty = computed(() => this.onItsWay.value || this.edited.value);
@@ -65,9 +50,8 @@ export class FolderSettings {
     }
     this.saving.value = andApply ? 'save-and-apply' : 'save';
     this.error.value = undefined;
-    const configuration = { layers: [...this.layers.value], applyOnMove: this.applyOnMove.value };
     try {
-      const saving = this.#repositories.setFolderProfiles(this.#name, configuration.layers, configuration.applyOnMove);
+      const saving = this.#repositories.setFolderProfiles(this.#name, this.layers.value, this.applyOnMove.value);
       // The header's card says how a save to GitHub ends, so only an apply waits for it.
       const saved = !andApply && this.onItsWay.value ? true : await saving;
       if (this.#closed.value) {
@@ -78,7 +62,6 @@ export class FolderSettings {
           this.#repositories.preferences.error.value ?? "Couldn't save your folder settings. Try again.";
         return false;
       }
-      this.#saved.value = configuration;
       if (this.#repositories.folder(this.#name) === undefined) {
         this.error.value = 'This folder no longer exists.';
         return false;
@@ -99,12 +82,7 @@ export class FolderSettings {
 
   /** So a profile that moved is no change to save, and none is saved back under its old path. */
   follow(pathNow: (path: string) => string | undefined): void {
-    const now = (layers: readonly string[]): readonly string[] =>
-      layers.map(pathNow).filter((path) => path !== undefined);
-    batch(() => {
-      this.layers.value = now(this.layers.value);
-      this.#saved.value = { ...this.#saved.value, layers: now(this.#saved.value.layers) };
-    });
+    this.layers.value = this.layers.value.map(pathNow).filter((path) => path !== undefined);
   }
 
   close(): void {

@@ -1,13 +1,13 @@
 import { type ConfigChange, sameName } from '@repotted/core';
 import * as z from 'zod/mini';
 
+import { sameValue } from '../profile-editor/same-value.js';
 import { profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
-import { repositoryProfilesKey } from '../repositories/saved-assignments.js';
+import { isSameList, repositoryProfilesKey } from '../repositories/saved-assignments.js';
 import {
   addProfileListChanges,
   addProfileSettingChange,
   assignmentChanges,
-  emptyProfileChanges,
   type ProfileChanges,
   profileConfigChanges,
   type ProfileTarget,
@@ -160,16 +160,12 @@ function describeFolderProfiles(changes: ProfileChanges, folderBefore: Folder | 
   }
 }
 
-function sameValue(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
 /** Of what is in the folder before and after, so a repository that comes or goes is no new order. */
 function isReordered(before: Folder, after: Folder): boolean {
   return (
     before.ordered !== after.ordered ||
     (after.ordered === true &&
-      !sameValue(sharedRepositoriesInLowerCase(before, after), sharedRepositoriesInLowerCase(after, before)))
+      !isSameList(sharedRepositoriesInLowerCase(before, after), sharedRepositoriesInLowerCase(after, before)))
   );
 }
 
@@ -179,7 +175,7 @@ function folderProfileChanges(
   after: readonly Folder[],
   renamedTo: ReadonlyMap<Folder, Folder>,
 ): ConfigChange[] {
-  const changes = emptyProfileChanges();
+  const changes: ProfileChanges = new Map();
   const kept = new Set<Folder>();
   for (const folderBefore of before) {
     const folderAfter = renamedTo.get(folderBefore) ?? after.find((other) => sameName(other.name, folderBefore.name));

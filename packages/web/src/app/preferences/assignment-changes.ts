@@ -1,4 +1,4 @@
-import { type ConfigChange, configCommitMessage, profileDisplayName } from '@repotted/core';
+import { type ConfigChange, profileDisplayName } from '@repotted/core';
 
 import { type AppliedVersion, type Assignment, assignmentsIn, isSameList } from '../repositories/saved-assignments.js';
 
@@ -51,10 +51,6 @@ const settingWording: Readonly<Record<ProfileSettingChange, { readonly clause: s
     part: 'stop applying profiles on move',
   },
 };
-
-export function emptyProfileChanges(): ProfileChanges {
-  return new Map();
-}
 
 function changesFor(changes: ProfileChanges, target: ProfileTarget): TargetChanges {
   const key = `${target.kind}\n${target.name}`;
@@ -121,40 +117,34 @@ function verbsOf(targetChanges: TargetChanges): ProfileVerb[] {
   return verbOrder.filter((verb) => (targetChanges.profilesByVerb.get(verb)?.length ?? 0) > 0);
 }
 
-/** One clause for each target, as in `Assign profiles to repository a: base, web`. */
-function namedByTarget(changes: ProfileChanges): ConfigChange[] {
-  return [...changes.values()].flatMap((targetChanges): ConfigChange[] => {
-    const { target, profilesByVerb, settings } = targetChanges;
-    const { noun, nouns } = targetNouns[target.kind];
-    const verbs = verbsOf(targetChanges);
-    const [onlyVerb] = verbs;
-    const [onlySetting] = settings;
-    if (verbs.length === 1 && onlyVerb !== undefined && settings.length === 0) {
-      return (profilesByVerb.get(onlyVerb) ?? []).map((profile) => ({
-        action: onlyVerb,
-        noun: 'profile',
-        nouns: 'profiles',
-        nounQualifier: `${prepositionOf[onlyVerb]} ${noun} ${target.name}`,
-        name: profileDisplayName(profile),
-      }));
-    }
-    if (verbs.length === 0 && settings.length === 1 && onlySetting !== undefined) {
-      return [{ action: settingWording[onlySetting].clause, noun, nouns, name: target.name }];
-    }
-    return [
-      ...verbs.flatMap((verb) =>
-        (profilesByVerb.get(verb) ?? []).map((profile) => `${verb.toLowerCase()} ${profileDisplayName(profile)}`),
-      ),
-      ...settings.map((setting) => settingWording[setting].part),
-    ].map((part) => ({
-      action: 'Update',
-      noun: 'profiles',
+/** Every change to one target, as in `Assign profiles to repository a: base, web`. */
+function namedByTarget(targetChanges: TargetChanges): ConfigChange[] {
+  const { target, profilesByVerb, settings } = targetChanges;
+  const { noun } = targetNouns[target.kind];
+  const verbs = verbsOf(targetChanges);
+  const [onlyVerb] = verbs;
+  if (verbs.length === 1 && onlyVerb !== undefined && settings.length === 0) {
+    return (profilesByVerb.get(onlyVerb) ?? []).map((profile) => ({
+      action: onlyVerb,
+      noun: 'profile',
       nouns: 'profiles',
-      nounQualifier: `for ${noun} ${target.name}`,
-      name: part,
-      counted: { action: 'Make', noun: 'profile change', nouns: 'profile changes' },
+      nounQualifier: `${prepositionOf[onlyVerb]} ${noun} ${target.name}`,
+      name: profileDisplayName(profile),
     }));
-  });
+  }
+  return [
+    ...verbs.flatMap((verb) =>
+      (profilesByVerb.get(verb) ?? []).map((profile) => `${verb.toLowerCase()} ${profileDisplayName(profile)}`),
+    ),
+    ...settings.map((setting) => settingWording[setting].part),
+  ].map((part) => ({
+    action: 'Update',
+    noun: 'profiles',
+    nouns: 'profiles',
+    nounQualifier: `for ${noun} ${target.name}`,
+    name: part,
+    counted: { action: 'Make', noun: 'profile change', nouns: 'profile changes' },
+  }));
 }
 
 /**
@@ -204,34 +194,10 @@ function namedByProfile(changes: ProfileChanges): ConfigChange[] {
   return [...layerChanges, ...settingChanges];
 }
 
-function clauseCount(changes: readonly ConfigChange[]): number {
-  return new Set(changes.map((change) => `${change.action}\n${change.nounQualifier ?? ''}`)).size;
-}
-
-function needsBody(changes: readonly ConfigChange[]): boolean {
-  return configCommitMessage(changes).includes('\n');
-}
-
-/** Lower is better: a body, then each clause, then each change left out of the clauses' lists. */
-function readingCost(changes: readonly ConfigChange[]): readonly number[] {
-  return [needsBody(changes) ? 1 : 0, clauseCount(changes), -changes.length];
-}
-
-/**
- * Named by profile or by repository or folder, whichever has a subject that
- * names every change, then whichever needs fewer clauses, then whichever
- * lists more in them, so its subject can name some and count the rest; by
- * profile when both read alike.
- */
+/** Named by profile, except for several changes to one repository or folder, whose subject then names it. */
 export function profileConfigChanges(changes: ProfileChanges): ConfigChange[] {
-  const byProfile = namedByProfile(changes);
-  const byTarget = namedByTarget(changes);
-  const profileCost = readingCost(byProfile);
-  const targetCost = readingCost(byTarget);
-  const firstDifference = targetCost.findIndex((cost, index) => cost !== profileCost[index]);
-  const targetReadsBetter =
-    firstDifference !== -1 && (targetCost[firstDifference] ?? 0) < (profileCost[firstDifference] ?? 0);
-  return targetReadsBetter ? byTarget : byProfile;
+  const byTarget = changes.size === 1 ? [...changes.values()].flatMap(namedByTarget) : [];
+  return byTarget.length > 1 ? byTarget : namedByProfile(changes);
 }
 
 /** Each profile whose version this save records for the first time, or anew. */
@@ -272,7 +238,7 @@ function isNewApplyRecord(before: Assignment | undefined, after: Assignment | un
 export function assignmentChanges(beforeValue: unknown, afterValue: unknown): ConfigChange[] {
   const before = assignmentsIn(beforeValue);
   const after = assignmentsIn(afterValue);
-  const changes = emptyProfileChanges();
+  const changes: ProfileChanges = new Map();
   const repositories = [...new Set([...Object.keys(before), ...Object.keys(after)])].toSorted();
   for (const repository of repositories) {
     const target: ProfileTarget = { kind: 'repository', name: repository };

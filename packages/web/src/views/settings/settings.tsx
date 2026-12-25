@@ -28,7 +28,7 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
   const [repository, setRepository] = useState(source.kind === 'repository' ? source.repository : '');
   const [path, setPath] = useState(source.kind === 'repository' ? source.path : '');
   const [addLocal, setAddLocal] = useState(false);
-  const [working, setWorking] = useState(false);
+  const [working, startConnecting] = usePendingAction();
   const error = profiles.connectError.value;
   const count = profiles.listings.value.length;
   const alreadyKeptThere =
@@ -37,12 +37,7 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
     source.path === path.trim().replace(/^\/+|\/+$/gu, '');
 
   const connect = async (): Promise<void> => {
-    if (working) {
-      return;
-    }
-    setWorking(true);
     const problem = await profiles.connect(repository, path, addLocal && !alreadyKeptThere);
-    setWorking(false);
     if (problem === undefined) {
       confirm('Config repository connected.');
       onConnected();
@@ -55,7 +50,7 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
       class="form"
       onSubmit={(event) => {
         event.preventDefault();
-        run(connect());
+        run(startConnecting(connect));
       }}
     >
       <h2>Keep profiles on GitHub</h2>
@@ -312,11 +307,6 @@ export function SettingsPage({
               <div class="setting-text">
                 <strong>{user.login}</strong>
                 <span class="muted small">Signed in with the Repotted App</span>
-                {account.signOutError.value !== undefined && (
-                  <span class="problem small" role="alert">
-                    {account.signOutError.value}
-                  </span>
-                )}
               </div>
               <a class="button button-quiet" href={repottedAppInstallUrl} target="_blank" rel="noreferrer">
                 Add repositories

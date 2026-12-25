@@ -117,9 +117,6 @@ function byPush(newestFirst: boolean): (left: Repository, right: Repository) => 
       return -1;
     }
     const difference = Date.parse(left.pushed_at) - Date.parse(right.pushed_at);
-    if (difference === 0) {
-      return byFullName(left, right);
-    }
     return newestFirst ? -difference : difference;
   };
 }

@@ -169,13 +169,11 @@ export function PanelProfiles({
   const status = assignments.status(repository.full_name);
   const sentence = statusSentence(status);
   const authoritative = assignments.authoritativeOf(repository.full_name);
-  const canApply =
-    (profiles.length > 0 || authoritative.length > 0) && status.kind !== 'missing' && status.kind !== 'checking';
   const reviewApply = (
     <button
       class={status.kind === 'current' ? 'button' : 'button button-small'}
       type="button"
-      disabled={!canApply}
+      disabled={status.kind === 'checking'}
       onClick={() => {
         onApplyProfiles(
           repository.full_name,
@@ -436,7 +434,6 @@ function repositoriesCount(amount: number): string {
 interface ChangedNoticeProps {
   /** The repositories in view whose profiles changed, by their full names. */
   readonly changed: readonly string[];
-  /** While an apply writes to GitHub, when no review can start. */
   readonly onReviewProfiles: (repositories: readonly string[]) => void;
 }
 

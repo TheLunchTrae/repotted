@@ -10,13 +10,6 @@ import { type Assignment, assignmentsIn, repositoryProfilesKey } from './saved-a
 
 type Values = Readonly<Record<string, unknown>>;
 
-class AssignmentsChangedError extends Error {
-  constructor() {
-    super('The assignments changed since you were asked. Check the list, then delete again.');
-    this.name = 'AssignmentsChangedError';
-  }
-}
-
 /** Folders first, since each stands for the repositories in it. */
 function assigneesIn(values: Values, profilePaths: readonly string[]): ProfileAssignee[] {
   const among = (profiles: readonly string[] = []): string[] => profiles.filter((path) => profilePaths.includes(path));
@@ -88,7 +81,7 @@ function valuesWithout(
 ): Values {
   const assignees = assigneesIn(values, profilePaths);
   if (!assignees.every((assignee) => isConfirmed(assignee, confirmed))) {
-    throw new AssignmentsChangedError();
+    throw new Error('The assignments changed since you were asked. Check the list, then delete again.');
   }
   const folders = foldersWithout(foldersIn(values[repositoryFoldersKey]), profilePaths);
   const isAssignedTo = (kind: ProfileAssignee['kind']): boolean => assignees.some((assignee) => assignee.kind === kind);

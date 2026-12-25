@@ -23,7 +23,7 @@ export function settingsByKey(profile: Profile): SettingsByKey {
 /** Only for a resolved profile, which is frozen. */
 const settingsOfResolvedProfiles = new WeakMap<Profile, SettingsByKey>();
 
-function sectionOf(key: string): string {
+export function sectionOfSettingKey(key: string): string {
   return key.split(/[./]/u, 1)[0] ?? key;
 }
 
@@ -66,7 +66,9 @@ export async function layerSettings(profiles: readonly string[]): Promise<Layere
       // A later profile that turns the Pages site off, or describes one, overrides it without naming the same key.
       const overriding =
         later.findLast((other) => other.settings.has(key)) ??
-        later.findLast((other) => [...other.settings.keys()].some((name) => sectionOf(name) === sectionOf(key)));
+        later.findLast((other) =>
+          [...other.settings.keys()].some((name) => sectionOfSettingKey(name) === sectionOfSettingKey(key)),
+        );
       return overriding === undefined ? [] : [{ key, value, profile: layer.file, overridden_by: overriding.file }];
     });
   });

@@ -29,11 +29,9 @@ function finished(transaction: IDBTransaction): Promise<void> {
     transaction.addEventListener('complete', () => {
       resolve();
     });
-    const fail = (): void => {
+    transaction.addEventListener('abort', () => {
       reject(transaction.error ?? new Error('The browser gave up on the change.'));
-    };
-    transaction.addEventListener('error', fail);
-    transaction.addEventListener('abort', fail);
+    });
   });
 }
 
