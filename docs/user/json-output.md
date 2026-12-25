@@ -89,8 +89,8 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   changed after the review, not tried;
   `stopped`, after an earlier failure with `--stop-on-failure`, not tried;
   `stale`, with `message` and `current`, as for a stale plan; `apply_failed`,
-  with `message`, `applied`, `failed` and `reason`, as for a write that fails
-  partway; or `failed`, with `error` as in a batch plan's `failures`. It exits
+  with `message`, `applied`, `failed`, `reason` and, for a rate limit,
+  `rate_limited`, as for a write that fails partway; or `failed`, with `error` as in a batch plan's `failures`. It exits
   1 when any repository is `locked`, `changed`, `stopped`, `stale`,
   `apply_failed` or `failed`.
 - `profile` prints

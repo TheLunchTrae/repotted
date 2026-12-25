@@ -88,6 +88,10 @@ async function savePlan(github: FakeGitHub, name: string): Promise<string> {
   return file;
 }
 
+function rateLimited(): Error {
+  return responseError(403, { message: 'API rate limit exceeded for user ID 7.' }, { 'x-ratelimit-remaining': '0' });
+}
+
 describe('apply', () => {
   test('captures a selected ruleset and refuses its saved plan after the shared definition changes', async () => {
     const github = new FakeGitHub({
@@ -127,6 +131,78 @@ describe('apply', () => {
     expect(result.code).toBe(2);
     expect(result.err).toContain('apply asks before it writes');
     expect(github.writes).toEqual([]);
+  });
+
+  test('asks to apply one change in the singular', async () => {
+    const github = new FakeGitHub();
+    const profile = path.join(directory, 'one-change.yaml');
+    const file = path.join(directory, 'one-change.json');
+    await writeFile(profile, 'repository: { has_wiki: false }\n');
+    await cli(github, 'plan', 'lunch/app', '--profile', profile, '--out', file);
+    const questions: string[] = [];
+    const confirm = (question: string): Promise<boolean> => {
+      questions.push(question);
+      return Promise.resolve(false);
+    };
+
+    expect((await cliWith(github, { interactive: true, confirm }, 'apply', file)).code).toBe(1);
+
+    expect(questions).toEqual(['Apply 1 change to lunch/app? [y/N] ']);
+  });
+
+  test.each([
+    { name: 'text that is not JSON', text: 'hello', problem: 'is not valid JSON' },
+    { name: 'JSON that is no plan', text: '{ "a": 1 }', problem: '→ at repository' },
+    { name: 'a batch plan with parts missing', text: '{ "plans": [] }', problem: '→ at batch' },
+  ])('names a plan file that holds $name, and what is wrong with it', async ({ text, problem }) => {
+    const file = path.join(directory, 'not-a-plan.json');
+    await writeFile(file, text);
+
+    const result = await cli(new FakeGitHub(), 'apply', file, '--yes');
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain(`${file} is not a plan that repotted plan --out saved:\n`);
+    expect(result.err).toContain(problem);
+  });
+
+  test.each([
+    {
+      args: ['capture', 'lunch/app', '--kind', 'rulesets'],
+      message: '--kind is actions-policy, ruleset, or environment',
+    },
+    {
+      args: ['capture', 'lunch/app', '--name', 'Main'],
+      message: '--name needs --kind to select a reusable definition.',
+    },
+    { args: ['capture', 'app'], message: 'Expected a repository as owner/name, got "app"' },
+    { args: ['plan', 'app', '--profile', 'any.yaml'], message: 'Expected a repository as owner/name, got "app"' },
+    { args: ['stage', 'any.yaml', '--new', 'app'], message: 'Expected a repository as owner/name, got "app"' },
+    { args: ['sync', 'any', '--repository', 'app'], message: 'Expected a repository as owner/name, got "app"' },
+    {
+      args: ['plan', 'lunch/app', '--profile', 'any.yaml', '--authoritative', 'ruleset'],
+      message:
+        '--authoritative is autolinks, actions_policies, rulesets, environments, or labels, each given once at most',
+    },
+    {
+      args: ['stage', 'any.yaml', '--authoritative', 'labels', '--authoritative', 'labels'],
+      message:
+        '--authoritative is autolinks, actions_policies, rulesets, environments, or labels, each given once at most',
+    },
+    { args: ['toString'], message: 'Unknown command: toString' },
+    { args: ['__proto__'], message: 'Unknown command: __proto__' },
+  ])('refuses as misuse: $message', async ({ args, message }) => {
+    const result = await cli(new FakeGitHub(), ...args, '--json');
+
+    expect(document(result)).toEqual({ error: { kind: 'usage', message } });
+    expect(result.code).toBe(2);
+  });
+
+  test('--help lists full ownership for plan and stage', async () => {
+    const { out } = await cli(new FakeGitHub(), '--help');
+    const from = (start: string, end: string): string => out.slice(out.indexOf(start), out.indexOf(end));
+
+    expect(from('  plan <owner/repo>', '  apply <')).toContain('[--authoritative section]...');
+    expect(from('  stage <file> [--set', '  stage <folder> --batch')).toContain('[--authoritative section]...');
   });
 
   test('writes nothing when the prompt is declined', async () => {
@@ -243,6 +319,14 @@ rulesets:
       error: { kind: 'apply_failed', applied: changes.slice(0, 2), failed: changes[2] },
     });
     await fixture('apply-partway', result);
+  });
+
+  test('marks a write that fails on a rate limit as one', async () => {
+    const file = await savePlan(new FakeGitHub(), 'limited.json');
+
+    const result = await cli(new FakeGitHub().fail(/^(?!GET )/u, rateLimited()), 'apply', file, '--yes', '--json');
+
+    expect(document(result)).toMatchObject({ error: { kind: 'apply_failed', reason: null, rate_limited: true } });
   });
 
   test('marks the changes the App may not make, in the plan and its text', async () => {
@@ -456,6 +540,19 @@ describe('batch', () => {
     await expect(stat(path.join(folder, 'batch.yaml'))).rejects.toHaveProperty('code', 'ENOENT');
     await expect(stat(path.join(folder, 'lunch', 'app.yaml'))).rejects.toHaveProperty('code', 'ENOENT');
     expect(github.writes).toEqual([]);
+  });
+
+  test('marks a write of a batch that fails on a rate limit as one', async () => {
+    const { profile, folder } = await batchPlace();
+    const github = new FakeGitHub();
+    await startBatch(github, { profile, folder }, ['lunch/app']);
+    const plans = path.join(folder, '..', 'limited-plans.json');
+    await cli(github, 'plan', '--staged', folder, '--out', plans);
+    github.fail(/^(?!GET )/u, rateLimited());
+
+    const batch = await cli(github, 'apply', plans, '--yes', '--json');
+
+    expect(document(batch)).toMatchObject({ results: [{ status: 'apply_failed', reason: null, rate_limited: true }] });
   });
 
   test('applies only the repositories named, stops after a failure when asked, and takes one out', async () => {

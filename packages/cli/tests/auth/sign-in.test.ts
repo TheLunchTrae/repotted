@@ -260,6 +260,40 @@ describe('device flow', () => {
     expect(store.token).toBeUndefined();
   });
 
+  test('goes on waiting, more slowly, when GitHub drops a poll or answers it with a server error', async () => {
+    const login = new FakeGitHubLogin([{ error: 'authorization_pending' }, issued]);
+    const failures = [
+      () => Promise.reject(new TypeError('fetch failed')),
+      () => Promise.resolve(new Response('Bad gateway', { status: 502 })),
+    ];
+    const flaky = answering(login, (url, init) =>
+      login.requests.length === 2 && failures.length > 0
+        ? (failures.shift()?.() ?? login.fetch(url, init))
+        : login.fetch(url, init),
+    );
+    const store = new MemoryStore();
+
+    await (
+      await startSignIn(sources(store, flaky))
+    ).finished;
+
+    expect(login.sleeps).toEqual([5000, 5000, 10_000, 15_000]);
+    expect(store.token?.access_token).toBe('ghu_new');
+  });
+
+  test('says that GitHub could not be reached when the code expires while it cannot', async () => {
+    const login = new FakeGitHubLogin([]);
+    const offline = answering(login, (url, init) =>
+      url.endsWith('/device/code') ? login.fetch(url, init) : Promise.reject(new TypeError('fetch failed')),
+    );
+
+    const signIn = await startSignIn(sources(new MemoryStore(), offline));
+
+    await expect(signIn.finished).rejects.toThrow(
+      'The sign-in code expired while GitHub could not be reached: fetch failed. Sign in again.',
+    );
+  });
+
   test("passes on GitHub's reason when it refuses the request", async () => {
     const login = new FakeGitHubLogin([]);
     const refusing = answering(login, () =>
@@ -284,6 +318,52 @@ describe('device flow', () => {
     expect(first).toContain('The OS keychain is not available');
     expect(await token().catch(String)).toBe(first);
     expect(login.requests).toEqual([]);
+  });
+
+  test('asks the MCP server to call again, not for a code, when a refresh fails that may work later', async () => {
+    const login = new FakeGitHubLogin([issued]);
+    const failures = [new Response('Bad gateway', { status: 502 })];
+    const flaky = answering(login, (url, init) => {
+      const failure = failures.shift();
+      return failure === undefined ? login.fetch(url, init) : Promise.resolve(failure);
+    });
+    const store = new MemoryStore({ access_token: 'ghu_old', expires_at: 0, refresh_token: 'ghr_old' });
+    const token = tokenOrSignIn(sources(store, flaky));
+
+    await expect(token()).rejects.toThrow(
+      /^The Repotted sign-in could not be refreshed: GitHub sign-in failed: HTTP 502\. Call this tool again\./u,
+    );
+    expect(await token()).toBe('ghu_new');
+    expect(login.requests.filter((request) => request.url.endsWith('/device/code'))).toEqual([]);
+  });
+
+  test('asks the MCP server to call again when the keychain opens only on a second look', async () => {
+    const login = new FakeGitHubLogin([]);
+    const store = new MemoryStore({ access_token: 'ghu_stored' });
+    const read = store.read.bind(store);
+    const refusals = [new Error('unlock dismissed')];
+    store.read = () => {
+      const refusal = refusals.shift();
+      return refusal === undefined ? read() : Promise.reject(refusal);
+    };
+    const token = tokenOrSignIn(sources(store, login));
+
+    await expect(token()).rejects.toThrow('Could not read the OS keychain: unlock dismissed. Call this tool again.');
+    expect(await token()).toBe('ghu_stored');
+    expect(login.requests).toEqual([]);
+  });
+
+  test('tells the MCP server why the last sign-in is gone, with a code for a new one', async () => {
+    const login = new FakeGitHubLogin([]);
+    const environment: FlowEnvironment = {
+      ...answering(login, login.fetch),
+      sleep: () => Promise.withResolvers<undefined>().promise,
+    };
+    const token = tokenOrSignIn(sources(new MemoryStore({ access_token: 'ghu_old', expires_at: 0 }), environment));
+
+    await expect(token()).rejects.toThrow(
+      /^The Repotted sign-in expired\. Not signed in to GitHub\. Ask the user to open/u,
+    );
   });
 
   test('gives the MCP server the code on first use and the token once the user enters it', async () => {

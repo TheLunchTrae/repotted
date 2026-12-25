@@ -1,5 +1,6 @@
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { readsAtOnceForOneRepository, withReadLimit } from '../github/reads.js';
+import { ownerConflictWarning } from '../plan/capture.js';
 import type { Warning } from '../plan/change.js';
 import { describeActionPolicy, readActionPolicies } from '../plan/sections/action-policies.js';
 import { describeEnvironment, readEnvironments } from '../plan/sections/environments.js';
@@ -54,7 +55,7 @@ async function captureNamedDefinition(
     }
     return {
       profile: { kind, ...(owner === undefined ? {} : { owner_type: owner }), ...value },
-      warnings: dropped.map((conflict) => ({ section: 'rulesets', message: conflict.message })),
+      warnings: dropped.map(ownerConflictWarning),
     };
   }
   const live = await readActionPolicies(github, repo);

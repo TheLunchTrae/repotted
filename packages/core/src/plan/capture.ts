@@ -54,7 +54,7 @@ function loadableEntries<Entry extends { readonly name: string }>(
   return kept;
 }
 
-function conflictWarning({ edit }: OwnerConflict): Pick<Warning, 'section' | 'key' | 'field'> {
+function conflictPlace({ edit }: OwnerConflict): Pick<Warning, 'section' | 'key' | 'field'> {
   if ('list' in edit) {
     return { section: edit.list, key: edit.name };
   }
@@ -65,6 +65,11 @@ function conflictWarning({ edit }: OwnerConflict): Pick<Warning, 'section' | 'ke
     ...(key === undefined ? {} : { key }),
     ...(field === undefined ? {} : { field }),
   };
+}
+
+/** For what a capture leaves out because the owner's type can't have it. */
+export function ownerConflictWarning(conflict: OwnerConflict): Warning {
+  return { ...conflictPlace(conflict), cause: 'unloadable', message: `${conflict.message}, so it is left out` };
 }
 
 async function captureRepository(github: GitHub, repo: RepoRef): Promise<{ profile: Profile; warnings: Warning[] }> {
@@ -211,13 +216,7 @@ async function captureRepository(github: GitHub, repo: RepoRef): Promise<{ profi
   };
   // GitHub may report what the owner doesn't have, such as allow_forking for a personal account.
   const { value: profile, dropped } = withoutOwnerConflicts(activeProfileSettings(captured), live.owner);
-  for (const conflict of dropped) {
-    warnings.push({
-      ...conflictWarning(conflict),
-      cause: 'unloadable',
-      message: `${conflict.message}, so it is left out`,
-    });
-  }
+  warnings.push(...dropped.map(ownerConflictWarning));
   return {
     profile,
     warnings: warnings.map((warning) => {
