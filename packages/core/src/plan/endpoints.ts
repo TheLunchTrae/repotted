@@ -94,6 +94,7 @@ export async function readResource(
   try {
     return { available: true, value: await github.request('GET', path) };
   } catch (error) {
+    // A rate limit can be a 403 too, and must not read as a missing permission.
     if (!(error instanceof GitHubError) || error.rateLimited) {
       throw error;
     }
