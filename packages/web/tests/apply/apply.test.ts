@@ -3,8 +3,9 @@ import { expect, test, vi } from 'vitest';
 import { answered, FakeFleet, FakeGitHub, installedAccount } from '../../../core/tests/support/fake-github.js';
 import { pageQueue } from '../../src/app/apply/apply-queue.js';
 import { Apply, type ImportStart } from '../../src/app/apply/apply.js';
+import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { noAssignments } from '../../src/app/repositories/assignment-review.js';
-import { mkdir, readFile, readdir, rm, writeFile } from '../../src/engine/files.js';
+import { mkdir, readFile, readdir, writeFile } from '../../src/engine/files.js';
 import { namesIn, writes } from '../support/applies.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
 import { field } from '../support/profile-editor.js';
@@ -131,7 +132,9 @@ test('a change GitHub refuses partway leaves the ones before it written and show
   await apply.apply();
 
   const state = apply.state.value;
-  expect(state.kind === 'reviewed' ? state.notice : '').toContain('stays written');
+  expect(state.kind === 'reviewed' ? state.notice : '').toBe(
+    'Failed to create bug: Validation Failed. 1 change before it stays written, and nothing after it was. This is what is left.',
+  );
   expect(rows(apply)).toEqual(['new label']);
   expect(github.state.repository).toMatchObject({ has_wiki: false });
   expect(await namesIn('/apply')).toHaveLength(1);
@@ -151,11 +154,14 @@ test('an apply that cannot be reviewed says why and can be tried again, from the
   expect(apply.state.value).toMatchObject({ kind: 'reviewed' });
   await apply.close();
 
-  // A profile that can't be read starts no apply; a retry opens its edits once it reads.
+  // A profile that can't be read starts no apply, so there are no edits to go back to; a retry opens them once it reads.
   await saved('repository:\n  has_wiki: 5\n');
   await apply.start('lunch/app', profile);
   await apply.review();
-  expect(apply.state.value).toMatchObject({ kind: 'failed' });
+  const unread = apply.state.value;
+  expect(unread).toMatchObject({ kind: 'failed', hasEditsToGoBackTo: false });
+  await apply.backToEdits();
+  expect(apply.state.value).toBe(unread);
   expect(await namesIn('/apply')).toEqual([]);
   await saved();
   await apply.reviewAgain();
@@ -289,20 +295,28 @@ test('a failed review can be edited while its page is open', async () => {
   expect(apply.state.value).toMatchObject({ kind: 'reviewed' });
 });
 
-test('a failure names a profile kept on GitHub by its path there, not by where the browser keeps it', async () => {
-  const kept = '/profiles/github/lunch/config/@profiles';
-  await mkdir(kept, { recursive: true });
-  await writeFile(`${kept}/web.yaml`, text);
-  const apply = new Apply(new FakeGitHub(), () => undefined);
-  await apply.start('lunch/app', { file: `${kept}/web.yaml`, name: 'web', folder: kept });
-  await apply.review();
-  await rm(`${kept}/web.yaml`);
-  await apply.reviewAgain();
+test.each([
+  '/profiles/browser',
+  '/profiles/folder',
+  '/profiles/github/lunch/config/@',
+  '/profiles/github/lunch/config/@profiles',
+])(
+  'a failure names a profile by its path among the profiles, not by where the browser keeps it: %s',
+  async (folder) => {
+    await mkdir(`${folder}/apps`, { recursive: true });
+    const kept = { file: `${folder}/apps/web.yaml`, name: 'web', folder };
+    await writeFile(kept.file, 'repository: { has_wiki: 5 }\n');
+    const apply = new Apply(new FakeGitHub(), () => undefined);
+    const batch = new BatchApply(new FakeGitHub(), () => undefined);
 
-  const state = apply.state.value;
-  expect(state.kind === 'failed' ? state.message : '').toContain('web.yaml');
-  expect(state.kind === 'failed' ? state.message : '').not.toContain('github/lunch');
-});
+    await apply.start('lunch/app', kept);
+    await batch.start(['lunch/app'], kept);
+
+    for (const state of [apply.state.value, batch.state.value]) {
+      expect(state.kind === 'failed' ? state.message : state.kind).toMatch(/^apps\/web\.yaml is not a valid profile/u);
+    }
+  },
+);
 
 test('an apply opens on its one-off edits, which change this apply only and can be saved to the profile', async () => {
   await saved();

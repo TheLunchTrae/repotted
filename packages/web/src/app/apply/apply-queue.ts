@@ -4,14 +4,19 @@
 // requests to replay. The engine plans the repository again before it writes,
 // so an entry is safe to run twice. Entries are files in a folder the browser
 // keeps, which is how a queue outlasts its tab, and only the one tab that
-// keeps the files runs the app, so no two tabs run the same queue.
+// keeps the files runs the app, so no two tabs run the same queue. Once an
+// entry is written, its file holds only what it has yet to record, without
+// the plan, so no visit and no version of the app can write it again.
 
-import { computed, signal } from '@preact/signals';
+import { computed, type ReadonlySignal, signal } from '@preact/signals';
 import {
   ApplyError,
   applyPlan,
-  describeFailure,
+  type AuthoritativeSection,
+  authoritativeSchema,
+  failureReason,
   type GitHub,
+  GitHubError,
   parsePlan,
   type Plan,
   resumeApply,
@@ -23,7 +28,7 @@ import * as z from 'zod/mini';
 import { mkdir, readdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { isSignedOut } from '../account/account.js';
 import { counted } from '../counted.js';
-import { messageOf } from '../failure.js';
+import { messageOf, succeeds } from '../failure.js';
 import { assignmentKey, type ProfileAssignments } from '../repositories/assignment-review.js';
 import { applyQueueFolder } from '../storage/kept-files.js';
 
@@ -69,6 +74,23 @@ const savedEntry = z.object({
   record: z.optional(savedRecord),
   problem: z.optional(savedProblem),
 });
+
+/** What stays of an entry once it is written, until what it records is saved. */
+const savedWrittenApply = z.object({
+  account: z.string(),
+  written: z.literal(true),
+  position: z.number(),
+  repository: z.string(),
+  record: savedRecord,
+  authoritative: z.unknown(),
+  /** What was saved of the repository's profiles then. A later visit records only over that, never over a newer record. */
+  savedStateWhenWritten: z.string(),
+});
+
+interface WrittenApply extends Omit<z.infer<typeof savedWrittenApply>, 'account' | 'written' | 'authoritative'> {
+  readonly id: string;
+  readonly authoritative: readonly AuthoritativeSection[];
+}
 
 interface Entry extends Omit<z.infer<typeof savedEntry>, 'plan'> {
   readonly id: string;
@@ -124,6 +146,8 @@ export interface ApplyQueueOptions {
   readonly assignmentsLoaded: Promise<void>;
   /** Resolves once no move of profiles is under way, which would rename them in the assignments as an entry reads or records those. */
   readonly profilesMoved: () => Promise<void>;
+  /** Whether changes to what repositories use wait to be saved, as a record that couldn't be saved does. */
+  readonly hasUnsavedRecords: ReadonlySignal<boolean>;
   /** For applies no page is waiting on, once the queue has nothing left to write. */
   readonly onApplied: (repositories: number) => void;
 }
@@ -132,10 +156,17 @@ function fileOf(id: string): string {
   return `${applyQueueFolder}/${id}.json`;
 }
 
-/** What failed in a write that GitHub refused partway, and what the write left behind. */
-export function partlyWritten(error: ApplyError): string {
-  // The message's first line says what failed and why; the rest is advice for a terminal.
-  return `${describeFailure(error).split('\n')[0] ?? ''}. ${counted(error.applied.length, 'change')} before it ${error.applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`;
+/** What failed in a write that GitHub refused, and what this try and any before it left written. */
+export function partlyWritten(error: ApplyError, triedBefore = false): string {
+  const { applied, failed, cause } = error;
+  const reason = (failureReason(error) ?? messageOf(cause)).replace(/\.$/u, '');
+  const answeredWithoutWriting = cause instanceof GitHubError && cause.receivedResponse && cause.status < 500;
+  const mayHaveWritten = triedBefore || !answeredWithoutWriting;
+  const written =
+    applied.length > 0
+      ? `${counted(applied.length, 'change')} before it ${applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`
+      : `Nothing ${mayHaveWritten ? 'more ' : ''}was written.`;
+  return `Failed to ${failed.action} ${failed.target}: ${reason}. ${written}`;
 }
 
 /**
@@ -164,14 +195,17 @@ function problemOf(entry: Entry, error: unknown): z.infer<typeof savedProblem> {
       message: `${entry.repository} changed since you reviewed this apply, so nothing ${entry.hasBegun ? 'more ' : ''}was written. Review it again.`,
     };
   }
-  return { kind: 'failed', message: error instanceof ApplyError ? partlyWritten(error) : messageOf(error) };
+  return {
+    kind: 'failed',
+    message: error instanceof ApplyError ? partlyWritten(error, entry.hasBegun) : messageOf(error),
+  };
 }
 
 export class ApplyQueue {
   readonly #options: ApplyQueueOptions;
   readonly #entries = signal<readonly Entry[]>([]);
   readonly #writing = signal<string | undefined>(undefined);
-  readonly #finished = signal(0);
+  readonly #finished = signal<ReadonlySet<string>>(new Set());
   readonly #running = signal(false);
   readonly #waiters = new Map<string, Waiter>();
   /**
@@ -183,11 +217,27 @@ export class ApplyQueue {
   readonly #writtenUnshown = new Map<object, number>();
   /** Written, with files that stay until what they record is saved. */
   readonly #recording = new Set<string>();
+  /**
+   * By repository, in lower case, the last entry written whose record couldn't be saved. Its file stays, so the
+   * next visit records it, until the record is saved or discarded or another apply of the repository is written.
+   */
+  readonly #unrecorded = new Map<string, string>();
+  /** By repository, in lower case, what an earlier visit wrote and this one has yet to try to record. */
+  readonly #writtenEarlier = new Map<string, WrittenApply>();
+  /** By repository, in lower case, the position of the entry added last. */
+  readonly #lastAdded = new Map<string, number>();
+  /** By repository, in lower case, the position of the entry written last since the app opened, whose record is the one that counts. */
+  readonly #lastWritten = new Map<string, number>();
   #finishedWithoutWaiter = 0;
   #added = 0;
 
   constructor(options: ApplyQueueOptions) {
     this.#options = options;
+    options.hasUnsavedRecords.subscribe((hasUnsavedRecords) => {
+      if (!hasUnsavedRecords) {
+        this.#dropUnrecorded([...this.#unrecorded.keys()]).catch(() => undefined);
+      }
+    });
   }
 
   /** In the order they are written. A problem that a page waits to show is that page's to say. */
@@ -207,15 +257,15 @@ export class ApplyQueue {
   /** True from the first entry it takes up until it has none left to write. */
   readonly running = computed(() => this.#running.value);
 
-  /** Of the entries taken up since it last had none: how many are done, and the one being written. */
+  /** Of the entries taken up since it last had none: how many ended, written or not, and the one being written. */
   readonly progress = computed(() => {
     if (!this.#running.value) {
       return undefined;
     }
     const left = this.applies.value.filter((apply) => apply.status === 'waiting' || apply.status === 'writing');
     return {
-      finished: this.#finished.value,
-      total: this.#finished.value + left.length,
+      finished: this.#finished.value.size,
+      total: this.#finished.value.size + left.length,
       repository: left.find((apply) => apply.status === 'writing')?.repository,
     };
   });
@@ -244,20 +294,29 @@ export class ApplyQueue {
       () => [],
     );
     const kept: Entry[] = [];
+    const written: WrittenApply[] = [];
     for (const name of names) {
       const id = name.replace(/\.json$/u, '');
       // One added since the app opened is in the queue already.
-      if (this.#recording.has(id) || this.#entries.value.some((entry) => entry.id === id)) {
+      if (
+        this.#recording.has(id) ||
+        [...this.#unrecorded.values()].includes(id) ||
+        [...this.#writtenEarlier.values()].some((apply) => apply.id === id) ||
+        this.#entries.value.some((entry) => entry.id === id)
+      ) {
         continue;
       }
-      const entry = await this.#read(id);
-      if (entry === undefined) {
+      const read = await this.#read(id);
+      if (read === undefined) {
         // Unreadable, or another account's, so it can never be run here.
         await rm(fileOf(id), { force: true });
+      } else if ('plan' in read) {
+        kept.push(read);
       } else {
-        kept.push(entry);
+        written.push(read);
       }
     }
+    this.#recordWrittenEarlier(written).catch(() => undefined);
     const waiting = kept.filter((entry) => entry.problem === undefined);
     const age = this.#options.now() - Math.min(...waiting.map((entry) => entry.queuedAt));
     // A clock set back since leaves an age that says nothing, so that asks too.
@@ -269,14 +328,55 @@ export class ApplyQueue {
     this.#run();
   }
 
-  async #read(id: string): Promise<Entry | undefined> {
+  async #read(id: string): Promise<Entry | WrittenApply | undefined> {
     try {
-      const saved = savedEntry.parse(JSON.parse(await readFile(fileOf(id), 'utf8')));
+      const kept: unknown = JSON.parse(await readFile(fileOf(id), 'utf8'));
+      const written = savedWrittenApply.safeParse(kept);
+      if (written.success) {
+        const { account, written: _written, authoritative, ...apply } = written.data;
+        return account === this.#options.account
+          ? { ...apply, id, authoritative: authoritativeSchema.parse(authoritative) }
+          : undefined;
+      }
+      const saved = savedEntry.parse(kept);
       return saved.account === this.#options.account
         ? { ...saved, id, plan: parsePlan(saved.plan), held: saved.held === true, signInLost: saved.held === true }
         : undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * Records what an earlier visit wrote and couldn't record, and writes nothing to the repository. Of several
+   * for one repository only the last counts, and none does once another apply of the repository is written. While
+   * one is still to be written, which was reviewed without the record, the record waits for it or for the next visit.
+   */
+  async #recordWrittenEarlier(written: readonly WrittenApply[]): Promise<void> {
+    const superseded: string[] = [];
+    for (const apply of written.toSorted((left, right) => left.position - right.position)) {
+      const repository = apply.repository.toLowerCase();
+      const earlier = this.#writtenEarlier.get(repository);
+      if (this.#unrecorded.has(repository) || this.#lastWritten.has(repository)) {
+        superseded.push(apply.id);
+      } else {
+        superseded.push(...(earlier === undefined ? [] : [earlier.id]));
+        this.#writtenEarlier.set(repository, apply);
+      }
+    }
+    await Promise.all(superseded.map((id) => rm(fileOf(id), { force: true }))).catch(() => undefined);
+    await this.#options.assignmentsLoaded.catch(() => undefined);
+    for (const apply of written) {
+      const repository = apply.repository.toLowerCase();
+      await this.#options.profilesMoved();
+      if (this.#writtenEarlier.get(repository) !== apply || this.#isStillToBeWritten(repository)) {
+        continue;
+      }
+      this.#writtenEarlier.delete(repository);
+      this.#unrecorded.set(repository, apply.id);
+      if ((await this.#record(apply, apply.savedStateWhenWritten)) && this.#unrecorded.get(repository) === apply.id) {
+        await this.#dropUnrecorded([repository]);
+      }
     }
   }
 
@@ -296,7 +396,7 @@ export class ApplyQueue {
       id: `${queuedAt}-${this.#added}-${crypto.randomUUID()}`,
       account: this.#options.account,
       queuedAt,
-      position: Math.max(0, ...this.#entries.value.map((other) => other.position)) + 1,
+      position: Math.max(0, ...this.#entries.value.map((other) => other.position), ...this.#lastAdded.values()) + 1,
       repository: request.repository,
       profileName: request.profileName,
       plan: kept,
@@ -314,6 +414,7 @@ export class ApplyQueue {
         other.repository.toLowerCase() === entry.repository.toLowerCase(),
     );
     this.#entries.value = [...this.#entries.value.filter((other) => !replaced.includes(other)), entry];
+    this.#lastAdded.set(entry.repository.toLowerCase(), entry.position);
     const outcome = new Promise<AppliedOutcome>((resolve, reject) => {
       this.#waiters.set(entry.id, { plan: request.plan, resolve, reject });
     });
@@ -426,13 +527,36 @@ export class ApplyQueue {
     if (entry?.problem?.kind !== 'failed') {
       return;
     }
+    this.#finished.value = new Set([...this.#finished.value].filter((other) => other !== id));
     await this.#replace({ ...entry, problem: undefined });
     this.#run();
   }
 
   /** For signing out. An entry being written finishes; nothing else is kept or run. */
   async discardAll(): Promise<void> {
-    await this.#remove(this.#entries.value.filter((entry) => entry.id !== this.#writing.value));
+    await Promise.all([
+      this.#remove(this.#entries.value.filter((entry) => entry.id !== this.#writing.value)),
+      this.#dropUnrecorded([...this.#unrecorded.keys(), ...this.#writtenEarlier.keys()], { alsoNotYetTried: true }),
+    ]);
+  }
+
+  async #dropUnrecorded(
+    repositories: readonly string[],
+    { alsoNotYetTried = false }: { readonly alsoNotYetTried?: boolean } = {},
+  ): Promise<void> {
+    const ids = repositories
+      .flatMap((repository) => [
+        this.#unrecorded.get(repository),
+        alsoNotYetTried ? this.#writtenEarlier.get(repository)?.id : undefined,
+      ])
+      .filter((id) => id !== undefined);
+    for (const repository of repositories) {
+      this.#unrecorded.delete(repository);
+      if (alsoNotYetTried) {
+        this.#writtenEarlier.delete(repository);
+      }
+    }
+    await Promise.all(ids.map((id) => rm(fileOf(id), { force: true })));
   }
 
   async #remove(entries: readonly Entry[]): Promise<void> {
@@ -464,6 +588,17 @@ export class ApplyQueue {
     await writeFile(fileOf(entry.id), JSON.stringify({ ...saved, held: entry.held && signInLost }));
   }
 
+  async #keepWritten({ id, ...written }: WrittenApply): Promise<void> {
+    const kept: z.infer<typeof savedWrittenApply> = { ...written, account: this.#options.account, written: true };
+    await writeFile(fileOf(id), JSON.stringify(kept));
+  }
+
+  #isStillToBeWritten(repository: string): boolean {
+    return this.#entries.value.some(
+      (entry) => entry.problem === undefined && entry.repository.toLowerCase() === repository,
+    );
+  }
+
   #next(): Entry | undefined {
     return this.#entries.value.find((entry) => entry.problem === undefined && !entry.held);
   }
@@ -479,7 +614,7 @@ export class ApplyQueue {
       .then(() => {
         this.#running.value = false;
         this.#writing.value = undefined;
-        this.#finished.value = 0;
+        this.#finished.value = new Set();
         this.#sayApplied();
         // One added as the last entry ended found the queue still running.
         this.#run();
@@ -521,13 +656,50 @@ export class ApplyQueue {
         });
       const { github } = this.#options;
       const applied = await (isOnlyApply ? apply(github) : withReadLimit(github, 1, apply));
-      const recorded = this.#record(entry);
+      const repository = entry.repository.toLowerCase();
+      const written: WrittenApply | undefined =
+        entry.record === undefined
+          ? undefined
+          : {
+              id: entry.id,
+              position: entry.position,
+              repository: entry.repository,
+              record: entry.record,
+              authoritative: entry.plan.authoritative ?? [],
+              savedStateWhenWritten: this.#options.assignments.savedStateOf(entry.repository),
+            };
+      // The plan leaves the file at once. A file that can't be changed goes, since a later visit would write it again.
+      const markedAsWritten =
+        written === undefined
+          ? Promise.resolve()
+          : this.#keepWritten(written)
+              .catch(() => rm(fileOf(entry.id), { force: true }))
+              .catch(() => undefined);
+      // What an earlier apply of the repository has yet to record is behind what this one wrote.
+      this.#lastWritten.set(repository, entry.position);
+      const earlierDropped = this.#dropUnrecorded([repository], { alsoNotYetTried: true }).catch(() => undefined);
+      const recorded = written === undefined ? Promise.resolve(true) : this.#record(written);
       this.#recording.add(entry.id);
       this.#entries.value = this.#entries.value.filter((other) => other.id !== entry.id);
-      this.#finished.value += 1;
-      // The file goes once the record is saved, so an entry cut off before then records again.
+      this.#finished.value = new Set([...this.#finished.value, entry.id]);
+      // The file goes once the record is saved, so an entry cut off before then is recorded by the next visit.
       recorded
-        .then(() => rm(fileOf(entry.id), { force: true }))
+        .then(async (saved) => {
+          await Promise.all([markedAsWritten, earlierDropped]);
+          if (saved || this.#lastWritten.get(repository) !== entry.position) {
+            await rm(fileOf(entry.id), { force: true });
+            return;
+          }
+          this.#unrecorded.set(repository, entry.id);
+          const fileIsStillKept = await succeeds(readFile(fileOf(entry.id)));
+          if (written !== undefined && fileIsStillKept) {
+            // A change that was being saved while the apply was written may have been saved since.
+            await this.#keepWritten({
+              ...written,
+              savedStateWhenWritten: this.#options.assignments.savedStateOf(entry.repository),
+            });
+          }
+        })
         .catch(() => undefined)
         .finally(() => {
           this.#recording.delete(entry.id);
@@ -569,21 +741,27 @@ export class ApplyQueue {
       }
       // Kept until a page that waits has shown it, so a page that moves on first loses nothing.
       const kept = this.#replace({ ...entry, hasBegun, problem: problemOf(entry, error) });
+      this.#finished.value = new Set([...this.#finished.value, entry.id]);
       waiter?.reject(error);
       await kept;
     }
   }
 
-  async #record(entry: Entry): Promise<boolean> {
-    const { record, repository } = entry;
+  /** With `onlyOverSavedState`, a repository whose saved profiles are no longer that is left as it is, which counts as saved. */
+  async #record({ record, repository, authoritative }: WrittenApply, onlyOverSavedState?: string): Promise<boolean> {
     const { assignments } = this.#options;
-    if (record === undefined) {
-      return true;
-    }
+    const condition = onlyOverSavedState === undefined ? [] : [onlyOverSavedState];
     try {
       return await (record.kind === 'applied'
-        ? assignments.recordApplied(repository, record.versions, entry.plan.authoritative ?? [], record.notify)
-        : assignments.recordAdded(repository, record.profile, record.version, record.ownSettings, record.notify));
+        ? assignments.recordApplied(repository, record.versions, authoritative, record.notify, ...condition)
+        : assignments.recordAdded(
+            repository,
+            record.profile,
+            record.version,
+            record.ownSettings,
+            record.notify,
+            ...condition,
+          ));
     } catch {
       return false;
     }
@@ -601,6 +779,7 @@ export function pageQueue(github: GitHub, onSignedOut: () => void, assignments: 
     filesKept: () => Promise.resolve(),
     assignmentsLoaded: Promise.resolve(),
     profilesMoved: () => Promise.resolve(),
+    hasUnsavedRecords: signal(false),
     onApplied: () => undefined,
   });
 }

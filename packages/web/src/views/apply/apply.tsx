@@ -397,7 +397,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                   <button
                     class="button"
                     type="button"
-                    disabled={working}
+                    disabled={working || (state.kind === 'failed' && !state.hasEditsToGoBackTo)}
                     onClick={() => {
                       setEditing(undefined);
                       run(apply.backToEdits());

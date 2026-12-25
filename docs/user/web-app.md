@@ -18,8 +18,9 @@ confirmation. One for a change that is
 **Dismiss** button pauses the countdown. Errors, sync conflicts, capture
 omissions, and apply results stay with the action that produced them.
 Batch actions show one confirmation for the whole action. A successful batch
-apply confirms once every included repository and its profile records have
-finished, with the number of repositories applied to.
+apply confirms once every repository in the batch and its profile records have
+finished, with the number of repositories applied to. While some are left in the
+batch, its page says how each one ended instead.
 
 The links to the app's pages, at the top or in the menu, open each page at
 its top: **Profiles** opens the list rather than the profile you last had
@@ -373,8 +374,9 @@ unwritten.
 Click **Apply** and then **Apply now** to write the changes. Repotted checks
 GitHub first: if the repository changed since you reviewed it, nothing is
 written, and the page shows what the apply needs now. If GitHub refuses a
-change partway, the changes before it stay written and nothing after it is,
-and the page shows what is left.
+change partway, the changes before it stay written and nothing after it is.
+The page says which change it refused, why, and what was written, and shows
+what is left.
 
 Once you click **Apply now**, the apply is [queued](#queued-applies): it
 goes on if you leave the page, and carries on if the tab closes.
@@ -399,7 +401,9 @@ apply: it joins the end of the queue, and its page says how many earlier
 applies it waits for. The earlier ones carry on, and the card or a
 confirmation says how they end.
 
-The queue is kept in this browser. If the tab closes or reloads partway,
+The queue is kept in this browser. One that gives the site no storage can't
+keep it, and asks before you close or reload the tab while the queue runs.
+Otherwise, if the tab closes or reloads partway,
 open Repotted again and it carries on from where it stopped. Repotted checks
 each repository on GitHub first, as it does for any apply, and writes only
 the changes you reviewed that are still needed. If a repository needs
@@ -468,7 +472,10 @@ every page. **Try again** sends the changes again, as does the next change or
 sync. **Discard** drops them and shows the list as GitHub has it. This browser
 keeps these changes only while the tab is open, so it asks before you close or
 reload the tab with one that isn't saved. Signing out waits for a save under
-way, and asks first when one failed. One that failed before you moved your
+way, and asks first when one failed. If the tab closes before Repotted could
+save that an apply was written, it saves that on the next visit and writes
+nothing to the repository again. It leaves the record out when the
+repository's profiles were changed, or applied again, since. A change that failed before you moved your
 profiles elsewhere waits in the tab until you use that repository again, and
 closing the tab or signing out drops it.
 
@@ -691,9 +698,10 @@ Repotted checks each on GitHub first, and writes nothing to one that changed
 since you reviewed it. A repository with a
 change GitHub would refuse waits, as do those you left out.
 
-Then the page lists the repositories that didn't finish first, with why, and
-**Review again** plans them again. Those that finished, or needed nothing,
-have left the batch, and the batch ends with the last of them. Leaving the
+Then the page lists the repositories that didn't finish first, with why.
+Those that finished, or needed nothing, have left the batch, and the batch ends
+with the last of them. Until then the page stays, and **Review again** plans
+what is still in the batch, with those you left out to put back. Leaving the
 page, reloading, or clicking **Discard batch** discards the pending batch.
 The repositories you clicked **Apply now** for are [queued](#queued-applies):
 they are written even if you leave the page, and the rest carry on if the tab

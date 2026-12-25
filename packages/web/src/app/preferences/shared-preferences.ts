@@ -192,6 +192,12 @@ export class SharedPreferences implements Preferences {
     return this.#place === undefined ? this.#browser.read(key) : this.#fileWithPendingChanges[key];
   }
 
+  /** As it was last read or saved, without the changes that wait to be saved. */
+  readSaved(key: string): unknown {
+    this.#rerunReaderOnChange();
+    return this.#place === undefined ? this.#browser.read(key) : this.#fileAsLastReadOrSaved[key];
+  }
+
   hasPending(key: string): boolean {
     this.#rerunReaderOnChange();
     return this.#pending.some((pending) => pending.key === key && samePlace(pending.place, this.#place));

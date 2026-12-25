@@ -1,14 +1,19 @@
-import { createPlan, type GitHub, parseRepo } from '@repotted/core';
+import { computed, signal } from '@preact/signals';
+import { createPlan, type GitHub, GitHubError, parseRepo } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
 import { responseError } from '../../../core/src/github/client.js';
+import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { answered, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { ApplyQueue, type ApplyQueueOptions, type ApplyRequest } from '../../src/app/apply/apply-queue.js';
+import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { assignmentKey, noAssignments, type ProfileAssignments } from '../../src/app/repositories/assignment-review.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
 import { namesIn, writes } from '../support/applies.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
+import { memory } from '../support/preferences.js';
 
 const minute = 60_000;
 const queuedAt = Date.UTC(2026, 0, 1, 12);
@@ -37,6 +42,7 @@ function queueFor(github: GitHub, options: Partial<ApplyQueueOptions> = {}) {
     filesKept: () => Promise.resolve(),
     assignmentsLoaded: Promise.resolve(),
     profilesMoved: () => Promise.resolve(),
+    hasUnsavedRecords: signal(false),
     onApplied: (repositories) => applied.push(repositories),
     ...options,
   });
@@ -273,6 +279,53 @@ test('an apply GitHub refuses partway says what stays written, and trying again 
   expect(app.state.labels.map((label) => label.name)).toContain('triage');
 });
 
+test('a failure tells GitHub’s reason once and what was written, by this try and by those before it', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  app.fail('PATCH /repos/lunch/app', answered(422, 'Validation Failed.'), 1);
+  app.fail('POST /repos/lunch/app/labels', answered(403, 'Resource not accessible by integration'), 2);
+  const { queue } = queueFor(app);
+  const messageOnceFailed = async (): Promise<string | undefined> => {
+    await vi.waitFor(() => {
+      expect(queue.running.value).toBe(false);
+      expect(statuses(queue)).toEqual(['lunch/app failed']);
+    });
+    return queue.applies.value[0]?.message;
+  };
+  const tryAgain = () => queue.tryAgain(queue.applies.value[0]?.id ?? '');
+
+  const page = {};
+  queue.add(await requestFor(app), page).catch(() => undefined);
+  queue.letGo(page);
+  expect(await messageOnceFailed()).toBe(
+    'Failed to update repository settings: Validation Failed. Nothing was written.',
+  );
+
+  await tryAgain();
+  expect(await messageOnceFailed()).toBe(
+    'Failed to create triage: Needs Issues write. 1 change before it stays written, and nothing after it was.',
+  );
+
+  await tryAgain();
+  expect(await messageOnceFailed()).toBe('Failed to create triage: Needs Issues write. Nothing more was written.');
+});
+
+test.each([
+  ['whose answer was lost', new GitHubError(500, 'Failed to fetch', { receivedResponse: false }), 'Failed to fetch'],
+  ['that a gateway gave up on', answered(504, 'Gateway Timeout'), 'Gateway Timeout'],
+])('a write %s is not said to have written nothing', async (_name, failure, reason) => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  app.fail('PATCH /repos/lunch/app', failure, 1);
+  const { queue } = queueFor(app);
+  const page = {};
+
+  await expect(queue.add(await requestFor(app), page)).rejects.toThrow();
+  queue.letGo(page);
+
+  expect(queue.applies.value[0]?.message).toBe(
+    `Failed to update repository settings: ${reason}. Nothing more was written.`,
+  );
+});
+
 test('trying again while GitHub still limits requests keeps the apply', async () => {
   const app = new FakeGitHub({ repository: { has_wiki: false } }, 'lunch/app');
   const fleet = await closedTab([app], 0);
@@ -456,6 +509,350 @@ test.each([
   });
 
   expect(writes(app).length > 0).toBe(reloaded.finishes);
+});
+
+const reviewedVersions = [{ profile: 'web.yaml', version: 'reviewed' }];
+
+/** An apply of lunch/app that is written whole, while saving what it records fails. */
+async function writtenWithoutItsRecord(
+  options: Partial<ApplyQueueOptions> = {},
+  savedState = '{"profiles":["web.yaml"]}',
+) {
+  const app = new FakeGitHub({ repository: { has_wiki: true } }, 'lunch/app');
+  const saves = { value: false };
+  const recordApplied = vi.fn<ProfileAssignments['recordApplied']>(() => Promise.resolve(saves.value));
+  const assignments: ProfileAssignments = { ...noAssignments, savedStateOf: () => savedState, recordApplied };
+  const { queue } = queueFor(app, { assignments, ...options });
+  const outcome = await queue.add(
+    await requestFor(app, { record: { kind: 'applied', versions: reviewedVersions, notify: true } }),
+  );
+  expect(await outcome.recorded).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(await namesIn('/queue')).toHaveLength(1);
+  return { app, saves, recordApplied, assignments, queue, written: writes(app) };
+}
+
+test('an apply whose record could not be saved is recorded after a reload, and never written again', async () => {
+  const { app, saves, recordApplied, assignments, written } = await writtenWithoutItsRecord();
+  app.state.repository['has_wiki'] = true;
+
+  saves.value = true;
+  const { queue: reloaded, applied } = queueFor(app, { assignments });
+  await reloaded.load();
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+
+  expect(recordApplied.mock.calls).toEqual([
+    ['lunch/app', reviewedVersions, [], true],
+    ['lunch/app', reviewedVersions, [], true, '{"profiles":["web.yaml"]}'],
+  ]);
+  expect(writes(app)).toEqual(written);
+  expect(app.state.repository['has_wiki']).toBe(true);
+  expect(applied).toEqual([]);
+  expect(reloaded.applies.value).toEqual([]);
+});
+
+async function visitWithSharedPreferences(config: GitHub, app: FakeGitHub) {
+  const preferences = new SharedPreferences(config, memory(), () => undefined);
+  await preferences.use({ kind: 'repository', repository: 'lunch/config', path: 'profiles' });
+  const assignments = new RepositoryProfiles(preferences, {
+    listings: signal([]),
+    listed: signal(true),
+    folder: signal('/profiles'),
+  });
+  const hasUnsavedRecords = computed(() => preferences.savesToGitHub.value !== undefined);
+  return { preferences, assignments, queue: queueFor(app, { assignments, hasUnsavedRecords }).queue };
+}
+
+test('of two applies of a repository whose records could not be saved, a reload records the later', async () => {
+  const config = new FakeGitRepository();
+  const app = new FakeGitHub({ repository: { has_wiki: true } }, 'lunch/app');
+  const { preferences, assignments, queue } = await visitWithSharedPreferences(config, app);
+  assignments.setProfiles('lunch/app', ['web.yaml']);
+  await vi.waitFor(() => {
+    expect(preferences.savesToGitHub.value).toBeUndefined();
+  });
+
+  config.refuseWrites = new GitHubError(403, 'Write refused');
+  for (const version of ['first', 'second']) {
+    app.state.repository['has_wiki'] = true;
+    const record: ApplyRequest['record'] = {
+      kind: 'applied',
+      versions: [{ profile: 'web.yaml', version }],
+      notify: false,
+    };
+    const outcome = await queue.add(await requestFor(app, { record }));
+    expect(await outcome.recorded).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  expect(await namesIn('/queue')).toHaveLength(1);
+
+  config.refuseWrites = undefined;
+  const reloaded = await visitWithSharedPreferences(config, app);
+  await reloaded.queue.load();
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+
+  expect(reloaded.assignments.assignment('lunch/app')?.applied).toEqual([{ profile: 'web.yaml', version: 'second' }]);
+});
+
+test('a record refused after the profiles chosen before it were saved is recorded after a reload', async () => {
+  const config = new FakeGitRepository();
+  const app = new FakeGitHub({ repository: { has_wiki: true } }, 'lunch/app');
+  const firstSave = Promise.withResolvers<undefined>();
+  let saves = 0;
+  const savingOnce: GitHub = {
+    request: async (method, path, body) => {
+      if (method === 'PUT') {
+        saves += 1;
+        if (saves > 1) {
+          throw new GitHubError(403, 'Write refused');
+        }
+        await firstSave.promise;
+      }
+      return config.request(method, path, body);
+    },
+  };
+  const { assignments, queue } = await visitWithSharedPreferences(savingOnce, app);
+  assignments.setProfiles('lunch/app', ['web.yaml']);
+  await vi.waitFor(() => {
+    expect(saves).toBe(1);
+  });
+  const versions = [{ profile: 'web.yaml', version: 'first' }];
+  const outcome = await queue.add(await requestFor(app, { record: { kind: 'applied', versions, notify: false } }));
+  firstSave.resolve(undefined);
+  expect(await outcome.recorded).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  const reloaded = await visitWithSharedPreferences(config, app);
+  await reloaded.queue.load();
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+
+  expect(reloaded.assignments.assignment('lunch/app')).toEqual({ profiles: ['web.yaml'], applied: versions });
+});
+
+test('a written apply that waits for its record keeps no plan, and is never held or shown, however old', async () => {
+  const { app, assignments, written } = await writtenWithoutItsRecord();
+  const [name = ''] = await namesIn('/queue');
+  const kept: unknown = JSON.parse(await readFile(`/queue/${name}`, 'utf8'));
+  expect(kept).toMatchObject({ written: true, repository: 'lunch/app' });
+  expect(kept).not.toHaveProperty('plan');
+  expect(kept).not.toHaveProperty('hasBegun');
+
+  const { queue: reloaded } = queueFor(app, { assignments, now: () => queuedAt + 90 * minute });
+  await reloaded.load();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(reloaded.held.value).toBeUndefined();
+  expect(reloaded.applies.value).toEqual([]);
+  expect(reloaded.running.value).toBe(false);
+  expect(writes(app)).toEqual(written);
+  expect(await namesIn('/queue')).toEqual([name]);
+
+  await reloaded.continueHeld();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(writes(app)).toEqual(written);
+});
+
+test('a record left by an earlier visit waits for the profiles to be read, and goes when the repository is applied to again first', async () => {
+  const { app, saves, recordApplied, assignments } = await writtenWithoutItsRecord();
+  saves.value = true;
+  const loaded = Promise.withResolvers<undefined>();
+  const { queue: reloaded } = queueFor(app, { assignments, assignmentsLoaded: loaded.promise });
+  await reloaded.load();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(recordApplied).toHaveBeenCalledTimes(1);
+
+  app.state.repository['has_wiki'] = true;
+  const again = reloaded.add(await requestFor(app, { record: { kind: 'applied', versions: [], notify: false } }));
+  loaded.resolve(undefined);
+  await (
+    await again
+  ).recorded;
+
+  expect(recordApplied.mock.calls.slice(1)).toEqual([['lunch/app', [], [], false]]);
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+});
+
+test('a record that could not be saved stays while a later apply of its repository fails, and goes once one is written', async () => {
+  const { app, queue } = await writtenWithoutItsRecord({ hasUnsavedRecords: signal(true) });
+  const [unrecorded = ''] = await namesIn('/queue');
+  app.state.repository['has_wiki'] = true;
+  app.fail('PATCH /repos/lunch/app', answered(422, 'Validation Failed'), 1);
+  const record: ApplyRequest['record'] = { kind: 'applied', versions: [], notify: false };
+
+  const page = {};
+  await expect(queue.add(await requestFor(app, { record }), page)).rejects.toThrow(
+    'Failed to update repository settings',
+  );
+  queue.letGo(page);
+  await vi.waitFor(() => {
+    expect(statuses(queue)).toEqual(['lunch/app failed']);
+  });
+  const kept = await namesIn('/queue');
+  expect(kept).toHaveLength(2);
+  expect(kept).toContain(unrecorded);
+
+  await queue.tryAgain(queue.applies.value[0]?.id ?? '');
+  await vi.waitFor(async () => {
+    expect(statuses(queue)).toEqual([]);
+    expect(await namesIn('/queue')).not.toContain(unrecorded);
+  });
+});
+
+test('a record left by an earlier visit is saved by the next one when a later apply of its repository failed', async () => {
+  const { app, saves, recordApplied, assignments } = await writtenWithoutItsRecord();
+  const loaded = Promise.withResolvers<undefined>();
+  const { queue: second } = queueFor(app, { assignments, assignmentsLoaded: loaded.promise });
+  await second.load();
+  app.state.repository['has_wiki'] = true;
+  app.fail('PATCH /repos/lunch/app', answered(422, 'Validation Failed'), 1);
+  const failing = second.add(await requestFor(app, { record: { kind: 'applied', versions: [], notify: false } }));
+  loaded.resolve(undefined);
+  await expect(failing).rejects.toThrow('Failed to update repository settings');
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toHaveLength(2);
+  });
+  expect(recordApplied).toHaveBeenCalledTimes(1);
+
+  saves.value = true;
+  const { queue: third } = queueFor(app, { assignments });
+  await third.load();
+  await vi.waitFor(() => {
+    expect(recordApplied.mock.calls.slice(1)).toEqual([
+      ['lunch/app', reviewedVersions, [], true, '{"profiles":["web.yaml"]}'],
+    ]);
+  });
+  expect(statuses(third)).toEqual(['lunch/app failed']);
+});
+
+test('of the records two visits left for one repository, only the later is saved', async () => {
+  await writtenWithoutItsRecord();
+  const [earlier = ''] = await namesIn('/queue');
+  const later = (await readFile(`/queue/${earlier}`, 'utf8'))
+    .replace('"position":1', '"position":2')
+    .replace(/"savedStateWhenWritten":"(?:[^"\\]|\\.)*"/u, '"savedStateWhenWritten":"later"');
+  expect(later).toContain('"position":2');
+  await writeFile('/queue/later.json', later);
+  const recordApplied = vi.fn<ProfileAssignments['recordApplied']>(() => Promise.resolve(true));
+
+  const { queue } = queueFor(new FakeGitHub({}, 'lunch/app'), { assignments: { ...noAssignments, recordApplied } });
+  await queue.load();
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+
+  expect(recordApplied.mock.calls.map((call) => call[4])).toEqual(['later']);
+});
+
+test('a record that fails after the repository was applied to again keeps no file', async () => {
+  const app = new FakeGitHub({ repository: { has_wiki: true } }, 'lunch/app');
+  const firstRecord = Promise.withResolvers<boolean>();
+  const recordApplied = vi
+    .fn<ProfileAssignments['recordApplied']>(() => Promise.resolve(true))
+    .mockReturnValueOnce(firstRecord.promise);
+  const { queue } = queueFor(app, { assignments: { ...noAssignments, recordApplied } });
+  const record: ApplyRequest['record'] = { kind: 'applied', versions: reviewedVersions, notify: false };
+  await queue.add(await requestFor(app, { record }));
+  app.state.repository['has_wiki'] = true;
+  const again = await queue.add(await requestFor(app, { record }));
+  await again.recorded;
+
+  firstRecord.resolve(false);
+
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+});
+
+test('an apply cut off by a version that left its plan in the file is carried on as one cut off while it wrote', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  const recordApplied = vi.fn<ProfileAssignments['recordApplied']>(() => Promise.resolve(true));
+  const assignments = { ...noAssignments, recordApplied };
+  const fleet = await closedTab(
+    [app],
+    1,
+    [await requestFor(app, { record: { kind: 'applied', versions: reviewedVersions, notify: false } })],
+    assignments,
+  );
+  const [name = ''] = await namesIn('/queue');
+  expect(JSON.parse(await readFile(`/queue/${name}`, 'utf8'))).toMatchObject({ hasBegun: true });
+
+  const { queue, applied } = queueFor(fleet, { assignments });
+  await queue.load();
+  await vi.waitFor(async () => {
+    expect(applied).toEqual([1]);
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+
+  expect(writes(app)).toEqual(['PATCH /repos/lunch/app', 'POST /repos/lunch/app/labels']);
+  expect(recordApplied.mock.calls).toEqual([['lunch/app', reviewedVersions, [], false]]);
+});
+
+test('what an unsaved record keeps goes once it is saved or discarded, or the repository is applied to again', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  const hasUnsavedRecords = signal(true);
+  let saves = false;
+  const { queue } = queueFor(app, {
+    hasUnsavedRecords,
+    assignments: { ...noAssignments, recordApplied: () => Promise.resolve(saves) },
+  });
+  const record: ApplyRequest['record'] = { kind: 'applied', versions: [], notify: true };
+  const applyOnce = async (): Promise<void> => {
+    app.state.repository['has_wiki'] = true;
+    await (
+      await queue.add(await requestFor(app, { record }))
+    ).recorded;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  await applyOnce();
+  const [first] = await namesIn('/queue');
+  await applyOnce();
+  const second = await namesIn('/queue');
+  expect(second).toHaveLength(1);
+  expect(second).not.toContain(first);
+
+  hasUnsavedRecords.value = false;
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+
+  hasUnsavedRecords.value = true;
+  await applyOnce();
+  expect(await namesIn('/queue')).toHaveLength(1);
+  saves = true;
+  await applyOnce();
+  expect(await namesIn('/queue')).toEqual([]);
+});
+
+test('an apply that failed counts as done in how far the queue is', async () => {
+  const fakes = ['lunch/app', 'lunch/api', 'lunch/web'].map((name) => new FakeGitHub({}, name));
+  fakes[0]?.fail('PATCH /repos/lunch/app', answered(422, 'Validation Failed'), 1);
+  const { queue } = queueFor(new FakeFleet(fakes));
+  const page = {};
+  const shown = new Set<string>();
+  queue.progress.subscribe((progress) => {
+    if (progress?.repository !== undefined) {
+      shown.add(`${progress.repository}: ${progress.finished + 1} of ${progress.total}`);
+    }
+  });
+
+  for (const request of await Promise.all(fakes.map((fake) => requestFor(fake)))) {
+    queue.add(request, page).catch(() => undefined);
+  }
+  queue.letGo(page);
+  await vi.waitFor(() => {
+    expect(statuses(queue)).toEqual(['lunch/app failed']);
+  });
+
+  expect([...shown]).toEqual(['lunch/app: 1 of 3', 'lunch/api: 2 of 3', 'lunch/web: 3 of 3']);
 });
 
 test('signing out discards everything the queue holds', async () => {

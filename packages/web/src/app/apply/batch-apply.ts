@@ -45,7 +45,14 @@ import {
 import { profileName, profileVersion } from '../repositories/repository-profiles.js';
 import type { AppliedVersion } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, pageQueue, partlyWritten } from './apply-queue.js';
-import { holdsOneOffEdits, type ImportedEdits, type ImportStart, saveOneOffEdits, stagedStore } from './apply.js';
+import {
+  holdsOneOffEdits,
+  type ImportedEdits,
+  type ImportStart,
+  saveOneOffEdits,
+  stagedStore,
+  withoutProfileFolders,
+} from './apply.js';
 import { type ComparedProfile, exclusionLabel, type PlanReview, reviewOfPlan } from './comparison.js';
 
 export interface BatchMemberView extends PlanReview {
@@ -123,11 +130,8 @@ export interface BatchResult {
   readonly said: string;
 }
 
-/** A message with its files by their names, not by where the browser keeps them. */
 function cleaned(message: string): string {
-  return message
-    .replaceAll(/\/apply\/[^/\s]+\/batch/gu, 'the batch')
-    .replaceAll(/\/profiles\/(?:browser\/|github\/[^/]+\/[^/]+\/@[^/]+\/)?/gu, '');
+  return withoutProfileFolders(message.replaceAll(/\/apply\/[^/\s]+\/batch/gu, 'the batch'));
 }
 
 function failureOf(repository: string, error: unknown): BatchResult {
@@ -682,7 +686,7 @@ export class BatchApply {
       this.state.value = { kind: 'applied', profileName: profile, results: ordered, left };
       const shown = this.#queue.shownBy(this);
       if (
-        plan.failures.length === 0 &&
+        left === 0 &&
         results.length > 0 &&
         results.every((result) => result.finished) &&
         saved.every((written) => written)

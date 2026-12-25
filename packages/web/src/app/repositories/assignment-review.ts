@@ -24,11 +24,15 @@ export interface ProfileAssignments {
   fileOf(profilePath: string): string;
   /** Undefined for a profile kept outside the profiles folder. */
   pathOf(file: string): string | undefined;
+  /** What is saved of the repository's profiles and of what was applied to it, as text that changes when any of it does. */
+  savedStateOf(repository: string): string;
+  /** With `onlyOverSavedState`, a repository whose `savedStateOf` is no longer that when it is saved is left as it is. */
   recordApplied(
     repository: string,
     applied: readonly AppliedVersion[],
     authoritative: readonly AuthoritativeSection[],
     notify?: boolean,
+    onlyOverSavedState?: string,
   ): Promise<boolean>;
   recordAdded(
     repository: string,
@@ -36,6 +40,7 @@ export interface ProfileAssignments {
     version: string | undefined,
     ownSettings?: readonly AppliedVersion[],
     notify?: boolean,
+    onlyOverSavedState?: string,
   ): Promise<boolean>;
 }
 
@@ -47,6 +52,7 @@ export const noAssignments: ProfileAssignments = {
   isMissing: () => false,
   fileOf: (path) => path,
   pathOf: () => undefined,
+  savedStateOf: () => '',
   recordApplied: () => Promise.resolve(true),
   recordAdded: () => Promise.resolve(true),
 };
