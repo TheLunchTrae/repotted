@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { type LayeredSettings, layerSettings, sameName, type SettingsByKey } from '@repotted/core';
+import { type LayeredSettings, layerSettings, sameName, sectionOfSettingKey, type SettingsByKey } from '@repotted/core';
 
 import { exclusionLabel } from '../apply/comparison.js';
 import type { Confirmation } from '../notifications.js';
@@ -39,10 +39,6 @@ interface RepositorySettings extends StatusAsSaved {
 /** By repository, in lower case. One whose profiles can't be read together isn't in it. */
 export type SettingsByRepository = ReadonlyMap<string, RepositorySettings>;
 
-function sectionOf(key: string): string {
-  return key.split(/[./]/u, 1)[0] ?? key;
-}
-
 function changedKeys(before: SettingsByKey | undefined, after: SettingsByKey): Set<string> {
   return new Set(
     [...after].flatMap(([key, value]) => (before?.has(key) === true && sameValue(before.get(key), value) ? [] : [key])),
@@ -53,7 +49,7 @@ function changedKeys(before: SettingsByKey | undefined, after: SettingsByKey): S
 function givesSomethingToApply(before: SettingsByKey, after: SettingsByKey, fullyOwned: readonly string[]): boolean {
   return (
     changedKeys(before, after).size > 0 ||
-    [...before.keys()].some((key) => !after.has(key) && fullyOwned.includes(sectionOf(key)))
+    [...before.keys()].some((key) => !after.has(key) && fullyOwned.includes(sectionOfSettingKey(key)))
   );
 }
 

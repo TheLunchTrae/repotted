@@ -1,40 +1,22 @@
 import type { JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 export function usePendingAction(): readonly [boolean, (work: () => Promise<unknown>) => Promise<void>] {
   const [pending, setPending] = useState(false);
   const running = useRef(false);
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
   return [
     pending,
-    (work) => {
+    async (work) => {
       if (running.current) {
-        return Promise.resolve();
+        return;
       }
       running.current = true;
       setPending(true);
-      const finish = (): void => {
-        running.current = false;
-        if (mounted.current) {
-          setPending(false);
-        }
-      };
       try {
-        const completion = work()
-          .then(() => undefined)
-          .finally(finish);
-        return completion;
-      } catch (error) {
-        finish();
-        return Promise.reject(
-          error instanceof Error ? error : new Error('The action could not start.', { cause: error }),
-        );
+        await work();
+      } finally {
+        running.current = false;
+        setPending(false);
       }
     },
   ];

@@ -604,8 +604,8 @@ reserves the smaller of their widths, so a side panel can't clip the badge.
 Phone headers keep one row with the tags on the right and selection in the
 folder menu.
 The header picker only saves the folder. `FolderSettings` in
-`app/repositories/folder-settings.ts` owns the dialog's draft, saved baseline,
-and pending save. **Save** opens no review, and leaves a commit to
+`app/repositories/folder-settings.ts` owns the dialog's draft and pending
+save. **Save** opens no review, and leaves a commit to
 `SharedPreferences`, whose failure the header's card shows; it waits only for
 this browser's storage. **Save and apply** waits for persistence, then
 `Repositories.reviewFolderProfiles` reviews every stored member, independent

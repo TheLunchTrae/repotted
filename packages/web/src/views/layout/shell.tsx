@@ -9,6 +9,13 @@ import { definitionTypes } from '../../app/profiles/definition-types.js';
 import { Link } from './link.js';
 import { usePhone } from './phone.js';
 
+const pages = [
+  { path: '/', title: 'Repositories' },
+  { path: '/profiles', title: 'Profiles' },
+  ...definitionTypes,
+  { path: '/settings', title: 'Settings' },
+];
+
 /** A dialog that opens as a modal as soon as it is drawn. */
 export function useModal(): RefObject<HTMLDialogElement | null> {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -127,20 +134,11 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
       >
         {holdsPageLinks && (
           <nav class="menu-pages" aria-label="Pages">
-            <Link class="menu-item" router={router} to="/" marksCurrentPage opensPage>
-              Repositories
-            </Link>
-            <Link class="menu-item" router={router} to="/profiles" marksCurrentPage opensPage>
-              Profiles
-            </Link>
-            {definitionTypes.map((library) => (
-              <Link key={library.path} class="menu-item" router={router} to={library.path} marksCurrentPage opensPage>
-                {library.title}
+            {pages.map(({ path, title }) => (
+              <Link key={path} class="menu-item" router={router} to={path} marksCurrentPage opensPage>
+                {title}
               </Link>
             ))}
-            <Link class="menu-item" router={router} to="/settings" marksCurrentPage opensPage>
-              Settings
-            </Link>
           </nav>
         )}
         <p class="menu-heading">
@@ -194,20 +192,18 @@ export function Shell({ status, account, user, router, onSignOut, children }: Sh
         </Link>
         {!onPhone && (
           <nav aria-label="Pages">
-            <Link class="nav-link" router={router} to="/" marksCurrentPage opensPage>
-              Repositories
-            </Link>
-            <Link class="nav-link" router={router} to="/profiles" marksCurrentPage opensPage>
-              Profiles
-            </Link>
-            {definitionTypes.map((library) => (
-              <Link key={library.path} class="nav-link" router={router} to={library.path} marksCurrentPage opensPage>
-                {library.title}
+            {pages.map(({ path, title }) => (
+              <Link
+                key={path}
+                class={path === '/settings' ? 'nav-link nav-link-end' : 'nav-link'}
+                router={router}
+                to={path}
+                marksCurrentPage
+                opensPage
+              >
+                {title}
               </Link>
             ))}
-            <Link class="nav-link nav-link-end" router={router} to="/settings" marksCurrentPage opensPage>
-              Settings
-            </Link>
           </nav>
         )}
         <div class="shell-bar-end">

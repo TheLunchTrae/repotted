@@ -1,4 +1,4 @@
-import { type GitHub, GitHubError, parseRepo } from '@repotted/core';
+import { fromBase64, type GitHub, GitHubError, parseRepo, toBase64 } from '@repotted/core';
 import * as z from 'zod/mini';
 
 export interface RepositoryFile {
@@ -7,14 +7,6 @@ export interface RepositoryFile {
 }
 
 const contents = z.object({ sha: z.string(), content: z.string() });
-
-function decode(base64: string): string {
-  return new TextDecoder().decode(Uint8Array.from(atob(base64.replace(/\s/gu, '')), (char) => char.charCodeAt(0)));
-}
-
-function encode(text: string): string {
-  return btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(''));
-}
 
 function contentsPath(repository: string, file: string): string {
   const repo = parseRepo(repository);
@@ -38,7 +30,7 @@ export async function readRepositoryFile(
     throw error;
   }
   const found = contents.parse(answer);
-  return { sha: found.sha, text: decode(found.content) };
+  return { sha: found.sha, text: new TextDecoder().decode(fromBase64(found.content)) };
 }
 
 /**
@@ -53,7 +45,7 @@ export async function writeRepositoryFile(
 ): Promise<void> {
   await github.request('PUT', contentsPath(repository, file), {
     message: change.message,
-    content: encode(change.text),
+    content: toBase64(new TextEncoder().encode(change.text)),
     ...(change.sha === undefined ? {} : { sha: change.sha }),
   });
 }

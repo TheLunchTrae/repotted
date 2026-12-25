@@ -54,14 +54,11 @@ function placeOf(source: ProfilesSource): Place | undefined {
 
 /** A file that isn't an object of preferences is replaced by the next save. */
 function valuesIn(text: string | undefined): Record<string, unknown> {
-  let parsed: unknown;
   try {
-    parsed = text === undefined ? {} : JSON.parse(text);
+    return saved.parse(JSON.parse(text ?? '{}'));
   } catch {
-    parsed = undefined;
+    return {};
   }
-  const values = saved.safeParse(parsed);
-  return values.success ? values.data : {};
 }
 
 function samePlace(left: Place | undefined, right: Place | undefined): boolean {
@@ -72,10 +69,6 @@ function samePlace(left: Place | undefined, right: Place | undefined): boolean {
 function stringify(values: Record<string, unknown>): string {
   const sorted = Object.fromEntries(Object.entries(values).sort(([left], [right]) => (left < right ? -1 : 1)));
   return `${JSON.stringify(sorted, null, 2)}\n`;
-}
-
-function withoutUndefined(values: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }
 
 function withChanges(values: Record<string, unknown>, changes: readonly Pending[]): Record<string, unknown> {
@@ -290,7 +283,7 @@ export class SharedPreferences implements Preferences {
           change: (text) => {
             const current = valuesIn(text);
             read = current;
-            committed = withoutUndefined(change(withChanges(current, waiting)));
+            committed = change(withChanges(current, waiting));
             return stringify(committed) === stringify(current)
               ? undefined
               : { text: stringify(committed), changes: preferenceChanges(asIfAlreadySaved(current), committed) };

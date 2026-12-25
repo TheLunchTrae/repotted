@@ -246,9 +246,7 @@ export function rmdir(target: string): Promise<void> {
     if (node.children.size > 0) {
       throw new FileError('ENOTEMPTY', `directory not empty, rmdir '${target}'`);
     }
-    if (node !== root) {
-      parentOf(target).children.delete(leaf(target));
-    }
+    parentOf(target).children.delete(leaf(target));
   });
 }
 

@@ -187,7 +187,6 @@ function SignedIn({
       assignments: assigned,
       discovery: new ConfigDiscovery(github, kept, refused),
       comparison: new Comparison(github, refused),
-      // An apply's edits saved to a profile take their turn among the profiles' syncs.
       apply: applying,
       batch: batching,
       queue: queued,

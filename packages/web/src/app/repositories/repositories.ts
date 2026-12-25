@@ -94,8 +94,6 @@ function nameWithoutOwner(fullName: string): string {
   return fullName.slice(fullName.indexOf('/') + 1);
 }
 
-const sameOwner = sameName;
-
 /**
  * The repositories go to the end of the named folder, unless they are in it,
  * or out of every folder with none named. A named folder that is missing, say
@@ -155,7 +153,6 @@ export class Repositories {
   /** Says why when no review can start now. */
   readonly #onReviewProfiles: (repositories: readonly string[]) => string | undefined;
   readonly #hiddenOwners = computed(() => namesIn(this.preferences.read(hiddenOwnersKey)));
-  /** Kept lowercase, since GitHub matches names in any case. */
   readonly #hiddenNames = computed<ReadonlySet<string>>(
     () => new Set(namesIn(this.preferences.read(hiddenRepositoriesKey)).map((name) => name.toLowerCase())),
   );
@@ -207,10 +204,9 @@ export class Repositories {
       : name;
   }
 
-  /** Of the owners shown, those whose installation of the Repotted App lacks permissions it asks for. */
   readonly installationsMissingPermissions = computed(() =>
     (this.list.value?.missing_permissions ?? []).filter(
-      (installation) => !this.#hiddenOwners.value.some((name) => sameOwner(name, installation.owner)),
+      (installation) => !this.#hiddenOwners.value.some((name) => sameName(name, installation.owner)),
     ),
   );
 
@@ -218,15 +214,15 @@ export class Repositories {
     const counts = new Map<string, number>();
     for (const repository of this.list.value?.repositories ?? []) {
       const owner = ownerOf(repository);
-      const known = [...counts.keys()].find((name) => sameOwner(name, owner)) ?? owner;
+      const known = [...counts.keys()].find((name) => sameName(name, owner)) ?? owner;
       counts.set(known, (counts.get(known) ?? 0) + 1);
     }
     return [...counts]
       .map(([owner, count]) => ({
         owner,
-        personal: sameOwner(owner, this.#user.login),
+        personal: sameName(owner, this.#user.login),
         count,
-        shown: !this.#hiddenOwners.value.some((name) => sameOwner(name, owner)),
+        shown: !this.#hiddenOwners.value.some((name) => sameName(name, owner)),
       }))
       .sort((left, right) =>
         left.personal === right.personal
@@ -240,7 +236,7 @@ export class Repositories {
   readonly #ownersRepositories = computed<readonly Repository[]>(() => {
     const shown = this.owners.value.filter((owner) => owner.shown);
     return (this.list.value?.repositories ?? []).filter((repository) =>
-      shown.some((owner) => sameOwner(owner.owner, ownerOf(repository))),
+      shown.some((owner) => sameName(owner.owner, ownerOf(repository))),
     );
   });
 
@@ -248,9 +244,6 @@ export class Repositories {
     () => this.#ownersRepositories.value.filter((repository) => this.isHidden(repository)).length,
   );
 
-  readonly #hidingRepositories = computed(() => this.hiddenCount.value > 0 && !this.showHidden.value);
-
-  /** What the list shows before a search or filters: of the owners shown, and not hidden unless hidden ones show. */
   readonly repositoriesBeforeSearch = computed<readonly Repository[]>(() =>
     this.#ownersRepositories.value.filter((repository) => this.showHidden.value || !this.isHidden(repository)),
   );
@@ -362,7 +355,7 @@ export class Repositories {
       .map((owner) => ({
         owner: owner.owner,
         personal: owner.personal,
-        repositories: repositories.filter((repository) => sameOwner(ownerOf(repository), owner.owner)),
+        repositories: repositories.filter((repository) => sameName(ownerOf(repository), owner.owner)),
       }))
       .filter((group) => group.repositories.length > 0);
   });
@@ -383,7 +376,7 @@ export class Repositories {
   });
 
   readonly everyRepositoryHidden = computed(
-    () => this.#hidingRepositories.value && this.hiddenCount.value === this.#ownersRepositories.value.length,
+    () => this.hiddenCount.value > 0 && this.repositoriesBeforeSearch.value.length === 0,
   );
 
   /** A search, a hide, or a closed folder that takes the opened repository out of view clears this. */
@@ -398,7 +391,6 @@ export class Repositories {
     ),
   );
 
-  /** In any case, since GitHub matches names in any case. */
   inView(name: string): Repository | undefined {
     return this.#inView.value.find((repository) => sameName(repository.full_name, name));
   }
@@ -581,16 +573,12 @@ export class Repositories {
       const have = new Set(hidden.map((name) => name.toLowerCase()));
       return kept([...hidden, ...adding.filter((name) => !have.has(name.toLowerCase()))]);
     });
-    const selected = new Set(this.#selectedNames.value);
-    for (const repository of repositories) {
-      selected.delete(repository.full_name);
-    }
     this.justHidden.value = hiding.map((repository) => repository.full_name);
     this.#justDeselected = repositories
       .map((repository) => repository.full_name)
       .filter((name) => this.#selectedNames.value.has(name));
     this.#justClosed = undefined;
-    this.#setSelected(selected);
+    this.selectEach(repositories, false);
   }
 
   unhide(repositories: readonly Pick<Repository, 'full_name'>[]): void {
@@ -644,7 +632,7 @@ export class Repositories {
 
   setOwnerShown(owner: string, shown: boolean): void {
     this.preferences.update(hiddenOwnersKey, (current) => {
-      const others = namesIn(current).filter((name) => !sameOwner(name, owner));
+      const others = namesIn(current).filter((name) => !sameName(name, owner));
       return kept(shown ? others : [...others, owner]);
     });
   }
@@ -653,7 +641,7 @@ export class Repositories {
   showOnlyPersonal(): void {
     const listed = this.owners.value;
     this.preferences.update(hiddenOwnersKey, (current) => {
-      const absent = namesIn(current).filter((name) => !listed.some((owner) => sameOwner(owner.owner, name)));
+      const absent = namesIn(current).filter((name) => !listed.some((owner) => sameName(owner.owner, name)));
       return kept([...absent, ...listed.filter((owner) => !owner.personal).map((owner) => owner.owner)]);
     });
   }
@@ -708,8 +696,8 @@ export class Repositories {
   }
 
   setFolderProfiles(name: string, profiles: readonly string[], applyProfilesOnMove: boolean): Promise<boolean> {
-    return this.preferences.save(repositoryFoldersKey, (current) => {
-      const next = foldersIn(current).map((folder) => {
+    return this.#saveFolders((folders) =>
+      folders.map((folder) => {
         if (!sameName(folder.name, name)) {
           return folder;
         }
@@ -719,23 +707,16 @@ export class Repositories {
           ...(profiles.length > 0 ? { profiles: [...new Set(profiles)] } : {}),
           ...(applyProfilesOnMove ? { applyProfilesOnMove: true } : {}),
         };
-      });
-      return next.length > 0 ? next.toSorted(byFolderName) : undefined;
-    });
+      }),
+    );
   }
 
   reviewFolderProfiles(name: string): string | undefined {
-    const folder = this.folder(name);
-    if (folder === undefined) {
-      return 'This folder no longer exists.';
-    }
-    if ((folder.profiles ?? []).length === 0) {
-      return 'Add a profile to this folder before reviewing an apply.';
-    }
-    if (folder.repositories.length === 0) {
+    const members = this.folder(name)?.repositories ?? [];
+    if (members.length === 0) {
       return 'Move a repository into this folder before reviewing an apply.';
     }
-    const problem = this.#onReviewProfiles(folder.repositories);
+    const problem = this.#onReviewProfiles(members);
     return problem === undefined ? undefined : `${problem} When that finishes, review this folder again.`;
   }
 
@@ -756,7 +737,7 @@ export class Repositories {
     const moving = repositories.map((repository) => repository.full_name);
     this.#updateFolders((folders) => withMoved(folders, moving, trimmed));
     if (deselect) {
-      this.#deselect(moving);
+      this.#deselect(repositories);
     }
     // Made from the selected panel and left empty, it is where the panel moves them.
     if (deselect && this.#selectedNames.value.size > 0) {
@@ -851,7 +832,7 @@ export class Repositories {
     );
     this.#updateFolders((folders) => withMoved(folders, moving, name));
     if (deselect) {
-      this.#deselect(moving);
+      this.#deselect(repositories);
     }
     if (target?.applyProfilesOnMove === true && (target.profiles ?? []).length > 0 && entering.length > 0) {
       const problem = this.#onReviewProfiles(entering);
@@ -863,15 +844,9 @@ export class Repositories {
   }
 
   /** Undo after a hide doesn't select these again either. */
-  #deselect(names: readonly string[]): void {
-    const selected = new Set(this.#selectedNames.value);
-    for (const name of names) {
-      selected.delete(name);
-    }
-    if (selected.size !== this.#selectedNames.value.size) {
-      this.#setSelected(selected);
-    }
-    const gone = new Set(names);
+  #deselect(repositories: readonly Repository[]): void {
+    this.selectEach(repositories, false);
+    const gone = new Set(repositories.map((repository) => repository.full_name));
     this.#justDeselected = this.#justDeselected.filter((name) => !gone.has(name));
   }
 

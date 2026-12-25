@@ -1,9 +1,7 @@
 // The web app as src/main.tsx starts it, against an in-memory GitHub with a
-// signed-in account, eight repositories, one of which GitHub won't show every
-// setting of, an empty repository to keep profiles in, and two kept profiles
-// that two repositories use, so the layout
-// test sees full pages with no sign-in and no network. `?signed-out` starts it
-// with GitHub refusing the sign-in, which shows the sign-in page.
+// signed-in account and kept profiles, so the layout test sees full pages with
+// no sign-in and no network. `?signed-out` starts it with GitHub refusing the
+// sign-in, which shows the sign-in page.
 // `?config-repositories` gives two repositories the repotted-config topic, which
 // asks which one holds the profiles. `?queued-applies` starts it with an apply
 // queued two hours ago, which the header then waits to be asked to continue.
@@ -220,7 +218,7 @@ await writeFile(
   '/profiles/browser/unknown-keys.yaml',
   '# Keep header\nmystery: true\nrepository: { has_wiki: true, has_wikki: false }\n',
 );
-// Two profiles on the long name, the most a phone shows as tags, four on another, one of them gone, and one
+// Two profiles on the long name, the most a phone shows as tags, four on another, two of them gone, and one
 // applied at a version the profile no longer has, so the list says its profiles changed.
 localStorage.setItem(
   'repotted:repository-profiles',

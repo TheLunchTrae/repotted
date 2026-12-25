@@ -238,3 +238,18 @@ test('folder and assignment changes saved together are both named', () => {
     'Assign profile base to folder: Work; assign profile web to 1 repository\n\n- Assign profile base to folder: Work\n- Assign profile web to repository: octo/app',
   );
 });
+
+test('several repositories changed in different ways are named by profile', () => {
+  expect(
+    message(
+      assignments({ 'octo/a': { profiles: ['base.yaml'] }, 'octo/b': { profiles: ['base.yaml'] } }),
+      assignments({ 'octo/a': { profiles: ['ci.yaml'] }, 'octo/b': { profiles: ['base.yaml', 'web.yaml'] } }),
+    ).split('\n'),
+  ).toEqual([
+    'Assign profile ci to 1 repository and 2 more changes',
+    '',
+    '- Assign profile ci to repository: octo/a',
+    '- Assign profile web to repository: octo/b',
+    '- Remove profile base from repository: octo/a',
+  ]);
+});

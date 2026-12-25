@@ -6,6 +6,7 @@ import { Apply } from '../../src/app/apply/apply.js';
 import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { browserFiles, type FileKeeper, keepFiles, type SiteLocks } from '../../src/app/storage/kept-files.js';
 import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
+import { settled } from '../../src/engine/indexed-db.js';
 
 function siteLocks(): SiteLocks {
   const held = new Set<string>();
@@ -264,4 +265,18 @@ test('profile drafts survive a reload, while profile applies, one-time changes, 
 
   expect(await files.readFile(profile.file, 'utf8')).toBe(content);
   await expect(files.stat('/apply')).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+test('a file the browser refuses to store fails with the reason the browser gives', async () => {
+  const browser = new IDBFactory();
+  const opening = browser.open('repotted', 1);
+  opening.addEventListener('upgradeneeded', () => {
+    opening.result.createObjectStore('files').createIndex('content', '', { unique: true });
+  });
+  await settled(opening);
+  const keeper = browserFiles(() => browser);
+  const content = new TextEncoder().encode('one');
+  await keeper.put('/profiles/browser/base.yaml', content);
+
+  await expect(keeper.put('/profiles/browser/copy.yaml', content)).rejects.toMatchObject({ name: 'ConstraintError' });
 });
