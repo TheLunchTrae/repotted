@@ -19,26 +19,26 @@ interface BatchActionsProps {
   /** The group, as its heading names it, where the actions sit among other groups. */
   readonly name?: string;
   readonly actions: readonly BatchAction[];
-  readonly describeDone: (done: BatchDone) => string;
+  readonly describeDone: DescribeDone;
 }
 
-export function describeSettingsDone(done: BatchDone): string {
+type DescribeDone = (done: BatchDone, placeInProse: string) => string;
+
+export function describeSettingsDone(done: BatchDone, placeInProse: string): string {
   if (done.action === 'reset') {
     return `${counted(done.count, 'change is', 'changes are')} back to what is saved.`;
   }
   const hidden = done.hiddenByGitHub > 0 ? `, ${done.hiddenByGitHub} of them hidden by GitHub` : '';
-  return `${counted(done.count, 'setting is', 'settings are')} no longer set in this profile${hidden}.`;
+  return `${counted(done.count, 'setting is', 'settings are')} no longer set in ${placeInProse}${hidden}.`;
 }
 
-export function describeEntriesDone(one: string, many: string): (done: BatchDone) => string {
-  return (done) => {
+export function describeEntriesDone(one: string, many: string): DescribeDone {
+  return (done, placeInProse) => {
     const entriesCounted = counted(done.count, `${one} is`, `${many} are`);
     if (done.action === 'reset') {
       return `${entriesCounted} back to what is saved.`;
     }
-    return done.action === 'put-back'
-      ? `${entriesCounted} back in the profile.`
-      : `${entriesCounted} out of the profile.`;
+    return `${entriesCounted} ${done.action === 'put-back' ? 'back in' : 'out of'} ${placeInProse}.`;
   };
 }
 
@@ -53,7 +53,7 @@ export function describeProfileResetDone(done: BatchDone): string {
 interface BatchUndoNoticeProps {
   readonly editor: ProfileEditor;
   readonly scope: BatchScope;
-  readonly describeDone: (done: BatchDone) => string;
+  readonly describeDone: DescribeDone;
   /** False where the action left nothing to save, as the save bar's Reset does. */
   readonly changesWaitForSave?: boolean;
   /** Set once the action was pressed here, so the keyboard moves to Undo, which reads out what was done. */
@@ -88,7 +88,7 @@ export function BatchUndoNotice({
   return (
     <div class="notice batch-done">
       <p class="small" id={doneId}>
-        {describeDone(doneHere)}
+        {describeDone(doneHere, editor.placeInProse)}
         {changesWaitForSave && ' Nothing changes until you save.'}
       </p>
       <button

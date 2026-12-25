@@ -140,7 +140,9 @@ test('with nothing found, the message says why and where else to look, and an em
   await editor.addEntry('labels', { name: 'bug' });
 
   editor.filter('unsaved', true);
-  expect(editor.foundSummary.value).toContain('Unsaved changes to rulesets, environments, and labels');
+  expect(editor.foundSummary.value).toContain(
+    'Unsaved changes to Actions policies, rulesets, environments, and labels',
+  );
   // Punctuation alone is no word, so the filters are why nothing was found.
   editor.search('-');
   expect(editor.foundSummary.value).toContain('these filters');

@@ -258,11 +258,12 @@ function writesFor(
 }
 
 /**
- * The changes to a profile's rulesets, environments, and labels that aren't
- * saved, over the profile as saved: what applies and this profile's own
- * draft, which each row starts from. A change holds its entry whole, since
- * the engine writes an entry whole, with the saved entry it was made on, so
- * a change is never written over an entry that has since changed elsewhere.
+ * The changes to a profile's Actions policies, rulesets, environments, and
+ * labels that aren't saved, over the profile as saved: what applies and this
+ * profile's own draft, which each row starts from. A change holds its entry
+ * whole, since the engine writes an entry whole, with the saved entry it was
+ * made on, so a change is never written over an entry that has since changed
+ * elsewhere.
  */
 export class EntryEdits {
   readonly #saved = signal<ResolvedProfile | undefined>(undefined);
@@ -408,7 +409,13 @@ export class EntryEdits {
   }
 
   resetAll(): void {
+    const rowsSaveIsWriting = entryLists
+      .flatMap((list) => this.rows.value[list])
+      .filter((row) => this.#changesSaveIsWriting.has(row.key));
     this.#changes.value = new Map();
+    for (const row of rowsSaveIsWriting) {
+      this.reset(row);
+    }
   }
 
   /** Each entry the list can take out of the profile, as Take out of profile does: one this profile names, or one that is new. */
@@ -458,7 +465,11 @@ export class EntryEdits {
         return this.#slotNamed(change.list, nameOf(change.entry)) !== undefined;
       }
       const slot = this.#slot(change.list, key);
-      return slot === undefined || !isDeepEqual(change.savedEntryChangeWasMadeOn, entryRowStartsFrom(slot));
+      if (slot === undefined) {
+        // Taking out an entry that is already gone writes over nothing.
+        return change.entry !== undefined;
+      }
+      return !isDeepEqual(change.savedEntryChangeWasMadeOn, entryRowStartsFrom(slot));
     });
   }
 
@@ -471,6 +482,11 @@ export class EntryEdits {
     const writing = this.#changesSaveIsWriting;
     this.#changesSaveIsWriting = new Map();
     if (!wrote) {
+      this.#changes.value = new Map(
+        [...this.#changes.value].filter(
+          ([key, change]) => !writing.has(key) || !isDeepEqual(change.entry, change.savedEntryChangeWasMadeOn),
+        ),
+      );
       return;
     }
     const left = new Map<string, EntryChange>();

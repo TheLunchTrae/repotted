@@ -1,9 +1,10 @@
 import { resolveProfile } from '@repotted/core';
 import { expect, test } from 'vitest';
 
-import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
+import { nameOfPlace, ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
 import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
 import { heldSave, write } from '../support/profile-editor.js';
+import { writeFiles } from '../support/profile-files.js';
 
 const file = '/profiles/app.yaml';
 
@@ -176,6 +177,50 @@ test("a referenced definition's problem names that definition, and removes nothi
   expect(editor.placeOfConfigurationProblem(problem)).toEqual({ kind: 'configuration', problem });
   await editor.removeInvalidConfiguration(problem);
   expect(editor.dirty.value).toBe(false);
+});
+
+test.each([
+  ['kept', 'rulesets: [main.yaml, gone.yaml, tags.yaml]', { rulesets: ['main.yaml', 'tags.yaml'] }],
+  ['listed once', 'rulesets: [main.yaml, ./main.yaml]', { rulesets: ['main.yaml'] }],
+  [
+    'the rest of the kinds',
+    'rulesets: [gone.yaml]\n  environments: [production.yaml]',
+    { environments: ['production.yaml'] },
+  ],
+  ['all that read', 'rulesets: ["", main.yaml]', { rulesets: ['main.yaml'] }],
+])('removing a reference that cannot be used leaves the others: %s', async (_name, references, left) => {
+  await writeFiles(
+    {
+      'main.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n',
+      'tags.yaml': 'kind: ruleset\nrulesets: [{ name: Tags }]\n',
+      'production.yaml': 'kind: environment\nenvironments: [{ name: production }]\n',
+    },
+    '/profiles',
+  );
+  const editor = await opened(`references:\n  ${references}\n`);
+
+  await editor.removeInvalidConfiguration(firstProblem(editor));
+
+  expect(editor.references.value).toEqual(left);
+  expect(editor.canSave.value).toBe(true);
+  await saveWithoutError(editor);
+  expect((await resolveProfile(file)).references).toEqual(left);
+});
+
+test('two references that cannot be used are removed one after the other', async () => {
+  await writeFiles({ 'main.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n' }, '/profiles');
+  const editor = await opened('references: { rulesets: [gone.yaml, main.yaml, lost.yaml] }\n');
+  const named = [
+    nameOfPlace(editor.placeOfConfigurationProblem(firstProblem(editor))),
+    ...editor.problemsBlockingSave.value.map((problem) => problem.name),
+  ];
+  expect(named).toEqual(['references.rulesets', 'references.rulesets']);
+
+  await editor.removeInvalidConfiguration(firstProblem(editor));
+  await editor.removeInvalidConfiguration(firstProblem(editor));
+
+  await saveWithoutError(editor);
+  expect((await resolveProfile(file)).references).toEqual({ rulesets: ['main.yaml'] });
 });
 
 test('pending entry changes retain their identity when another field becomes invalid', async () => {

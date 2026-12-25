@@ -24,7 +24,7 @@ import {
   settingsSections as draftSections,
   settingValueProblems,
 } from '@repotted/core';
-import { stringify } from 'yaml';
+import { parse as parseYaml, stringify } from 'yaml';
 
 import { readFile } from '../../engine/files.js';
 import { basename, dirname, relative, resolve } from '../../engine/path.js';
@@ -334,6 +334,12 @@ function keyOf(path: readonly string[]): string {
 
 type SourceSection = keyof ResolvedProfile['sources'];
 
+/** Which of a section's references is meant is for the message to say, by the file it names. */
+function nameOfPathInFile(path: readonly PropertyKey[]): string {
+  const named = path[0] === 'references' && typeof path.at(-1) === 'number' ? path.slice(0, -1) : path;
+  return named.length === 0 ? 'The profile' : named.map(String).join('.');
+}
+
 /** A place as a link to it reads: `Wiki in Repository`, `Label "bug"`, `Label 1`, a tab's name, or a path in the file. */
 export function nameOfPlace(place: EditorPlace): string {
   switch (place.kind) {
@@ -347,7 +353,7 @@ export function nameOfPlace(place: EditorPlace): string {
         : `${title} ${String((place.row.index ?? 0) + 1)}`;
     }
     case 'configuration':
-      return place.problem.path.length === 0 ? 'The profile' : place.problem.path.map(String).join('.');
+      return nameOfPathInFile(place.problem.path);
     case 'tab': {
       const list = entryLists.find((known) => known === place.tab);
       return list === undefined
@@ -602,7 +608,7 @@ export class ProfileEditor {
       });
     }
     this.#edits.value = edits;
-    await this.#previewEdits();
+    await this.#previewChanges();
   }
 
   /**
@@ -661,8 +667,8 @@ export class ProfileEditor {
 
   /**
    * How many changes this profile's own draft holds, of those the editor
-   * saves and discards: settings, rulesets, environments, and labels. A
-   * save that applies finishes them all.
+   * saves and discards: settings, Actions policies, rulesets, environments,
+   * and labels. A save that applies finishes them all.
    */
   readonly draftCount = computed(() => {
     const saved = this.#saved.value;
@@ -756,8 +762,11 @@ export class ProfileEditor {
               place: {
                 kind: 'setting',
                 field,
+                // A value the file has wrong shows its row all the same.
                 hiddenWhile:
-                  turnedOff?.hidden === true ? { field: turnedOff.field, value: turnedOff.value } : undefined,
+                  turnedOff?.hidden === true && this.#configurationProblemFor(field) === undefined
+                    ? { field: turnedOff.field, value: turnedOff.value }
+                    : undefined,
               },
             },
           ];
@@ -810,7 +819,7 @@ export class ProfileEditor {
       return [
         {
           key: `configuration ${index}`,
-          name: problem.path.length === 0 ? 'The profile' : problem.path.map(String).join('.'),
+          name: nameOfPathInFile(problem.path),
           where: basename(problem.file),
           tab,
           message: problem.message,
@@ -866,7 +875,7 @@ export class ProfileEditor {
       return 'Shared definition references cannot be kept as drafts. Save the profile or reset the references.';
     }
     if (this.#entryEdits.someChangedEntryCannotBeDraft.value) {
-      return 'Give each new or renamed ruleset, environment, and label a name no other has, to keep them as a draft.';
+      return 'Give each new or renamed Actions policy, ruleset, environment, and label a name no other has, to keep them as a draft.';
     }
     const empty = allFields.find((field) => {
       const edit = this.#edits.value.get(keyOf(field.path));
@@ -1033,10 +1042,10 @@ export class ProfileEditor {
     }
     const entries = Object.values(this.entries.value).flat();
     if (filters.has('unsaved') && entries.some((row) => row.unsaved)) {
-      return 'No settings match these filters. Unsaved changes to rulesets, environments, and labels are on their own tabs.';
+      return 'No settings match these filters. Unsaved changes to Actions policies, rulesets, environments, and labels are on their own tabs.';
     }
     if (filters.has('drafts') && entries.some((row) => row.inDraft !== undefined)) {
-      return 'No settings match these filters. Drafts of rulesets, environments, and labels are on their own tabs.';
+      return 'No settings match these filters. Drafts of Actions policies, rulesets, environments, and labels are on their own tabs.';
     }
     return 'No settings match these filters.';
   });
@@ -1153,6 +1162,7 @@ export class ProfileEditor {
             );
       return;
     }
+    this.#carryReferencesChangeOver(result.saved);
     this.#saved.value = result.saved;
     this.configurationProblems.value = result.saved.problems ?? [];
     this.#entryEdits.setSaved(result.saved);
@@ -1440,7 +1450,7 @@ export class ProfileEditor {
   async reset(field: SettingField): Promise<void> {
     this.#batchUndo.value = undefined;
     const edits = new Map(this.#edits.value);
-    edits.delete(keyOf(field.path));
+    this.#resetIn(edits, field);
     this.#forget(field);
     this.#edits.value = edits;
     this.saveError.value = undefined;
@@ -1459,7 +1469,7 @@ export class ProfileEditor {
     const edits = new Map(this.#edits.value);
     const typed = new Map(this.#typed.value);
     for (const field of fields) {
-      edits.delete(keyOf(field.path));
+      this.#resetIn(edits, field);
       typed.delete(keyOf(field.path));
     }
     this.#edits.value = edits;
@@ -1486,7 +1496,11 @@ export class ProfileEditor {
     } else {
       this.#batchUndo.value = undefined;
     }
-    this.#edits.value = new Map();
+    const edits = new Map<string, SettingEdit>();
+    for (const field of allFields) {
+      this.#resetIn(edits, field);
+    }
+    this.#edits.value = edits;
     this.#entryEdits.resetAll();
     this.#reusable.value = [];
     this.#typed.value = new Map();
@@ -1515,9 +1529,10 @@ export class ProfileEditor {
     const place = this.placeOfConfigurationProblem(problem);
     if (place.kind === 'entry') {
       this.#entryEdits.takeOut(place.row);
-      await this.#previewEdits();
+      await this.#previewChanges();
       return;
     }
+    const usableReferences = section === 'references' ? this.#usableReferences(problem) : undefined;
     const target =
       at !== undefined && ['autolinks', ...entryLists].some((list) => list === section)
         ? [section ?? '', String(at)]
@@ -1528,11 +1543,31 @@ export class ProfileEditor {
             : [path[0] ?? 'repository'];
     edits.set(keyOf(target), {
       path: target,
-      value: undefined,
+      value: usableReferences,
       originalText: this.#saved.value?.rawText,
     });
     this.#edits.value = edits;
-    await this.#previewEdits();
+    await this.#previewChanges();
+  }
+
+  /**
+   * Every reference that names a file, less the one at fault, or undefined
+   * when none is left. The problem's index counts the references as the file
+   * writes them, with those that name no file.
+   */
+  #usableReferences({ path: [, faultySection, faultyIndex] }: ConfigurationProblem): ProfileReferences | undefined {
+    const text = this.#edits.value.has('references') ? undefined : this.#saved.value?.rawText;
+    const references = this.references.value;
+    const declared: unknown = text === undefined ? references : getIn(parseYaml(text), ['references']);
+    const usable = Object.keys(references).flatMap((section) => {
+      const names: unknown = getIn(declared, [section]);
+      const left = (Array.isArray(names) ? names : []).filter(
+        (name, index) =>
+          typeof name === 'string' && name !== '' && !(section === faultySection && index === faultyIndex),
+      );
+      return left.length === 0 ? [] : [[section, left]];
+    });
+    return usable.length === 0 ? undefined : profileReferences.parse(Object.fromEntries(usable));
   }
 
   /**
@@ -1730,7 +1765,7 @@ export class ProfileEditor {
     await this.#write(write, this.#edits.value, async (writing) => {
       if (this.#entryEdits.writesOverChange()) {
         throw new Error(
-          'A ruleset, environment, or label changed elsewhere since you changed it. Open it to keep yours or reset it.',
+          'An Actions policy, ruleset, environment, or label changed elsewhere since you changed it. Open it to keep yours or reset it.',
         );
       }
       if (
@@ -1738,7 +1773,9 @@ export class ProfileEditor {
           ? this.#entryEdits.someEntryCannotBeSavedToApply.value
           : this.#entryEdits.someChangedEntryCannotBeDraft.value
       ) {
-        throw new Error("A ruleset, environment, or label can't be saved as it stands. Open it to see why.");
+        throw new Error(
+          "An Actions policy, ruleset, environment, or label can't be saved as it stands. Open it to see why.",
+        );
       }
       const entries = this.#entryEdits.saving(mode);
       const edits = [...this.#settingWrites(writing, mode, entries.unsets), ...entries.writes];
@@ -1788,11 +1825,26 @@ export class ProfileEditor {
     }
   }
 
+  /** A change to the references holds over a new text of the file while the text's own references are the same. */
+  #carryReferencesChangeOver(current: ResolvedProfile): void {
+    const change = this.#edits.value.get('references');
+    const saved = this.#saved.value;
+    if (
+      change !== undefined &&
+      change.originalText === saved?.rawText &&
+      change.originalText !== current.rawText &&
+      isDeepEqual(saved?.references, current.references)
+    ) {
+      this.#edits.value = new Map([...this.#edits.value, ['references', { ...change, originalText: current.rawText }]]);
+    }
+  }
+
   async #readBaseOwner(): Promise<void> {
-    const base = this.#saved.value?.chain[1];
-    // A base that can't be read fails the open profile's own read, so this one only ever follows a read that worked.
+    const [, ...bases] = this.#saved.value?.chain ?? [];
+    // A base that can't be read fails the open profile's own read, so these only ever follow a read that worked.
+    const resolved = await Promise.all(bases.map((base) => resolveProfile(base).catch(() => undefined)));
     this.#baseProfileSettingOwnerType.value =
-      base === undefined ? undefined : ((await resolveProfile(base).catch(() => undefined))?.owner_source ?? undefined);
+      resolved.find((base) => typeof base?.owner_source === 'string')?.owner_source ?? undefined;
   }
 
   /** Keeps what the editor doesn't show, such as a draft autolink. */
@@ -1830,6 +1882,7 @@ export class ProfileEditor {
     this.#entryEdits.begin();
     let wrote = false;
     let written = writing;
+    let textSaveWritesOver: string | undefined;
     const shown = this.#saved.value === undefined ? undefined : comparableOwnDraft(this.#saved.value);
     try {
       await write(async () => {
@@ -1838,16 +1891,27 @@ export class ProfileEditor {
         // The file may have changed since it was read, as by the sync before this turn. An entry is
         // written whole, so one that changed under its change is not written over.
         const current = await this.#store.resolve(this.file);
-        if (
-          [...written.values()].some((edit) => edit.originalText !== undefined && edit.originalText !== current.rawText)
-        ) {
+        const madeOverOtherText = (edit: SettingEdit): boolean =>
+          edit.originalText !== undefined && edit.originalText !== current.rawText;
+        const outOfDate = [...written].filter(([, edit]) => madeOverOtherText(edit)).map(([key]) => key);
+        if (outOfDate.some((key) => key !== 'references')) {
           throw new Error(
             'The profile changed elsewhere. Reset the invalid configuration removals and refresh before trying again.',
           );
         }
+        this.#carryReferencesChangeOver(current);
         this.#saved.value = current;
+        textSaveWritesOver = current.rawText;
         this.#entryEdits.setSaved(current);
         this.#selectedEntryKeys.value = new Set();
+        if (outOfDate.length > 0) {
+          const references = this.#edits.value.get('references');
+          throw new Error(
+            references !== undefined && madeOverOtherText(references)
+              ? "The profile's reusable definitions changed elsewhere since you changed them. Reset your changes to see them, then choose again."
+              : 'The profile changed elsewhere. Look at it as it is now, then try again.',
+          );
+        }
         // Every save finishes, adds to, or discards the whole draft, so it acts only on the draft that was shown.
         if (!isDeepEqual(shown, comparableOwnDraft(current))) {
           throw new Error("The profile's draft changed elsewhere. Look at it as it is now, then try again.");
@@ -1864,13 +1928,24 @@ export class ProfileEditor {
           left.delete(key);
         }
       }
+      const references = left.get('references');
+      if (references !== undefined && references.originalText === textSaveWritesOver) {
+        // Chosen while the save ran, so over the references it wrote.
+        left.set('references', { ...references, originalText: this.#saved.value?.rawText });
+      }
       this.#edits.value = left;
     } catch (error) {
       // A setting changed back, while the save ran, to what the save was writing lost its
       // edit as no change. The save wrote nothing, so that edit stands again.
       const kept = new Map(written);
       for (const [key, edit] of this.#edits.value) {
-        kept.set(key, edit);
+        const field = written.has(key) ? allFields.find((item) => keyOf(item.path) === key) : undefined;
+        // One put back, while the save ran, to what the file still has is no change either.
+        if (field !== undefined && isDeepEqual(edit.value, this.#valueRowStartsFrom(field))) {
+          kept.delete(key);
+        } else {
+          kept.set(key, edit);
+        }
       }
       this.#edits.value = kept;
       this.saveError.value = reasonOf(error, this.file);
@@ -2000,6 +2075,15 @@ export class ProfileEditor {
     this.#edits.value = edits;
     this.saveError.value = undefined;
     await this.#previewEdits();
+  }
+
+  /** While a save is writing a change to the setting, putting it back is itself a change, to what it was. */
+  #resetIn(edits: Map<string, SettingEdit>, field: SettingField): void {
+    if (this.#settingEditsSaveIsWriting.has(keyOf(field.path))) {
+      this.#changeIn(edits, field, this.#valueRowStartsFrom(field));
+    } else {
+      edits.delete(keyOf(field.path));
+    }
   }
 
   #changeIn(edits: Map<string, SettingEdit>, field: SettingField, value: unknown): void {
