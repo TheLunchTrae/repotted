@@ -23,9 +23,9 @@ import {
 } from '@repotted/core';
 
 import { mkdir, rm, stat } from '../../engine/files.js';
-import { basename, dirname } from '../../engine/path.js';
+import { dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
-import { messageOf } from '../failure.js';
+import { failureMessage, messageOf } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder } from '../profiles/config-protection.js';
 import {
@@ -41,9 +41,10 @@ import {
   refuseUnreadableOwnSettings,
   type ProfileAssignments,
   reviewedProfileVersions,
+  shownNamesOf,
   withOwnSettings,
 } from '../repositories/assignment-review.js';
-import { ownSettingsName, profileName, profileVersion, shownProfileName } from '../repositories/repository-profiles.js';
+import { profileName, profileVersion } from '../repositories/repository-profiles.js';
 import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
@@ -57,7 +58,6 @@ export interface Reviewed extends PlanReview {
   readonly appAccess: { readonly settings: string } | 'install' | undefined;
   /** Why the last try to apply wrote nothing, or stopped partway, with what this review then shows. */
   readonly notice: string | undefined;
-  readonly fromProfile: boolean;
   readonly assignment: AssignmentOffer;
   /** Of the profiles reviewed, each by its path in the profiles folder. */
   readonly appliedVersions: readonly AppliedVersion[];
@@ -78,7 +78,7 @@ export type ImportStart =
 
 interface Target {
   readonly repository: string;
-  /** In the order they apply, with the repository's own settings as `ownSettingsName`. */
+  /** In the order they apply, as `shownNamesOf` gives them. */
   readonly profileNames: readonly string[];
 }
 
@@ -114,19 +114,6 @@ function cleaned(message: string, file: string): string {
     .replaceAll(file, 'this apply')
     .replaceAll(/\/profiles\/(?:browser\/|github\/[^/]+\/[^/]+\/@[^/]+\/)?/gu, '')
     .replaceAll(`${builtInFolder}/`, '');
-}
-
-function profileNamesOfApply(
-  assignments: ProfileAssignments,
-  repository: string,
-  profiles: readonly string[],
-): readonly string[] {
-  const ownSettings = ownSettingsFilesOf(assignments, repository);
-  return profiles.map((profile) =>
-    ownSettings.includes(profile)
-      ? ownSettingsName
-      : shownProfileName(assignments.pathOf(profile) ?? basename(profile)),
-  );
 }
 
 /** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */
@@ -237,24 +224,15 @@ export class Apply {
   }
 
   /** The profiles apply in order, later ones overriding earlier ones. */
-  async startFromProfiles(
-    repository: string,
-    profiles: readonly ComparedProfile[],
-    authoritative?: readonly AuthoritativeSection[],
-  ): Promise<void> {
-    if (profiles.length === 0 && (authoritative ?? this.#assignments.authoritativeOf(repository)).length === 0) {
-      return;
+  async startFromProfiles(repository: string, profiles: readonly ComparedProfile[]): Promise<void> {
+    if (profiles.length > 0 || this.#assignments.authoritativeOf(repository).length > 0) {
+      await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles));
     }
-    await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles), false, authoritative);
   }
 
-  async startReview(
-    repository: string,
-    profiles: readonly ComparedProfile[],
-    authoritative?: readonly AuthoritativeSection[],
-  ): Promise<void> {
-    if (profiles.length > 0 || (authoritative ?? this.#assignments.authoritativeOf(repository)).length > 0) {
-      await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles), true, authoritative);
+  async startReview(repository: string, profiles: readonly ComparedProfile[]): Promise<void> {
+    if (profiles.length > 0 || this.#assignments.authoritativeOf(repository).length > 0) {
+      await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles), true);
     }
   }
 
@@ -312,9 +290,8 @@ export class Apply {
     const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
     this.#file = file;
     this.addToRepositoryProfiles.value = true;
-    const profileNames = profileNamesOfApply(
+    const profileNames = shownNamesOf(
       this.#assignments,
-      repository,
       profiles.map((profile) => profile.file),
     );
     await this.#work({ repository, profileNames }, 'reviewing', async (current) => {
@@ -441,7 +418,7 @@ export class Apply {
     return {
       kind: 'editing',
       repository,
-      profileNames: profileNamesOfApply(this.#assignments, repository, staged.profiles),
+      profileNames: shownNamesOf(this.#assignments, staged.profiles),
       fromProfile: staged.profiles.length > 0,
       hasProfileToSaveTo: staged.profiles.some((profile) => !ownSettings.includes(profile)),
       builtIn: staged.profiles.some((profile) => profile.startsWith(`${builtInFolder}/`)),
@@ -552,21 +529,17 @@ export class Apply {
    * again first and writes only when that gives the same changes, so a
    * repository that changed since the review gets nothing written and a fresh
    * review. A change GitHub refuses partway leaves the ones before it written,
-   * and the review that follows shows what is left.
+   * and the review that follows shows what is left. A plan with no changes
+   * writes nothing, and records the profiles as applied.
    */
   async apply(): Promise<void> {
     const state = this.state.value;
-    if (state.kind !== 'reviewed' || !this.canApply.value) {
-      return;
-    }
-    const { plan } = state;
-    // The plan is the shown review's own. This only guards the invariant that a review is of its own repository.
-    if (plan.repository.toLowerCase() !== state.repository.toLowerCase()) {
+    if (state.kind !== 'reviewed' || !(this.canApply.value || this.canRecordWithoutChanges.value)) {
       return;
     }
     await this.#work(state, 'applying', async (current, file) => {
       try {
-        const written = await this.#queue.add(this.#request(state, plan), this);
+        const written = await this.#queue.add(this.#request(state), this);
         await rm(dirname(file), { recursive: true, force: true });
         return {
           kind: 'applied',
@@ -600,30 +573,7 @@ export class Apply {
     });
   }
 
-  async recordWithoutChanges(): Promise<void> {
-    const state = this.state.value;
-    if (state.kind !== 'reviewed' || !this.canRecordWithoutChanges.value) {
-      return;
-    }
-    await this.#work(state, 'applying', async (current, file) => {
-      try {
-        await this.#queue.add(this.#request(state, state.plan), this);
-      } catch (error) {
-        if (current() && error instanceof StalePlanError) {
-          return this.#review(
-            state.repository,
-            file,
-            'The repository or sources changed since review. Review the current changes.',
-          );
-        }
-        throw error;
-      }
-      await rm(dirname(file), { recursive: true, force: true });
-      return { kind: 'applied', repository: state.repository, profileNames: state.profileNames, changes: 0 };
-    });
-  }
-
-  #request(state: Reviewed & Target, plan: Plan) {
+  #request(state: Reviewed & Target) {
     const [added, ...ownSettings] = state.appliedVersions;
     const record: AssignmentRecord | undefined =
       state.assignment.kind === 'own' && state.assignment.recordsVersions
@@ -640,7 +590,7 @@ export class Apply {
     return {
       repository: state.repository,
       profileName: state.profileNames.join(', '),
-      plan,
+      plan: state.plan,
       assignmentKey: state.assignmentKey,
       record,
     };
@@ -702,7 +652,7 @@ export class Apply {
     if (turn === this.#turn && file === this.#file) {
       this.#lastAppAccessRead = { repository, app: access.app };
     }
-    const profileNames = profileNamesOfApply(this.#assignments, repository, staged.staged.profiles);
+    const profileNames = shownNamesOf(this.#assignments, staged.staged.profiles);
     const locks = new Map(lockChanges(access, staged.plan.changes).map((lock) => [lock.change, lock.reason]));
     const source = assignmentSource(
       this.#assignments,
@@ -740,7 +690,6 @@ export class Apply {
       lockedChangeCount: locks.size,
       ...review,
       warnings: [...review.warnings, ...missingProfileNotes(this.#assignments, repository, staged.staged.profiles)],
-      fromProfile: staged.staged.profiles.length > 0,
       leftOut: staged.staged.exclude,
       appAccess:
         access.app.status === 'not_installed'
@@ -777,11 +726,9 @@ export class Apply {
         }
       }
     } catch (error) {
-      if (isSignedOut(error)) {
-        this.#onSignedOut();
-      }
+      const message = failureMessage(error, this.#onSignedOut);
       if (turn === this.#turn) {
-        this.state.value = { kind: 'failed', repository, profileNames, message: cleaned(messageOf(error), file) };
+        this.state.value = { kind: 'failed', repository, profileNames, message: cleaned(message, file) };
         if (kind === 'applying') {
           await this.#queue.shownBy(this);
         }

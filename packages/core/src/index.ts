@@ -11,6 +11,7 @@ export type { FoundGitHubApp } from './github/apps.js';
 export { withReadLimit } from './github/reads.js';
 export { applyPlan, ApplyError, resumeApply, StalePlanError } from './plan/apply.js';
 export { captureProfile } from './plan/capture.js';
+export { sections as sectionsInShownOrder } from './plan/change.js';
 export { createPlan, OwnerMismatchError, skippedDrafts } from './plan/plan.js';
 export { describeFailure, describeSkipped, describeWarning, failureReason, formatPlan } from './plan/format.js';
 export { parsePlan } from './plan/saved-plan.js';
@@ -48,7 +49,13 @@ export type { EntryEdit, OwnSettings, ProfileEdit } from './profiles/profile.js'
 export { lockChanges, permissionsInProse } from './github/permissions.js';
 export type { AppAccess } from './github/permissions.js';
 export { permissionsMissingForProfilePart } from './plan/part-permissions.js';
-export { definitionKind, definitionSectionOf, profileFileJsonSchema, profileReferences } from './profiles/schema.js';
+export {
+  definitionKind,
+  definitionSectionOf,
+  listSectionEntries,
+  profileFileJsonSchema,
+  profileReferences,
+} from './profiles/schema.js';
 export type { DefinitionKind, ProfileReferences } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';
 export type { InstallationMissingPermissions } from './github/repositories.js';
@@ -95,6 +102,7 @@ export type { SettingCondition } from './profiles/setting-dependencies.js';
 export { captureDefinition } from './profiles/definitions.js';
 
 export { fromBase64, hexDigest, toBase64 } from './shared/bytes.js';
+export { getIn, isRecord } from './shared/records.js';
 
 export { authoritativeSchema, type AuthoritativeSection } from './plan/ownership.js';
 export { exportProfile, oneTimeSettings, readProfileImport, withBundledInside } from './profiles/profile-export.js';

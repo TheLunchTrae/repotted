@@ -36,13 +36,7 @@ export function importAddress(kind: DefinitionKind | undefined): string {
   return `${landingOf(kind)}?import`;
 }
 
-export function ImportProblem({
-  problem,
-  onClose,
-}: {
-  readonly problem: string;
-  readonly onClose: () => void;
-}): JSX.Element {
+function ImportProblem({ problem, onClose }: { readonly problem: string; readonly onClose: () => void }): JSX.Element {
   const dialog = useModal();
   return (
     <dialog class="dialog" ref={dialog} aria-labelledby="import-problem-heading" onClose={onClose}>
@@ -244,24 +238,15 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
   );
 }
 
-/**
- * Reads the file chosen into `kind`'s library, or the profiles for none.
- * A profile carrying reusable definitions asks how to keep them first;
- * anything else opens on its import page.
- */
-export function ImportButton({
-  profiles,
-  router,
-  kind,
+/** Reads a chosen file. `onImport` says why when the file can't be imported. */
+export function ImportFileButton({
+  onImport,
 }: {
-  readonly profiles: Profiles;
-  readonly router: Router;
-  readonly kind: DefinitionKind | undefined;
+  readonly onImport: (fileName: string, text: string) => Promise<string | undefined>;
 }): JSX.Element {
   const input = useRef<HTMLInputElement>(null);
   const [reading, read] = usePendingAction();
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const importing = profiles.importing.value;
   return (
     <>
       <PendingButton
@@ -292,11 +277,7 @@ export function ImportButton({
           setProblem(undefined);
           run(
             read(async () => {
-              const failure = await profiles.startImport(file.name, await file.text(), kind);
-              setProblem(failure);
-              if (failure === undefined && profiles.importing.peek()?.editor !== undefined) {
-                router.go(importAddress(kind));
-              }
+              setProblem(await onImport(file.name, await file.text()));
             }),
           );
         }}
@@ -309,6 +290,36 @@ export function ImportButton({
           }}
         />
       )}
+    </>
+  );
+}
+
+/**
+ * Reads the file chosen into `kind`'s library, or the profiles for none.
+ * A profile carrying reusable definitions asks how to keep them first;
+ * anything else opens on its import page.
+ */
+export function ImportButton({
+  profiles,
+  router,
+  kind,
+}: {
+  readonly profiles: Profiles;
+  readonly router: Router;
+  readonly kind: DefinitionKind | undefined;
+}): JSX.Element {
+  const importing = profiles.importing.value;
+  return (
+    <>
+      <ImportFileButton
+        onImport={async (fileName, text) => {
+          const failure = await profiles.startImport(fileName, text, kind);
+          if (failure === undefined && profiles.importing.peek()?.editor !== undefined) {
+            router.go(importAddress(kind));
+          }
+          return failure;
+        }}
+      />
       {importing !== undefined && importing.editor === undefined && importing.imported.bundled.length > 0 && (
         <ReusableChoice
           profiles={profiles}

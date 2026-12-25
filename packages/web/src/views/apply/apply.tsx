@@ -19,7 +19,7 @@ import { AppliedProfiles } from './applied-profiles.js';
 import { ChangeRow } from './change-row.js';
 import { ConfirmApply } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
-import { ReviewNotes, SkippedSetting } from './review-notes.js';
+import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 
 interface ApplyProps {
   readonly apply: Apply;
@@ -118,15 +118,11 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                       : 'Writing to GitHub…'
                     : state.kind === 'failed'
                       ? "The apply couldn't be reviewed. Review again once that is put right, or discard the apply."
-                      : state.kind === 'applied'
-                        ? state.changes === 0
-                          ? 'Nothing needed writing to GitHub. Its profiles are recorded as applied.'
-                          : `${state.changes === 1 ? '1 change was' : `${state.changes} changes were`} written to GitHub.`
-                        : counts.changes === 0
-                          ? 'Step 2 of 2: nothing to apply. The repository already has what this apply sets.'
-                          : `Step 2 of 2: ${counts.changes === 1 ? '1 change' : `${counts.changes} changes`}${
-                              counts.locked === 0 ? '' : `, ${counts.locked} that GitHub would refuse`
-                            }. Nothing is written until you apply.`}
+                      : counts.changes === 0
+                        ? 'Step 2 of 2: nothing to apply. The repository already has what this apply sets.'
+                        : `Step 2 of 2: ${counts.changes === 1 ? '1 change' : `${counts.changes} changes`}${
+                            counts.locked === 0 ? '' : `, ${counts.locked} that GitHub would refuse`
+                          }. Nothing is written until you apply.`}
             </p>
           </div>
         </div>
@@ -282,16 +278,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                 />
               </div>
             )}
-            {state.skippedDrafts.length > 0 && (
-              <div class="notice">
-                <p>The profile's draft is left out. It holds:</p>
-                <ul>
-                  {state.skippedDrafts.map((skipped) => (
-                    <li key={skipped}>{skipped}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <SkippedDrafts drafts={state.skippedDrafts} />
             {counts.locked > 0 && (
               <div class="notice notice-drift">
                 <p>
@@ -389,7 +376,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
             </p>
           </ConfirmApply>
         )}
-        {state.kind !== 'applied' && state.kind !== 'editing' && (
+        {state.kind !== 'editing' && (
           <div class="save-bar">
             <BarActions
               mainAction={
@@ -398,7 +385,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                     class="button button-primary"
                     type="button"
                     onClick={() => {
-                      run(apply.recordWithoutChanges());
+                      run(apply.apply());
                     }}
                   >
                     Record as applied

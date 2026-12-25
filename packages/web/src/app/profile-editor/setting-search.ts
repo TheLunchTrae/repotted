@@ -52,7 +52,7 @@ export const searchSynonymsBySettingPath: Readonly<Record<string, readonly strin
 };
 
 /** Text as the search compares it: lowercase, with punctuation such as the underscores and dots of a key as spaces. */
-function normalize(text: string): string {
+export function searchableText(text: string): string {
   return ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, ' ')} `;
 }
 
@@ -80,7 +80,7 @@ function buildSearchIndex(): Map<SettingField, Indexed> {
       for (const field of group.fields) {
         const owner = field.indentedUnderPreviousSetting ? parent : undefined;
         index.set(field, {
-          terms: normalize(
+          terms: searchableText(
             [
               section.name,
               group.title,
@@ -104,7 +104,7 @@ const index = buildSearchIndex();
 
 /** Each word keeps the space that starts a word in front, so it matches only where a word starts. */
 export function searchWords(query: string): string[] {
-  return normalize(query)
+  return searchableText(query)
     .split(' ')
     .filter((word) => word !== '')
     .map((word) => ` ${word}`);

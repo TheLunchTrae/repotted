@@ -10,6 +10,7 @@ import type { Router } from '../../app/navigation/router.js';
 import { Link } from '../layout/link.js';
 import { run } from '../layout/run.js';
 import { ChangeRow } from './change-row.js';
+import { SkippedDrafts } from './review-notes.js';
 
 interface CompareProps {
   readonly comparison: Comparison;
@@ -75,20 +76,18 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
             </p>
           </div>
         </div>
-        {
-          <p>
-            <PendingButton
-              pending={state.kind === 'comparing'}
-              class="button"
-              type="button"
-              onClick={() => {
-                run(comparison.again());
-              }}
-            >
-              Compare again
-            </PendingButton>
-          </p>
-        }
+        <p>
+          <PendingButton
+            pending={state.kind === 'comparing'}
+            class="button"
+            type="button"
+            onClick={() => {
+              run(comparison.again());
+            }}
+          >
+            Compare again
+          </PendingButton>
+        </p>
         {state.kind === 'failed' && (
           <p class="notice notice-problem" role="alert">
             {state.message}
@@ -106,16 +105,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                 </ul>
               </div>
             )}
-            {state.skippedDrafts.length > 0 && (
-              <div class="notice">
-                <p>The profile's draft is left out. It holds:</p>
-                <ul>
-                  {state.skippedDrafts.map((skipped) => (
-                    <li key={skipped}>{skipped}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <SkippedDrafts drafts={state.skippedDrafts} />
             {counts.locked > 0 && state.appAccess !== undefined && (
               <p>
                 <a

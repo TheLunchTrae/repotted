@@ -110,7 +110,7 @@ test("a profile for the other kind of owner can't be compared, and says how to u
 
   await comparison.compare('lunch/app', profile);
 
-  expect(comparison.state.value).toMatchObject({ kind: 'failed', profileIsForOtherOwnerType: true });
+  expect(comparison.state.value).toMatchObject({ kind: 'failed' });
   expect(failure(comparison)).toContain('make a copy of the profile');
 });
 
@@ -121,7 +121,7 @@ test('a comparison that fails says why by the profile’s name, and a refused si
   const comparison = new Comparison(github, signedOut);
 
   await comparison.compare('lunch/app', profile);
-  expect(comparison.state.value).toMatchObject({ kind: 'failed', profileIsForOtherOwnerType: false });
+  expect(comparison.state.value).toMatchObject({ kind: 'failed' });
   expect(failure(comparison)).toContain('web is not a valid profile');
   expect(signedOut).not.toHaveBeenCalled();
 
@@ -536,12 +536,12 @@ test('a skip that names no setting the profile sets stays a note', () => {
   ]);
 });
 
-test('a skipped setting shows once where the plan splits its section', async () => {
+test('a skipped setting shows once where the plan writes its section in two goes', async () => {
   const github = new FakeGitHub({
     actions: { enabled: false },
     settings: { '/code-scanning/default-setup': { state: 'not-configured', runner_type: null, runner_label: null } },
   });
-  // Turning Actions on goes ahead of the code scanning setup, so Actions comes in two parts.
+  // Turning Actions on goes ahead of the code scanning setup, and the rest of Actions comes after it.
   const plan = await createPlan(github, parseRepo('lunch/app'), {
     actions: {
       enabled: true,
@@ -552,7 +552,7 @@ test('a skipped setting shows once where the plan splits its section', async () 
     security: { code_scanning_default_setup: { state: 'configured' } },
   });
   const sections = compareSections(plan, new Map());
-  expect(sections.filter((section) => section.section === 'actions')).toHaveLength(2);
+  expect(sections.filter((section) => section.section === 'actions')).toHaveLength(1);
 
   const { skipped } = reviewOfWarnings(plan, sections);
 
@@ -562,4 +562,31 @@ test('a skipped setting shows once where the plan splits its section', async () 
       .filter((row) => row.kind === 'skipped')
       .map((row) => row.key),
   ).toEqual(['actions.selected_actions.github_owned_allowed']);
+});
+
+test('every difference counted is shown where the plan writes a section in two goes', async () => {
+  await saved(
+    'actions: { enabled: true, default_workflow_permissions: read }\nsecurity: { code_scanning_default_setup: { state: configured } }\n',
+  );
+  const github = new FakeGitHub({
+    actions: { enabled: false },
+    settings: { '/code-scanning/default-setup': { state: 'not-configured', runner_type: null, runner_label: null } },
+  });
+  const comparison = new Comparison(github, () => undefined);
+
+  await comparison.compare('lunch/app', profile);
+
+  const shownKeys = (): string[] =>
+    comparison.shown.value.flatMap((section) => section.rows.map((row) => row.key)).toSorted();
+  const everyDifference = [
+    'actions.default_workflow_permissions',
+    'actions.enabled',
+    'security.code_scanning_default_setup.state',
+  ];
+  expect(comparison.counts.value.differences).toBe(3);
+  expect(shownKeys()).toEqual(everyDifference);
+
+  comparison.showOnlyDifferences.value = false;
+  expect(shownKeys()).toEqual(everyDifference);
+  expect(comparison.shown.value.flatMap((section) => section.matches)).toEqual([]);
 });

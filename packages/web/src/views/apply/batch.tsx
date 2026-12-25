@@ -16,7 +16,7 @@ import { AppliedProfiles } from './applied-profiles.js';
 import { waitingForEarlier } from './apply.js';
 import { ChangeRow } from './change-row.js';
 import { ConfirmApply } from './confirm-apply.js';
-import { ReviewNotes, SkippedSetting } from './review-notes.js';
+import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 
 function count(amount: number, noun: string): string {
   return amount === 1 ? `1 ${noun}` : `${amount} ${noun}s`;
@@ -97,13 +97,7 @@ function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisab
       {member.warnings.length > 0 && (
         <ReviewNotes class="muted small" notes={member.warnings} onEdit={onEdit} editDisabled={editDisabled} />
       )}
-      {member.skippedDrafts.length > 0 && (
-        <ul class="muted small">
-          {member.skippedDrafts.map((skipped) => (
-            <li key={skipped}>{skipped}</li>
-          ))}
-        </ul>
-      )}
+      <SkippedDrafts drafts={member.skippedDrafts} />
       {(member.sections.length > 0 || member.skippedSettings.length > 0) && (
         <ul class="rows" role="list">
           {reviewSections(member.sections, member.skippedSettings).flatMap((section) =>

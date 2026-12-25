@@ -17,19 +17,17 @@ export function ReviewNotes({ notes, onEdit, editDisabled, class: className }: R
   const id = useId();
   return (
     <ul class={className}>
-      {notes.map((note, index) => (
-        <li key={note.text} class="review-note">
-          <span id={`${id}-${String(index)}`}>{note.text}</span>
-          {note.about !== undefined && onEdit !== undefined && (
+      {notes.map(({ text, about }, index) => (
+        <li key={text} class="review-note">
+          <span id={`${id}-${String(index)}`}>{text}</span>
+          {about !== undefined && onEdit !== undefined && (
             <button
               class="button button-small"
               type="button"
               aria-describedby={`${id}-${String(index)}`}
               disabled={editDisabled}
               onClick={() => {
-                if (note.about !== undefined) {
-                  onEdit(note.about);
-                }
+                onEdit(about);
               }}
             >
               Edit
@@ -38,6 +36,22 @@ export function ReviewNotes({ notes, onEdit, editDisabled, class: className }: R
         </li>
       ))}
     </ul>
+  );
+}
+
+export function SkippedDrafts({ drafts }: { readonly drafts: readonly string[] }): JSX.Element | null {
+  if (drafts.length === 0) {
+    return null;
+  }
+  return (
+    <div class="notice">
+      <p>The profile's draft is left out. It holds:</p>
+      <ul>
+        {drafts.map((draft) => (
+          <li key={draft}>{draft}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

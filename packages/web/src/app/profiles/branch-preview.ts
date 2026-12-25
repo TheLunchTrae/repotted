@@ -2,21 +2,21 @@ import { signal } from '@preact/signals';
 import {
   type BranchChanges,
   type GitHub,
+  isRecord,
   listBranches,
   listProfiles,
   profilesChangedSinceSync,
   readBranchChanges,
   resolveProfile,
+  sectionsInShownOrder,
 } from '@repotted/core';
 
 import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
 import {
-  isRecord,
   kindOf,
   narrowed,
   entryNounByList,
-  sectionsInShownOrder,
   valueInFewWords,
   settingNames,
   sectionTitles,

@@ -442,7 +442,7 @@ test("an apply of a repository's own profiles records each one's version, and on
   expect(apply.canApply.value).toBe(false);
   expect(apply.canRecordWithoutChanges.value).toBe(true);
 
-  await apply.recordWithoutChanges();
+  await apply.apply();
 
   expect(apply.state.value).toMatchObject({ kind: 'applied', changes: 0 });
   expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
@@ -789,7 +789,9 @@ test('one-time ownership overrides never change the saved assignment or mark it 
   await assignments.check();
   const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Keep')] });
   const apply = new Apply(github, () => undefined, undefined, assignments);
-  await apply.startReview('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base' }], []);
+  await apply.startFromProfiles('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base' }]);
+  await apply.setAuthoritative([]);
+  await apply.review();
   expect(apply.state.value).toMatchObject({
     kind: 'reviewed',
     plan: { changes: [] },
@@ -851,7 +853,7 @@ test('marking an unchanged assignment as applied rechecks live drift before reco
   await apply.startReview('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base' }]);
   expect(apply.canRecordWithoutChanges.value).toBe(true);
   github.state.rulesets.push(liveRuleset(1, 'Manual'));
-  await apply.recordWithoutChanges();
+  await apply.apply();
   expect(apply.state.value).toMatchObject({
     kind: 'reviewed',
     sections: [{ rows: [{ label: 'Manual', kind: 'removes' }] }],
