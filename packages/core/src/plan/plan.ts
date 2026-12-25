@@ -1,7 +1,8 @@
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
+import { begin, readsAtOnceForOneRepository, withReadLimit } from '../github/reads.js';
 import { describeOwnerType, type OwnerType } from '../profiles/owner.js';
 import { type Drafts, ProfileError } from '../profiles/profile.js';
-import { entryName, isListSection, labelKey, type Profile } from '../profiles/schema.js';
+import { entryName, isListSection, labelKey, type ListSection, type Profile } from '../profiles/schema.js';
 import { type Change, type Section, sections, type Warning } from './change.js';
 import { planEndpoint, readEndpoints } from './endpoints.js';
 import {
@@ -92,13 +93,12 @@ const byName = {
   absent: (name: string) => ({ name, absent: true as const }),
 };
 
-/** `skipped` lists the profile's drafts, which `desired` never holds, so the plan can say what it left out. */
-export async function createPlan(
+async function planRepositoryChanges(
   github: GitHub,
   repo: RepoRef,
   desired: Profile,
-  skipped: readonly Skipped[] = [],
-  ownership: Ownership = {},
+  skipped: readonly Skipped[],
+  ownership: Ownership,
 ): Promise<Plan> {
   authoritativeSchema.parse(ownership.authoritative ?? []);
   if (desired.apply_to !== undefined && desired.apply_to.toLowerCase() !== `${repo.owner}/${repo.name}`.toLowerCase()) {
@@ -121,8 +121,33 @@ export async function createPlan(
     warnings.push(...plan.warnings);
   };
 
-  const security = desired.security;
-  const liveActions = desired.actions === undefined ? undefined : await readActions(github, repo);
+  const { security, actions } = desired;
+  const readsRepository =
+    desired.repository !== undefined || desired.merge !== undefined || security?.security_and_analysis !== undefined;
+  const namedSecurityEndpoints = securityEndpoints.filter(
+    (endpoint) =>
+      Object.hasOwn(security ?? {}, endpoint.key) ||
+      (endpoint.key === 'vulnerability_alerts' && security?.automated_security_fixes !== undefined),
+  );
+  const namedActionsEndpoints = actionsEndpoints.filter((endpoint) => Object.hasOwn(actions ?? {}, endpoint.key));
+  const manages = (section: ListSection): boolean => desired[section] !== undefined || owns(ownership, section);
+  const reads = {
+    actions: actions !== undefined ? begin(github, () => readActions(github, repo)) : undefined,
+    repository: readsRepository
+      ? begin(github, () => readRepository(github, repo, Object.keys(desired.repository ?? {})))
+      : undefined,
+    securityEndpoints: begin(github, () => readEndpoints(github, repo, namedSecurityEndpoints)),
+    actionsEndpoints: begin(github, () => readEndpoints(github, repo, namedActionsEndpoints)),
+    properties:
+      desired.custom_properties !== undefined ? begin(github, () => readCustomProperties(github, repo)) : undefined,
+    pages: desired.pages !== undefined ? begin(github, () => readPages(github, repo)) : undefined,
+    autolinks: manages('autolinks') ? begin(github, () => readAutolinks(github, repo)) : undefined,
+    policies: manages('actions_policies') ? begin(github, () => readActionPolicies(github, repo)) : undefined,
+    rulesets: manages('rulesets') ? begin(github, () => readRulesets(github, repo)) : undefined,
+    environments: manages('environments') ? begin(github, () => readEnvironments(github, repo)) : undefined,
+    labels: manages('labels') ? begin(github, () => readLabels(github, repo)) : undefined,
+  };
+  const liveActions = await reads.actions?.();
   const enabled = desired.actions?.enabled ?? liveActions?.enabled;
   const needsActions = [security?.code_scanning_default_setup, security?.code_quality_setup].some(
     (setup) => setup !== undefined && setup.state !== 'not-configured',
@@ -132,50 +157,39 @@ export async function createPlan(
     : enabled === undefined
       ? await readActionsEnabled(github, repo)
       : { available: true as const, value: enabled };
-  const readsRepository =
-    desired.repository !== undefined || desired.merge !== undefined || security?.security_and_analysis !== undefined;
-  const liveRepository = readsRepository
-    ? await readRepository(github, repo, Object.keys(desired.repository ?? {}))
-    : undefined;
+  const liveRepository = await reads.repository?.();
   if (liveRepository !== undefined) {
     add(planRepository(desired, liveRepository, repo));
   }
   if (security !== undefined) {
-    const named = securityEndpoints.filter(
-      (endpoint) =>
-        Object.hasOwn(security, endpoint.key) ||
-        (endpoint.key === 'vulnerability_alerts' && security.automated_security_fixes !== undefined),
-    );
     add(
       planSecurity(
         security,
         liveSecurityAndAnalysis(liveRepository?.securityAndAnalysis),
-        await readEndpoints(github, repo, named),
+        await reads.securityEndpoints(),
         repo,
         actionsEnabled,
       ),
     );
   }
-  if (desired.actions !== undefined && liveActions !== undefined) {
-    const { actions } = desired;
+  if (actions !== undefined && liveActions !== undefined) {
     add(planActions(actions, liveActions, repo));
-    const named = actionsEndpoints.filter((endpoint) => Object.hasOwn(actions, endpoint.key));
-    const live = await readEndpoints(github, repo, named);
-    for (const endpoint of named) {
+    const live = await reads.actionsEndpoints();
+    for (const endpoint of namedActionsEndpoints) {
       const value = live.get(endpoint.key);
       if (value !== undefined) {
         add(planEndpoint('actions', endpoint, Reflect.get(actions, endpoint.key), value, repo));
       }
     }
   }
-  if (desired.custom_properties !== undefined) {
-    add(planCustomProperties(desired.custom_properties, await readCustomProperties(github, repo), repo));
+  if (desired.custom_properties !== undefined && reads.properties !== undefined) {
+    add(planCustomProperties(desired.custom_properties, await reads.properties(), repo));
   }
-  if (desired.pages !== undefined) {
-    add(planPages(desired.pages, await readPages(github, repo), repo));
+  if (desired.pages !== undefined && reads.pages !== undefined) {
+    add(planPages(desired.pages, await reads.pages(), repo));
   }
-  if (desired.autolinks !== undefined || owns(ownership, 'autolinks')) {
-    const live = await readAutolinks(github, repo);
+  if (reads.autolinks !== undefined) {
+    const live = await reads.autolinks();
     const liveNames = live.available ? live.autolinks.map((entry) => entry.key_prefix) : [];
     const entries = pruneEntries('autolinks', ownership, desired.autolinks ?? [], liveNames, {
       nameOf: (entry) => entry.key_prefix,
@@ -183,26 +197,26 @@ export async function createPlan(
     });
     add(planAutolinks(entries, live, repo));
   }
-  if (desired.actions_policies !== undefined || owns(ownership, 'actions_policies')) {
-    const live = await readActionPolicies(github, repo);
+  if (reads.policies !== undefined) {
+    const live = await reads.policies();
     const liveNames = live.available ? live.policies.map((entry) => entry.policy.name) : [];
     const entries = pruneEntries('actions_policies', ownership, desired.actions_policies ?? [], liveNames, byName);
     add(planActionPolicies(entries, live, repo));
   }
-  if (desired.rulesets !== undefined || owns(ownership, 'rulesets')) {
-    const live = await readRulesets(github, repo);
+  if (reads.rulesets !== undefined) {
+    const live = await reads.rulesets();
     const liveNames = live.available ? live.rulesets.map((entry) => entry.ruleset.name) : [];
     const entries = pruneEntries('rulesets', ownership, desired.rulesets ?? [], liveNames, byName);
     add(planRulesets(entries, live, repo));
   }
-  if (desired.environments !== undefined || owns(ownership, 'environments')) {
-    const live = await readEnvironments(github, repo);
+  if (reads.environments !== undefined) {
+    const live = await reads.environments();
     const liveNames = live.available ? live.environments.map((entry) => entry.name) : [];
     const entries = pruneEntries('environments', ownership, desired.environments ?? [], liveNames, byName);
     add(planEnvironments(entries, live, repo));
   }
-  if (desired.labels !== undefined || owns(ownership, 'labels')) {
-    const live = await readLabels(github, repo);
+  if (reads.labels !== undefined) {
+    const live = await reads.labels();
     const liveNames = live.available ? live.labels.map((entry) => entry.name) : [];
     const renamedFrom = (desired.labels ?? []).flatMap((entry) =>
       entry.absent === true ? [] : (entry.renamed_from ?? []),
@@ -258,4 +272,17 @@ export async function createPlan(
     ...(ownership.authoritative === undefined ? {} : { authoritative: ownership.authoritative }),
     ...(ownership.exclude === undefined ? {} : { exclude: ownership.exclude }),
   };
+}
+
+/** `skipped` lists the profile's drafts, which `desired` never holds, so the plan can say what it left out. */
+export async function createPlan(
+  github: GitHub,
+  repo: RepoRef,
+  desired: Profile,
+  skipped: readonly Skipped[] = [],
+  ownership: Ownership = {},
+): Promise<Plan> {
+  return withReadLimit(github, readsAtOnceForOneRepository, (limited) =>
+    planRepositoryChanges(limited, repo, desired, skipped, ownership),
+  );
 }

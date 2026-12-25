@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { type GitHub, GitHubError, parseRepo, repoPattern } from '../github/client.js';
 import { type Access, type Lock, lockChanges } from '../github/permissions.js';
+import { withReadLimit } from '../github/reads.js';
 import { readAccess } from '../github/repositories.js';
 import { ApplyError, applyPlan, StalePlanError } from '../plan/apply.js';
 import type { Change } from '../plan/change.js';
@@ -663,7 +664,7 @@ export async function planBatch(github: GitHub, folder: string): Promise<BatchPl
   const included = batch.members.filter((member) => !member.left_out);
   const planned = await mapLimited(included, planningConcurrency, async (member) => {
     try {
-      return { member, plan: await planMember(github, batch, member) };
+      return { member, plan: await withReadLimit(github, 1, (limited) => planMember(limited, batch, member)) };
     } catch (error) {
       return { member, error: memberError(error) };
     }

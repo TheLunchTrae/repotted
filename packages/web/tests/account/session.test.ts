@@ -35,6 +35,35 @@ test('refreshes once for calls made together, then reuses the token until it nea
   expect(worker).toHaveBeenCalledTimes(1);
 });
 
+test('asks the Worker once for calls made together while it is out of reach, and again for a later one', async () => {
+  const worker = setup();
+  const session = new Session();
+  worker.mockRejectedValueOnce(new TypeError('network'));
+  const calls = await Promise.allSettled([session.accessToken(), session.accessToken(), session.accessToken()]);
+  expect(calls.map((call) => call.status)).toEqual(['rejected', 'rejected', 'rejected']);
+  expect(worker).toHaveBeenCalledTimes(1);
+
+  worker.mockResolvedValueOnce(Response.json({ accessToken: 'ghu_one', expiresIn: 3600 }));
+  expect(await session.accessToken()).toBe('ghu_one');
+});
+
+test('replaces a refused token once for the calls GitHub refused together', async () => {
+  const worker = setup();
+  const session = new Session();
+  let issued = 0;
+  worker.mockImplementation((input, init) => {
+    if (input === '/api/auth/token') {
+      issued += 1;
+      return Promise.resolve(Response.json({ accessToken: `ghu_${issued}`, expiresIn: 3600 }));
+    }
+    const accepted = new Headers(init?.headers).get('Authorization') === 'Bearer ghu_2';
+    return Promise.resolve(new Response(null, { status: accepted ? 200 : 401 }));
+  });
+  const responses = await Promise.all(['/a', '/b', '/c'].map((path) => session.fetchGitHub(path)));
+  expect(responses.map((response) => response?.status)).toEqual([200, 200, 200]);
+  expect(issued).toBe(2);
+});
+
 test('refreshes a token within five minutes of expiry', async () => {
   const worker = setup();
   const session = new Session();

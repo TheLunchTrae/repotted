@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
+import { begin } from '../../github/reads.js';
 import { actionsEndpointFields, type ActionsSettings } from '../../profiles/schema.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { activeSettingsForPlan, type Endpoint, type EndpointValue, readResource } from '../endpoints.js';
@@ -103,8 +104,9 @@ export async function readActionsEnabled(github: GitHub, repo: RepoRef): Promise
 
 export async function readActions(github: GitHub, repo: RepoRef): Promise<ActionsSettings> {
   const base = `${repoPath(repo)}/actions/permissions`;
+  const readWorkflow = begin(github, () => github.request('GET', `${base}/workflow`));
   const permissions = livePermissions.parse(await github.request('GET', base));
-  const workflow = liveWorkflow.parse(await github.request('GET', `${base}/workflow`));
+  const workflow = liveWorkflow.parse(await readWorkflow());
   // GitHub only serves the selected-actions list while the policy is `selected`.
   const selected =
     permissions.allowed_actions === 'selected'
