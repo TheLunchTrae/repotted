@@ -128,8 +128,9 @@ cross-site navigation, which carries only Lax cookies.
 The two `POST` endpoints refuse a request whose `Origin` isn't the site's own,
 so another site's page can't fetch a token or sign the user out. Every API
 response is `Cache-Control: no-store`. The Worker waits 10 seconds for GitHub's
-token endpoint and the page 20 seconds for the Worker, and either reads a
-timeout as GitHub being out of reach.
+token endpoint and the page 20 seconds for the Worker. The Worker's timeout
+reads as GitHub being out of reach, and the page's as Repotted's sign-in
+service not answering.
 
 The Worker sends its requests to GitHub's token endpoint over a TLS socket it
 opens with the Workers runtime's `connect()`, not with `fetch`: a Worker on a
@@ -182,8 +183,9 @@ revoke it there.
 
 `App` draws the sign-in page until `Account` reads who is signed in, and the
 shell with its pages after. A 401 from GitHub anywhere in the app means the
-sign-in no longer works, so the part that met it calls `Account.refused`, and
-the app returns to the sign-in page with why.
+sign-in no longer works, so the part that met it calls
+`Account.gitHubRefusedSignIn`, and the app returns to the sign-in page with
+why, and with word of any change to the repository list that wasn't saved.
 
 The look follows the approved mock-ups: `static/app.css` holds their colors,
 with a light and a dark value where the two differ, which the system's
@@ -219,6 +221,12 @@ that changes often and matters to one browser, such as which folders are
 closed (`closed-repository-folders`), the list's sort order
 (`repository-sort-order`) and its filters (`repository-filters`), goes
 straight to the browser's `Preferences` instead, so it never makes a commit.
+The file may be edited by hand, so each entry of a list or record is read by
+itself, and one that can't be read hides no other. Every save puts such an
+entry back as it was (`src/app/preferences/unreadable-entries.ts`). A save that
+would replace one, such as an assignment for the repository whose entry can't be
+read, or a value that is no list where one belongs, fails and says which
+to correct. A new shared key adds how its entries are read there.
 Each commit's message comes from comparing the file as read with the file about
 to be written, in `src/app/preferences/preference-changes.ts`, which owns the
 shared keys and how their values are read, except `repository-profiles`, which
@@ -419,7 +427,7 @@ browser holds no profiles, and otherwise offers the marked repositories through
 and its unsaved changes. `setting-fields.ts` lists the settings it offers,
 tab by tab, with what each depends on; a test sets every one through the
 engine, so a setting the engine doesn't take fails there. A change is
-previewed with the engine's `previewProfile` and saved with `editProfile`,
+previewed with the engine's `previewProfileChanges` and saved with `editProfile`,
 which writes only the settings that changed and keeps the file's comments.
 Rulesets, environments, and labels are written whole. `entry-forms.ts` has
 the functions that change one thing in an entry and leave the rest of it as

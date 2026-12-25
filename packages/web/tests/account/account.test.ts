@@ -105,6 +105,19 @@ test('a sign-in GitHub stops accepting returns to the sign-in page with why', as
   });
 });
 
+test('a sign-in GitHub stops accepting while list changes are being saved says that they are lost', async () => {
+  const account = new Account(session(), new FakeGitHub());
+  await account.load();
+
+  account.gitHubRefusedSignIn(true);
+
+  expect(account.state.value).toEqual({
+    status: 'signed-out',
+    message:
+      "GitHub no longer accepts this sign-in. Sign in again. Your last changes to the repository list weren't saved, so make them again once you're signed in.",
+  });
+});
+
 test('a refusal that arrives after a sign-out leaves what the sign-out said', async () => {
   const account = new Account(session(), new FakeGitHub());
   await account.load();

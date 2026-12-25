@@ -1869,6 +1869,10 @@ button.link.profiles-back {
   max-width: 28rem;
 }
 
+.dialog .notice .field {
+  width: 100%;
+}
+
 .form-actions,
 .fix-summary-head,
 .entry-bar {

@@ -4,11 +4,25 @@ import type { ApplyQueue } from '../apply/apply-queue.js';
 import { type Folder, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
 import { profileFoldersKey, type SavedFolder, savedFoldersIn, withSavedFolders } from '../profiles/profile-folders.js';
-import type { ProfileAssignee, ProfilesMove, ProfilesSource, ProfileUse } from '../profiles/profiles.js';
-import { profileTagsKey, type RepositoryProfiles } from './repository-profiles.js';
+import type { ProfileAssignee, Profiles, ProfilesMove, ProfilesSource, ProfileUse } from '../profiles/profiles.js';
+import { profileTagsKey, type RepositoryProfiles, tagOverridesIn } from './repository-profiles.js';
 import { type Assignment, assignmentsIn, repositoryProfilesKey } from './saved-assignments.js';
 
 type Values = Readonly<Record<string, unknown>>;
+
+/** By path, those a repository or folder can be given: one being deleted would be taken off again. */
+export function assignableProfiles(
+  profiles: Pick<Profiles, 'listings' | 'pathOf' | 'backgroundChanges'>,
+): readonly string[] {
+  return profiles.listings.value
+    .filter(
+      (listing) =>
+        listing.problem === null &&
+        listing.kind === undefined &&
+        profiles.backgroundChanges.changeTo(listing.file)?.filesAre !== 'Deleting',
+    )
+    .map((listing) => profiles.pathOf(listing));
+}
 
 /** Folders first, since each stands for the repositories in it. */
 function assigneesIn(values: Values, profilePaths: readonly string[]): ProfileAssignee[] {
@@ -149,7 +163,7 @@ function valuesAfterMove(values: Values, { files, savedFolders, folder, ordered 
     );
   const assignments = assignmentsIn(values[repositoryProfilesKey]);
   const folders = foldersIn(values[repositoryFoldersKey]);
-  const tags = values[profileTagsKey];
+  const tags = tagOverridesIn(values[profileTagsKey]);
   const namesMoved = ({ profiles, applied = [] }: Assignment): boolean =>
     [...profiles, ...applied.map((item) => item.profile)].some((path) => files.has(path));
   return {
@@ -184,7 +198,7 @@ function valuesAfterMove(values: Values, { files, savedFolders, folder, ordered 
           ),
         }
       : {}),
-    ...(typeof tags === 'object' && tags !== null && Object.keys(tags).some((path) => files.has(path))
+    ...(Object.keys(tags).some((path) => files.has(path))
       ? {
           [profileTagsKey]: Object.fromEntries(
             afterMove(

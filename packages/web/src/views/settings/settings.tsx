@@ -409,6 +409,7 @@ export function SettingsPage({
                     type="button"
                     disabled={busy}
                     onClick={() => {
+                      profiles.connectError.value = undefined;
                       setConnecting(true);
                     }}
                   >

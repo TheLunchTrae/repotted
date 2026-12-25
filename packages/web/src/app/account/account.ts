@@ -129,9 +129,15 @@ export class Account {
     return this.load(this.#signedOutMessageOfLastCheck);
   }
 
-  gitHubRefusedSignIn(): void {
+  gitHubRefusedSignIn(hasUnsavedListChanges = false): void {
     if (this.state.value.status === 'signed-in') {
-      this.state.value = { status: 'signed-out', message: 'GitHub no longer accepts this sign-in. Sign in again.' };
+      const message = 'GitHub no longer accepts this sign-in. Sign in again.';
+      this.state.value = {
+        status: 'signed-out',
+        message: hasUnsavedListChanges
+          ? `${message} Your last changes to the repository list weren't saved, so make them again once you're signed in.`
+          : message,
+      };
     }
   }
 

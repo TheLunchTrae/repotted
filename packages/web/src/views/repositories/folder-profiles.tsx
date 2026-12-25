@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import type { Profiles } from '../../app/profiles/profiles.js';
+import { assignableProfiles } from '../../app/repositories/assigned-profiles.js';
 import { FolderSettings } from '../../app/repositories/folder-settings.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
@@ -35,10 +36,7 @@ export function FolderProfileTags({
   const [fits, setFits] = useState(true);
   useMenuPanelKeptOnPage(menu);
   const layers = repositories.folder(name)?.profiles ?? [];
-  const choices = profiles.listings.value
-    .filter((listing) => listing.problem === null && listing.kind === undefined)
-    .map((listing) => profiles.pathOf(listing))
-    .filter((path) => !layers.includes(path));
+  const choices = assignableProfiles(profiles).filter((path) => !layers.includes(path));
   const names = layers.map((path) => path.replace(/\.ya?ml$/iu, '')).join(', ');
   useLayoutEffect(() => {
     const element = container.current;

@@ -103,21 +103,31 @@ function SignedIn({
     reviewProfiles,
     applyAfterSave,
   } = useMemo(() => {
-    const refused = (): void => {
-      account.gitHubRefusedSignIn();
+    const refusedWhileKeeping = (lists: SharedPreferences): void => {
+      account.gitHubRefusedSignIn(lists.savesToGitHub.peek() !== undefined);
     };
-    const kept = new Profiles(github, preferences, refused, folders);
     // The hidden repositories and owners follow the profiles: to their repository, or this browser. Using
     // the profiles' place from the start means the first list shows what that place hides. Folders follow them
     // too, but which folders are closed stays in this browser, so opening one commits nothing.
-    const shared = new SharedPreferences(github, preferences, refused, (keys, destination) => {
-      if (keys.includes(repositoryProfilesKey)) {
-        notifications.show({
-          message: 'Repository profiles saved.',
-          detail: destination === 'repository' ? 'Synced with GitHub.' : 'Saved in this browser.',
-        });
-      }
-    });
+    const shared: SharedPreferences = new SharedPreferences(
+      github,
+      preferences,
+      () => {
+        refusedWhileKeeping(shared);
+      },
+      (keys, destination) => {
+        if (keys.includes(repositoryProfilesKey)) {
+          notifications.show({
+            message: 'Repository profiles saved.',
+            detail: destination === 'repository' ? 'Synced with GitHub.' : 'Saved in this browser.',
+          });
+        }
+      },
+    );
+    const refused = (): void => {
+      refusedWhileKeeping(shared);
+    };
+    const kept = new Profiles(github, preferences, refused, folders);
     const sharedRead = shared.use(kept.source.value);
     run(sharedRead);
     // Which profiles each repository uses follows the profiles too, since it names them by their paths.

@@ -10,6 +10,11 @@ import { readRepositoryFile, writeRepositoryFile } from '../storage/repository-f
 import { SerialQueue } from '../storage/serial-queue.js';
 import { preferenceChanges } from './preference-changes.js';
 import type { BrowserPreferences, Preferences } from './preferences.js';
+import {
+  assertNothingUnreadableIsReplaced,
+  withEveryUnreadableEntryKept,
+  withUnreadableEntriesKept,
+} from './unreadable-entries.js';
 
 /** Hidden, so a profile sync and the profile list leave it out. */
 export const preferencesFile = '.repotted-preferences.json';
@@ -80,7 +85,7 @@ function withChanges(values: Record<string, unknown>, changes: readonly Pending[
       next[key] = value;
     }
   }
-  return next;
+  return withEveryUnreadableEntryKept(values, next);
 }
 
 /**
@@ -214,7 +219,8 @@ export class SharedPreferences implements Preferences {
   save(key: string, change: Change, notify = true): Promise<boolean> {
     const place = this.#place;
     if (place === undefined) {
-      const value = change(this.#browser.read(key));
+      const current = this.#browser.read(key);
+      const value = withUnreadableEntriesKept(key, current, change(current));
       const written = this.#browser.write(key, value);
       if (written && notify) {
         this.#onSaved?.([key], 'browser');
@@ -289,10 +295,12 @@ export class SharedPreferences implements Preferences {
           change: (text) => {
             const current = valuesIn(text);
             read = current;
-            committed = change(withChanges(current, waiting));
+            committed = withEveryUnreadableEntryKept(current, change(withChanges(current, waiting)));
+            assertNothingUnreadableIsReplaced(preferencesFile, current, committed);
+            const alreadySaved = withEveryUnreadableEntryKept(current, asIfAlreadySaved(current));
             return stringify(committed) === stringify(current)
               ? undefined
-              : { text: stringify(committed), changes: preferenceChanges(asIfAlreadySaved(current), committed) };
+              : { text: stringify(committed), changes: preferenceChanges(alreadySaved, committed) };
           },
         });
       } catch (error) {
@@ -358,6 +366,7 @@ export class SharedPreferences implements Preferences {
       for (let attempt = 1; merged === undefined; attempt += 1) {
         const remote = await this.#fetch(place);
         const next = withChanges(remote.values, changes);
+        assertNothingUnreadableIsReplaced(preferencesFile, remote.values, next);
         try {
           if (stringify(next) !== stringify(remote.values)) {
             await writeRepositoryFile(this.#github, place.repository, place.file, {

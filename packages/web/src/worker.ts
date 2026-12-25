@@ -248,7 +248,8 @@ function refusal(response: Response, body: unknown): GitHubAnswer {
  * Calls GitHub's token endpoint. GitHub answers an OAuth error, such as
  * `bad_refresh_token`, with status 200 and an `error` field; that, or tokens
  * the web app can't use, is `refused`. GitHub out of reach, too slow, failing
- * on its side or sending something other than JSON is `unavailable`.
+ * on its side, turning the request away without an OAuth error, as a rate
+ * limit does, or sending something other than JSON is `unavailable`.
  */
 async function requestTokens(env: Env, grant: Record<string, string>): Promise<TokenResult> {
   let response: Response;
@@ -293,9 +294,12 @@ async function requestTokens(env: Env, grant: Record<string, string>): Promise<T
     return { kind: 'unavailable', gitHubAnswer: answerWithStatus(response, `${mediaType(response)}, not JSON`) };
   }
   const tokens = tokenResponse.safeParse(body);
-  return response.ok && tokens.success
-    ? { kind: 'tokens', tokens: tokens.data }
-    : { kind: 'refused', gitHubAnswer: refusal(response, body) };
+  if (response.ok && tokens.success) {
+    return { kind: 'tokens', tokens: tokens.data };
+  }
+  const gitHubAnswer = refusal(response, body);
+  const isRefused = response.ok || gitHubAnswer.oauthError !== undefined;
+  return { kind: isRefused ? 'refused' : 'unavailable', gitHubAnswer };
 }
 
 async function signIn(request: Request, env: Env): Promise<Response> {

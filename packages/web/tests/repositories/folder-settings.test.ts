@@ -122,6 +122,18 @@ test('a failed settings save retains edits and opens no review until a retry suc
   expect(review).toHaveBeenCalledExactlyOnceWith(['lunch/app', 'lunch/api']);
 });
 
+test('settings that Try again in the header saves are ready for Apply in the dialog still open', async () => {
+  const { settings, repositories, github } = await opened({ remote: true });
+  settings.layers.value = ['node.yaml'];
+  github.refuseWrites = new GitHubError(403, 'Write refused');
+  expect(await settings.save(true)).toBe(false);
+
+  github.refuseWrites = undefined;
+  await repositories.preferences.trySavingAgain();
+  expect(settings.dirty.value).toBe(false);
+  expect(settings.canApply.value).toBe(true);
+});
+
 test('a second settings change queued during Save and apply cannot replace the visible profiles in its review', async () => {
   const { settings, repositories, review, github } = await opened({ remote: true });
   const { held, entered } = holdNextRequest(github);
@@ -223,6 +235,9 @@ test('a remote settings change cannot be applied while the dialog still shows a 
   expect(settings.layers.value).toEqual(['base.yaml']);
   expect(settings.apply()).toBe(false);
   expect(settings.canSave.value).toBe(true);
+  settings.layers.value = ['node.yaml'];
+  expect(settings.dirty.value).toBe(false);
+  settings.layers.value = ['base.yaml'];
   expect(review).not.toHaveBeenCalled();
   expect(await settings.save(false)).toBe(true);
   expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml']);
