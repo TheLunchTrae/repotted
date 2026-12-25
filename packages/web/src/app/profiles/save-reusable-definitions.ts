@@ -1,10 +1,4 @@
-import {
-  editProfile,
-  parseProfile,
-  previewProfileChanges,
-  stringifyDefinition,
-  type ProfileEdit,
-} from '@repotted/core';
+import { editProfile, parseProfile, previewProfileChanges, stringifyProfile, type ProfileEdit } from '@repotted/core';
 
 import { mkdir, rm, writeFile } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
@@ -62,7 +56,7 @@ export async function saveReusableDefinitions(
     if (value === undefined || Object.keys(value).length === 0) {
       throw new Error(`Choose settings for the reusable ${library.label.toLowerCase()} before saving.`);
     }
-    const text = stringifyDefinition({
+    const text = stringifyProfile({
       kind: library.kind,
       ...(after.profile.owner_type === undefined ? {} : { owner_type: after.profile.owner_type }),
       [definition.section]: [value],

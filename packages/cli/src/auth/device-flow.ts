@@ -107,10 +107,7 @@ function toStored(environment: FlowEnvironment, token: z.infer<typeof tokenRespo
   };
 }
 
-export async function requestDeviceCode(
-  clientId: string,
-  environment: FlowEnvironment = defaultEnvironment,
-): Promise<DeviceCode> {
+export async function requestDeviceCode(clientId: string, environment: FlowEnvironment): Promise<DeviceCode> {
   const code = parse(
     deviceCodeResponse,
     await post(environment, 'https://github.com/login/device/code', { client_id: clientId }),
@@ -127,7 +124,7 @@ export async function requestDeviceCode(
 export async function waitForToken(
   clientId: string,
   code: DeviceCode,
-  environment: FlowEnvironment = defaultEnvironment,
+  environment: FlowEnvironment,
 ): Promise<StoredToken> {
   let pollIntervalSeconds = code.pollIntervalSeconds;
   while (environment.now() < code.expiresAtEpochMilliseconds) {
@@ -157,7 +154,7 @@ export async function waitForToken(
 export async function refreshToken(
   clientId: string,
   refresh: string,
-  environment: FlowEnvironment = defaultEnvironment,
+  environment: FlowEnvironment,
 ): Promise<StoredToken> {
   return toStored(
     environment,

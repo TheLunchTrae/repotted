@@ -16,3 +16,21 @@ export function pickDefined<T extends object, K extends keyof T>(source: T, keys
   }
   return result;
 }
+
+export function removeAtPathAndPruneEmptyParents(root: object, path: readonly string[]): void {
+  const [key, ...rest] = path;
+  if (key === undefined) {
+    return;
+  }
+  const child: unknown = Reflect.get(root, key);
+  if (rest.length > 0) {
+    if (!isRecord(child)) {
+      return;
+    }
+    removeAtPathAndPruneEmptyParents(child, rest);
+    if (Object.keys(child).length > 0) {
+      return;
+    }
+  }
+  Reflect.deleteProperty(root, key);
+}

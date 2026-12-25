@@ -1,5 +1,3 @@
-import { stringify } from 'yaml';
-
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { readsAtOnceForOneRepository, withReadLimit } from '../github/reads.js';
 import type { Warning } from '../plan/change.js';
@@ -8,14 +6,19 @@ import { describeEnvironment, readEnvironments } from '../plan/sections/environm
 import { repositoryOwnerType } from '../plan/sections/repository.js';
 import { readRulesets } from '../plan/sections/rulesets.js';
 import { withoutOwnerConflicts } from './owner.js';
-import { actionPolicy, type DefinitionKind, environmentKey, profile, type ProfileFile, ruleset } from './schema.js';
+import { actionPolicy, type DefinitionKind, environmentKey, profile, type Profile, ruleset } from './schema.js';
+
+interface CapturedDefinition {
+  readonly profile: Profile & { kind: DefinitionKind };
+  readonly warnings: Warning[];
+}
 
 async function captureNamedDefinition(
   github: GitHub,
   repo: RepoRef,
   kind: DefinitionKind,
   targetName: string | undefined,
-): Promise<{ definition: ProfileFile; warnings: Warning[] }> {
+): Promise<CapturedDefinition> {
   if (targetName === undefined || targetName.trim() === '') {
     throw new Error(`Give the name of the ${kind} to capture.`);
   }
@@ -34,7 +37,7 @@ async function captureNamedDefinition(
       ...(owner === undefined ? {} : { owner_type: owner }),
       environments: [describeEnvironment(matched)],
     });
-    return { definition: { kind, ...captured }, warnings: [] };
+    return { profile: { kind, ...captured }, warnings: [] };
   }
   if (kind === 'ruleset') {
     const live = await readRulesets(github, repo, new Set([targetName]));
@@ -50,7 +53,7 @@ async function captureNamedDefinition(
       throw new Error(`Ruleset ${targetName} is not supported for this repository's owner type.`);
     }
     return {
-      definition: { kind, ...(owner === undefined ? {} : { owner_type: owner }), ...value },
+      profile: { kind, ...(owner === undefined ? {} : { owner_type: owner }), ...value },
       warnings: dropped.map((conflict) => ({ section: 'rulesets', message: conflict.message })),
     };
   }
@@ -64,7 +67,7 @@ async function captureNamedDefinition(
   }
   const captured = actionPolicy.parse(describeActionPolicy(matches[0].policy));
   return {
-    definition: { kind, ...(owner === undefined ? {} : { owner_type: owner }), actions_policies: [captured] },
+    profile: { kind, ...(owner === undefined ? {} : { owner_type: owner }), actions_policies: [captured] },
     warnings: [],
   };
 }
@@ -74,12 +77,8 @@ export async function captureDefinition(
   repo: RepoRef,
   kind: DefinitionKind,
   targetName?: string,
-): Promise<{ definition: ProfileFile; warnings: Warning[] }> {
+): Promise<CapturedDefinition> {
   return withReadLimit(github, readsAtOnceForOneRepository, (limited) =>
     captureNamedDefinition(limited, repo, kind, targetName),
   );
-}
-
-export function stringifyDefinition(definition: ProfileFile): string {
-  return stringify(definition, { lineWidth: 0 });
 }

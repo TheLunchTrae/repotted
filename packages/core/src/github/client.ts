@@ -44,6 +44,18 @@ export class GitHubError extends Error {
   }
 }
 
+export function errorInCauseChain<Found extends Error>(
+  error: unknown,
+  ErrorClass: new (...args: never[]) => Found,
+): Found | undefined {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    if (current instanceof ErrorClass) {
+      return current;
+    }
+  }
+  return undefined;
+}
+
 // A field in an unexpected form is left out, so GitHub's message survives it.
 const errorBody = z.object({
   message: z.string(),
@@ -125,6 +137,11 @@ export function parseRepo(value: string): RepoRef {
     throw new Error(`Expected a repository as owner/name, got "${value}"`);
   }
   return { owner, name };
+}
+
+/** GitHub names match without case. */
+export function sameName(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
 }
 
 export function repoPath(repo: RepoRef): string {

@@ -1,7 +1,7 @@
-import type { CompanionFile } from '@repotted/core';
+import { type CompanionFile, sameName } from '@repotted/core';
 
 import type { ApplyQueue } from '../apply/apply-queue.js';
-import { type Folder, foldersIn, repositoryFoldersKey, sameName } from '../preferences/preference-changes.js';
+import { type Folder, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
 import { profileFoldersKey, type SavedFolder, savedFoldersIn, withSavedFolders } from '../profiles/profile-folders.js';
 import type { ProfileAssignee, ProfilesMove, ProfilesSource, ProfileUse } from '../profiles/profiles.js';

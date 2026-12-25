@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
   ApplyError,
   applyPlan,
@@ -9,7 +10,6 @@ import {
   describeWarning,
   captureProfile,
   captureDefinition,
-  stringifyDefinition,
   definitionKind,
   checkActionPatterns,
   createPlan,
@@ -41,17 +41,11 @@ export interface ServerOptions {
   readonly readOnly: boolean;
 }
 
-interface ToolResult {
-  [key: string]: unknown;
-  content: { type: 'text'; text: string }[];
-  isError?: boolean;
-}
-
-function text(value: string, isError = false): ToolResult {
+function text(value: string, isError = false): CallToolResult {
   return isError ? { content: [{ type: 'text', text: value }], isError } : { content: [{ type: 'text', text: value }] };
 }
 
-async function attempt(work: () => Promise<ToolResult>): Promise<ToolResult> {
+async function attempt(work: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try {
     return await work();
   } catch (error) {
@@ -76,7 +70,6 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
   const server = new McpServer({ name: 'repotted', version: options.version }, { instructions });
   const plans = new Map<string, Plan>();
-  const client = (): Promise<GitHub> => options.github();
 
   server.registerTool(
     'capture',
@@ -101,9 +94,9 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
         }
         const result =
           kind === undefined
-            ? await captureProfile(await client(), parseRepo(repositoryName))
-            : await captureDefinition(await client(), parseRepo(repositoryName), kind, name);
-        const yaml = 'definition' in result ? stringifyDefinition(result.definition) : stringifyProfile(result.profile);
+            ? await captureProfile(await options.github(), parseRepo(repositoryName))
+            : await captureDefinition(await options.github(), parseRepo(repositoryName), kind, name);
+        const yaml = stringifyProfile(result.profile);
         return text([yaml, ...result.warnings.map((warning) => `# ${describeWarning(warning)}`)].join('\n'));
       }),
   );
@@ -133,7 +126,7 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
           profilePath === undefined
             ? await parseProfile(profile ?? '', options.profileBaseDirectory)
             : await resolveProfile(path.resolve(options.profileBaseDirectory, profilePath));
-        const github = await client();
+        const github = await options.github();
         const repo = parseRepo(name);
         const plan: Plan = {
           ...(await createPlan(github, repo, desired.profile, skippedDrafts(desired.drafts), {
@@ -165,7 +158,7 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
     },
     ({ patterns }) =>
       attempt(async () =>
-        text((await checkActionPatterns(await client(), patterns)).map(describeActionCheck).join('\n')),
+        text((await checkActionPatterns(await options.github(), patterns)).map(describeActionCheck).join('\n')),
       ),
   );
 
@@ -180,7 +173,7 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
     },
     ({ query }) =>
       attempt(async () => {
-        const found = await findActions(await client(), query);
+        const found = await findActions(await options.github(), query);
         return text(found.length === 0 ? 'GitHub found no repositories.' : found.map(describeFoundAction).join('\n'));
       }),
   );
@@ -201,7 +194,7 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
             return text('No plan has that plan_id. Call plan first.', true);
           }
           // The client comes first, so a failed sign-in keeps the plan.
-          const github = await client();
+          const github = await options.github();
           const plan = plans.get(id);
           if (plan === undefined) {
             return text('No plan has that plan_id. Call plan first.', true);

@@ -121,7 +121,7 @@ test('captures one environment by case-insensitive name without reading unrelate
   }).fail('GET /repos/lunch/app/actions/permissions', new GitHubError(403, 'No Actions access'));
   const captured = await captureDefinition(github, repo, 'environment', 'production');
   expect(captured).toEqual({
-    definition: {
+    profile: {
       kind: 'environment',
       owner_type: 'organization',
       environments: [

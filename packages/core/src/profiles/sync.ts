@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
-import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath } from '../github/client.js';
+import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath, sameName } from '../github/client.js';
 import { fromBase64, hexDigest, toBase64 } from '../shared/bytes.js';
 import { mapConcurrently } from '../shared/concurrency.js';
 import { replaceFile, undefinedWhenMissing } from '../shared/files.js';
@@ -135,11 +135,6 @@ export function repositoryFolder(value: string | undefined): string {
 
 function pathInRepository(folder: string, file: string): string {
   return folder === '' ? file : `${folder}/${file}`;
-}
-
-function sameRepository(a: string, b: string): boolean {
-  // GitHub names match without case.
-  return a.toLowerCase() === b.toLowerCase();
 }
 
 async function readState(folder: string): Promise<SyncState | undefined> {
@@ -604,10 +599,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     throw new SyncError(`${folder} does not sync with a repository yet. Name one with --repository.`);
   }
   const prefix = repositoryFolder(options.path ?? saved?.path);
-  if (
-    saved !== undefined &&
-    ((named !== undefined && !sameRepository(saved.repository, named)) || saved.path !== prefix)
-  ) {
+  if (saved !== undefined && ((named !== undefined && !sameName(saved.repository, named)) || saved.path !== prefix)) {
     const current = saved.path === '' ? saved.repository : `${saved.repository} (${saved.path})`;
     throw new SyncError(`${folder} syncs with ${current}. Use another folder for another repository.`);
   }
@@ -1077,13 +1069,4 @@ export async function commitProfileChanges(
     throw explainSyncRefusal(error, saved.repository, saved.branch);
   }
   throw new SyncError(`${saved.repository} kept changing. Try again.`);
-}
-
-export function commitProfileDeletes(
-  github: GitHub,
-  directory: string,
-  files: readonly string[],
-  companion?: CompanionFile,
-): Promise<void> {
-  return commitProfileChanges(github, directory, { files: new Map(files.map((file) => [file, null])), companion });
 }

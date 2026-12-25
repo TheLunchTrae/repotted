@@ -1,4 +1,4 @@
-import type { ConfigChange } from '@repotted/core';
+import { type ConfigChange, sameName } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
@@ -37,11 +37,6 @@ const savedFolders = z.array(
     applyProfilesOnMove: z.optional(z.boolean()),
   }),
 );
-
-/** GitHub names are case-insensitive, and so are folder names. */
-export function sameName(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
-}
 
 export function byFolderName(left: Folder, right: Folder): number {
   return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });

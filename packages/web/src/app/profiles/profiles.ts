@@ -3,10 +3,8 @@ import {
   type BundledChoice,
   captureProfile,
   captureDefinition,
-  stringifyDefinition,
   checkActionPatterns,
   commitProfileChanges,
-  commitProfileDeletes,
   type CompanionFile,
   type ConfigChange,
   configCommitMessage,
@@ -1149,9 +1147,8 @@ export class Profiles {
                 profile.definitionKind,
                 definition !== undefined ? targetName : undefined,
               );
-        text = 'definition' in captured ? stringifyDefinition(captured.definition) : stringifyProfile(captured.profile);
-        const capturedOwner = 'definition' in captured ? captured.definition.owner_type : captured.profile.owner_type;
-        uncaptured = uncapturedSettings(captured.warnings, capturedOwner);
+        text = stringifyProfile(captured.profile);
+        uncaptured = uncapturedSettings(captured.warnings, captured.profile.owner_type);
         if (uncaptured.needsAppPermission) {
           uncaptured = {
             ...uncaptured,
@@ -1231,9 +1228,7 @@ export class Profiles {
     const gone = new Set(listings.map((listing) => listing.file));
     const found = new Set<string>();
     for (const editor of this.#editors.value) {
-      const references = Object.values(editor.references.value).flatMap((value) =>
-        typeof value === 'string' ? [value] : (value ?? []),
-      );
+      const references = Object.values(editor.references.value).flatMap((value) => value ?? []);
       if (references.some((reference) => gone.has(resolve(dirname(editor.file), reference)))) {
         found.add(editor.file);
       }
@@ -1456,9 +1451,9 @@ export class Profiles {
     );
     if (source.kind === 'repository') {
       const folder = this.folder.value;
-      const paths = files.map((file) => relative(folder, file));
+      const deleted = new Map(files.map((file) => [relative(folder, file), null]));
       const commit = (assignments?: CompanionFile): Promise<void> =>
-        commitProfileDeletes(this.#github, folder, paths, assignments);
+        commitProfileChanges(this.#github, folder, { files: deleted, companion: assignments });
       await (this.#profileUse.value?.unassignInCommit(files, confirmed, emptied, source, commit) ?? commit());
       return;
     }

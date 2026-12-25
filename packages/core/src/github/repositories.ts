@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
-import { type GitHub, GitHubError, readAllPages, readAllPagesOfLists, repoPath, type RepoRef } from './client.js';
+import {
+  type GitHub,
+  GitHubError,
+  readAllPages,
+  readAllPagesOfLists,
+  repoPath,
+  type RepoRef,
+  sameName,
+} from './client.js';
 import { type Access, type AppAccess, permissionsInstallationHasNotAccepted, type Role } from './permissions.js';
 
 export interface Repository {
@@ -159,10 +167,6 @@ const viewer = z.object({
     .optional(),
 });
 
-function sameName(left: string | undefined, right: string): boolean {
-  return left?.toLowerCase() === right.toLowerCase();
-}
-
 function readRole(flags: z.infer<typeof viewer>['permissions']): Role | null {
   const order = [
     ['admin', 'admin'],
@@ -181,7 +185,7 @@ async function readAppAccess(github: GitHub, fullNameOnGitHubNow: string): Promi
   }
   // An account installs an App once, so the installation on the owner is the only one that can cover the repository.
   const owner = fullNameOnGitHubNow.split('/')[0] ?? fullNameOnGitHubNow;
-  const owned = installations.find((item) => sameName(item.account?.login, owner));
+  const owned = installations.find((item) => sameName(item.account?.login ?? '', owner));
   const covers =
     owned !== undefined &&
     (owned.repository_selection === 'all' ||
@@ -196,7 +200,7 @@ async function readAppAccess(github: GitHub, fullNameOnGitHubNow: string): Promi
 
 export async function readInstallationSettingsUrl(github: GitHub, owner: string): Promise<string | null> {
   const installations = await listInstallations(github);
-  return installations?.find((item) => sameName(item.account?.login, owner))?.html_url ?? null;
+  return installations?.find((item) => sameName(item.account?.login ?? '', owner))?.html_url ?? null;
 }
 
 export async function readAccess(github: GitHub, repo: RepoRef): Promise<Access> {
