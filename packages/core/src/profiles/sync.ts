@@ -416,9 +416,9 @@ async function blobInTree(
     return { sha: id };
   }
   // GitHub writes inline text out as UTF-8, so only bytes that decode and encode to themselves can go inline.
-  // Empty text goes as a blob too, in case GitHub reads it as content left out.
+  // Empty text goes as a blob too, in case GitHub reads it as content left out, and so does text with a NUL.
   const text = new TextDecoder().decode(content);
-  if (text !== '' && (await gitBlobId(new TextEncoder().encode(text))) === id) {
+  if (text !== '' && !text.includes('\0') && (await gitBlobId(new TextEncoder().encode(text))) === id) {
     return { content: text };
   }
   const body = { content: toBase64(content), encoding: 'base64' };

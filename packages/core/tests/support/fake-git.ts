@@ -375,7 +375,11 @@ export class FakeGitRepository implements GitHub {
     }
     if (method === 'POST' && route === `${base}/git/trees`) {
       const { base_tree: baseTree, tree: entries } = object(body);
-      const tree: Tree = new Map(this.trees.get(String(baseTree)));
+      const base = this.trees.get(String(baseTree));
+      if (base === undefined) {
+        throw new GitHubError(422, 'base_tree is not a valid tree oid');
+      }
+      const tree: Tree = new Map(base);
       for (const entry of Array.isArray(entries) ? entries : []) {
         const { path: file, mode, sha, content } = object(entry);
         if (typeof content === 'string' && content !== '' && sha === undefined) {

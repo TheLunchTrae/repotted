@@ -660,6 +660,7 @@ describe('syncFolder', () => {
       'byte-order-mark.yaml': Buffer.from(`\uFEFF${app}`),
       'cut-off-emoji.yaml': Buffer.from([0xf0, 0x9f, 0x98]),
       'empty.yaml': Buffer.from(''),
+      'nul.yaml': Buffer.from('# \0\n'),
       'emoji.yaml': Buffer.from('# 😀 é\r\n'),
     };
     await Promise.all(
@@ -669,7 +670,7 @@ describe('syncFolder', () => {
 
     await syncFolder(github, directory);
 
-    expect(sentWrites(github, before).filter((write) => write === 'POST blobs')).toHaveLength(3);
+    expect(sentWrites(github, before).filter((write) => write === 'POST blobs')).toHaveLength(4);
     const elsewhere = await folder();
     await syncFolder(github, elsewhere, { repository: 'lunch/config' });
     for (const [file, content] of Object.entries(contents)) {
@@ -685,9 +686,11 @@ describe('syncFolder', () => {
     const directory = await folder();
     await syncFolder(github, directory, { repository: 'lunch/config' });
     await rm(path.join(directory, 'c.yaml'), { recursive: true });
-    const made = Object.fromEntries(
-      ['a.yaml', 'b.yaml', 'c.yaml'].map((file) => [file, `# ${file}${'.'.repeat(600_000)}\n`]),
-    );
+    const made = {
+      ...Object.fromEntries(['a.yaml', 'b.yaml', 'c.yaml'].map((file) => [file, `# ${'.'.repeat(600_000)}${file}\n`])),
+      'd.yaml': app,
+      'e.yaml': `# e\n${app}`,
+    };
     await Promise.all(Object.entries(made).map(([file, content]) => writeFile(path.join(directory, file), content)));
     const trees: unknown[] = [];
     const failing = {
