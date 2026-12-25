@@ -86,29 +86,11 @@ const account: FakeAccount = {
     },
   ],
 };
-const app = new FakeGitHub(
-  {
-    account,
-    rulesets: [
-      {
-        id: 1,
-        name: 'Protect the default branch with required reviews',
-        target: 'branch',
-        enforcement: 'active',
-        bypass_actors: [],
-        conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
-        rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }],
-      },
-    ],
-    labels: [{ id: 1, name: 'bug', color: 'd73a4a', description: "Something isn't working", default: true }],
-  },
-  'lunch/app',
-);
 const paymentMethodMissing = answered(
   402,
   'Please ensure your account has a valid payment method on file to access this service.',
 );
-const others = names.slice(1).map((name) => {
+const fakes = names.map((name) => {
   const github = new FakeGitHub({ account, ownerType: name.startsWith('trae/') ? 'User' : 'Organization' }, name);
   return name === 'trae/dotfiles'
     ? github
@@ -138,7 +120,7 @@ const config: GitHub = {
       : configSettings.request(method, path, body);
   },
 };
-const fleet = new FakeFleet([app, ...others]);
+const fleet = new FakeFleet(fakes);
 // Adds a file to the config repository on GitHub, as a push from elsewhere would.
 window.addEventListener('push-config-file', (event) => {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- only the layout test dispatches this event, always with this detail

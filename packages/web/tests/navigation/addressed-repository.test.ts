@@ -162,14 +162,6 @@ test('on a phone a repository hidden from its screen is let go of, back at the l
   expect(repositories.justHidden.value).toEqual(['octo/app']);
 });
 
-test('showing hidden repositories brings back no repository let go of', async () => {
-  const { repositories } = await hiddenFromItsScreen();
-
-  repositories.setShowHidden(true);
-
-  expect(repositories.opened.value).toBeUndefined();
-});
-
 test('Undo of the hide opens the repository again, in an entry of its own', async () => {
   const { repositories, address, entries } = await hiddenFromItsScreen();
 

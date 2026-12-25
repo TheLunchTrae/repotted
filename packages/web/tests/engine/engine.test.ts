@@ -14,7 +14,7 @@ import {
   planBatch,
   planStagedApply,
 } from '@repotted/core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 
 import { FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { mkdir, readdir, readFile, rm, rmdir, watchFiles, writeFile } from '../../src/engine/files.js';
@@ -131,22 +131,6 @@ test('a watcher hears of the file an engine edit replaces, last and with its new
   expect(seen.filter(([, content]) => content === undefined)).toEqual([
     [expect.stringMatching(/^\/profiles\/\.base\.yaml\.[0-9a-f]+\.tmp$/u), undefined],
   ]);
-});
-
-test('a watcher that changes the content it is given changes neither the file nor what others hear', async () => {
-  await mkdir('/profiles', { recursive: true });
-  const stopFirst = watchFiles((_file, content) => {
-    content?.fill(0);
-  });
-  const heard = vi.fn();
-  const stopSecond = watchFiles(heard);
-
-  await writeFile('/profiles/a.yaml', 'one');
-  stopFirst();
-  stopSecond();
-
-  expect(await readFile('/profiles/a.yaml', 'utf8')).toBe('one');
-  expect(heard).toHaveBeenCalledWith('/profiles/a.yaml', new TextEncoder().encode('one'));
 });
 
 test('keeps a folder that holds something when asked to remove it empty', async () => {

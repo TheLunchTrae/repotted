@@ -60,7 +60,9 @@ test('a mode set on several actors skips the ones GitHub does not allow it for',
 test('a pull request mode GitHub would refuse blocks the save', () => {
   expect(bypassListProblem(withBypassMode(saved, new Set(['RepositoryRole:5']), 'pull_request'))).toBeUndefined();
   const onPullRequests = withBypassMode(saved, new Set(['RepositoryRole:5']), 'pull_request');
-  expect(bypassListProblem({ ...onPullRequests, target: 'tag' })).toBeDefined();
+  expect(bypassListProblem({ ...onPullRequests, target: 'tag' })).toBe(
+    'A bypass is set to Pull requests only where GitHub doesn’t allow it.',
+  );
   expect(
     bypassListProblem({
       bypass_actors: [{ actor_id: null, actor_type: 'DeployKey', bypass_mode: 'pull_request' }],

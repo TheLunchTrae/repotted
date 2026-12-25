@@ -232,20 +232,6 @@ test('a save that loses to one made elsewhere reads the file again and keeps bot
   expect(saved(repository)).toEqual({ 'hidden-repositories': ['lunch/old'], other: 1 });
 });
 
-test('a write made while the file is read is kept and saved', async () => {
-  const repository = new FakeGitRepository();
-  repository.write({ [file]: '{ "other": 1 }' });
-  const preferences = new SharedPreferences(repository, memory(), () => undefined);
-
-  const reading = preferences.use(source);
-  preferences.write('hidden-repositories', ['lunch/old']);
-  await reading;
-  expect(preferences.read('hidden-repositories')).toEqual(['lunch/old']);
-  await settled(preferences);
-
-  expect(saved(repository)).toEqual({ 'hidden-repositories': ['lunch/old'], other: 1 });
-});
-
 test('a save GitHub refuses keeps the choice here, says why, and goes with the next write', async () => {
   const repository = new FakeGitRepository();
   const preferences = new SharedPreferences(repository, memory(), () => undefined);

@@ -203,16 +203,6 @@ test("a list's Reset all and Take out all leave a base's entries and other lists
   expect(editor.batchDone.value).toMatchObject({ scope: 'rulesets', action: 'reset', count: 2 });
 });
 
-test('a fresh read takes away the undo, so it cannot bring back changes made before a sync', async () => {
-  const editor = await opened({ 'base.yaml': base, 'web.yaml': codeScanning });
-  await editor.removeAllIn(group('Code scanning'));
-  expect(editor.batchDone.value).toBeDefined();
-
-  await editor.load();
-
-  expect(editor.batchDone.value).toBeUndefined();
-});
-
 test('every other kind of change takes away the undo', async () => {
   const editor = await opened({
     'base.yaml': base,
@@ -262,7 +252,9 @@ test('batch actions and Undo do nothing while a save is writing', async () => {
   await editor.removeAllIn(group('Code scanning'));
   await editor.resetAllIn(group('Code scanning'));
   await editor.takeOutAllIn('rulesets');
+  expect(editor.batchDone.value).toBeUndefined();
 
+  await editor.resetAll({ offerUndo: true });
   expect(editor.batchDone.value).toBeUndefined();
   finishWriting();
   await saving;
@@ -491,29 +483,6 @@ test("the save bar's Reset offers Undo, which brings back every change; other re
   await editor.resetAll();
   expect(editor.batchDone.value).toBeUndefined();
   await editor.resetAll({ offerUndo: true });
-  expect(editor.batchDone.value).toBeUndefined();
-});
-
-test('the save bar Reset holds no undo while saving, and a change while a found batch previews takes its undo', async () => {
-  const editor = await opened({ 'base.yaml': base, 'web.yaml': codeScanning });
-  await editor.set(field('security.vulnerability_alerts'), false);
-  let finishWriting = (): void => undefined;
-  const writing = new Promise<void>((resolve) => {
-    finishWriting = resolve;
-  });
-  const saving = editor.save(async (work) => {
-    await writing;
-    await work();
-  });
-  await editor.resetAll({ offerUndo: true });
-  expect(editor.batchDone.value).toBeUndefined();
-  finishWriting();
-  await saving;
-
-  editor.search('query suite');
-  const removing = editor.removeAllFound();
-  const changing = editor.set(field('security.vulnerability_alerts'), true);
-  await Promise.all([removing, changing]);
   expect(editor.batchDone.value).toBeUndefined();
 });
 

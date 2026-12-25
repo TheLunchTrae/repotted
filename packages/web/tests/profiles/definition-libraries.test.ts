@@ -29,6 +29,7 @@ async function setup(): Promise<Profiles> {
 
 test('libraries separate definitions from the profile tree while new profiles persist relative references', async () => {
   const kept = await setup();
+  expect(kept.editor.value!.definitionSection.value).toBe('environments');
   expect(kept.definitions.value).toHaveLength(1);
   expect(kept.tree.value.count).toBe(0);
   expect(

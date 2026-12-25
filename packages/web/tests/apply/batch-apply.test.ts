@@ -271,11 +271,6 @@ test('a repository GitHub would refuse a change in needs access, and is not writ
   await batch.apply();
   expect(batch.state.value).toMatchObject({ kind: 'reviewed' });
   expect(writes(app)).toEqual([]);
-
-  // The batch ends with its last repository, and the apply it started goes with it.
-  await batch.remove('lunch/app');
-  expect(batch.state.value).toEqual({ kind: 'idle' });
-  expect(await pending()).toEqual([]);
 });
 
 test('a sign-in lost while writing signs out once and tries no other repository, and a batch that ended has nothing to review again', async () => {

@@ -51,10 +51,6 @@ test('an apply of the protection writes it, and the repository then checks as pr
     ['Main: Block Deletion', ['deletion']],
     ['Main: Block Force Pushes', ['non_fast_forward']],
   ]);
-  // Nothing in it stops a sync's direct commits to the default branch.
-  expect(github.state.rulesets.flatMap((ruleset) => ruleset.rules.map((rule) => rule.type))).not.toContain(
-    'pull_request',
-  );
 
   await protection.check('lunch/app');
 

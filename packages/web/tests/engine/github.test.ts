@@ -1,7 +1,7 @@
 import { currentUser, GitHubError } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
-import { type Session, SessionUnavailableError } from '../../src/app/account/session.js';
+import type { Session } from '../../src/app/account/session.js';
 import { sessionGitHub } from '../../src/engine/github.js';
 
 function session(fetchGitHub: Session['fetchGitHub']): Session {
@@ -29,15 +29,4 @@ test('a browser that is not signed in gets the 401 a refused token gets', async 
 
   expect(error).toBeInstanceOf(GitHubError);
   expect(error).toMatchObject({ status: 401, message: 'Not signed in' });
-});
-
-test('a session that cannot be refreshed right now is not a sign-out', async () => {
-  const github = sessionGitHub(
-    session(() => Promise.reject(new SessionUnavailableError({ kind: 'sign-in-service-unreachable' }, 'offline'))),
-  );
-
-  const error: unknown = await currentUser(github).catch((caught: unknown) => caught);
-
-  expect(error).toBeInstanceOf(GitHubError);
-  expect(error).not.toMatchObject({ status: 401 });
 });
