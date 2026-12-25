@@ -566,6 +566,22 @@ describe('planning a batch', () => {
     expect(await planBatch(github, folder)).not.toEqual(suppliedBoth);
   });
 
+  test('given an earlier plan, plans again once a profile sets another value that a later one overrides', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    const later = path.join(root, 'later.yaml');
+    await writeFile(later, 'labels: [{ name: bug, color: ff0000 }]\n');
+    await writeFile(profile, 'labels: [{ name: bug, color: 00ff00 }]\n');
+    await createBatch(folder, { repositories: ['lunch/app'], profiles: [profile, later] });
+    const { github } = fleet('lunch/app');
+    const earlier = await planBatch(github, folder);
+
+    await writeFile(profile, 'labels: [{ name: bug, color: 0000ff }]\n');
+
+    expect((await planBatch(github, folder, earlier)).plans[0]?.overridden).toMatchObject([
+      { key: 'labels/bug', value: { color: '0000ff' } },
+    ]);
+  });
+
   test('plans each member with its access and locks, and reports one it cannot plan on its own', async () => {
     const { profile, folder } = await freshFolderWithProfile();
     await createBatch(folder, { repositories: ['lunch/app', 'lunch/gone', 'lunch/web'], profiles: [profile] });
