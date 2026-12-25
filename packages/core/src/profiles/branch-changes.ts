@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
 import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath } from '../github/client.js';
-import { fromBase64 } from '../shared/bytes.js';
-import { isProfilePath, repositoryFolder, SyncError } from './sync.js';
+import { isProfilePath, readBlobs, repositoryFolder, SyncError } from './sync.js';
 
 export type BranchProfileChange =
   | { readonly status: 'added' | 'modified'; readonly profilePath: string; readonly content: Uint8Array }
@@ -34,7 +33,6 @@ export interface BranchOptions {
 }
 
 const comparisonFileListLimit = 300;
-const concurrentBlobReads = 4;
 
 const repositoryInfo = z.looseObject({ default_branch: z.string() });
 const comparison = z.looseObject({
@@ -60,7 +58,6 @@ const comparison = z.looseObject({
     .default([]),
 });
 const headInfo = z.looseObject({ object: z.looseObject({ sha: z.string() }) });
-const blobInfo = z.looseObject({ content: z.string(), encoding: z.literal('base64') });
 const branchList = z.array(z.looseObject({ name: z.string() }));
 
 function encodeBranchKeepingSlashes(branch: string): string {
@@ -171,13 +168,6 @@ export async function readBranchChanges(
     }
     throw explainRefusedRead(error, options.repository, undefined);
   }
-  const read = async (sha: string): Promise<Uint8Array> => {
-    try {
-      return fromBase64(blobInfo.parse(await github.request('GET', `${repoPath(repo)}/git/blobs/${sha}`)).content);
-    } catch (error) {
-      throw explainRefusedRead(error, options.repository, undefined);
-    }
-  };
   type ProfileChangeAwaitingContent =
     | { readonly status: 'removed'; readonly profilePath: string }
     | { readonly status: 'added' | 'modified'; readonly profilePath: string; readonly sha: string }
@@ -222,21 +212,20 @@ export async function readBranchChanges(
     }
   }
   const changedProfiles: BranchProfileChange[] = [];
-  // Batched, so a branch that changes many profiles stays quick without a burst of requests.
-  for (let start = 0; start < changesAwaitingContent.length; start += concurrentBlobReads) {
-    changedProfiles.push(
-      ...(await Promise.all(
-        changesAwaitingContent
-          .slice(start, start + concurrentBlobReads)
-          .map(async (change): Promise<BranchProfileChange> => {
-            if (change.status === 'removed') {
-              return change;
-            }
-            const { sha, ...rest } = change;
-            return { ...rest, content: await read(sha) };
-          }),
-      )),
-    );
+  const toRead = changesAwaitingContent.flatMap((change, position) => {
+    if (change.status === 'removed') {
+      changedProfiles[position] = change;
+      return [];
+    }
+    const { sha, ...rest } = change;
+    return [{ id: sha, position, change: rest }];
+  });
+  try {
+    for (const { position, change, content } of await readBlobs(github, repo, toRead)) {
+      changedProfiles[position] = { ...change, content };
+    }
+  } catch (error) {
+    throw explainRefusedRead(error, options.repository, undefined);
   }
   return {
     repository: options.repository,

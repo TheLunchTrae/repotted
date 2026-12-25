@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { responseError } from '../../src/github/client.js';
+import { GitHubError, responseError } from '../../src/github/client.js';
 import { listProfiles } from '../../src/profiles/profile.js';
 import {
   commitProfileChanges,
@@ -626,6 +626,196 @@ describe('syncFolder', () => {
       { file: 'old.yaml', kind: 'delete' },
       { file: 'web/site.yaml', kind: 'create' },
     ]);
+  });
+});
+
+describe('a sync that pulls many profiles', () => {
+  const blobRead = 'GET /repos/lunch/config/git/blobs/';
+
+  function manyProfiles(count: number, padding = ''): Record<string, string> {
+    return Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [`team/p${index}.yaml`, `${base}# é ${index}${padding}\n`]),
+    );
+  }
+
+  /** Answers a tick late, so requests made together overlap. */
+  function counting(github: FakeGitRepository): {
+    requests: string[];
+    mostAtOnce: () => number;
+    request: FakeGitRepository['request'];
+  } {
+    const requests: string[] = [];
+    let open = 0;
+    let most = 0;
+    return {
+      requests,
+      mostAtOnce: () => most,
+      request: async (...args) => {
+        requests.push(`${args[0]} ${args[1]}`);
+        open += 1;
+        most = Math.max(most, open);
+        await new Promise((resolve) => {
+          setImmediate(resolve);
+        });
+        open -= 1;
+        return github.request(...args);
+      },
+    };
+  }
+
+  function requestsStarting(requests: readonly string[], start: string): number {
+    return requests.filter((request) => request.startsWith(start)).length;
+  }
+
+  test('asks for a hundred at a time', async () => {
+    const github = new FakeGitRepository();
+    github.write(manyProfiles(250));
+    const directory = await folder();
+    const { requests, request } = counting(github);
+
+    await syncFolder({ request }, directory, { repository: 'lunch/config' });
+
+    expect(requests).toHaveLength(7);
+    expect(requestsStarting(requests, 'POST /graphql')).toBe(3);
+    expect(await profileTextsByPath(directory)).toEqual(github.files());
+  });
+
+  test('asks for a few without GraphQL, all at once', async () => {
+    const github = new FakeGitRepository();
+    github.write(manyProfiles(8));
+    const { requests, mostAtOnce, request } = counting(github);
+
+    await syncFolder({ request }, await folder(), { repository: 'lunch/config' });
+
+    expect(requestsStarting(requests, 'POST /graphql')).toBe(0);
+    expect(mostAtOnce()).toBe(8);
+  });
+
+  test('keeps each query to a megabyte of files', async () => {
+    const github = new FakeGitRepository();
+    github.write(manyProfiles(10, 'x'.repeat(300_000)));
+    const { requests, request } = counting(github);
+
+    await syncFolder({ request }, await folder(), { repository: 'lunch/config' });
+
+    expect(requestsStarting(requests, 'POST /graphql')).toBe(4);
+    expect(requestsStarting(requests, blobRead)).toBe(0);
+  });
+
+  test('reads by itself each file a query does not give exactly', async () => {
+    const github = new FakeGitRepository();
+    github.write({
+      ...manyProfiles(20),
+      'bom.yaml': `\uFEFF${base}`,
+      'binary.yaml': 'a: "\0"\n',
+      'cut-short.yaml': `${base}# ${'x'.repeat(600_000)}\n`,
+      'too-large-to-ask-for.yaml': `${base}# ${'x'.repeat(2_000_000)}\n`,
+    });
+    const directory = await folder();
+    const { requests, request } = counting(github);
+
+    await syncFolder({ request }, directory, { repository: 'lunch/config' });
+
+    expect(requestsStarting(requests, blobRead)).toBe(4);
+    expect(await profilesChangedSinceSync(directory)).toEqual([]);
+    expect((await readFile(path.join(directory, 'bom.yaml'))).subarray(0, 3)).toEqual(Buffer.from([0xef, 0xbb, 0xbf]));
+  });
+
+  test.each<[string, (answer: unknown) => unknown]>([
+    ['is refused', () => ({ data: null, errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible.' }] })],
+    ['answers in another form', () => 'unexpected'],
+    [
+      'answers other text',
+      (answer): unknown => JSON.parse(JSON.stringify(answer).replaceAll('has_wiki', 'has_issues')),
+    ],
+    [
+      'fails on GitHub',
+      () => {
+        throw new GitHubError(502, 'Bad Gateway');
+      },
+    ],
+    [
+      'gets no answer',
+      () => {
+        throw new GitHubError(500, 'fetch failed', { receivedResponse: false });
+      },
+    ],
+  ])('reads the files one by one, eight at once, when the query %s', async (_, graphqlAnswer) => {
+    const github = new FakeGitRepository();
+    github.write(manyProfiles(30));
+    github.graphqlAnswer = graphqlAnswer;
+    const directory = await folder();
+    const { requests, mostAtOnce, request } = counting(github);
+
+    await syncFolder({ request }, directory, { repository: 'lunch/config' });
+
+    expect(requestsStarting(requests, blobRead)).toBe(30);
+    expect(mostAtOnce()).toBe(8);
+    expect(await profileTextsByPath(directory)).toEqual(github.files());
+  });
+
+  test.each<[string, () => unknown, { status: number; rateLimited: boolean }]>([
+    [
+      'the rate limit, which GraphQL answers with status 200',
+      () => ({ errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1.' }] }),
+      { status: 403, rateLimited: true },
+    ],
+    [
+      'a secondary rate limit in the answer itself',
+      () => ({ message: 'You have exceeded a secondary rate limit.' }),
+      { status: 403, rateLimited: true },
+    ],
+    [
+      'a rate limit GitHub answers with an error status',
+      () => {
+        throw new GitHubError(403, 'You have exceeded a secondary rate limit.', { rateLimited: true });
+      },
+      { status: 403, rateLimited: true },
+    ],
+    [
+      'a refused sign-in',
+      () => {
+        throw new GitHubError(401, 'Bad credentials');
+      },
+      { status: 401, rateLimited: false },
+    ],
+  ])('stops at %s, and leaves the folder as it was', async (_, graphqlAnswer, expected) => {
+    const github = new FakeGitRepository();
+    github.write(manyProfiles(30));
+    github.graphqlAnswer = graphqlAnswer;
+    const directory = await folder();
+    const { requests, request } = counting(github);
+
+    const error: unknown = await syncFolder({ request }, directory, { repository: 'lunch/config' }).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(GitHubError);
+    expect(error).toMatchObject(expected);
+    expect(requestsStarting(requests, blobRead)).toBe(0);
+    expect(await readdir(directory)).toEqual([]);
+  });
+
+  test('a connection that drops partway writes nothing and soon stops asking', async () => {
+    const github = new FakeGitRepository();
+    github.write(manyProfiles(300));
+    const directory = await folder();
+    const { requests, request } = counting(github);
+    const dropping: FakeGitRepository['request'] = async (...args) => {
+      const answer = await request(...args);
+      if (requests.length > 5) {
+        throw new GitHubError(500, 'fetch failed', { receivedResponse: false });
+      }
+      return answer;
+    };
+
+    await expect(syncFolder({ request: dropping }, directory, { repository: 'lunch/config' })).rejects.toMatchObject({
+      message: 'fetch failed',
+      receivedResponse: false,
+    });
+
+    expect(requestsStarting(requests, blobRead)).toBe(8);
+    expect(await readdir(directory)).toEqual([]);
   });
 });
 

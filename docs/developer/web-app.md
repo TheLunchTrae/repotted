@@ -563,7 +563,9 @@ the sync record, which it would show as undone by the branch. Its rows reuse
 the comparison's names for settings and values. `keepFiles` keeps nothing under
 `/preview`, and the preview deletes its folder when it closes. A read costs
 one request for the repository, one for the branch, one comparison, and one
-for each changed profile.
+for each changed profile. More than eight changed profiles come through
+`readBlobs`, as a sync's do: GraphQL queries of up to 100 files each, with a
+request of its own for any file a query didn't give exactly.
 
 `apply.ts` applies a profile through the engine's staged apply, in temporary
 files under `/apply/<id>/apply.yaml`. Its first step is the profile editor

@@ -82,6 +82,29 @@ describe('readBranchChanges', () => {
     ]);
   });
 
+  test("reads many changed profiles in batches, and lists them in GitHub's order", async () => {
+    const github = repository();
+    const many = Object.fromEntries(
+      Array.from({ length: 150 }, (_, index) => [`profiles/p${index}.yaml`, `labels: []\n# ${index}\n`]),
+    );
+    github.write({ ...many, 'profiles/gone.yaml': null }, { branch: 'feature' });
+    github.calls.length = 0;
+
+    const { changedProfiles } = await readBranchChanges(github, 'feature', {
+      repository: 'lunch/config',
+      path: 'profiles',
+    });
+
+    expect(github.calls).toHaveLength(5);
+    expect(changedProfiles.map((change) => change.profilePath)).toEqual(
+      [...Object.keys(many), 'profiles/gone.yaml']
+        .map((file) => file.slice('profiles/'.length))
+        .sort((a, b) => a.localeCompare(b)),
+    );
+    const p42 = changedProfiles.find((change) => change.profilePath === 'p42.yaml');
+    expect(p42?.status === 'added' && new TextDecoder().decode(p42.content)).toBe('labels: []\n# 42\n');
+  });
+
   test('takes the whole repository as the folder when no path is given, and skips hidden and non-profile files', async () => {
     const github = repository();
     github.write({ '.github/workflows/ci.yaml': 'on: push\n', 'top.yml': 'labels: []\n' }, { branch: 'feature' });
