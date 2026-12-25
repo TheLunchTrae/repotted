@@ -3,7 +3,7 @@ import type { GitHub } from '@repotted/core';
 
 import { isSignedOut } from '../account/account.js';
 import type { Repository } from '../repositories/repositories.js';
-import { configTopic, hasMarker, readMarkedFolder } from './config-marker.js';
+import { configTopic, readMarkedFolder } from './config-marker.js';
 import type { Profiles } from './profiles.js';
 
 export interface FoundRepository {
@@ -50,7 +50,6 @@ export class ConfigDiscovery {
     }
     this.state.value = { status: 'looking' };
     if (this.#profiles.chosen.value) {
-      await this.#markChosen(repositories);
       this.state.value = { status: 'done' };
       return;
     }
@@ -113,31 +112,6 @@ export class ConfigDiscovery {
 
   #browserProfiles(): Promise<number> {
     return this.#profiles.readFolderWithoutSyncing(() => Promise.resolve(this.#profiles.listings.value.length));
-  }
-
-  /**
-   * A repository chosen before repositories were marked has no marker. One
-   * that has a marker but not the topic had it taken off, by a move in
-   * another browser or by hand, so it stays as it is.
-   */
-  async #markChosen(repositories: readonly Repository[]): Promise<void> {
-    const source = this.#profiles.source.value;
-    if (source.kind !== 'repository') {
-      return;
-    }
-    const listed = repositories.find((entry) => entry.full_name.toLowerCase() === source.repository.toLowerCase());
-    if (listed === undefined || listed.archived || listed.topics.includes(configTopic)) {
-      return;
-    }
-    try {
-      if (!(await hasMarker(this.#github, listed.full_name))) {
-        await this.#profiles.markRepository();
-      }
-    } catch (error) {
-      if (isSignedOut(error)) {
-        this.#onSignedOut();
-      }
-    }
   }
 
   async #useFound(repository: string, folder: string): Promise<void> {

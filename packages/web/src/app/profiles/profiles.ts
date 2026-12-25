@@ -952,14 +952,6 @@ export class Profiles {
     });
   }
 
-  /**
-   * Marks the repository profiles are kept in, for one chosen before
-   * repositories were marked. A failure shows in `markProblem`.
-   */
-  markRepository(): Promise<void> {
-    return this.#work(() => this.#moveMark(this.source.value));
-  }
-
   /** Takes the mark off the repository profiles left, if they left one, and puts it on the one they're in now. */
   async #moveMark(previous: ProfilesSource): Promise<void> {
     const current = this.source.value;
