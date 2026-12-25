@@ -1071,6 +1071,9 @@ describe('editProfile with drafts', () => {
     await expect(editProfile(file, [{ path: ['drafts', 'actions', 'enabled', 'inner'], value: true }])).rejects.toThrow(
       'Cannot edit drafts.actions.enabled.inner',
     );
+    await expect(editProfile(file, [{ path: ['drafts', 'repository', 'has_wikki'], value: true }])).rejects.toThrow(
+      'Cannot edit drafts.repository.has_wikki',
+    );
   });
 
   test('makes an entry a draft in place, unless the file has a draft of that name', async () => {

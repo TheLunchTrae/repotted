@@ -16,6 +16,7 @@ import { parsePlan } from '../plan/saved-plan.js';
 import type { OverriddenSetting } from '../profiles/layered-settings.js';
 import { ProfileError, resolveProfile, resolveProfilesTogether } from '../profiles/profile.js';
 import { hexDigest } from '../shared/bytes.js';
+import { mapConcurrently } from '../shared/concurrency.js';
 import { errorCode, replaceFile } from '../shared/files.js';
 import {
   copyStagedEdits,
@@ -641,20 +642,6 @@ async function planMember(github: GitHub, batch: Batch, member: BatchMember): Pr
   };
 }
 
-/** `map` must not throw. */
-async function mapLimited<T, R>(items: readonly T[], limit: number, map: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = [];
-  const queue = [...items.entries()];
-  const worker = async (): Promise<void> => {
-    for (let entry = queue.shift(); entry !== undefined; entry = queue.shift()) {
-      const [index, item] = entry;
-      results[index] = await map(item);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
 const inputsOfMemberPlans = new WeakMap<MemberPlan, string>();
 
 function lacksAccess({ locks, warnings }: MemberPlan): boolean {
@@ -672,7 +659,7 @@ function lacksAccess({ locks, warnings }: MemberPlan): boolean {
 export async function planBatch(github: GitHub, folder: string, earlier?: BatchPlan): Promise<BatchPlan> {
   const batch = await readBatch(folder);
   const included = batch.members.filter((member) => !member.left_out);
-  const planned = await mapLimited(included, planningConcurrency, async (member) => {
+  const planned = await mapConcurrently(included, planningConcurrency, async (member) => {
     try {
       // Read before the plan, so one made while they change is made again next time.
       const inputs = await planInputsBesidesGitHub(member.file).catch(() => undefined);

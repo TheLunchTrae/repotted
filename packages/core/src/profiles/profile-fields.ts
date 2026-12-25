@@ -119,11 +119,11 @@ export function removeTopLevelKey(document: Document, name: string): void {
   document.delete(name);
 }
 
-/** Only keys go; known values, their comments, and list positions stay. */
-export function removeUnknownProfileFields(document: Document): void {
+/** Only keys go; known values, their comments, and list positions stay. Returns whether any went. */
+export function removeUnknownProfileFields(document: Document): boolean {
   const { known, unknown } = profileFields(document.toJS());
   if (unknown.length === 0) {
-    return;
+    return false;
   }
   const keys = new Map<Pair, string>();
   // Use YAML's conversion for alias, complex, null, and newly inserted keys too.
@@ -180,6 +180,7 @@ export function removeUnknownProfileFields(document: Document): void {
     return node;
   };
   retain(document.contents, known);
+  return true;
 }
 
 /** With the source's indent width and line endings. */
@@ -188,9 +189,11 @@ export function documentText(document: Document, source: string): string {
   return source.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
 }
 
-export function tidyProfileDocument(document: Document): void {
-  removeUnknownProfileFields(document);
-  settleIgnoredBypassActorIds(document);
+/** Returns whether it changed anything. */
+export function tidyProfileDocument(document: Document): boolean {
+  const removedAny = removeUnknownProfileFields(document);
+  const settledAny = settleIgnoredBypassActorIds(document);
+  return removedAny || settledAny;
 }
 
 export function tidiedProfileText(text: string): string {
@@ -199,11 +202,5 @@ export function tidiedProfileText(text: string): string {
   if (error !== undefined) {
     throw error;
   }
-  const hasUnknownFields = profileFields(document.toJS()).unknown.length > 0;
-  removeUnknownProfileFields(document);
-  const settledBypassActorIds = settleIgnoredBypassActorIds(document);
-  if (!hasUnknownFields && !settledBypassActorIds) {
-    return text;
-  }
-  return documentText(document, text);
+  return tidyProfileDocument(document) ? documentText(document, text) : text;
 }

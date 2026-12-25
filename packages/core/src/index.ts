@@ -44,7 +44,7 @@ export { tidiedProfileText } from './profiles/profile-fields.js';
 export type { ConfigurationProblem, EditableProfile } from './profiles/editing.js';
 export { ownerHas, ownerTypes, partOwnerTypeCannotHold, settingRules } from './profiles/owner.js';
 export type { OwnerNeed, OwnerType } from './profiles/owner.js';
-export type { EntryEdit, OwnSettings, ProfileEdit, ValueProblem } from './profiles/profile.js';
+export type { EntryEdit, OwnSettings, ProfileEdit } from './profiles/profile.js';
 export { lockChanges, permissionsInProse } from './github/permissions.js';
 export type { AppAccess } from './github/permissions.js';
 export { permissionsMissingForProfilePart } from './plan/part-permissions.js';
@@ -55,8 +55,7 @@ export {
   profileFileJsonSchema,
   profileReferences,
 } from './profiles/schema.js';
-export type { ProfileReferences } from './profiles/schema.js';
-export type { DefinitionKind, ProfileFileKind } from './profiles/schema.js';
+export type { DefinitionKind, ProfileFileKind, ProfileReferences, ValueProblem } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';
 export type { InstallationMissingPermissions } from './github/repositories.js';
 export { listBranches, readBranchChanges } from './profiles/branch-changes.js';

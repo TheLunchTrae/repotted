@@ -665,24 +665,36 @@ function addRenameIssues(entries: readonly z.infer<typeof labelEntry>[], context
   }
 }
 
-function addDuplicateNameIssues(
+export type NamedEntry = Readonly<Record<string, unknown>>;
+
+/** What the profile's schema refuses in one value, and where in that value: an empty path is the value itself. */
+export interface ValueProblem {
+  readonly path: readonly PropertyKey[];
+  readonly message: string;
+}
+
+/** `all` is the file's own list, which holds its entries and its drafts, so a problem points at the place in the file. */
+export function duplicateEntries(
   list: ListSection,
-  entries: readonly Readonly<Record<string, unknown>>[],
-  context: z.RefinementCtx,
-): void {
-  const { key, noun } = listSectionEntries[list];
-  const names = new Set<string>();
-  for (const [index, entry] of entries.entries()) {
+  entries: readonly NamedEntry[] | undefined,
+  all: readonly NamedEntry[] | undefined,
+  draft: boolean,
+): ValueProblem[] {
+  const { key, nameField, noun } = listSectionEntries[list];
+  const described = draft ? `Draft ${noun}` : `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
+  const keys = new Set<string>();
+  const problems: ValueProblem[] = [];
+  for (const entry of entries ?? []) {
     const name = entryName(list, entry);
-    if (names.has(key(name))) {
-      context.addIssue({
-        code: 'custom',
-        message: `${noun.charAt(0).toUpperCase()}${noun.slice(1)} "${name}" appears more than once`,
-        path: [list, index, 'name'],
+    if (keys.has(key(name))) {
+      problems.push({
+        path: [list, all?.indexOf(entry) ?? 0, nameField],
+        message: `${described} "${name}" appears more than once`,
       });
     }
-    names.add(key(name));
+    keys.add(key(name));
   }
+  return problems;
 }
 
 export const ownerType = z.enum(ownerTypes);
@@ -726,7 +738,9 @@ export const profile = z
       }
     }
     for (const list of listSections) {
-      addDuplicateNameIssues(list, value[list] ?? [], context);
+      for (const { path, message } of duplicateEntries(list, value[list], value[list], false)) {
+        context.addIssue({ code: 'custom', message, path: [...path] });
+      }
     }
     addRenameIssues(value.labels ?? [], context);
     for (const conflict of ownerConflicts(value, value.owner_type)) {

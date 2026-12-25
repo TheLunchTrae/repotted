@@ -1,14 +1,13 @@
 import path from 'node:path';
 
-import { type Document, isAlias, isMap, isNode, parseDocument, visit } from 'yaml';
+import { isMap, parseDocument } from 'yaml';
 
 import { isDeepEqual } from '../shared/equal.js';
 import { isRecord } from '../shared/records.js';
 import { documentText } from './profile-fields.js';
-import { assertProfileText, settingPath, settingsSections, updateMap } from './profile.js';
+import { assertProfileText, holdsYamlAnchorOrAlias, settingPath, settingsSections, updateMap } from './profile.js';
 import { entryName, isListSection, listSectionEntries, type ListSection } from './schema.js';
 
-/** Both sides changed the same thing, each in its own way. */
 class ChangedOnBothSides extends Error {}
 
 /** One value in three versions; undefined where a version lacks it. */
@@ -145,18 +144,6 @@ function joinAt(versions: Versions, place: readonly string[], prefer: Prefer): u
   });
 }
 
-function sharesParts(document: Document): boolean {
-  let shares = false;
-  visit(document, (_, node) => {
-    if (isAlias(node) || (isNode(node) && node.anchor !== undefined)) {
-      shares = true;
-      return visit.BREAK;
-    }
-    return undefined;
-  });
-  return shares;
-}
-
 /**
  * Lays what `ours` changed since `before` over `theirs`, which keeps its
  * comments. Each setting and each entry is taken whole, from the `prefer` side
@@ -169,7 +156,7 @@ export function joinProfileChanges(
 ): string | undefined {
   const { before, ours, theirs } = mapVersions(texts, (text = '') => parseDocument(text));
   if (
-    [before, ours, theirs].some((document) => document.errors.length > 0 || sharesParts(document)) ||
+    [before, ours, theirs].some((document) => document.errors.length > 0 || holdsYamlAnchorOrAlias(document)) ||
     !isMap(theirs.contents)
   ) {
     return undefined;

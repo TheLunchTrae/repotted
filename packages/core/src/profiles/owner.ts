@@ -37,8 +37,6 @@ export const settingRules: readonly SettingRule[] = [
   { path: ['pages', 'public'], needs: 'enterprise' },
 ];
 
-const organizationOnlyRulesetTargets: ReadonlySet<string> = new Set(['push']);
-
 const organizationOnlyRulesetRules: ReadonlySet<string> = new Set(['merge_queue', 'code_quality']);
 
 const organizationOnlyBypassActors: ReadonlySet<string> = new Set([
@@ -47,8 +45,6 @@ const organizationOnlyBypassActors: ReadonlySet<string> = new Set([
   'EnterpriseOwner',
   'EnterpriseRole',
 ]);
-
-const organizationOnlyEnvironmentReviewers: ReadonlySet<string> = new Set(['Team']);
 
 /** A profile for any owner has everything. */
 export function ownerHas(type: OwnerType | undefined, needs: OwnerNeed): boolean {
@@ -166,7 +162,7 @@ function rulesetConflicts(
     }
     const { entry, name, where } = checked;
     const draft = checked.draft === undefined ? {} : { draft: checked.draft };
-    if (typeof entry['target'] === 'string' && organizationOnlyRulesetTargets.has(entry['target'])) {
+    if (entry['target'] === 'push') {
       return [
         {
           path: ['rulesets', index, 'target'],
@@ -234,10 +230,7 @@ function environmentConflicts(
     const { entry, name, where } = checked;
     const draft = checked.draft === undefined ? {} : { draft: checked.draft };
     const reviewers: readonly unknown[] = Array.isArray(entry['reviewers']) ? entry['reviewers'] : [];
-    const bad = (reviewer: unknown): boolean =>
-      isRecord(reviewer) &&
-      typeof reviewer['type'] === 'string' &&
-      organizationOnlyEnvironmentReviewers.has(reviewer['type']);
+    const bad = (reviewer: unknown): boolean => isRecord(reviewer) && reviewer['type'] === 'Team';
     const kept: Record<string, unknown> = { ...entry };
     keepList(kept, 'reviewers', reviewers, bad);
     // Self review is a setting of the reviewers, so it goes with them.

@@ -132,14 +132,10 @@ const dependencies: readonly Dependency[] = [
   dependency('pages', ['source'], 'build_type', ['workflow']),
 ];
 
-function dependencyFor(section: string, key: string): Dependency | undefined {
+export function settingCondition(section: string, key: string): Dependency | undefined {
   const exact = dependencies.find((rule) => rule.section === section && rule.keys.includes(key));
   const parent = key.lastIndexOf('.');
-  return exact ?? (parent === -1 ? undefined : dependencyFor(section, key.slice(0, parent)));
-}
-
-export function settingCondition(section: string, key: string): SettingCondition | undefined {
-  return dependencyFor(section, key);
+  return exact ?? (parent === -1 ? undefined : settingCondition(section, key.slice(0, parent)));
 }
 
 export interface InactiveSetting {
@@ -157,7 +153,7 @@ export function activeSettings<T extends object>(
 ): { settings: T; inactive: readonly InactiveSetting[] } {
   const inactive: InactiveSetting[] = [];
   const blockedBy = (key: string): Dependency | undefined => {
-    const rule = dependencyFor(section, key);
+    const rule = settingCondition(section, key);
     if (rule === undefined) {
       return undefined;
     }

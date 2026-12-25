@@ -557,7 +557,7 @@ export async function previewStagedApply(
   file: string,
   edits: readonly ProfileEdit[],
 ): Promise<{ before: StagedApply; after: StagedApply }> {
-  const { before, after } = await previewLayer(file, () => edits, stagedLayer);
+  const { before, after } = await previewLayer(file, edits, stagedLayer);
   return { before: staged(before), after: staged(after) };
 }
 

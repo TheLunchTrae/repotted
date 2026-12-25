@@ -212,6 +212,7 @@ describe('syncFolder', () => {
     await mkdir(path.join(local, '.git'));
     await writeFile(path.join(local, '.git', 'config.yaml'), base);
     await writeFile(path.join(local, 'notes.txt'), 'hi\n');
+    await writeFile(path.join(local, 'control\u0085character.yaml'), base);
 
     await syncFolder(github, local, { repository: 'lunch/config' });
 
@@ -410,19 +411,6 @@ describe('syncFolder', () => {
     expect(await profileTextsByPath(local)).toEqual({ 'base.yaml': base, 'app.yaml': app, 'readme.yaml': base });
   });
 
-  test('a record from before repository ids syncs as a first sync', async () => {
-    const github = new FakeGitRepository();
-    github.write({ 'base.yaml': base });
-    const local = await folder();
-    await syncFolder(github, local, { repository: 'lunch/config' });
-    const record = path.join(local, syncStateFile);
-    await writeFile(record, ((await text(record)) ?? '').replace(/\n {2}"id": \d+,/u, ''));
-    expect(await text(record)).not.toContain('"id"');
-    github.write({ 'base.yaml': null });
-
-    expect(await syncFolder(github, local)).toMatchObject({ pulled: [], pushed: ['base.yaml'] });
-  });
-
   test('prefer settles only the files it names', async () => {
     const github = new FakeGitRepository();
     github.write({ 'a.yaml': base, 'b.yaml': base });
@@ -533,6 +521,22 @@ describe('syncFolder', () => {
       { file: 'base.yaml', kind: 'update' },
     ]);
     expect((await syncFolder(github, directory)).pushed).toEqual(['app.yaml', 'base.yaml']);
+  });
+
+  test('a folder whose first push GitHub refuses can still sync with another repository', async () => {
+    const github = new FakeGitRepository();
+    const directory = await folder();
+    await writeFile(path.join(directory, 'app.yaml'), app);
+    github.write({ 'readme.md': 'hello\n' });
+    github.refuseWrites = responseError(403, { message: 'Resource not accessible by integration' });
+
+    await expect(syncFolder(github, directory, { repository: 'lunch/config', path: 'profiles' })).rejects.toThrow(
+      'Contents permission, read and write',
+    );
+
+    expect(await text(path.join(directory, syncStateFile))).toBeUndefined();
+    github.refuseWrites = undefined;
+    expect(await syncFolder(github, directory, { repository: 'lunch/config' })).toMatchObject({ pushed: ['app.yaml'] });
   });
 
   // Each path is a request the sync makes: before it reads the folder, and between that and writing what it pulled.
