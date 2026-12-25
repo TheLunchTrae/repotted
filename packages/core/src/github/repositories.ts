@@ -27,11 +27,19 @@ export interface InstallationMissingPermissions {
   readonly settings_url: string | null;
 }
 
+/** An installation whose repositories GitHub won't list, as when its owner suspended it. */
+export interface RefusedInstallation {
+  readonly owner: string;
+  readonly reason: string;
+  readonly settings_url: string;
+}
+
 /** `missing_permissions` names only installations that hold a listed repository. */
 export interface RepositoryList {
   readonly source: 'installations' | 'admin';
   readonly repositories: readonly Repository[];
   readonly missing_permissions: readonly InstallationMissingPermissions[];
+  readonly refused_installations: readonly RefusedInstallation[];
 }
 
 const repository = z.object({
@@ -94,25 +102,51 @@ async function installationRepositoryList(github: GitHub, id: number): Promise<z
   return readAllPages(installationRepositoriesPath(id), async (url) => readInstallationRepositoryPage(github, url));
 }
 
+/** A rate limit, a refused sign-in or a failure on GitHub's side is about every installation, not this one. */
+function isRefusalOfOneInstallation(error: unknown): error is GitHubError {
+  return error instanceof GitHubError && [403, 404].includes(error.status) && !error.rateLimited;
+}
+
 async function installationRepositories(
   github: GitHub,
   installations: readonly z.infer<typeof installation>[],
 ): Promise<Omit<RepositoryList, 'source'>> {
   const found = new Map<string, Repository>();
   const missing: InstallationMissingPermissions[] = [];
+  const refused: RefusedInstallation[] = [];
+  const refusalByPath = new Map<string, GitHubError>();
   const lists = await readAllPagesOfLists(
     installations.map((installed) => installationRepositoriesPath(installed.id)),
     installationRepositoryPagesReadAtOnce,
-    async (url) => readInstallationRepositoryPage(github, url),
+    async (url) => {
+      try {
+        return await readInstallationRepositoryPage(github, url);
+      } catch (error) {
+        if (!isRefusalOfOneInstallation(error)) {
+          throw error;
+        }
+        refusalByPath.set(url.replace(/\?.*$/u, ''), error);
+        return { items: [], total: 0 };
+      }
+    },
   );
   for (const [index, installed] of installations.entries()) {
+    const owner = installed.account?.login;
+    const refusal = refusalByPath.get(installationRepositoriesPath(installed.id));
+    if (refusal !== undefined) {
+      refused.push({
+        owner: owner ?? `installation ${installed.id}`,
+        reason: refusal.message,
+        settings_url: installed.html_url,
+      });
+      continue;
+    }
     // An installation lists every repository the user can read.
     const repositories = (lists[index] ?? []).filter(administered);
     for (const entry of repositories) {
       found.set(entry.full_name, describe(entry));
     }
     const permissions = permissionsInstallationHasNotAccepted(installed.permissions);
-    const owner = installed.account?.login;
     if (repositories.length > 0 && permissions.length > 0 && owner !== undefined) {
       missing.push({ owner, permissions, settings_url: installed.html_url });
     }
@@ -120,6 +154,7 @@ async function installationRepositories(
   return {
     repositories: [...found.values()].sort(byName),
     missing_permissions: missing.sort((left, right) => left.owner.localeCompare(right.owner)),
+    refused_installations: refused.sort((left, right) => left.owner.localeCompare(right.owner)),
   };
 }
 
@@ -154,7 +189,12 @@ async function listInstallations(github: GitHub): Promise<z.infer<typeof install
 export async function listRepositories(github: GitHub): Promise<RepositoryList> {
   const installations = await listInstallations(github);
   if (installations === undefined) {
-    return { source: 'admin', repositories: (await adminRepositories(github)).sort(byName), missing_permissions: [] };
+    return {
+      source: 'admin',
+      repositories: (await adminRepositories(github)).sort(byName),
+      missing_permissions: [],
+      refused_installations: [],
+    };
   }
   return { source: 'installations', ...(await installationRepositories(github, installations)) };
 }

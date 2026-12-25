@@ -35,6 +35,14 @@ import {
 type RepositoryList = Awaited<ReturnType<typeof listRepositories>>;
 export type Repository = RepositoryList['repositories'][number];
 
+export function whyLeftOut(owners: string): string {
+  return `GitHub won't list the repositories of ${owners}, so they're left out.`;
+}
+
+export function whoCanCheckTheInstallation(owner: string): string {
+  return `An owner of ${owner} can check the Repotted App's installation.`;
+}
+
 export interface OwnerChoice {
   readonly owner: string;
   readonly personal: boolean;
@@ -220,12 +228,24 @@ export class Repositories {
     ),
   );
 
+  readonly refusedInstallations = computed(() =>
+    (this.list.value?.refused_installations ?? []).filter(
+      (installation) => !this.#hiddenOwners.value.some((name) => sameName(name, installation.owner)),
+    ),
+  );
+
+  /** Each owner with a listed repository, and each whose repositories GitHub won't list, which then counts none. */
   readonly owners = computed<readonly OwnerChoice[]>(() => {
     const counts = new Map<string, number>();
-    for (const repository of this.list.value?.repositories ?? []) {
-      const owner = ownerOf(repository);
+    const count = (owner: string, repositories: number): void => {
       const known = [...counts.keys()].find((name) => sameName(name, owner)) ?? owner;
-      counts.set(known, (counts.get(known) ?? 0) + 1);
+      counts.set(known, (counts.get(known) ?? 0) + repositories);
+    };
+    for (const repository of this.list.value?.repositories ?? []) {
+      count(ownerOf(repository), 1);
+    }
+    for (const installation of this.list.value?.refused_installations ?? []) {
+      count(installation.owner, 0);
     }
     return [...counts]
       .map(([owner, count]) => ({
@@ -415,9 +435,24 @@ export class Repositories {
   );
 
   readonly ownersFiltered = computed(() => this.owners.value.some((owner) => !owner.shown));
-  readonly everyOwnerHidden = computed(
-    () => this.owners.value.length > 0 && this.owners.value.every((owner) => !owner.shown),
-  );
+  readonly everyOwnerHidden = computed(() => {
+    const withRepositories = this.owners.value.filter((owner) => owner.count > 0);
+    return withRepositories.length > 0 && withRepositories.every((owner) => !owner.shown);
+  });
+
+  /** For a page that offers the listed repositories and has none to offer. */
+  readonly whyNoneListed = computed(() => {
+    const refused = (this.list.value?.refused_installations ?? []).map((installation) => installation.owner);
+    if (this.error.value !== undefined) {
+      return `Couldn't read your repositories (${this.error.value}). Refresh at the top of the page to try again.`;
+    }
+    if (this.list.value === undefined) {
+      return 'Reading your repositories…';
+    }
+    return refused.length > 0
+      ? `${whyLeftOut(new Intl.ListFormat('en').format(refused))} ${whoCanCheckTheInstallation(refused.length === 1 ? refused.join('') : 'each')}`
+      : 'No repositories are listed. Add the Repotted App to one first.';
+  });
 
   readonly ownersLabel = computed(() => {
     const shown = this.owners.value.filter((owner) => owner.shown);

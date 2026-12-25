@@ -41,12 +41,6 @@ function EmptyOrAskedForm({
     (listing) => listing.problem === null && listing.kind === definitionKind,
   );
   const captured = repositories.list.value?.repositories ?? [];
-  const whyNoRepositories =
-    repositories.error.value !== undefined
-      ? `Couldn't read your repositories (${repositories.error.value}). Refresh at the top of the page to try again.`
-      : repositories.list.value === undefined
-        ? 'Reading your repositories…'
-        : 'No repositories are listed. Add the Repotted App to one first.';
   const library = definitionTypes.find((item) => item.kind === definitionKind);
   const [targetName, setTargetName] = useState(asked?.profile.targetName ?? '');
   const [name, setName] = useState(asked?.profile.name ?? '');
@@ -225,7 +219,7 @@ function EmptyOrAskedForm({
               ? library === undefined
                 ? 'Captures its settings, Actions policies, rulesets, environments, and labels as they are on GitHub now. This only reads from GitHub.'
                 : `Captures the ${nounsOf(library.kind).noun} named above. This only reads from GitHub.`
-              : whyNoRepositories
+              : repositories.whyNoneListed.value
           }
           checked={kind === 'repository'}
           disabled={captured.length === 0}

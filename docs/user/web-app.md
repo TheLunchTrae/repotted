@@ -121,7 +121,10 @@ the missing permissions. **Review on GitHub** opens the installation's
 settings, where an owner of that account accepts them; then click the
 [sync button](#sync-and-refresh). Until then, Repotted can't read or change
 what needs them on that owner's repositories, and turns those settings off
-when you edit an apply. An owner you hide shows no such notice.
+when you edit an apply. When GitHub won't list the repositories of an account
+or organization, as when its installation is suspended, the page names that
+owner and why, and lists the rest. That owner is in the owner filter below
+with no repositories, and an owner you hide there shows no such notice.
 
 To find a repository, type in **Find a repository**, or press <kbd>/</kbd> to
 go to it. Escape clears it.

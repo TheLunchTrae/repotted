@@ -1,5 +1,5 @@
 import { computed } from '@preact/signals';
-import { type InstallationMissingPermissions, permissionsInProse } from '@repotted/core';
+import { type InstallationMissingPermissions, permissionsInProse, type RefusedInstallation } from '@repotted/core';
 import type { ComponentChildren, JSX, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ChangeOnce } from '../apply/change-once.js';
@@ -9,7 +9,13 @@ import type { ComparedProfile } from '../../app/apply/comparison.js';
 import type { AddressedRepository } from '../../app/navigation/addressed-repository.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { changedInView } from '../../app/repositories/profile-reviews.js';
-import type { FolderGroup, Repositories, Repository } from '../../app/repositories/repositories.js';
+import {
+  type FolderGroup,
+  type Repositories,
+  type Repository,
+  whoCanCheckTheInstallation,
+  whyLeftOut,
+} from '../../app/repositories/repositories.js';
 import { type RepositoryProfiles, shownProfileName } from '../../app/repositories/repository-profiles.js';
 import {
   archivedFilters,
@@ -346,6 +352,22 @@ function MissingPermissionsNotice({
           </a>
         </p>
       )}
+    </div>
+  );
+}
+
+function RefusedInstallationNotice({ installation }: { readonly installation: RefusedInstallation }): JSX.Element {
+  const { owner, reason, settings_url: settingsUrl } = installation;
+  return (
+    <div class="notice notice-drift" role="status">
+      <p>
+        <strong>{whyLeftOut(owner)}</strong> {whoCanCheckTheInstallation(owner)} GitHub's reason: {reason}
+      </p>
+      <p class="notice-actions">
+        <a class="button button-small" href={settingsUrl} target="_blank" rel="noreferrer">
+          Review on GitHub
+        </a>
+      </p>
     </div>
   );
 }
@@ -1303,11 +1325,14 @@ export function RepositoriesPage({
         {repositories.installationsMissingPermissions.value.map((installation) => (
           <MissingPermissionsNotice key={installation.owner} installation={installation} />
         ))}
+        {repositories.refusedInstallations.value.map((installation) => (
+          <RefusedInstallationNotice key={installation.owner} installation={installation} />
+        ))}
         <RepositoriesProblems repositories={repositories} />
         {list === undefined && loading && <LoadingList>Reading your repositories…</LoadingList>}
 
         {list !== undefined && loading && <Loading>Refreshing your repositories…</Loading>}
-        {list !== undefined && total === 0 && (
+        {list !== undefined && total === 0 && repositories.refusedInstallations.value.length === 0 && (
           <div class="empty">
             <h2>No repositories yet</h2>
             <p>

@@ -737,6 +737,14 @@ describe('account commands', () => {
     expect(none).toMatchObject({ code: 0, out: '' });
     expect(none.err).toContain('not installed on any repositories');
 
+    const suspended = new GitHubError(403, 'This installation has been suspended');
+    const refused = await cli(new FakeGitHub({ account }).fail(/installations\/1\/repositories/u, suspended), 'repos');
+    expect(refused).toMatchObject({
+      code: 0,
+      out: '',
+      err: "GitHub won't list the repositories of lunch, so they're left out: This installation has been suspended. An owner of lunch can check the App's installation: https://github.com/settings/installations/1\n",
+    });
+
     const admin = await cli(new FakeGitHub({ account: { login: 'lunch', name: null, repositories: [] } }), 'repos');
     expect(admin.err).toBe('This token administers no repositories.\n');
   });

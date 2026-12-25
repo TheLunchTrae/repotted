@@ -63,7 +63,7 @@ export {
 } from './profiles/schema.js';
 export type { DefinitionKind, ProfileReferences } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';
-export type { InstallationMissingPermissions } from './github/repositories.js';
+export type { InstallationMissingPermissions, RefusedInstallation } from './github/repositories.js';
 export { listBranches, profilesDifferBetweenCommits, readBranchChanges } from './profiles/branch-changes.js';
 export type { BranchChanges } from './profiles/branch-changes.js';
 export { ownSettingsPath, repositoryOfOwnSettingsPath } from './profiles/own-settings-path.js';

@@ -109,21 +109,23 @@ test('a search or a hidden owner that takes the opened repository out of view cl
   expect(repositories.opened.value).toBeUndefined();
 });
 
-test('names each shown owner whose installation lacks a permission the Repotted App asks for', async () => {
+function installationsOfTwoOwners(): FakeGitHub {
   const repository = (full_name: string) => ({ full_name, private: false, permissions: { admin: true } });
-  const repositories = await opened(
-    new FakeGitHub({
-      account: {
-        login: 'trae',
-        name: null,
-        repositories: [],
-        installations: [
-          { id: 1, permissions: { metadata: 'read' }, repositories: [repository('Acme/api')] },
-          { id: 2, permissions: { metadata: 'read' }, repositories: [repository('trae/dotfiles')] },
-        ],
-      },
-    }),
-  );
+  return new FakeGitHub({
+    account: {
+      login: 'trae',
+      name: null,
+      repositories: [],
+      installations: [
+        { id: 1, permissions: { metadata: 'read' }, repositories: [repository('Acme/api')] },
+        { id: 2, permissions: { metadata: 'read' }, repositories: [repository('trae/dotfiles')] },
+      ],
+    },
+  });
+}
+
+test('names each shown owner whose installation lacks a permission the Repotted App asks for', async () => {
+  const repositories = await opened(installationsOfTwoOwners());
   expect(repositories.installationsMissingPermissions.value.map((installation) => installation.owner)).toEqual([
     'Acme',
     'trae',
@@ -133,6 +135,50 @@ test('names each shown owner whose installation lacks a permission the Repotted 
   expect(repositories.installationsMissingPermissions.value).toEqual([
     expect.objectContaining({ owner: 'trae', settings_url: 'https://github.com/settings/installations/2' }),
   ]);
+});
+
+test('names each shown owner whose repositories GitHub refuses to list, and lists the others', async () => {
+  const suspended = answered(403, 'This installation has been suspended');
+  const repositories = await opened(installationsOfTwoOwners().fail(/installations\/1\/repositories/u, suspended));
+  expect(repositories.error.value).toBeUndefined();
+  expect(names(repositories)).toEqual(['trae:', 'trae/dotfiles']);
+  expect(repositories.refusedInstallations.value).toMatchObject([
+    { owner: 'Acme', reason: 'This installation has been suspended' },
+  ]);
+
+  repositories.setOwnerShown('acme', false);
+  expect(repositories.refusedInstallations.value).toEqual([]);
+});
+
+test('an owner whose repositories GitHub refuses to list can be hidden and shown like any other', async () => {
+  const suspended = answered(403, 'This installation has been suspended');
+  const repositories = await opened(installationsOfTwoOwners().fail(/installations\/1\/repositories/u, suspended));
+  expect(repositories.owners.value).toEqual([
+    { owner: 'trae', personal: true, count: 1, shown: true },
+    { owner: 'Acme', personal: false, count: 0, shown: true },
+  ]);
+  expect(repositories.ownersLabel.value).toBe('All owners');
+
+  repositories.setOwnerShown('Acme', false);
+  expect(repositories.owners.value[1]).toMatchObject({ owner: 'Acme', shown: false });
+  expect(repositories.ownersFiltered.value).toBe(true);
+  expect(repositories.everyOwnerHidden.value).toBe(false);
+
+  repositories.showAllOwners();
+  repositories.setOwnerShown('trae', false);
+  expect(repositories.refusedInstallations.value).toHaveLength(1);
+  expect(repositories.everyOwnerHidden.value).toBe(true);
+});
+
+test('says that GitHub lists no repository of an owner when that is why none is listed', async () => {
+  const suspended = answered(403, 'This installation has been suspended');
+  const nothingListed = await opened(installationsOfTwoOwners().fail(/installations\/\d\/repositories/u, suspended));
+  expect(nothingListed.whyNoneListed.value).toBe(
+    "GitHub won't list the repositories of Acme and trae, so they're left out. An owner of each can check the Repotted App's installation.",
+  );
+
+  const notInstalled = await opened(new FakeGitHub({ account: { login: 'trae', name: null, repositories: [] } }));
+  expect(notInstalled.whyNoneListed.value).toBe('No repositories are listed. Add the Repotted App to one first.');
 });
 
 test('keeps the hidden owners, and an owner new to the list shows', async () => {
@@ -280,7 +326,12 @@ test('a refresh asked for while one runs starts no second read', async () => {
   held.resolve({ total_count: 0, installations: [] });
   await first;
   expect(repositories.loading.value).toBe(false);
-  expect(repositories.list.value).toEqual({ source: 'installations', repositories: [], missing_permissions: [] });
+  expect(repositories.list.value).toEqual({
+    source: 'installations',
+    repositories: [],
+    missing_permissions: [],
+    refused_installations: [],
+  });
 });
 
 test('a refresh keeps the list in use while it reads, and the opened repository when the new list has it', async () => {

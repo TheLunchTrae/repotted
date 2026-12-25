@@ -108,6 +108,44 @@ describe('listRepositories', () => {
         { full_name: 'lunch/b', private: false, archived: false, topics: [], pushed_at: '2026-11-14T09:30:00Z' },
       ],
       missing_permissions: [],
+      refused_installations: [],
+    });
+  });
+
+  describe('when GitHub refuses the repositories of one installation', () => {
+    const twoInstallations = (acmeRepositories: number): FakeGitHub => {
+      const installations = [
+        { id: 1, repositories: repositories('lunch', 1), permissions: everyPermission },
+        { id: 2, repositories: repositories('acme', acmeRepositories), permissions: everyPermission },
+      ];
+      return new FakeGitHub({ account: { login: 'lunch', name: null, installations, repositories: [] } });
+    };
+
+    test.each([
+      { status: 403, message: 'This installation has been suspended', refusedPage: 1 },
+      { status: 404, message: 'Not Found', refusedPage: 1 },
+      { status: 403, message: 'This installation has been suspended', refusedPage: 3 },
+    ])('leaves out only that one, and says why: $status on page $refusedPage', async (refusal) => {
+      const { status, message, refusedPage } = refusal;
+      const github = twoInstallations(450).fail(
+        new RegExp(`installations/2/repositories.*&page=${refusedPage}$`, 'u'),
+        responseError(status, { message }),
+      );
+      const list = await listRepositories(github);
+      expect(list.repositories.map((entry) => entry.full_name)).toEqual(['lunch/repo-000']);
+      expect(list.missing_permissions).toEqual([]);
+      expect(list.refused_installations).toEqual([
+        { owner: 'acme', reason: message, settings_url: 'https://github.com/settings/installations/2' },
+      ]);
+    });
+
+    test.each([
+      ['a rate limit', responseError(403, { message: 'API rate limit exceeded for user ID 7.' })],
+      ['a refused sign-in', responseError(401, { message: 'Bad credentials' })],
+      ["a failure on GitHub's side", responseError(502, { message: 'Bad Gateway' })],
+    ])('still fails as a whole at %s', async (_name, failure) => {
+      const github = twoInstallations(1).fail(/installations\/2\/repositories/u, failure);
+      await expect(listRepositories(github)).rejects.toBe(failure);
     });
   });
 });
