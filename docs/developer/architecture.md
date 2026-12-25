@@ -144,9 +144,7 @@ finds those parts of a profile. The `profile` schema runs it in a
 the type the nearest file names, so one file's type holds for every file it
 builds on. `resolveChain` checks the chain's draft settings too, and warns of
 a draft ruleset or environment that has what the type lacks, since a draft
-entry may be unfinished. The schema's JSON Schema marks the same settings and
-values with `x-repotted-owner` and `x-repotted-owner-values`, for tools that
-read the schema.
+entry may be unfinished.
 
 `changeOwnerType` writes the new type and the edits that `ownerConflicts`
 names in the file, drafts included: an unset setting, a dropped push ruleset,
