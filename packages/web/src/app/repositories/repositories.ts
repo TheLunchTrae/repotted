@@ -7,7 +7,7 @@ import { messageOf } from '../failure.js';
 import {
   byFolderName,
   type Folder,
-  folderOfEachRepository,
+  folderByLowerCaseRepository,
   foldersIn,
   hiddenOwnersKey,
   hiddenRepositoriesKey,
@@ -159,7 +159,7 @@ export class Repositories {
     () => new Set(namesIn(this.preferences.read(hiddenRepositoriesKey)).map((name) => name.toLowerCase())),
   );
   readonly #folders = computed<readonly Folder[]>(() => foldersIn(this.preferences.read(repositoryFoldersKey)));
-  readonly #folderOfEachRepository = computed(() => folderOfEachRepository(this.#folders.value));
+  readonly #folderByLowerCaseRepository = computed(() => folderByLowerCaseRepository(this.#folders.value));
   /** Kept in this browser alone, so opening or closing a folder commits nothing. */
   readonly #closedFolders = signal<readonly string[]>([]);
   /** Kept in this browser alone, as how the list is viewed rather than how it is organized. */
@@ -345,7 +345,7 @@ export class Repositories {
   }
 
   folderOf(repository: Pick<Repository, 'full_name'>): string | undefined {
-    return this.#folderOfEachRepository.value.get(repository.full_name.toLowerCase())?.folder.name;
+    return this.#folderByLowerCaseRepository.value.get(repository.full_name.toLowerCase())?.folder.name;
   }
 
   readonly groups = computed<readonly OwnerGroup[]>(() => {

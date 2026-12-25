@@ -90,8 +90,7 @@ function hiddenChanges(before: unknown, after: unknown, noun: string, nouns: str
   ];
 }
 
-/** Those of `folder`, in its order and in lower case, that are in `other` too. */
-function sharedRepositories(folder: Folder, other: Folder): readonly string[] {
+function sharedRepositoriesInLowerCase(folder: Folder, other: Folder): readonly string[] {
   const inOther = new Set(other.repositories.map((name) => name.toLowerCase()));
   return folder.repositories.map((name) => name.toLowerCase()).filter((name) => inOther.has(name));
 }
@@ -116,7 +115,7 @@ function folderRenames(gone: readonly Folder[], made: readonly Folder[]): Map<Fo
   for (const folderGone of gone) {
     let best: { folder: Folder; shared: number } | undefined;
     for (const folderMade of made) {
-      const shared = sharedRepositories(folderGone, folderMade).length;
+      const shared = sharedRepositoriesInLowerCase(folderGone, folderMade).length;
       if (!taken.has(folderMade) && shared > 0 && (best === undefined || shared > best.shared)) {
         best = { folder: folderMade, shared };
       }
@@ -140,8 +139,7 @@ function folderRenames(gone: readonly Folder[], made: readonly Folder[]): Map<Fo
   return renamedTo;
 }
 
-/** By repository, in lower case. */
-export function folderOfEachRepository(
+export function folderByLowerCaseRepository(
   folders: readonly Folder[],
 ): ReadonlyMap<string, { readonly repository: string; readonly folder: Folder }> {
   const filed = new Map<string, { repository: string; folder: Folder }>();
@@ -175,7 +173,8 @@ function sameValue(left: unknown, right: unknown): boolean {
 function isReordered(before: Folder, after: Folder): boolean {
   return (
     before.ordered !== after.ordered ||
-    (after.ordered === true && !sameValue(sharedRepositories(before, after), sharedRepositories(after, before)))
+    (after.ordered === true &&
+      !sameValue(sharedRepositoriesInLowerCase(before, after), sharedRepositoriesInLowerCase(after, before)))
   );
 }
 
@@ -240,8 +239,8 @@ function folderChanges(beforeValue: unknown, afterValue: unknown): ConfigChange[
     ...folderProfileChanges(before, after, renamedTo),
   ];
   const currentName = (name: string): string => newNameByOldName.get(name.toLowerCase()) ?? name;
-  const filedBefore = folderOfEachRepository(before);
-  const filedAfter = folderOfEachRepository(after);
+  const filedBefore = folderByLowerCaseRepository(before);
+  const filedAfter = folderByLowerCaseRepository(after);
   for (const [key, { repository, folder }] of filedBefore) {
     if (!filedAfter.has(key) && !deleted.includes(folder)) {
       changes.push(repositoryChange('Take', `out of folder ${currentName(folder.name)}`, repository));
