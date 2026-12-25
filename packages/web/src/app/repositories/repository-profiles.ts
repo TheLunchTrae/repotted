@@ -11,6 +11,7 @@ import * as z from 'zod/mini';
 
 import { basename, join, relative } from '../../engine/path.js';
 import { folderByLowerCaseRepository, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
+import { readableEntries } from '../preferences/readable-entries.js';
 import type { Change } from '../preferences/shared-preferences.js';
 import { reasonOf } from '../profile-editor/profile-repair.js';
 import type { ProfileListing } from '../profiles/profiles.js';
@@ -79,7 +80,7 @@ export interface ProfilesInFolder {
 
 export const ownSettingsTag = 'own';
 
-const savedTags = z.record(z.string(), z.string());
+export const savedTag = z.string();
 
 function keyOf(repository: string): string {
   return repository.toLowerCase();
@@ -89,9 +90,8 @@ function savedStateText(assignment: Assignment | undefined): string {
   return JSON.stringify(assignment ?? null);
 }
 
-function tagOverridesIn(value: unknown): Readonly<Record<string, string>> {
-  const parsed = savedTags.safeParse(value);
-  return parsed.success ? parsed.data : {};
+export function tagOverridesIn(value: unknown): Readonly<Record<string, string>> {
+  return readableEntries(savedTag, value);
 }
 
 export function profileName(profilePath: string): string {
@@ -153,7 +153,7 @@ export function tagsFor(
   overrides: Readonly<Record<string, string>>,
 ): ReadonlyMap<string, string> {
   const tags = new Map<string, string>();
-  const taken = new Set<string>();
+  const taken = new Set([ownSettingsTag]);
   const sorted = [...new Set(profilePaths)].toSorted();
   for (const profilePath of sorted) {
     const chosen = overrides[profilePath]?.trim().slice(0, longestTag);

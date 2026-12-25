@@ -247,8 +247,10 @@ browser you sign in on. Each change is committed straight to the repository,
 with a message that says what changed, such as `Hide repository: octo/app`,
 `Move repositories to folder Work: octo/app, octo/api` or
 `Apply profile base to repositories: octo/app, octo/api`, and
-[**Sync**](#sync-and-refresh) picks up changes made in another browser. When
-your profiles are kept in this browser or a folder on this computer, this
+[**Sync**](#sync-and-refresh) picks up changes made in another browser. If you
+edit the file yourself, an entry Repotted can't read stays in it as it is, and
+a change that would replace that entry isn't saved until you correct or remove
+it. When your profiles are kept in this browser or a folder on this computer, this
 browser remembers them instead. Choices made in one place don't move to the
 other. Which folders are closed, the sort order and the filters are always
 remembered by this browser alone, so changing them commits nothing.

@@ -116,6 +116,15 @@ function withMoved(folders: readonly Folder[], repositories: readonly string[], 
   });
 }
 
+function withProfilesOf(folder: Folder, other: Folder): Folder {
+  const profiles = [...new Set([...(folder.profiles ?? []), ...(other.profiles ?? [])])];
+  return {
+    ...folder,
+    ...(profiles.length > 0 ? { profiles } : {}),
+    ...(other.applyProfilesOnMove === true ? { applyProfilesOnMove: true } : {}),
+  };
+}
+
 function inFolderOrder(repositories: readonly Repository[], folder: Folder): readonly Repository[] {
   return inChosenOrder(
     repositories,
@@ -742,7 +751,8 @@ export class Repositories {
 
   /**
    * Answers why not when the name can't be used. A folder of the new name
-   * saved elsewhere meanwhile takes this folder's repositories instead.
+   * saved elsewhere meanwhile takes this folder's repositories and profiles
+   * instead, after its own.
    */
   renameFolder(name: string, to: string): string | undefined {
     const problem = this.folderNameProblem(to, name);
@@ -759,7 +769,9 @@ export class Repositories {
       return into === undefined
         ? folders.map((folder) => (folder === renamed ? { ...folder, name: trimmed } : folder))
         : withMoved(
-            folders.filter((folder) => folder !== renamed),
+            folders
+              .filter((folder) => folder !== renamed)
+              .map((folder) => (folder === into ? withProfilesOf(folder, renamed) : folder)),
             renamed.repositories,
             into.name,
           );

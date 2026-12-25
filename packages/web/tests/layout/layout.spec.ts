@@ -1,6 +1,7 @@
 // Every screen of the web app fits a touch screen's width: the page doesn't
 // scroll sideways, and nothing sticks out past either edge except inside
-// something that scrolls or clips on its own, such as a code block.
+// something that clips on its own. Of what scrolls on its own, such as a dialog
+// or a menu, only code scrolls sideways.
 
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -516,7 +517,19 @@ test('creation confirms across navigation and closes after five seconds', async 
 function elementsPastViewportEdges(): string[] {
   const width = document.documentElement.clientWidth;
   const found: string[] = [];
+  const report = (element: Element, problem: string): void => {
+    const name = (element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 40);
+    found.push(`<${element.localName} class="${element.getAttribute('class') ?? ''}"> ${name} ${problem}`);
+  };
   for (const element of document.body.querySelectorAll('*')) {
+    if (
+      element.scrollWidth > element.clientWidth + 1 &&
+      ['auto', 'scroll'].includes(getComputedStyle(element).overflowX) &&
+      !element.matches('.code, textarea') &&
+      element.checkVisibility({ visibilityProperty: true })
+    ) {
+      report(element, `is ${element.clientWidth} wide, and what it holds ${element.scrollWidth}`);
+    }
     const box = element.getBoundingClientRect();
     if (
       box.width === 0 ||
@@ -535,10 +548,7 @@ function elementsPastViewportEdges(): string[] {
       held = getComputedStyle(parent).overflowX !== 'visible';
     }
     if (!held) {
-      const name = (element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 40);
-      found.push(
-        `<${element.localName} class="${element.getAttribute('class') ?? ''}"> ${name} spans ${Math.round(box.left)} to ${Math.round(box.right)}`,
-      );
+      report(element, `spans ${Math.round(box.left)} to ${Math.round(box.right)}`);
     }
   }
   return found;
@@ -1058,6 +1068,40 @@ test('a failed sync shows in Settings while its repository form is open', async 
   await page.evaluate(() => window.dispatchEvent(new Event('fail-next-sync')));
   await page.getByRole('button', { name: 'Sync', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Config unavailable' })).toHaveCount(1);
+});
+
+test('the form for keeping profiles on GitHub opens without the problem of an earlier try', async ({ page }) => {
+  await page.goto('/settings');
+  const open = page.getByRole('button', { name: 'Use a GitHub repository…', exact: true });
+  await open.click();
+  await page.getByRole('combobox', { name: /^Repository Any repository/u }).fill('no-owner');
+  await page.getByRole('button', { name: 'Use this repository', exact: true }).click();
+  const problem = page.getByText(/Name the repository as owner\/name/u);
+  await expect(problem).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await open.click();
+  await expect(page.getByRole('button', { name: 'Use this repository', exact: true })).toBeVisible();
+  await expect(problem).toHaveCount(0);
+});
+
+test('the pickers to compare with and apply a profile name it without its extension, in any case', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByRole('button', { name: 'Import', exact: true }).waitFor();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('write-profile-file', {
+        detail: { path: 'Shouted.YAML', text: 'repository: { has_wiki: false }\n' },
+      }),
+    ),
+  );
+  await expect.poll(() => keptFilesUnder(page, '/profiles/browser/Shouted.YAML')).toBe(1);
+  await page.goto('/?repository=lunch/api');
+  const options = page.getByRole('option').filter({ hasText: 'Shouted' });
+  await expect(options.first()).toBeAttached();
+  for (const name of await options.allTextContents()) {
+    expect(name).toBe('Shouted');
+  }
 });
 
 test('the header fits long queue and account names at every width between a phone and a desktop', async ({ page }) => {

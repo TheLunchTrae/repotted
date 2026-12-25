@@ -1,15 +1,17 @@
 import type { ConfigChange, DefinitionKind } from '@repotted/core';
 import * as z from 'zod/mini';
 
+import { readableItems } from '../preferences/readable-entries.js';
 import { definitionTypes, libraryFolder } from './definition-types.js';
 import type { ProfileListing } from './profiles.js';
 
 /** The folders people made, emptied or put in order, kept beside the profiles since neither Git nor the file listing has an empty folder or an order. */
 export const profileFoldersKey = 'profile-folders';
 
-const savedFolders = z.array(
-  z.object({ path: z.string(), order: z.catch(z.optional(z.array(z.string())), undefined) }),
-);
+export const savedFolder = z.object({
+  path: z.string(),
+  order: z.catch(z.optional(z.array(z.string())), undefined),
+});
 
 export interface SavedFolder {
   readonly path: string;
@@ -108,8 +110,7 @@ function firstOfEachPath(folders: readonly SavedFolder[]): readonly SavedFolder[
 }
 
 export function savedFoldersIn(value: unknown): readonly SavedFolder[] {
-  const parsed = savedFolders.safeParse(value);
-  return parsed.success ? firstOfEachPath(parsed.data) : [];
+  return firstOfEachPath(readableItems(savedFolder, value));
 }
 
 function savedValue(folders: readonly SavedFolder[]): unknown {

@@ -392,6 +392,11 @@ describe('token', () => {
         ),
       'status 403, text/html, not JSON',
     ],
+    [
+      'answers a rate limit as JSON',
+      () => Promise.resolve(Response.json({ message: 'API rate limit exceeded' }, { status: 429 })),
+      'status 429, an answer without the expected tokens',
+    ],
     ['is too slow', () => Promise.reject(new DOMException('timed out', 'TimeoutError')), 'no answer within 10 seconds'],
     ['gives no answer', () => Promise.reject(new TypeError('network connection lost')), 'no answer'],
     [

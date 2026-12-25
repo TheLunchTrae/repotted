@@ -1,6 +1,8 @@
 import type { AuthoritativeSection } from '@repotted/core';
 import * as z from 'zod/mini';
 
+import { readableEntries } from '../preferences/readable-entries.js';
+
 /** The sections the web app offers to own. It has no autolink editor, so it leaves autolinks to the CLI. */
 export const ownableSections = [
   'actions_policies',
@@ -29,25 +31,21 @@ export interface Assignment {
   readonly applied?: readonly AppliedVersion[] | undefined;
 }
 
-/** A saved section the app doesn't offer is dropped, so it can't make every saved assignment unreadable. */
+/** A saved section the app doesn't offer is dropped, so it can't make the repository's assignment unreadable. */
 const ownedSections = z.pipe(
   z.array(z.string()),
   z.transform((sections) => ownableSections.filter((section) => sections.includes(section))),
 );
 
-const savedAssignments = z.record(
-  z.string(),
-  z.object({
-    profiles: z.array(z.string()),
-    authoritative: z.optional(ownedSections),
-    appliedAuthoritative: z.optional(ownedSections),
-    applied: z.optional(z.array(z.object({ profile: z.string(), version: z.string() }))),
-  }),
-);
+export const savedAssignment = z.object({
+  profiles: z.array(z.string()),
+  authoritative: z.optional(ownedSections),
+  appliedAuthoritative: z.optional(ownedSections),
+  applied: z.optional(z.array(z.object({ profile: z.string(), version: z.string() }))),
+});
 
 export function assignmentsIn(value: unknown): Readonly<Record<string, Assignment>> {
-  const parsed = savedAssignments.safeParse(value);
-  return parsed.success ? parsed.data : {};
+  return readableEntries(savedAssignment, value);
 }
 
 export function isSameList(left: readonly string[], right: readonly string[]): boolean {

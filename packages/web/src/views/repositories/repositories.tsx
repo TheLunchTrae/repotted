@@ -10,7 +10,7 @@ import type { AddressedRepository } from '../../app/navigation/addressed-reposit
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { changedInView } from '../../app/repositories/profile-reviews.js';
 import type { FolderGroup, Repositories, Repository } from '../../app/repositories/repositories.js';
-import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
+import { type RepositoryProfiles, shownProfileName } from '../../app/repositories/repository-profiles.js';
 import {
   archivedFilters,
   archivedLabels,
@@ -730,7 +730,7 @@ function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormPro
     : [];
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const listing = listings.find((listed) => listed.file === picked) ?? listings[0];
-  const nameOf = (listed: (typeof listings)[number]): string => profiles.pathOf(listed).replace(/\.ya?ml$/u, '');
+  const nameOf = (listed: (typeof listings)[number]): string => shownProfileName(profiles.pathOf(listed));
   // The profile goes by its path in the list, which tells two of one name apart.
   const profile =
     listing === undefined ? undefined : { file: listing.file, name: nameOf(listing), folder: profiles.folder.value };

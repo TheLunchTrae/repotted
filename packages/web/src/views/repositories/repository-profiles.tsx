@@ -5,6 +5,7 @@ import { useState } from 'preact/hooks';
 import { sectionTitles } from '../../app/apply/comparison.js';
 import { counted } from '../../app/counted.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
+import { assignableProfiles } from '../../app/repositories/assigned-profiles.js';
 import type { Repository } from '../../app/repositories/repositories.js';
 import {
   type AssignmentStatus,
@@ -275,15 +276,7 @@ export function ProfileLayers({
   readonly list: readonly string[];
   readonly onChange: (list: readonly string[]) => void;
 }): JSX.Element {
-  const choices = profiles.listings.value
-    .filter(
-      (listing) =>
-        listing.problem === null &&
-        listing.kind === undefined &&
-        profiles.backgroundChanges.changeTo(listing.file)?.filesAre !== 'Deleting',
-    )
-    .map((listing) => profiles.pathOf(listing))
-    .filter((profilePath) => !list.includes(profilePath));
+  const choices = assignableProfiles(profiles).filter((profilePath) => !list.includes(profilePath));
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const adding = choices.find((profilePath) => profilePath === picked) ?? choices[0];
   return (

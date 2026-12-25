@@ -1,14 +1,17 @@
-import { computed } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import { GitHubError } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { browserPreferences } from '../../src/app/preferences/preferences.js';
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
+import { Repositories } from '../../src/app/repositories/repositories.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { memory } from '../support/preferences.js';
 
 const source = { kind: 'repository', repository: 'lunch/config', path: 'profiles' } as const;
 const file = `profiles/${preferencesFile}`;
+const noProfiles = { listings: signal([]), listed: signal(true), folder: signal('/profiles') };
 
 function adding(name: string): (current: unknown) => unknown {
   return (current) => [...(Array.isArray(current) ? (current as unknown[]) : []), name];
@@ -253,6 +256,162 @@ test('a file that is not an object of preferences reads as empty and is replaced
   expect(saved(repository)).toEqual({ 'hidden-repositories': ['lunch/old'] });
 });
 
+const unreadableFolder = { name: 'Later', repositories: 'lunch/later' };
+const unreadableAssignment = { applied: [] };
+const partlyReadable = {
+  'hidden-repository-owners': [7, 'zeta'],
+  'profile-folders': [{ folder: 'Old' }, { path: 'Web' }],
+  'profile-tags': { 'base.yaml': 'house', 'web.yaml': 3 },
+  'repository-folders': [unreadableFolder, { name: 'Apps', repositories: ['lunch/app'] }],
+  'repository-profiles': { 'lunch/api': unreadableAssignment, 'lunch/app': { profiles: ['base.yaml'] } },
+};
+
+test('an entry the app cannot read hides no other, and every save leaves it in the file', async () => {
+  const repository = new FakeGitRepository();
+  repository.write({ [file]: JSON.stringify(partlyReadable) });
+  const preferences = new SharedPreferences(repository, memory(), () => undefined);
+  await preferences.use(source);
+  const repositories = new Repositories(
+    repository,
+    { login: 'lunch', name: null },
+    preferences,
+    memory(),
+    () => undefined,
+  );
+  const assignments = new RepositoryProfiles(preferences, noProfiles);
+  expect(repositories.folderNames.value).toEqual(['Apps']);
+  expect(assignments.profilesOf('lunch/app')).toEqual(['base.yaml']);
+
+  repositories.createFolder('Sites');
+  repositories.setOwnerShown('acme', false);
+  expect(await assignments.recordAdded('lunch/web', 'web.yaml', undefined)).toBe(true);
+
+  expect(saved(repository)).toEqual({
+    ...partlyReadable,
+    'hidden-repository-owners': ['zeta', 'acme', 7],
+    'repository-folders': [
+      { name: 'Apps', repositories: ['lunch/app'] },
+      { name: 'Sites', repositories: [] },
+      unreadableFolder,
+    ],
+    'repository-profiles': {
+      ...partlyReadable['repository-profiles'],
+      'lunch/web': { profiles: ['web.yaml'], applied: [] },
+    },
+  });
+
+  repositories.showAllOwners();
+  repositories.deleteFolder('Apps');
+  repositories.deleteFolder('Sites');
+  assignments.setProfiles('lunch/app', []);
+  assignments.setProfiles('lunch/web', []);
+  await preferences.trySavingAgain();
+  expect(saved(repository)).toEqual({
+    ...partlyReadable,
+    'hidden-repository-owners': [7],
+    'repository-folders': [unreadableFolder],
+    'repository-profiles': { 'lunch/api': unreadableAssignment },
+  });
+});
+
+test('a commit that takes the preferences along leaves in the file what the app cannot read', async () => {
+  const repository = new FakeGitRepository();
+  const preferences = new SharedPreferences(repository, memory(), () => undefined);
+  await preferences.use(source);
+  const written: unknown[] = [];
+
+  await preferences.saveInCommit(
+    source,
+    () => ({ 'profile-tags': { 'base.yaml': 'new' } }),
+    ({ change }) => {
+      written.push(change(JSON.stringify(partlyReadable)));
+      return Promise.resolve();
+    },
+    () => ({ 'profile-tags': { 'base.yaml': 'new' } }),
+  );
+
+  expect(written).toEqual([
+    {
+      text: `${JSON.stringify(
+        {
+          'hidden-repository-owners': [7],
+          'profile-folders': [{ folder: 'Old' }],
+          'profile-tags': { 'web.yaml': 3, 'base.yaml': 'new' },
+          'repository-folders': [unreadableFolder],
+          'repository-profiles': { 'lunch/api': unreadableAssignment },
+        },
+        null,
+        2,
+      )}\n`,
+      changes: [],
+    },
+  ]);
+});
+
+test.each([
+  {
+    key: 'repository-profiles',
+    value: { 'lunch/api': unreadableAssignment },
+    change: () => ({ 'lunch/api': { profiles: ['base.yaml'] } }),
+    named: '"lunch/api" in "repository-profiles"',
+  },
+  {
+    key: 'repository-folders',
+    value: { Apps: ['lunch/app'] },
+    change: () => [{ name: 'Sites', repositories: [] }],
+    named: '"repository-folders"',
+  },
+])(
+  'a save that would replace $named, which the app cannot read, is refused until the file is corrected',
+  async (item) => {
+    const repository = new FakeGitRepository();
+    repository.write({ [file]: JSON.stringify({ [item.key]: item.value }) });
+    const preferences = new SharedPreferences(repository, memory(), () => undefined);
+    await preferences.use(source);
+    const reason = `Repotted can't read ${item.named} in ${preferencesFile}, and saving would replace it. Correct or remove it there, then try again.`;
+
+    expect(await preferences.save(item.key, item.change)).toBe(false);
+    expect(preferences.savesToGitHub.value?.problem).toBe(`Couldn't save your preferences to lunch/config: ${reason}`);
+    await expect(
+      preferences.saveInCommit(
+        source,
+        (values) => values,
+        ({ change }) => {
+          change(repository.files()[file]);
+          return Promise.resolve();
+        },
+      ),
+    ).rejects.toThrow(reason);
+    expect(saved(repository)).toEqual({ [item.key]: item.value });
+
+    repository.write({ [file]: '{}' });
+    await preferences.trySavingAgain();
+    expect(saved(repository)).toEqual({ [item.key]: item.change() });
+    expect(preferences.savesToGitHub.value).toBeUndefined();
+  },
+);
+
+test('undoing a change that would replace an entry the app cannot read leaves nothing to save', async () => {
+  const repository = new FakeGitRepository();
+  const unread = { 'repository-profiles': { 'lunch/api': unreadableAssignment } };
+  repository.write({ [file]: JSON.stringify(unread) });
+  const preferences = new SharedPreferences(repository, memory(), () => undefined);
+  await preferences.use(source);
+  const assignments = new RepositoryProfiles(preferences, noProfiles);
+
+  assignments.setProfiles('lunch/api', ['base.yaml']);
+  await vi.waitFor(() => {
+    expect(preferences.savesToGitHub.value?.problem).toBeDefined();
+  });
+  assignments.setProfiles('lunch/api', []);
+  await vi.waitFor(() => {
+    expect(preferences.hasPending('repository-profiles')).toBe(false);
+  });
+
+  expect(preferences.error.value).toBeUndefined();
+  expect(saved(repository)).toEqual(unread);
+});
+
 test('a refused sign-in while reading is reported as signed out', async () => {
   const repository = new FakeGitRepository();
   vi.spyOn(repository, 'request').mockRejectedValue(new GitHubError(401, 'Bad credentials'));
@@ -263,6 +422,22 @@ test('a refused sign-in while reading is reported as signed out', async () => {
 
   expect(signedOut).toHaveBeenCalledOnce();
   expect(preferences.error.value).toBeUndefined();
+});
+
+test('a refused sign-in while saving is reported with the changes still named, so their loss can be told', async () => {
+  const repository = new FakeGitRepository();
+  const namedWhenSignedOut = vi.fn();
+  const preferences: SharedPreferences = new SharedPreferences(repository, memory(), () => {
+    namedWhenSignedOut(preferences.savesToGitHub.value?.changes);
+  });
+  await preferences.use(source);
+  repository.refuseWrites = new GitHubError(401, 'Bad credentials');
+
+  expect(await preferences.save('hidden-repositories', adding('lunch/old'))).toBe(false);
+
+  expect(namedWhenSignedOut).toHaveBeenCalledExactlyOnceWith([
+    { action: 'Hide', noun: 'repository', nouns: 'repositories', name: 'lunch/old' },
+  ]);
 });
 
 test('a change made from an old copy of the file is made onto the file as it is, keeping names added elsewhere', async () => {

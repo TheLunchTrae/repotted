@@ -11,6 +11,7 @@ import {
   profileConfigChanges,
   type ProfileTarget,
 } from './assignment-changes.js';
+import { readableItems } from './readable-entries.js';
 
 export const hiddenOwnersKey = 'hidden-repository-owners';
 export const hiddenRepositoriesKey = 'hidden-repositories';
@@ -26,35 +27,27 @@ export interface Folder {
   readonly applyProfilesOnMove?: boolean;
 }
 
-const names = z.array(z.string());
-const savedFolders = z.array(
-  z.object({
-    name: z.string(),
-    repositories: z.array(z.string()),
-    ordered: z.catch(z.optional(z.boolean()), undefined),
-    profiles: z.optional(z.array(z.string())),
-    applyProfilesOnMove: z.optional(z.boolean()),
-  }),
-);
+export const savedRepositoryFolder = z.object({
+  name: z.string(),
+  repositories: z.array(z.string()),
+  ordered: z.catch(z.optional(z.boolean()), undefined),
+  profiles: z.optional(z.array(z.string())),
+  applyProfilesOnMove: z.optional(z.boolean()),
+});
 
 export function byFolderName(left: Folder, right: Folder): number {
   return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
 }
 
 export function namesIn(value: unknown): readonly string[] {
-  const parsed = names.safeParse(value);
-  return parsed.success ? parsed.data : [];
+  return readableItems(z.string(), value);
 }
 
 /** A file edited by hand may name a folder twice or a repository in two folders: the first of each counts. */
 export function foldersIn(value: unknown): readonly Folder[] {
-  const parsed = savedFolders.safeParse(value);
-  if (!parsed.success) {
-    return [];
-  }
   const folders: Folder[] = [];
   const filed = new Set<string>();
-  for (const folder of parsed.data) {
+  for (const folder of readableItems(savedRepositoryFolder, value)) {
     if (folders.some((earlier) => sameName(earlier.name, folder.name))) {
       continue;
     }

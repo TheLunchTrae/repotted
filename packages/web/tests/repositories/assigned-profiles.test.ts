@@ -6,7 +6,7 @@ import { repositoryFoldersKey } from '../../src/app/preferences/preference-chang
 import type { BrowserPreferences } from '../../src/app/preferences/preferences.js';
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { type ProfileListing, Profiles, type ProfilesSource } from '../../src/app/profiles/profiles.js';
-import { AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
+import { assignableProfiles, AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
 import { profileTagsKey, RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
 import { mkdir, writeFile } from '../../src/engine/files.js';
@@ -168,6 +168,27 @@ test('deleting assigned profiles kept on GitHub unassigns and deletes them in on
   expect(profiles.listings.value).toEqual([]);
 });
 
+test('a profile that is being deleted on GitHub cannot be given to a repository or folder', async () => {
+  const github = onGitHub();
+  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
+  expect(assignableProfiles(profiles)).toEqual(['base.yaml', 'web.yaml']);
+  const held = Promise.withResolvers<undefined>();
+  const request = github.request.bind(github);
+  github.request = async (...args) => {
+    await held.promise;
+    return request(...args);
+  };
+
+  await profiles.remove([listed('base')], profiles.assigneesOf([listed('base')]), () => undefined);
+  expect(assignableProfiles(profiles)).toEqual(['web.yaml']);
+
+  held.resolve(undefined);
+  await vi.waitFor(() => {
+    expect(profiles.backgroundChanges.underWay.value).toEqual([]);
+  });
+  expect(assignableProfiles(profiles)).toEqual(['web.yaml']);
+});
+
 test('a delete GitHub refuses leaves the profile and its assignments, here and there', async () => {
   const github = onGitHub();
   const { profiles, preferences, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
@@ -289,6 +310,31 @@ test('a moved profile stays assigned to every repository and folder, an empty on
 
   expect(listed('base').folder).toBe('shared');
   expect(browser.kept).toEqual(settingsWithBaseMoved);
+});
+
+test('a move renames the profile in what the app can read, and keeps the rest as it is', async () => {
+  const unreadable = {
+    [repositoryFoldersKey]: [{ name: 'Later', profiles: ['web.yaml'] }],
+    [repositoryProfilesKey]: { 'lunch/later': { applied } },
+    [profileTagsKey]: { 'web.yaml': 7 },
+  };
+  const browser = memory({
+    [repositoryFoldersKey]: [...folders, ...unreadable[repositoryFoldersKey]],
+    [repositoryProfilesKey]: { ...assignments, ...unreadable[repositoryProfilesKey] },
+    [profileTagsKey]: { 'base.yaml': 'house', ...unreadable[profileTagsKey] },
+  });
+  const { profiles, listed } = await openBrowser(browser);
+
+  expect(await profiles.move([listed('base')], 'shared')).toBeUndefined();
+
+  expect(browser.kept).toEqual({
+    [repositoryFoldersKey]: [...settingsWithBaseMoved[repositoryFoldersKey], ...unreadable[repositoryFoldersKey]],
+    [repositoryProfilesKey]: {
+      ...settingsWithBaseMoved[repositoryProfilesKey],
+      ...unreadable[repositoryProfilesKey],
+    },
+    [profileTagsKey]: { 'shared/base.yaml': 'house', ...unreadable[profileTagsKey] },
+  });
 });
 
 test('on GitHub, one commit moves the profile and points its assignments at it', async () => {

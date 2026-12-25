@@ -909,6 +909,30 @@ test('a folder renamed to, or moved into, a name changed elsewhere meanwhile kee
   });
 });
 
+test("a folder renamed to a name taken elsewhere meanwhile takes its profiles along, after the other folder's", async () => {
+  const config = new FakeGitRepository('trae/config');
+  const apps = { name: 'Apps', repositories: ['trae/dotfiles'], profiles: ['base.yaml'], applyProfilesOnMove: true };
+  const web = { name: 'Web', repositories: ['acme/web'], profiles: ['web.yaml', 'base.yaml'] };
+  config.write({ [file]: JSON.stringify({ 'repository-folders': [apps, web] }) });
+  const preferences = new SharedPreferences(config, memory(), () => undefined);
+  await preferences.use(source);
+  const repositories = new Repositories(config, user, preferences, memory(), () => undefined);
+  const services = { name: 'Services', repositories: [] };
+  const sites = { name: 'Sites', repositories: ['zeta/site'], profiles: ['site.yaml'] };
+  config.write({ [file]: JSON.stringify({ 'repository-folders': [apps, services, sites, web] }) });
+
+  expect(repositories.renameFolder('Apps', 'Services')).toBeUndefined();
+  expect(repositories.renameFolder('Web', 'Sites')).toBeUndefined();
+  await preferences.trySavingAgain();
+
+  expect(JSON.parse(config.files()[file] ?? '{}')).toEqual({
+    'repository-folders': [
+      { ...apps, name: 'Services' },
+      { ...sites, repositories: ['zeta/site', 'acme/web'], profiles: ['site.yaml', 'web.yaml', 'base.yaml'] },
+    ],
+  });
+});
+
 test('the selected panel moves nowhere until a folder is chosen, then to it under any new name, until nothing is selected', async () => {
   const repositories = await opened(new FakeGitHub({ account: account(everyone) }));
   repositories.createFolder('Web');
