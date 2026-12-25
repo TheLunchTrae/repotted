@@ -372,18 +372,17 @@ const queriedBlobs = z.looseObject({
   data: z.looseObject({ repository: z.record(z.string(), z.unknown()) }),
 });
 const queriedBlob = z.looseObject({ text: z.string() });
-const queryProblem = z.looseObject({
-  type: z.string().optional().catch(undefined),
-  message: z.string().catch(''),
-});
+const queryProblem = z.looseObject({ message: z.string().catch('') });
 const queryProblems = z.looseObject({ errors: z.array(queryProblem).catch([]) });
 
-/** GitHub answers a query that is over its rate limit with status 200. */
-function throwIfQueryIsRateLimited(answer: unknown): void {
+/**
+ * GitHub can answer a query that is over a rate limit with status 200. The
+ * hourly limit is GraphQL's own, so REST can still answer; a secondary one
+ * asks for no more requests at all.
+ */
+function throwIfSecondaryRateLimited(answer: unknown): void {
   const problems = [queryProblem.safeParse(answer).data, ...(queryProblems.safeParse(answer).data?.errors ?? [])];
-  const limit = problems.find(
-    (problem) => problem?.type?.startsWith('RATE_LIMIT') === true || /rate limit/iu.test(problem?.message ?? ''),
-  );
+  const limit = problems.find((problem) => /secondary rate limit/iu.test(problem?.message ?? ''));
   if (limit !== undefined) {
     throw new GitHubError(403, limit.message, { rateLimited: true });
   }
@@ -409,7 +408,7 @@ async function queryBlobs(github: GitHub, repo: RepoRef, ids: readonly string[])
     }
     return [];
   }
-  throwIfQueryIsRateLimited(answer);
+  throwIfSecondaryRateLimited(answer);
   const blobs = queriedBlobs.safeParse(answer).data?.data.repository ?? {};
   const read = await Promise.all(
     ids.map(async (id, index): Promise<[string, Uint8Array][]> => {

@@ -723,6 +723,10 @@ describe('a sync that pulls many profiles', () => {
 
   test.each<[string, (answer: unknown) => unknown]>([
     ['is refused', () => ({ data: null, errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible.' }] })],
+    [
+      "is over GraphQL's own hourly limit",
+      () => ({ errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1.' }] }),
+    ],
     ['answers in another form', () => 'unexpected'],
     [
       'answers other text',
@@ -755,11 +759,6 @@ describe('a sync that pulls many profiles', () => {
   });
 
   test.each<[string, () => unknown, { status: number; rateLimited: boolean }]>([
-    [
-      'the rate limit, which GraphQL answers with status 200',
-      () => ({ errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1.' }] }),
-      { status: 403, rateLimited: true },
-    ],
     [
       'a secondary rate limit in the answer itself',
       () => ({ message: 'You have exceeded a secondary rate limit.' }),
