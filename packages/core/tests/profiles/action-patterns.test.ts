@@ -227,7 +227,7 @@ describe('checkActionPatterns', () => {
     ]);
   });
 
-  test('looks up at most four patterns at once', async () => {
+  test('looks up at most 16 patterns at once', async () => {
     let running = 0;
     let most = 0;
     const github: GitHub = {
@@ -244,11 +244,11 @@ describe('checkActionPatterns', () => {
 
     const checks = await checkActionPatterns(
       github,
-      Array.from({ length: 10 }, (_, index) => `owner-${index}/*`),
+      Array.from({ length: 40 }, (_, index) => `owner-${index}/*`),
     );
 
-    expect(checks).toHaveLength(10);
-    expect(most).toBe(4);
+    expect(checks).toHaveLength(40);
+    expect(most).toBe(16);
   });
 
   test('reports a failed lookup on its pattern, and goes on', async () => {
@@ -269,20 +269,22 @@ describe('checkActionPatterns', () => {
     const error = { blocks: false, status: 'error', message: 'API rate limit exceeded', rate_limited: true };
 
     const checks = await checkActionPatterns(github, [
-      ...Array.from({ length: 8 }, (_, index) => `octo-org/a${index}`),
+      ...Array.from({ length: 20 }, (_, index) => `octo-org/a${index}`),
       'space-org*/*',
       'octo org/tools',
     ]);
 
-    // The four lookups under way when the limit lands finish. No pattern after them is asked about,
+    // The 16 lookups under way when the limit lands finish. No pattern after them is asked about,
     // and one that needs no lookup still gets its answer.
-    expect(github.paths.toSorted()).toEqual(['0', '1', '2', '3'].map((index) => `/repos/octo-org/a${index}`));
+    expect(github.paths).toEqual(Array.from({ length: 16 }, (_, index) => `/repos/octo-org/a${index}`));
     expect(checks.slice(0, 2)).toEqual([
       { pattern: 'octo-org/a0', ...error },
       { pattern: 'octo-org/a1', blocks: false, status: 'match', repository: 'octo-org/a1', archived: false },
     ]);
-    expect(checks.slice(4, 8)).toEqual([4, 5, 6, 7].map((index) => ({ pattern: `octo-org/a${index}`, ...error })));
-    expect(checks.slice(8).map((check) => check.status)).toEqual(['unchecked', 'invalid']);
+    expect(checks.slice(16, 20)).toEqual(
+      [16, 17, 18, 19].map((index) => ({ pattern: `octo-org/a${index}`, ...error })),
+    );
+    expect(checks.slice(20).map((check) => check.status)).toEqual(['unchecked', 'invalid']);
   });
 
   test('fails as a whole when GitHub rejects the sign-in', async () => {
@@ -296,17 +298,16 @@ describe('checkActionPatterns', () => {
       checkActionPatterns(github, [
         'octo-org/a0',
         'octo-org/a1@v1',
-        ...Array.from({ length: 8 }, (_, index) => `octo-org/b${index}`),
+        ...Array.from({ length: 20 }, (_, index) => `octo-org/b${index}`),
       ]),
     ).rejects.toBe(rejected);
     await new Promise((resolve) => {
       setImmediate(resolve);
     });
-    expect(github.paths.toSorted()).toEqual([
+    expect(github.paths).toEqual([
       '/repos/octo-org/a0',
       '/repos/octo-org/a1',
-      '/repos/octo-org/b0',
-      '/repos/octo-org/b1',
+      ...Array.from({ length: 14 }, (_, index) => `/repos/octo-org/b${index}`),
     ]);
   });
 });
