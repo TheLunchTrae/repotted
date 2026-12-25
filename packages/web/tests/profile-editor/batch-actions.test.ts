@@ -1,9 +1,10 @@
 import { editProfile, previewProfile, resolveProfile } from '@repotted/core';
 import { expect, test } from 'vitest';
 
-import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
+import { type BatchDone, ProfileEditor, profileStore } from '../../src/app/profile-editor/profile-editor.js';
 import { type SettingGroup, settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
+import { describeEntriesDone, describeSettingsDone } from '../../src/views/profile-editor/batch-actions.js';
 import { entry, field, heldSave, opened, row, write } from '../support/profile-editor.js';
 
 function group(title: string): SettingGroup {
@@ -425,4 +426,29 @@ test('a save clears the selection', async () => {
   await editor.save(write);
 
   expect(editor.entryListBatches.value.labels.selected).toBe(0);
+});
+
+test.each([
+  ['this profile', 'web.yaml', undefined],
+  ['this apply', 'once.yaml', undefined],
+  ['its own settings', 'web.yaml', { ...profileStore, ownSettingsOf: 'lunch/app' }],
+])('what a batch action did names where it did it: %s', async (place, name, store) => {
+  const editor = await opened(
+    { 'web.yaml': 'repository: { has_wiki: false }\n', 'once.yaml': 'apply_to: lunch/app\nextends: web.yaml\n' },
+    name,
+    store,
+  );
+  const done = (action: BatchDone['action'], count: number): BatchDone => ({
+    scope: 'rulesets',
+    action,
+    count,
+    hiddenByGitHub: 0,
+  });
+  const describeRulesets = describeEntriesDone('ruleset', 'rulesets');
+
+  expect(describeSettingsDone(done('removed', 2), editor.placeInProse)).toBe(
+    `2 settings are no longer set in ${place}.`,
+  );
+  expect(describeRulesets(done('taken-out', 1), editor.placeInProse)).toBe(`1 ruleset is out of ${place}.`);
+  expect(describeRulesets(done('put-back', 2), editor.placeInProse)).toBe(`2 rulesets are back in ${place}.`);
 });

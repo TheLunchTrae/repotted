@@ -1010,6 +1010,23 @@ test('a link to an invalid setting, and Go to it, take the keyboard there and ma
   await expect(wikiSetting).toHaveClass(/\blanded\b/u);
 });
 
+test('the list of things to fix stays closed for a later problem once it was emptied', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Repository', exact: true }).click();
+  const branch = page.getByRole('textbox', { name: 'Default branch', exact: true });
+  await branch.fill('main dev');
+  await page.getByRole('button', { name: '1 thing to fix', exact: true }).click();
+  const list = page.getByRole('region', { name: '1 thing to fix before you save', exact: true });
+  await list.getByRole('button', { name: 'Reset Default branch', exact: true }).click();
+  await expect(list).toHaveCount(0);
+
+  await branch.fill('main dev');
+
+  await expect(page.getByRole('button', { name: '1 thing to fix', exact: true })).toBeVisible();
+  await expect(list).toHaveCount(0);
+});
+
 test('without motion, a marked setting holds still and then lets go', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/profiles');
@@ -1584,6 +1601,7 @@ test('unsaved reference changes preview their entries before saving', async ({ p
   await page.getByRole('tab', { name: 'Environments', exact: true }).click();
   await page.getByRole('button', { name: 'Remove production reference', exact: true }).click();
   const panel = page.getByRole('tabpanel');
+  await expect(panel.locator('.shared-definition-row')).toHaveCount(0);
   await expect(panel).toContainText('The profile manages no environments');
   await expect(panel).toContainText('Save reference changes before editing these entries.');
   await expect(panel.getByRole('button', { name: 'New environment', exact: true })).toBeDisabled();

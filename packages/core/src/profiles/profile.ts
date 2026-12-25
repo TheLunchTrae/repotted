@@ -825,7 +825,7 @@ async function referencedLinks(link: Link, directory = path.dirname(link.file)):
   const links: Link[] = [];
   for (const section of Object.values(definitionSections)) {
     const targets = new Map<string, string>();
-    for (const reference of link.parsed.references?.[section] ?? []) {
+    for (const [index, reference] of (link.parsed.references?.[section] ?? []).entries()) {
       const file = path.resolve(directory, reference);
       try {
         const read = await readText(file, 'reusable definition');
@@ -849,7 +849,7 @@ async function referencedLinks(link: Link, directory = path.dirname(link.file)):
         const message = error instanceof Error ? error.message : String(error);
         throw new ProfileError(`${link.file}: ${message}`, {
           cause: error,
-          problems: [{ file: link.file, path: ['references', section], message }],
+          problems: [{ file: link.file, path: ['references', section, index], message }],
         });
       }
     }

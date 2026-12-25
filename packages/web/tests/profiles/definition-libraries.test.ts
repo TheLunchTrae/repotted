@@ -6,8 +6,10 @@ import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import { readFile, writeFile } from '../../src/engine/files.js';
 import { memory } from '../support/preferences.js';
-import { field } from '../support/profile-editor.js';
+import { field, heldSave, write } from '../support/profile-editor.js';
 import { listed, writeFiles } from '../support/profile-files.js';
+
+const webProfile = '/profiles/browser/web.yaml';
 
 async function createDefinition(
   profiles: Profiles,
@@ -143,6 +145,89 @@ test('a queued reference save refuses concurrent profile edits', async () => {
   expect(editor.saveError.value).toMatch(/changed elsewhere/u);
   expect(editor.dirty.value).toBe(true);
   expect(await readFile(file, 'utf8')).toBe('repository: { has_wiki: true }\n');
+});
+
+async function openedOverDefinitions(text: string): Promise<ProfileEditor> {
+  await writeFiles({
+    'production.yaml': 'kind: environment\nenvironments: [{ name: production }]\n',
+    'staging.yaml': 'kind: environment\nenvironments: [{ name: staging }]\n',
+    'web.yaml': text,
+  });
+  const editor = new ProfileEditor(webProfile);
+  await editor.load();
+  return editor;
+}
+
+test('a changed choice of definitions saves over a file that a sync changed elsewhere', async () => {
+  const editor = await openedOverDefinitions('repository: { has_wiki: false }\n');
+  await editor.setReferences({ environments: ['production.yaml'] });
+  const elsewhere = 'repository: { has_wiki: false, has_issues: true }\n';
+  await writeFile(webProfile, elsewhere);
+  await editor.load();
+
+  await editor.save(write);
+
+  expect(editor.saveError.value).toBeUndefined();
+  expect(await resolveProfile(webProfile)).toMatchObject({
+    references: { environments: ['production.yaml'] },
+    profile: { repository: { has_wiki: false, has_issues: true } },
+  });
+});
+
+test('a changed choice of definitions that met another edit as it was saved goes through once tried again', async () => {
+  const editor = await openedOverDefinitions('repository: { has_wiki: false }\n');
+  await editor.setReferences({ environments: ['production.yaml'] });
+  const finishSave = heldSave(editor);
+  await writeFile(webProfile, 'repository: { has_wiki: true }\n');
+  await finishSave();
+  expect(editor.saveError.value).toBe('The profile changed elsewhere. Look at it as it is now, then try again.');
+
+  await editor.save(write);
+
+  expect(editor.saveError.value).toBeUndefined();
+  expect((await resolveProfile(webProfile)).profile).toMatchObject({
+    repository: { has_wiki: true },
+    environments: [{ name: 'production' }],
+  });
+});
+
+test.each([
+  ['a setting', undefined],
+  ['another choice of definitions', { environments: ['staging.yaml'] }],
+])('definitions chosen while a save writes %s are saved by the next one', async (_name, first) => {
+  const editor = await openedOverDefinitions('repository: { has_wiki: false }\n');
+  await editor.set(field('repository.has_wiki'), true);
+  if (first !== undefined) {
+    await editor.setReferences(first);
+  }
+  const finishSave = heldSave(editor);
+  await editor.setReferences({ environments: ['production.yaml'] });
+  await finishSave();
+  expect(editor.dirty.value).toBe(true);
+
+  await editor.save(write);
+
+  expect(editor.saveError.value).toBeUndefined();
+  expect((await resolveProfile(webProfile)).references).toEqual({ environments: ['production.yaml'] });
+});
+
+test('a changed choice of definitions is never saved over one made elsewhere', async () => {
+  const editor = await openedOverDefinitions('repository: { has_wiki: false }\n');
+  await editor.setReferences({ environments: ['production.yaml'] });
+  const elsewhere = 'references: { environments: [staging.yaml] }\n';
+  await writeFile(webProfile, elsewhere);
+  await editor.load();
+
+  await editor.save(write);
+  await editor.save(write);
+
+  expect(editor.saveError.value).toBe(
+    "The profile's reusable definitions changed elsewhere since you changed them. Reset your changes to see them, then choose again.",
+  );
+  expect(await readFile(webProfile, 'utf8')).toBe(elsewhere);
+
+  await editor.resetAll();
+  expect(editor.references.value).toEqual({ environments: ['staging.yaml'] });
 });
 
 test('closing a queued creation preserves the currently open profile', async () => {

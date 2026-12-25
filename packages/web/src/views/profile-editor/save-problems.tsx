@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import {
   type EditorPlace,
@@ -42,6 +42,12 @@ export function SaveProblems({ editor, onGoTo }: SaveProblemsProps): JSX.Element
   const id = useId();
   const problems = editor.problemsBlockingSave.value;
   const count = problems.length;
+  // It draws nothing with none left, so a problem that comes later must not find it open.
+  useEffect(() => {
+    if (count === 0) {
+      setOpen(false);
+    }
+  }, [count]);
   if (count === 0) {
     return null;
   }

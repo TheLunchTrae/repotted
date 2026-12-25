@@ -132,6 +132,20 @@ test("a referenced definition's type holds even when the file repeats it, so the
   expect(await readFile(file, 'utf8')).toBe(text);
 });
 
+test('a type from any one of several definitions is left to that definition', async () => {
+  const text = 'owner_type: organization\nreferences: { rulesets: [typed.yaml, plain.yaml] }\n';
+  const editor = await opened({
+    'typed.yaml': 'kind: ruleset\nowner_type: organization\nrulesets: [{ name: Main }]\n',
+    'plain.yaml': 'kind: ruleset\nrulesets: [{ name: Tags }]\n',
+    'web.yaml': text,
+  });
+
+  expect(editor.ownerTypeFrom.value).toBe('typed.yaml');
+  await editor.changeOwnerType(write, 'any');
+
+  expect(await readFile(file, 'utf8')).toBe(text);
+});
+
 test('a change to a setting the new type lacks, made while the type change waits, goes with its row', async () => {
   const editor = await opened({ 'web.yaml': 'owner_type: organization\nrepository:\n  has_wiki: false\n' });
   const held = Promise.withResolvers<undefined>();

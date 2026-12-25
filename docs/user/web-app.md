@@ -899,8 +899,9 @@ in the save problems list. The notice above the settings lists each error by
 the setting or entry it is in, as **Wiki in Repository**, and each name goes
 to that setting, as **Go to it** does. Correct the values in the forms, or use **Remove
 invalid configuration** for a malformed area, such as an `extends` line,
-which a profile can't have. Errors in a reusable definition it references
-name the file to open. Unknown keys are ignored on load and removed from this file
+which a profile can't have. For a reusable definition that is gone, it
+removes the profile's link to that one and keeps the others. Errors in a
+reusable definition it references name the file to open. Unknown keys are ignored on load and removed from this file
 when saving. Saving also sets a ruleset bypass actor ID that GitHub ignores,
 such as an organization owner's, to the one GitHub keeps, and the preview
 names each ruleset this changes. **Save** is available for removing unknown

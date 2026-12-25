@@ -11,6 +11,7 @@ import type { EntryRow } from '../../src/app/profile-editor/entry-edits.js';
 import {
   type EditorStore,
   nameOfPlace,
+  placeOfProblem,
   ProfileEditor,
   profileStore,
 } from '../../src/app/profile-editor/profile-editor.js';
@@ -295,6 +296,20 @@ test('taking the Pages site down and describing one take each other out', async 
   expect(row(editor, 'pages.absent')?.value).toBeUndefined();
 });
 
+test("a failed save's error goes with a change of reusable definitions, as with any other change", async () => {
+  const editor = await opened({
+    'main.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n',
+    'web.yaml': 'repository: { has_wiki: false }\n',
+  });
+  await editor.set(field('repository.has_wiki'), true);
+  await editor.save(() => Promise.reject(new Error('The disk is full.')));
+  expect(editor.saveError.value).toBe('The disk is full.');
+
+  await editor.setReferences({ rulesets: ['main.yaml'] });
+
+  expect(editor.saveError.value).toBeUndefined();
+});
+
 test('a save that fails keeps the changes and says why', async () => {
   const editor = await opened({ 'web.yaml': base });
   await editor.set(field('repository.has_wiki'), true);
@@ -310,6 +325,25 @@ test('a save that fails keeps the changes and says why', async () => {
   await editor.save(write);
   expect(editor.saveError.value).toBeUndefined();
   expect(await readFile('/profiles/web.yaml', 'utf8')).toContain('has_wiki: true');
+});
+
+test.each([
+  ['its Reset', (editor: ProfileEditor) => editor.reset(field('repository.default_branch'))],
+  ['Reset all', (editor: ProfileEditor) => editor.resetEverythingBlockingSave()],
+  ['the reset of the whole profile', (editor: ProfileEditor) => editor.resetAll()],
+])('a setting reset by %s while a save is writing it stays unsaved, as it was', async (_name, reset) => {
+  const editor = await opened({ 'web.yaml': 'repository:\n  default_branch: main\n' });
+  await editor.type(field('repository.default_branch'), 'develop');
+  const finishSave = heldSave(editor);
+  await editor.type(field('repository.default_branch'), 'not a branch');
+
+  await reset(editor);
+  await finishSave();
+
+  expect(await readFile('/profiles/web.yaml', 'utf8')).toContain('default_branch: develop');
+  expect(row(editor, 'repository.default_branch')).toMatchObject({ value: 'main', unsaved: true });
+  await editor.save(write);
+  expect(await readFile('/profiles/web.yaml', 'utf8')).toContain('default_branch: main');
 });
 
 test('a setting toggled back during a save that then fails keeps its change', async () => {
@@ -329,6 +363,50 @@ test('a setting toggled back during a save that then fails keeps its change', as
 
   expect(row(editor, 'repository.has_wiki')).toMatchObject({ value: true, unsaved: true });
   expect(editor.dirty.value).toBe(true);
+});
+
+test.each([
+  ['its Reset', (editor: ProfileEditor) => editor.reset(field('repository.has_wiki'))],
+  ['the reset of the whole profile', (editor: ProfileEditor) => editor.resetAll()],
+])('a setting reset by %s during a save that then fails is left with no change', async (_name, reset) => {
+  const editor = await opened({ 'web.yaml': base });
+  await editor.set(field('repository.has_wiki'), true);
+  const held = Promise.withResolvers<undefined>();
+
+  const saving = editor.save(async () => {
+    await held.promise;
+    throw new Error('The file is gone.');
+  });
+  await reset(editor);
+  held.resolve(undefined);
+  await saving;
+
+  expect(row(editor, 'repository.has_wiki')).toMatchObject({ value: false, unsaved: false });
+  expect(editor.dirty.value).toBe(false);
+});
+
+test.each([
+  ['a new entry', (editor: ProfileEditor) => editor.addEntry('labels', { name: 'later', color: '111111' })],
+  [
+    'a changed entry',
+    (editor: ProfileEditor) => editor.changeEntry(entry(editor, 'labels', 'bug'), { name: 'bug', color: '222222' }),
+  ],
+  ['an entry taken out', (editor: ProfileEditor) => editor.takeOut(entry(editor, 'labels', 'bug'))],
+])('%s reset with the whole profile during a save that then fails is left with no change', async (_name, change) => {
+  const editor = await opened({ 'web.yaml': 'labels: [{ name: bug, color: d73a4a }]\n' });
+  await change(editor);
+  const held = Promise.withResolvers<undefined>();
+
+  const saving = editor.save(async () => {
+    await held.promise;
+    throw new Error('The file is gone.');
+  });
+  await editor.resetAll();
+  held.resolve(undefined);
+  await saving;
+
+  expect(editor.entries.value.labels.map((label) => label.savedName)).toEqual(['bug']);
+  expect(editor.dirty.value).toBe(false);
 });
 
 test('settings with no change show as saved while another change is refused, and follow what is chosen', async () => {
@@ -720,6 +798,18 @@ test("a save stops when the file's entry changed after the editor last read it, 
   expect(await readFile('/profiles/web.yaml', 'utf8')).toContain('has_wiki: true');
 });
 
+test('taking out an entry that something else removed first does not stop the save', async () => {
+  const editor = await opened({ 'web.yaml': entries });
+  await editor.takeOut(entry(editor, 'rulesets', 'Main'));
+  await editor.set(field('repository.has_wiki'), true);
+
+  await writeFile('/profiles/web.yaml', 'repository:\n  has_wiki: false\n');
+  await editor.save(write);
+
+  expect(editor.saveError.value).toBeUndefined();
+  expect(await readFile('/profiles/web.yaml', 'utf8')).toBe('repository:\n  has_wiki: true\n');
+});
+
 test('a change to an entry that was removed elsewhere stays in view, to add it again or let it go', async () => {
   const editor = await opened({ 'web.yaml': entries });
   const bug = entry(editor, 'labels', 'bug');
@@ -851,18 +941,24 @@ test('a save writes nothing over an entry that changed in its turn, even when it
   expect(editor.saveError.value).toContain('changed elsewhere');
 });
 
-test('an entry taken out and put back while the save runs is still there to put back afterwards', async () => {
-  const editor = await opened({ 'web.yaml': entries });
-  await editor.takeOut(entry(editor, 'labels', 'bug'));
-  const finishSave = heldSave(editor);
-  await editor.resetEntry(entry(editor, 'labels', 'bug'));
-  await finishSave();
+test.each([
+  ['its Reset', (editor: ProfileEditor) => editor.resetEntry(entry(editor, 'labels', 'bug'))],
+  ['the reset of the whole profile', (editor: ProfileEditor) => editor.resetAll()],
+])(
+  'an entry taken out and put back by %s while the save runs is still there to put back afterwards',
+  async (_name, reset) => {
+    const editor = await opened({ 'web.yaml': entries });
+    await editor.takeOut(entry(editor, 'labels', 'bug'));
+    const finishSave = heldSave(editor);
+    await reset(editor);
+    await finishSave();
 
-  expect(await readFile('/profiles/web.yaml', 'utf8')).not.toContain('bug');
-  expect(editor.dirty.value).toBe(true);
-  await editor.save(write);
-  expect(await readFile('/profiles/web.yaml', 'utf8')).toMatch(/- name: bug\n\s+color: d73a4a/u);
-});
+    expect(await readFile('/profiles/web.yaml', 'utf8')).not.toContain('bug');
+    expect(editor.dirty.value).toBe(true);
+    await editor.save(write);
+    expect(await readFile('/profiles/web.yaml', 'utf8')).toMatch(/- name: bug\n\s+color: d73a4a/u);
+  },
+);
 
 test("the order a form leaves an entry's keys in never reads as a change, here or elsewhere", async () => {
   const editor = await opened({ 'web.yaml': entries });
@@ -1046,6 +1142,22 @@ test("text that can't be saved in a setting GitHub hides is listed, and named un
 
   expect(row(editor, 'repository.has_pull_requests')?.hiddenWithTextThatCannotBeSaved).toEqual([]);
   expect(editor.canSave.value).toBe(true);
+});
+
+test('a wrong value the file has in a setting GitHub hides can be gone to, since its row shows', async () => {
+  const editor = await opened({
+    'web.yaml': 'repository:\n  has_pull_requests: false\n  pull_request_creation_cap: { max_open_pull_requests: 0 }\n',
+  });
+  const cap = field('repository.pull_request_creation_cap.max_open_pull_requests');
+  expect(row(editor, 'repository.pull_request_creation_cap.max_open_pull_requests')).toBeDefined();
+
+  const [problem] = editor.problemsBlockingSave.value;
+
+  expect(problem === undefined ? undefined : placeOfProblem(problem)).toEqual({
+    kind: 'setting',
+    tab: 'repository',
+    field: cap,
+  });
 });
 
 test("an entry's problem names the field of its form it is in", async () => {
