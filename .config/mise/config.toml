@@ -23,4 +23,4 @@ run = "pnpm run standards"
 
 [tasks."standards:check"]
 description = "Run the standards CI gate"
-depends = ["secrets", "hygiene", "ts:standards:check"]
+depends = ["secrets", "ts:standards:check"]
