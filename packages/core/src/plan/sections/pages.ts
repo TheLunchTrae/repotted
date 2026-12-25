@@ -2,53 +2,30 @@ import { z } from 'zod';
 
 import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
 import type { PagesEntry } from '../../profiles/schema.js';
+import { pickDefined } from '../../shared/records.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { activeSettingsForPlan, readResource, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { fieldChanges } from '../match.js';
 
+function orMissing<Schema extends z.ZodType>(schema: Schema) {
+  return schema.nullish().transform((value) => value ?? undefined);
+}
+
 const liveSite = z.object({
-  build_type: z.enum(['legacy', 'workflow']).nullish(),
-  source: z.object({ branch: z.string(), path: z.enum(['/', '/docs']) }).nullish(),
-  cname: z.string().nullish(),
-  https_enforced: z.boolean().nullish(),
-  public: z.boolean().nullish(),
+  build_type: orMissing(z.enum(['legacy', 'workflow'])),
+  source: orMissing(z.object({ branch: z.string(), path: z.enum(['/', '/docs']) })),
+  cname: z.string().nullable().default(null),
+  https_enforced: orMissing(z.boolean()),
+  public: orMissing(z.boolean()),
 });
 
-interface LiveSite {
-  readonly build_type?: 'legacy' | 'workflow';
-  readonly source?: { branch: string; path: '/' | '/docs' };
-  readonly cname: string | null;
-  readonly https_enforced?: boolean;
-  readonly public?: boolean;
-}
+type LiveSite = z.infer<typeof liveSite>;
 
 export type LivePages = { readonly available: true; readonly site: LiveSite | null } | Unavailable;
 
 export async function readPages(github: GitHub, repo: RepoRef): Promise<LivePages> {
   const read = await readResource(github, repo, '/pages', 'GitHub Pages', null);
-  if (!read.available) {
-    return read;
-  }
-  if (read.value === null) {
-    return { available: true, site: null };
-  }
-  const {
-    build_type: buildType,
-    source,
-    cname,
-    https_enforced: httpsEnforced,
-    public: isPublic,
-  } = liveSite.parse(read.value);
-  return {
-    available: true,
-    site: {
-      ...(buildType === 'legacy' || buildType === 'workflow' ? { build_type: buildType } : {}),
-      ...(source === null || source === undefined ? {} : { source }),
-      cname: cname ?? null,
-      ...(typeof httpsEnforced === 'boolean' ? { https_enforced: httpsEnforced } : {}),
-      ...(typeof isPublic === 'boolean' ? { public: isPublic } : {}),
-    },
-  };
+  return read.available ? { available: true, site: read.value === null ? null : liveSite.parse(read.value) } : read;
 }
 
 export function planPages(input: PagesEntry, live: LivePages, repo: RepoRef): SectionPlan {
@@ -70,7 +47,7 @@ export function planPages(input: PagesEntry, live: LivePages, repo: RepoRef): Se
   const changes: Change[] = [];
   const warnings: Warning[] = [];
   const desired = activeSettingsForPlan('pages', input, site ?? {}, warnings);
-  const { cname, https_enforced: httpsEnforced, public: isPublic, ...created } = desired;
+  const { cname: _cname, https_enforced: _httpsEnforced, public: _public, ...created } = desired;
   if (site === null) {
     // GitHub builds a new site from a branch unless a workflow builds it.
     if (created.build_type !== 'workflow' && created.source?.branch === undefined) {
@@ -92,11 +69,7 @@ export function planPages(input: PagesEntry, live: LivePages, repo: RepoRef): Se
       fields: [],
       request: { method: 'POST', path, body: created },
     });
-    const later = {
-      ...(cname === undefined ? {} : { cname }),
-      ...(httpsEnforced === undefined ? {} : { https_enforced: httpsEnforced }),
-      ...(isPublic === undefined ? {} : { public: isPublic }),
-    };
+    const later = pickDefined(desired, ['cname', 'https_enforced', 'public']);
     if (Object.keys(later).length > 0) {
       changes.push({
         section: 'pages',

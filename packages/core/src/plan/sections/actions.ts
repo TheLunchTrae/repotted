@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
 import { begin } from '../../github/reads.js';
 import { actionsEndpointFields, type ActionsSettings } from '../../profiles/schema.js';
+import { pickDefined } from '../../shared/records.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { activeSettingsForPlan, type Endpoint, type EndpointValue, readResource } from '../endpoints.js';
 import { fieldChanges } from '../match.js';
@@ -61,22 +62,12 @@ export const actionsEndpoints: readonly Endpoint[] = [
     method: 'PUT',
     schema: actionsEndpointFields.oidc_customization_sub,
     // GitHub uses the claim keys only in place of the default subject.
-    adjust: (desired) => {
-      if (desired['include_claim_keys'] === undefined) {
-        return { desired };
-      }
-      if (desired['use_default'] === true) {
-        const { include_claim_keys: _keys, ...rest } = desired;
-        return {
-          desired: rest,
-          dropped: {
-            fields: ['include_claim_keys'],
-            reason: 'GitHub ignores the claim keys while the subject claim uses its default',
-          },
-        };
-      }
-      return { desired: { ...desired, use_default: false } };
-    },
+    adjust: (desired) => ({
+      desired:
+        desired['include_claim_keys'] === undefined
+          ? desired
+          : { ...desired, use_default: desired['use_default'] ?? false },
+    }),
   },
 ];
 
@@ -119,16 +110,6 @@ export async function readActions(github: GitHub, repo: RepoRef): Promise<Action
   };
 }
 
-function only<T extends object, K extends keyof T>(source: T, keys: readonly K[]): Partial<Pick<T, K>> {
-  const result: Partial<Pick<T, K>> = {};
-  for (const key of keys) {
-    if (source[key] !== undefined) {
-      result[key] = source[key];
-    }
-  }
-  return result;
-}
-
 /** Repotted's own key goes into the list GitHub holds: the one the profiles set, or the live one when none does. */
 function withAdditionalPatterns(
   desired: NonNullable<ActionsSettings['selected_actions']>,
@@ -154,7 +135,7 @@ export function planActions(input: ActionsSettings, live: ActionsSettings, repo:
   const warnings: Warning[] = [];
   const desired = activeSettingsForPlan(
     'actions',
-    only(input, [
+    pickDefined(input, [
       'enabled',
       'allowed_actions',
       'selected_actions',
@@ -169,7 +150,7 @@ export function planActions(input: ActionsSettings, live: ActionsSettings, repo:
   const enabled = desired.enabled ?? live.enabled ?? true;
   const allowed = desired.allowed_actions ?? live.allowed_actions;
   const shaPinning = desired.sha_pinning_required ?? live.sha_pinning_required;
-  const policy = only(desired, enabled ? ['enabled', 'allowed_actions', 'sha_pinning_required'] : ['enabled']);
+  const policy = pickDefined(desired, enabled ? ['enabled', 'allowed_actions', 'sha_pinning_required'] : ['enabled']);
   const policyFields = fieldChanges(policy, live);
   if (policyFields.length > 0) {
     changes.push({
@@ -217,7 +198,7 @@ export function planActions(input: ActionsSettings, live: ActionsSettings, repo:
   }
 
   const workflowKeys = ['default_workflow_permissions', 'can_approve_pull_request_reviews'] as const;
-  const workflowFields = fieldChanges(only(desired, workflowKeys), live);
+  const workflowFields = fieldChanges(pickDefined(desired, workflowKeys), live);
   if (workflowFields.length > 0) {
     changes.push({
       section: 'actions',
@@ -227,7 +208,7 @@ export function planActions(input: ActionsSettings, live: ActionsSettings, repo:
       request: {
         method: 'PUT',
         path: `${base}/workflow`,
-        body: { ...only(live, workflowKeys), ...only(desired, workflowKeys) },
+        body: { ...pickDefined(live, workflowKeys), ...pickDefined(desired, workflowKeys) },
       },
     });
   }

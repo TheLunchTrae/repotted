@@ -2,11 +2,12 @@ import { z } from 'zod';
 
 import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
 import { readInOrder } from '../../github/reads.js';
-import { bypassActorIdGitHubKeeps } from '../../profiles/bypass-actors.js';
+import { bypassActorIdGitHubKeeps, withIdsGitHubKeeps } from '../../profiles/bypass-actors.js';
 import type { Ruleset, RulesetEntry } from '../../profiles/schema.js';
-import { type Change, entryChange, type SectionPlan } from '../change.js';
+import type { SectionPlan } from '../change.js';
 import { type Unavailable, warningForUnavailable } from '../endpoints.js';
-import { bodyChanges, matches, overlay } from '../match.js';
+import { planEntriesById } from '../entries.js';
+import { overlay } from '../match.js';
 
 // The name only saves reads, so one in an unexpected form counts as left out.
 const summary = z.object({
@@ -72,10 +73,7 @@ function normalize(data: unknown): LiveRuleset {
         bypass_mode: actor.bypass_mode ?? 'always',
       })),
       ...(conditions === undefined ? {} : { conditions }),
-      rules: (live.rules ?? []).map((rule) => ({
-        type: rule.type,
-        ...(rule.parameters === undefined ? {} : { parameters: rule.parameters }),
-      })),
+      rules: live.rules ?? [],
     },
   };
 }
@@ -158,59 +156,27 @@ function writeRuleset(entry: Ruleset, current: StoredRuleset | undefined): Store
   };
 }
 
-function withBypassActorIdsGitHubKeeps(entry: Ruleset): Ruleset {
-  if (entry.bypass_actors === undefined) {
-    return entry;
-  }
-  return {
-    ...entry,
-    bypass_actors: entry.bypass_actors.map((actor) => ({
-      ...actor,
-      actor_id: bypassActorIdGitHubKeeps(actor.actor_type, actor.actor_id),
-    })),
-  };
+function withBypassActorIdsGitHubKeeps(entry: RulesetEntry): RulesetEntry {
+  return entry.absent === true || entry.bypass_actors === undefined
+    ? entry
+    : { ...entry, bypass_actors: withIdsGitHubKeeps(entry.bypass_actors) };
 }
 
-/**
- * Creates and updates come before deletes, so a profile that replaces one
- * ruleset with another never leaves the branch unprotected in between.
- */
 export function planRulesets(desired: readonly RulesetEntry[], live: LiveRulesets, repo: RepoRef): SectionPlan {
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'rulesets', ...warningForUnavailable(live) }] };
   }
-  const base = `${repoPath(repo)}/rulesets`;
-  const byName = new Map(live.rulesets.map((entry) => [entry.ruleset.name, entry]));
-  const creates: Change[] = [];
-  const updates: Change[] = [];
-  const deletes: Change[] = [];
-
-  for (const written of desired) {
-    const current = byName.get(written.name);
-    if (written.absent === true) {
-      if (current !== undefined) {
-        const request = { method: 'DELETE', path: `${base}/${current.id}` } as const;
-        deletes.push(entryChange('rulesets', 'delete', written.name, [], request));
-      }
-      continue;
-    }
-    const entry = withBypassActorIdsGitHubKeeps(written);
-    if (current === undefined) {
-      const body = writeRuleset(entry, undefined);
-      const request = { method: 'POST', path: base, body } as const;
-      creates.push(entryChange('rulesets', 'create', entry.name, bodyChanges(body, undefined), request));
-    } else if (!matches(entry, current.ruleset)) {
-      const body = writeRuleset(entry, current.ruleset);
-      const request = { method: 'PUT', path: `${base}/${current.id}`, body } as const;
-      updates.push(entryChange('rulesets', 'update', entry.name, bodyChanges(body, current.ruleset), request));
-    }
-  }
-
-  return { changes: [...creates, ...updates, ...deletes], warnings: [] };
+  const changes = planEntriesById({
+    section: 'rulesets',
+    base: `${repoPath(repo)}/rulesets`,
+    desired: desired.map(withBypassActorIdsGitHubKeeps),
+    live: new Map(live.rulesets.map(({ id, ruleset }) => [ruleset.name, { id, stored: ruleset }])),
+    write: writeRuleset,
+  });
+  return { changes, warnings: [] };
 }
 
 /** A ruleset as GitHub's Export ruleset writes it, which carries GitHub's own fields, such as its id and source. */
-export function rulesetFromGitHubExport(data: unknown): StoredRuleset {
-  const exported = typeof data === 'object' && data !== null ? data : {};
+export function rulesetFromGitHubExport(exported: Record<string, unknown>): StoredRuleset {
   return normalize({ id: 0, ...exported }).ruleset;
 }

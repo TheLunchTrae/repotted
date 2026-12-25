@@ -1,8 +1,10 @@
 import { repoPath, type RepoRef } from '../../github/client.js';
 import { securityAndAnalysis, securityFields, type SecuritySettings } from '../../profiles/schema.js';
+import { pickDefined } from '../../shared/records.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import {
   activeSettingsForPlan,
+  type AdjustedSettings,
   type Endpoint,
   type EndpointValue,
   planEndpoint,
@@ -25,12 +27,7 @@ function combineScriptLanguages(value: Record<string, unknown>): Record<string, 
   return { ...value, languages: [...new Set(combined)] };
 }
 
-interface Adjusted {
-  readonly desired: Record<string, unknown>;
-  readonly dropped?: { readonly fields: string[]; readonly reason: string };
-}
-
-function without(desired: Record<string, unknown>, fields: string[], reason: string): Adjusted {
+function without(desired: Record<string, unknown>, fields: string[], reason: string): AdjustedSettings {
   return fields.length > 0
     ? {
         desired: Object.fromEntries(Object.entries(desired).filter(([field]) => !fields.includes(field))),
@@ -46,7 +43,7 @@ function without(desired: Record<string, unknown>, fields: string[], reason: str
  * don't say so; this is how it reports these settings, and what the fake
  * GitHub models.
  */
-function keepRunnerLabel(desired: Record<string, unknown>, live: Record<string, unknown>): Adjusted {
+function keepRunnerLabel(desired: Record<string, unknown>, live: Record<string, unknown>): AdjustedSettings {
   const named = (field: string) => desired[field] !== undefined;
   const type = desired['runner_type'] ?? live['runner_type'] ?? 'standard';
   const label = named('runner_label') ? desired['runner_label'] : live['runner_label'];
@@ -146,9 +143,6 @@ export const securityEndpoints: readonly Endpoint[] = [
       return { desired };
     },
     adjustWriteBody: (body) => {
-      if (body['runner_type'] === 'standard') {
-        return { runner_type: 'standard' };
-      }
       // GitHub reports no group as an empty one, which it doesn't take back.
       const { runner_group: group, ...rest } = body;
       return group === '' ? rest : body;
@@ -156,16 +150,10 @@ export const securityEndpoints: readonly Endpoint[] = [
   },
 ];
 
-const securityAndAnalysisKeys = Object.keys(securityAndAnalysis.shape);
-
 export function liveSecurityAndAnalysis(
   reported: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
-  return reported === undefined
-    ? undefined
-    : Object.fromEntries(
-        securityAndAnalysisKeys.filter((key) => reported[key] !== undefined).map((key) => [key, reported[key]]),
-      );
+  return reported === undefined ? undefined : pickDefined(reported, Object.keys(securityAndAnalysis.shape));
 }
 
 /**

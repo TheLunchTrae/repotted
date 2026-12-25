@@ -323,16 +323,12 @@ order:
    `schema.ts` refuses an old name that a profile label has or that two labels
    claim, so no two changes write one label.
 
-`plan/setting-order.ts` orders planned setting writes by the prerequisite
-chains in `setting-dependencies.ts`, keeping adapter order for unrelated
-changes. It also moves an Actions enablement before code scanning default
-setup or code quality setup configuration. An explicit setup shutdown keeps
-the base order regardless of the Actions change, since shutdown needs no
-Actions prerequisite.
-A prerequisite in the same request needs no separate
-write. Cyclic write dependencies refuse planning. The resulting order is
-part of the reviewed plan and is checked again by apply; apply does not reorder
-requests after review.
+`plan/setting-order.ts` moves an Actions enablement before the first code
+scanning default setup or code quality setup it plans to configure. An explicit
+setup shutdown keeps the base order regardless of the Actions change, since
+shutdown needs no Actions prerequisite. The resulting order is part of the
+reviewed plan and is checked again by apply; apply does not reorder requests
+after review.
 
 ### Checks at plan time
 

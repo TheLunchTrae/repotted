@@ -11,7 +11,7 @@ import {
   repositoryFields,
   type RepositorySettings,
 } from '../../profiles/schema.js';
-import { isRecord } from '../../shared/records.js';
+import { getIn, isRecord, pickDefined } from '../../shared/records.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { activeSettingsForPlan, type Endpoint, type EndpointValue, planEndpoint, readEndpoints } from '../endpoints.js';
 import { fieldChanges, matches } from '../match.js';
@@ -47,13 +47,8 @@ export interface LiveRepository {
 }
 
 export function repositoryOwnerType(data: unknown): OwnerType | undefined {
-  const owner = isRecord(data) ? data['owner'] : undefined;
-  const type = isRecord(owner) ? owner['type'] : undefined;
+  const type = getIn(data, ['owner', 'type']);
   return type === 'User' ? 'user' : type === 'Organization' ? 'organization' : undefined;
-}
-
-function pick(data: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
-  return Object.fromEntries(keys.filter((key) => data[key] !== undefined).map((key) => [key, data[key]]));
 }
 
 /**
@@ -75,7 +70,7 @@ export async function readRepository(
   );
   const data = await github.request('GET', repoPath(repo));
   const record = isRecord(data) ? data : {};
-  const repository = pick(record, [...Object.keys(repositoryFields), 'topics']);
+  const repository = pickDefined(record, [...Object.keys(repositoryFields), 'topics']);
   for (const key of ['description', 'homepage']) {
     if (record[key] === null) {
       repository[key] = '';
@@ -84,7 +79,7 @@ export async function readRepository(
   const security = record['security_and_analysis'];
   return {
     repository,
-    merge: pick(record, Object.keys(mergeFields)),
+    merge: pickDefined(record, Object.keys(mergeFields)),
     securityAndAnalysis: isRecord(security) ? security : undefined,
     owner: repositoryOwnerType(record),
     endpoints: await readNamedEndpoints(),

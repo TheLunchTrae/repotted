@@ -27,9 +27,9 @@ export class GitHubError extends Error {
     status: number,
     message: string,
     details: {
-      readonly documentationUrl?: string;
+      readonly documentationUrl?: string | undefined;
       readonly rateLimited?: boolean;
-      readonly retryAt?: Date;
+      readonly retryAt?: Date | undefined;
       readonly receivedResponse?: boolean;
     } = {},
     options?: ErrorOptions,
@@ -106,16 +106,7 @@ export function responseError(
         headers['retry-after'] !== undefined ||
         /rate limit/iu.test(message)));
   const retryAt = rateLimited ? retryTime(headers, Date.now()) : undefined;
-  return new GitHubError(
-    status,
-    message,
-    {
-      ...(documentationUrl === undefined ? {} : { documentationUrl }),
-      rateLimited,
-      ...(retryAt === undefined ? {} : { retryAt }),
-    },
-    options,
-  );
+  return new GitHubError(status, message, { documentationUrl, rateLimited, retryAt }, options);
 }
 
 export interface RepoRef {

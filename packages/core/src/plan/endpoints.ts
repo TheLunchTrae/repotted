@@ -30,6 +30,11 @@ export type Endpoint =
   | (EndpointBase & { readonly kind: 'field'; readonly method: 'PUT' | 'PATCH' })
   | (EndpointBase & ObjectEndpoint);
 
+export interface AdjustedSettings {
+  readonly desired: Record<string, unknown>;
+  readonly dropped?: { readonly fields: readonly string[]; readonly reason: string };
+}
+
 interface ObjectEndpoint {
   readonly kind: 'object';
   readonly method: 'PUT' | 'PATCH';
@@ -46,13 +51,7 @@ interface ObjectEndpoint {
    * Fills in fields GitHub ties to the ones named, and leaves out, with the
    * reason, fields GitHub drops with the option chosen.
    */
-  readonly adjust?: (
-    desired: Record<string, unknown>,
-    live: Record<string, unknown>,
-  ) => {
-    readonly desired: Record<string, unknown>;
-    readonly dropped?: { readonly fields: readonly string[]; readonly reason: string };
-  };
+  readonly adjust?: (desired: Record<string, unknown>, live: Record<string, unknown>) => AdjustedSettings;
   readonly adjustWriteBody?: (body: Record<string, unknown>) => Record<string, unknown>;
 }
 
@@ -83,6 +82,39 @@ export function warningForUnavailable(unavailable: Unavailable): Pick<Warning, '
     : { cause: unavailable.cause, message: unavailable.reason };
 }
 
+/** Throws an error that says nothing about whether GitHub offers `target` on the repository. */
+export function unavailableFrom(error: unknown, path: string, target: string): Unavailable {
+  // A rate limit can be a 403 too, and must not read as a missing permission.
+  if (!(error instanceof GitHubError) || error.rateLimited) {
+    throw error;
+  }
+  if (error.status === 403) {
+    return refusedRead(error, path, target);
+  }
+  // 402 for a billed feature, such as the Actions cache retention limit,
+  // on an account with no payment method on file. Adding one lifts it, so
+  // a capture says so, as it does for a missing permission.
+  if (error.status === 402) {
+    return {
+      available: false,
+      cause: 'refused',
+      reason: `GitHub refused to read ${target} without a payment method on file (${error.message})`,
+      remedy: { kind: 'payment_method' },
+    };
+  }
+  // 404 for a feature the repository's plan or owner lacks; 405, 409 and
+  // 422 for one that does not apply to it, such as fork settings on a
+  // public repository.
+  if ([404, 405, 409, 422].includes(error.status)) {
+    return {
+      available: false,
+      cause: 'unavailable',
+      reason: `GitHub does not offer ${target} on this repository (${error.message})`,
+    };
+  }
+  throw error;
+}
+
 export async function readResource(
   github: GitHub,
   repo: RepoRef,
@@ -94,38 +126,10 @@ export async function readResource(
   try {
     return { available: true, value: await github.request('GET', path) };
   } catch (error) {
-    // A rate limit can be a 403 too, and must not read as a missing permission.
-    if (!(error instanceof GitHubError) || error.rateLimited) {
-      throw error;
-    }
-    if (error.status === 404 && valueWhen404MeansOffOrAbsent !== undefined) {
+    if (error instanceof GitHubError && error.status === 404 && valueWhen404MeansOffOrAbsent !== undefined) {
       return { available: true, value: valueWhen404MeansOffOrAbsent };
     }
-    if (error.status === 403) {
-      return refusedRead(error, path, target);
-    }
-    // 402 for a billed feature, such as the Actions cache retention limit,
-    // on an account with no payment method on file. Adding one lifts it, so
-    // a capture says so, as it does for a missing permission.
-    if (error.status === 402) {
-      return {
-        available: false,
-        cause: 'refused',
-        reason: `GitHub refused to read ${target} without a payment method on file (${error.message})`,
-        remedy: { kind: 'payment_method' },
-      };
-    }
-    // 404 for a feature the repository's plan or owner lacks; 405, 409 and
-    // 422 for one that does not apply to it, such as fork settings on a
-    // public repository.
-    if ([404, 405, 409, 422].includes(error.status)) {
-      return {
-        available: false,
-        cause: 'unavailable',
-        reason: `GitHub does not offer ${target} on this repository (${error.message})`,
-      };
-    }
-    throw error;
+    return unavailableFrom(error, path, target);
   }
 }
 

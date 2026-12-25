@@ -59,10 +59,6 @@ export function planAutolinks(desired: readonly AutolinkEntry[], live: LiveAutol
   return { changes: [...deletes, ...creates], warnings: [] };
 }
 
-export function describeAutolink(autolink: LiveAutolink): AutolinkEntry {
-  return {
-    key_prefix: autolink.key_prefix,
-    url_template: autolink.url_template,
-    is_alphanumeric: autolink.is_alphanumeric,
-  };
+export function describeAutolink({ id: _id, ...autolink }: LiveAutolink): AutolinkEntry {
+  return autolink;
 }
