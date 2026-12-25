@@ -25,7 +25,7 @@ import {
 import { mkdir, rm, stat } from '../../engine/files.js';
 import { dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
-import { failureMessage, messageOf } from '../failure.js';
+import { failureMessage, messageOf, succeeds } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder } from '../profiles/config-protection.js';
 import {
@@ -44,7 +44,7 @@ import {
   shownNamesOf,
   withOwnSettings,
 } from '../repositories/assignment-review.js';
-import { profileName, profileVersion } from '../repositories/repository-profiles.js';
+import { profileVersion } from '../repositories/repository-profiles.js';
 import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
@@ -159,7 +159,7 @@ export class Apply {
   readonly #github: GitHub;
   readonly #onSignedOut: () => void;
   #lastAppAccessRead: { readonly repository: string; readonly app: AppAccess } | undefined;
-  #profiles: readonly ComparedProfile[] = [];
+  #profileFiles: readonly string[] = [];
   #assignmentKey: string | undefined;
   /** Whether it applies all of the repository's profiles, with its saved ownership. */
   #appliesWholeAssignment = false;
@@ -220,19 +220,19 @@ export class Apply {
   });
 
   async start(repository: string, profile: ComparedProfile): Promise<void> {
-    await this.startFromProfiles(repository, [profile]);
+    await this.startFromProfiles(repository, [profile.file]);
   }
 
   /** The profiles apply in order, later ones overriding earlier ones. */
-  async startFromProfiles(repository: string, profiles: readonly ComparedProfile[]): Promise<void> {
-    if (profiles.length > 0 || this.#assignments.authoritativeOf(repository).length > 0) {
-      await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles));
+  async startFromProfiles(repository: string, files: readonly string[]): Promise<void> {
+    if (files.length > 0 || this.#assignments.authoritativeOf(repository).length > 0) {
+      await this.#start(repository, withOwnSettings(this.#assignments, repository, files));
     }
   }
 
-  async startReview(repository: string, profiles: readonly ComparedProfile[]): Promise<void> {
-    if (profiles.length > 0 || this.#assignments.authoritativeOf(repository).length > 0) {
-      await this.#start(repository, withOwnSettings(this.#assignments, repository, profiles), true);
+  async startReview(repository: string, files: readonly string[]): Promise<void> {
+    if (files.length > 0 || this.#assignments.authoritativeOf(repository).length > 0) {
+      await this.#start(repository, withOwnSettings(this.#assignments, repository, files), true);
     }
   }
 
@@ -268,7 +268,7 @@ export class Apply {
 
   async #start(
     repository: string,
-    profiles: readonly ComparedProfile[],
+    profiles: readonly string[],
     review = false,
     authoritative?: readonly AuthoritativeSection[],
     edits: Readonly<Record<string, unknown>> = {},
@@ -277,11 +277,11 @@ export class Apply {
   ): Promise<void> {
     const closing = this.#moveOn();
     this.imported.value = imported;
-    this.#profiles = profiles;
+    this.#profileFiles = profiles;
     const usesAssignment =
       authoritative === undefined &&
       isSameList(
-        profiles.map((profile) => this.#assignments.pathOf(profile.file) ?? profile.file),
+        profiles.map((file) => this.#assignments.pathOf(file) ?? file),
         this.#assignments.profilesOf(repository),
       );
     this.#appliesWholeAssignment = usesAssignment;
@@ -290,10 +290,7 @@ export class Apply {
     const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
     this.#file = file;
     this.addToRepositoryProfiles.value = true;
-    const profileNames = shownNamesOf(
-      this.#assignments,
-      profiles.map((profile) => profile.file),
-    );
+    const profileNames = shownNamesOf(this.#assignments, profiles);
     await this.#work({ repository, profileNames }, 'reviewing', async (current) => {
       await closing;
       if (profiles.length > 0) {
@@ -301,13 +298,7 @@ export class Apply {
       }
       await mkdir(dirname(file), { recursive: true });
       try {
-        await createStagedApply(
-          file,
-          repository,
-          profiles.map((profile) => profile.file),
-          owned,
-          edits,
-        );
+        await createStagedApply(file, repository, profiles, owned, edits);
         if (!usesAssignment) {
           await this.#leaveToOtherProfiles(repository, file, profiles);
         }
@@ -320,12 +311,8 @@ export class Apply {
   }
 
   /** By the profiles the repository uses now, which can change while the apply is open. */
-  async #leaveToOtherProfiles(repository: string, file: string, profiles: readonly ComparedProfile[]): Promise<void> {
-    const assignedProfiles = assignedProfilesAround(
-      this.#assignments,
-      repository,
-      profiles.map((profile) => profile.file),
-    );
+  async #leaveToOtherProfiles(repository: string, file: string, profiles: readonly string[]): Promise<void> {
+    const assignedProfiles = assignedProfilesAround(this.#assignments, repository, profiles);
     const key = profiles.length > 0 ? assignmentKey(this.#assignments, repository) : undefined;
     await editStagedApply(file, [{ assignedProfiles }]);
     // Another apply may have started while the file was written.
@@ -470,8 +457,7 @@ export class Apply {
 
   /** An apply of settings alone, with no profile, goes without them. */
   #ownSettingsChanged(repository: string): boolean {
-    const files = this.#profiles.map((profile) => profile.file);
-    return files.length > 0 && ownSettingsDifferFrom(this.#assignments, repository, files);
+    return this.#profileFiles.length > 0 && ownSettingsDifferFrom(this.#assignments, repository, this.#profileFiles);
   }
 
   async reviewAgain(): Promise<void> {
@@ -483,17 +469,14 @@ export class Apply {
     if (this.#appliesWholeAssignment && this.#assignmentKey !== assignmentKey(this.#assignments, state.repository)) {
       await this.#start(
         state.repository,
-        this.#assignments.profilesOf(state.repository).map((path) => ({
-          file: this.#assignments.fileOf(path),
-          name: profileName(path),
-        })),
+        this.#assignments.profilesOf(state.repository).map((path) => this.#assignments.fileOf(path)),
         true,
       );
       return;
     }
     if (!this.#appliesWholeAssignment && this.#ownSettingsChanged(state.repository)) {
-      const profiles = this.#profiles.filter(
-        ({ file: profile }) => repositoryOfOwnSettingsPath(this.#assignments.pathOf(profile) ?? '') === undefined,
+      const profiles = this.#profileFiles.filter(
+        (profile) => repositoryOfOwnSettingsPath(this.#assignments.pathOf(profile) ?? '') === undefined,
       );
       await this.#start(
         state.repository,
@@ -507,15 +490,12 @@ export class Apply {
       return;
     }
     if (state.kind === 'failed') {
-      const exists = await stat(file).then(
-        () => true,
-        () => false,
-      );
+      const exists = await succeeds(stat(file));
       if (this.state.value !== state) {
         return;
       }
       if (!exists) {
-        await this.#start(state.repository, this.#profiles);
+        await this.#start(state.repository, this.#profileFiles);
         return;
       }
     }
@@ -640,11 +620,11 @@ export class Apply {
       if (this.#ownSettingsChanged(repository)) {
         throw new Error(`The own settings of ${repository} changed since this apply started. Review again.`);
       }
-      await this.#leaveToOtherProfiles(repository, file, this.#profiles);
+      await this.#leaveToOtherProfiles(repository, file, this.#profileFiles);
     }
     const reviewedAssignment = this.#assignmentKey;
     checkAssignment(this.#assignments, repository, reviewedAssignment);
-    const sourceVersions = await Promise.all(this.#profiles.map((source) => profileVersion(source.file)));
+    const sourceVersions = await Promise.all(this.#profileFiles.map((profile) => profileVersion(profile)));
     const [staged, access] = await Promise.all([
       planStagedApply(this.#github, file),
       readAccess(this.#github, parseRepo(repository)),

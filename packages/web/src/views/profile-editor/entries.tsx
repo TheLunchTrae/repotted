@@ -42,6 +42,7 @@ import {
   withStatusChecks,
 } from '../../app/profile-editor/entry-forms.js';
 import type { EntryListBatch, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
+import { Check } from '../layout/check.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import { type BatchAction, BatchActions, describeEntriesDone } from './batch-actions.js';
@@ -276,31 +277,6 @@ function LinesBox({ lines, onLines, ...box }: LinesProps): JSX.Element {
         return undefined;
       }}
     />
-  );
-}
-
-interface CheckProps {
-  readonly label: string;
-  readonly checked: boolean;
-  readonly onCheck: (checked: boolean) => void;
-  readonly note?: string | undefined;
-}
-
-function Check({ label, checked, onCheck, note }: CheckProps): JSX.Element {
-  return (
-    <label class="check check-row">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => {
-          onCheck(event.currentTarget.checked);
-        }}
-      />
-      <span>
-        {label}
-        {note !== undefined && <span class="muted small check-note">{note}</span>}
-      </span>
-    </label>
   );
 }
 
@@ -988,21 +964,12 @@ interface EntryFormProps {
   readonly editor: ProfileEditor;
   readonly row: EntryRow;
   readonly entry: Entry;
-  readonly ownerTypeHasPushRulesets: boolean;
   readonly onBack: () => void;
   /** Set when the form opened to go to a problem in it. */
   readonly goTo: EntryGoTo | undefined;
 }
 
-function EntryForm({
-  editor,
-  row,
-  entry,
-  ownerTypeHasPushRulesets,
-  onBack,
-  goTo,
-  single,
-}: EntryFormProps): JSX.Element {
+function EntryForm({ editor, row, entry, onBack, goTo, single }: EntryFormProps): JSX.Element {
   const noun = entryNouns[row.list];
   const back = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
@@ -1172,7 +1139,7 @@ function EntryForm({
             saved={row.saved}
             change={change}
             problemIn={problemIn}
-            ownerTypeHasPushRulesets={ownerTypeHasPushRulesets}
+            ownerTypeHasPushRulesets={editor.ownerType.value !== 'user'}
             appLookup={editor.appLookup}
             disabled={turnedOff}
           />
@@ -1226,11 +1193,10 @@ interface EntriesProps {
   readonly single?: boolean;
   readonly editor: ProfileEditor;
   readonly list: EntryList;
-  readonly ownerTypeHasPushRulesets: boolean;
   readonly goTo?: EntryGoTo | undefined;
 }
 
-export function Entries({ editor, list: kind, ownerTypeHasPushRulesets, goTo, single }: EntriesProps): JSX.Element {
+export function Entries({ editor, list: kind, goTo, single }: EntriesProps): JSX.Element {
   const [openKey, setOpenKey] = useState<string | undefined>(goTo?.rowKey);
   // Only the form a go-to opened puts the keyboard in its field; one opened from the list again starts at the top.
   const [goingTo, setGoingTo] = useState<EntryGoTo | undefined>(goTo);
@@ -1293,7 +1259,6 @@ export function Entries({ editor, list: kind, ownerTypeHasPushRulesets, goTo, si
           editor={editor}
           row={shown}
           entry={shown.entry}
-          ownerTypeHasPushRulesets={ownerTypeHasPushRulesets}
           goTo={goingTo?.rowKey === shown.key ? goingTo : undefined}
           single={single === true}
           onBack={() => {

@@ -22,6 +22,7 @@ import * as z from 'zod/mini';
 
 import { mkdir, readdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { isSignedOut } from '../account/account.js';
+import { counted } from '../counted.js';
 import { messageOf } from '../failure.js';
 import { assignmentKey, type ProfileAssignments } from '../repositories/assignment-review.js';
 import { applyQueueFolder } from '../storage/kept-files.js';
@@ -127,10 +128,6 @@ export interface ApplyQueueOptions {
   readonly onApplied: (repositories: number) => void;
 }
 
-function count(amount: number, noun: string): string {
-  return amount === 1 ? `1 ${noun}` : `${amount} ${noun}s`;
-}
-
 function fileOf(id: string): string {
   return `${applyQueueFolder}/${id}.json`;
 }
@@ -138,7 +135,7 @@ function fileOf(id: string): string {
 /** What failed in a write that GitHub refused partway, and what the write left behind. */
 export function partlyWritten(error: ApplyError): string {
   // The message's first line says what failed and why; the rest is advice for a terminal.
-  return `${describeFailure(error).split('\n')[0] ?? ''}. ${count(error.applied.length, 'change')} before it ${error.applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`;
+  return `${describeFailure(error).split('\n')[0] ?? ''}. ${counted(error.applied.length, 'change')} before it ${error.applied.length === 1 ? 'stays' : 'stay'} written, and nothing after it was.`;
 }
 
 /**

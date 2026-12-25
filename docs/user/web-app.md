@@ -235,9 +235,9 @@ Moving out or deleting a folder removes its inherited profiles from future
 applies; it does not undo settings on GitHub. A move read from another
 browser updates the repository's profile status without opening a review
 here. Missing profiles or a failed comparison are reported in the review;
-the repository stays in its chosen folder. If another apply is writing, a
-notice asks you to review the moved repositories from their panels after
-that apply finishes.
+the repository stays in its chosen folder. If your profiles are still being
+read, a notice asks you to review the moved repositories from their panels
+once that finishes.
 
 When your profiles are kept in a GitHub repository, the owners and
 repositories you hid, and your folders, are kept there too, in

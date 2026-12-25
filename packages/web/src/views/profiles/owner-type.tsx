@@ -5,8 +5,10 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import type { OwnerChoice, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { CancelButton } from '../layout/shell.js';
+import { TextList } from '../layout/text-list.js';
 import { RadioChoice } from './radio-choice.js';
 
 export const ownerChoices: readonly { readonly type: OwnerChoice; readonly label: string; readonly help: string }[] = [
@@ -86,19 +88,11 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
               {label} don't have {leaving.length === 1 ? '1 thing' : `${leaving.length} things`} this profile sets.
               Changing the type leaves {leaving.length === 1 ? 'it' : 'them'} not managed:
             </p>
-            <ul>
-              {leaving.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
+            <TextList items={leaving} />
           </div>
         )}
         {editor.dirty.value && <p class="muted small">Save or reset your changes to change the type.</p>}
-        {error !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            {error}
-          </p>
-        )}
+        <ProblemNotice>{error}</ProblemNotice>
         <div class="form-actions">
           <CancelButton dialog={dialog} />
           <PendingButton

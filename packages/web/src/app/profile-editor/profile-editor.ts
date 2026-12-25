@@ -29,8 +29,10 @@ import { stringify } from 'yaml';
 import { readFile } from '../../engine/files.js';
 import { basename, dirname, relative, resolve } from '../../engine/path.js';
 import { sectionTitles } from '../apply/comparison.js';
+import { succeeds } from '../failure.js';
 import { profileNameProblem } from '../profiles/profile-name.js';
 import type { ReusableDefinition, ReusableSection } from '../profiles/save-reusable-definitions.js';
+import { withMembers } from '../with-members.js';
 import type { ActionPatternChecks } from './action-pattern-checks.js';
 import type { ActionSearch } from './action-search.js';
 import type { GitHubAppLookup } from './bypass-actors.js';
@@ -951,25 +953,19 @@ export class ProfileEditor {
   }
 
   selectEntry(row: EntryRow, selected: boolean): void {
-    const keys = new Set(this.selectedEntryKeys.value);
-    if (selected) {
-      keys.add(row.key);
-    } else {
-      keys.delete(row.key);
-    }
-    this.#selectedEntryKeys.value = keys;
+    this.#selectedEntryKeys.value = withMembers(this.selectedEntryKeys.value, [row.key], selected);
   }
 
   selectAllEntriesIn(list: EntryList): void {
-    this.#selectedEntryKeys.value = new Set([
-      ...this.selectedEntryKeys.value,
-      ...this.#entryEdits.rows.value[list].map((row) => row.key),
-    ]);
+    this.#selectedEntryKeys.value = withMembers(this.selectedEntryKeys.value, this.#keysOf(list), true);
   }
 
   deselectAllEntriesIn(list: EntryList): void {
-    const inList = new Set(this.#entryEdits.rows.value[list].map((row) => row.key));
-    this.#selectedEntryKeys.value = new Set([...this.selectedEntryKeys.value].filter((key) => !inList.has(key)));
+    this.#selectedEntryKeys.value = withMembers(this.selectedEntryKeys.value, this.#keysOf(list), false);
+  }
+
+  #keysOf(list: EntryList): readonly string[] {
+    return this.#entryEdits.rows.value[list].map((row) => row.key);
   }
 
   /** The entries a list's batch actions change: those selected, or while none are, every one. */
@@ -1128,12 +1124,7 @@ export class ProfileEditor {
     } catch (error) {
       const problem = reasonOf(error, this.file);
       // A file that reads by itself has nothing to repair: the problem is in one that it applies over.
-      const reads =
-        text !== undefined &&
-        (await this.#checkText(text).then(
-          () => true,
-          () => false,
-        ));
+      const reads = text !== undefined && (await succeeds(this.#checkText(text)));
       result = text === undefined || reads ? { problem } : { problem, textToRepair: text };
     }
     // Typing can start while a clean repair's file is being read.
@@ -1307,13 +1298,7 @@ export class ProfileEditor {
   }
 
   filter(filter: SettingFilter, on: boolean): void {
-    const filters = new Set(this.#finding.value.filters);
-    if (on) {
-      filters.add(filter);
-    } else {
-      filters.delete(filter);
-    }
-    this.#find(this.#finding.value.query, filters);
+    this.#find(this.#finding.value.query, withMembers(this.#finding.value.filters, [filter], on));
   }
 
   /**

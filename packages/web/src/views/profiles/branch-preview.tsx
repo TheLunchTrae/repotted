@@ -5,10 +5,12 @@ import { Loading, Spinner } from '../layout/loading.js';
 import { PendingButton } from '../layout/pending-button.js';
 
 import type { ComparedProfile } from '../../app/apply/comparison.js';
+import { counted } from '../../app/counted.js';
 import type { Router } from '../../app/navigation/router.js';
 import { diffLines, foldUnchanged } from '../../app/profile-editor/line-diff.js';
 import type { BranchPreview, PreviewedProfile, PreviewRow, PreviewStatus } from '../../app/profiles/branch-preview.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { CancelButton, useModal } from '../layout/shell.js';
 import { Diff } from '../profile-editor/save-preview.js';
@@ -26,10 +28,6 @@ const statuses: Readonly<Record<PreviewStatus, { readonly label: string; readonl
 };
 
 const kinds = { changes: 'Changes', adds: 'Adds', removes: 'Removes' } as const;
-
-function count(amount: number, noun: string, nouns = `${noun}s`): string {
-  return `${amount} ${amount === 1 ? noun : nouns}`;
-}
 
 interface PickerProps {
   readonly preview: BranchPreview;
@@ -64,11 +62,7 @@ export function PreviewPicker({ preview, repository, onPick, onClose }: PickerPr
           Previewing only reads from GitHub.
         </p>
         {list.kind === 'loading' && <Loading>Reading the branches…</Loading>}
-        {list.kind === 'failed' && (
-          <p class="notice notice-problem" role="alert">
-            Couldn't list the branches: {list.message}
-          </p>
-        )}
+        {list.kind === 'failed' && <ProblemNotice>Couldn't list the branches: {list.message}</ProblemNotice>}
         {list.kind === 'listed' &&
           (list.branches.length === 0 ? (
             <p class="muted">
@@ -303,7 +297,6 @@ export function BranchPreviewPage({ preview, repositories, router, branch, onCom
               pending={state.kind === 'loading'}
               class="button"
               type="button"
-              disabled={state.kind === 'loading'}
               onClick={() => {
                 run(preview.refresh());
               }}
@@ -326,19 +319,15 @@ export function BranchPreviewPage({ preview, repositories, router, branch, onCom
                   ? "The branch couldn't be read."
                   : state.changedProfiles.length === 0
                     ? 'The branch changes no profile.'
-                    : `${count(state.changedProfiles.length, 'profile changes', 'profiles change')}${
+                    : `${counted(state.changedProfiles.length, 'profile changes', 'profiles change')}${
                         state.unchangedProfileCount === 0
                           ? ''
-                          : `, ${count(state.unchangedProfileCount, 'stays', 'stay')} the same`
+                          : `, ${counted(state.unchangedProfileCount, 'stays', 'stay')} the same`
                       }.`}
             </p>
           </div>
         </div>
-        {state.kind === 'failed' && (
-          <p class="notice notice-problem" role="alert">
-            {state.message}
-          </p>
-        )}
+        {state.kind === 'failed' && <ProblemNotice>{state.message}</ProblemNotice>}
         {state.kind === 'ready' &&
           (state.profilesChangedSinceLastSync.length > 0 ||
             state.localProfilesOlderThanDefaultBranch ||
@@ -373,7 +362,7 @@ export function BranchPreviewPage({ preview, repositories, router, branch, onCom
                 )}
                 {state.commitsBehindDefaultBranch > 0 && (
                   <li>
-                    The branch is {count(state.commitsBehindDefaultBranch, 'commit')} behind{' '}
+                    The branch is {counted(state.commitsBehindDefaultBranch, 'commit')} behind{' '}
                     <span class="mono">{state.defaultBranch}</span>. A profile both changed shows as the branch has it.
                   </li>
                 )}

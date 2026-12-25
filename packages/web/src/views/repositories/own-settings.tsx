@@ -1,17 +1,16 @@
 import type { JSX } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect } from 'preact/hooks';
 
 import { ownSettingsPage, repositoryAddress, repositoryInAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
-import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { type RepositoryProfiles, shownProfileName } from '../../app/repositories/repository-profiles.js';
 import { Link } from '../layout/link.js';
 import { Loading } from '../layout/loading.js';
 import { useNotifications } from '../layout/notifications.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
-import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
 
@@ -31,9 +30,7 @@ function CannotRead({
 }): JSX.Element {
   return (
     <>
-      <p class="notice notice-problem" role="alert">
-        {reason}
-      </p>
+      <ProblemNotice>{reason}</ProblemNotice>
       <p>
         <button
           class="button"
@@ -52,7 +49,6 @@ function CannotRead({
 /** One repository's own settings, over what its profiles set. Saving changes nothing on GitHub until an apply. */
 export function OwnSettingsPage({ repositories, profiles, assignments, router }: OwnSettingsProps): JSX.Element {
   const notifications = useNotifications();
-  const [landOn, setLandOn] = useState<EditorPlace | undefined>(undefined);
   const named = repositoryInAddress(router.search.value)?.toLowerCase();
   const list = repositories.list.value;
   const repository = list?.repositories.find((item) => item.full_name.toLowerCase() === named)?.full_name;
@@ -145,9 +141,7 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
           <RepairProfile editor={editor} save={save} />
         ) : editor.loadError.value !== undefined ? (
           <>
-            <p class="notice notice-problem" role="alert">
-              {editor.loadError.value}
-            </p>
+            <ProblemNotice>{editor.loadError.value}</ProblemNotice>
             {editor.dirty.value && (
               <p>
                 You have changes that are not saved. They come back once that is put right.{' '}
@@ -164,32 +158,17 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
             )}
           </>
         ) : (
-          <>
-            {editor.configurationProblems.value.length > 0 && (
-              <InvalidProfile
-                editor={editor}
-                onGoTo={(place) => {
-                  // A new object each time, so the same link goes again.
-                  setLandOn({ ...place });
-                }}
-              />
-            )}
-            <ProfileSettings
-              key={editor.file}
-              name={`Own settings of ${repository}`}
-              editor={editor}
-              landOn={landOn}
-              onLanded={() => {
-                setLandOn(undefined);
-              }}
-              ownerTypeHasPushRulesets={editor.ownerType.value !== 'user'}
-              saving={{
-                save,
-                discardDraft: () => Promise.resolve(),
-                onGitHub: profiles.source.value.kind === 'repository',
-              }}
-            />
-          </>
+          <ProfileSettings
+            key={editor.file}
+            name={`Own settings of ${repository}`}
+            editor={editor}
+            listsConfigurationProblems
+            saving={{
+              save,
+              discardDraft: () => Promise.resolve(),
+              onGitHub: profiles.source.value.kind === 'repository',
+            }}
+          />
         )}
       </article>
     </div>

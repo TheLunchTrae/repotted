@@ -11,3 +11,10 @@ export function failureMessage(error: unknown, onSignedOut: () => void): string 
   }
   return messageOf(error);
 }
+
+export function succeeds(work: Promise<unknown>): Promise<boolean> {
+  return work.then(
+    () => true,
+    () => false,
+  );
+}

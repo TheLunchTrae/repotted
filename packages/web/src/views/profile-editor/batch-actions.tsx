@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
 
+import { counted } from '../../app/counted.js';
 import type { BatchDone, BatchScope, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import { run } from '../layout/run.js';
 
@@ -21,34 +22,32 @@ interface BatchActionsProps {
   readonly describeDone: (done: BatchDone) => string;
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 export function describeSettingsDone(done: BatchDone): string {
   if (done.action === 'reset') {
-    return `${plural(done.count, 'change is', 'changes are')} back to what is saved.`;
+    return `${counted(done.count, 'change is', 'changes are')} back to what is saved.`;
   }
   const hidden = done.hiddenByGitHub > 0 ? `, ${done.hiddenByGitHub} of them hidden by GitHub` : '';
-  return `${plural(done.count, 'setting is', 'settings are')} no longer set in this profile${hidden}.`;
+  return `${counted(done.count, 'setting is', 'settings are')} no longer set in this profile${hidden}.`;
 }
 
 export function describeEntriesDone(one: string, many: string): (done: BatchDone) => string {
   return (done) => {
-    const counted = plural(done.count, `${one} is`, `${many} are`);
+    const entriesCounted = counted(done.count, `${one} is`, `${many} are`);
     if (done.action === 'reset') {
-      return `${counted} back to what is saved.`;
+      return `${entriesCounted} back to what is saved.`;
     }
-    return done.action === 'put-back' ? `${counted} back in the profile.` : `${counted} out of the profile.`;
+    return done.action === 'put-back'
+      ? `${entriesCounted} back in the profile.`
+      : `${entriesCounted} out of the profile.`;
   };
 }
 
 export function describePatternsDone(done: BatchDone): string {
-  return `${plural(done.count, 'pattern is', 'patterns are')} off the list.`;
+  return `${counted(done.count, 'pattern is', 'patterns are')} off the list.`;
 }
 
 export function describeProfileResetDone(done: BatchDone): string {
-  return `${plural(done.count, 'unsaved change was', 'unsaved changes were')} discarded.`;
+  return `${counted(done.count, 'unsaved change was', 'unsaved changes were')} discarded.`;
 }
 
 interface BatchUndoNoticeProps {

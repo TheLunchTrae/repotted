@@ -6,24 +6,16 @@ import type { RepositoryProfiles } from './repository-profiles.js';
 export function reviewAssignedProfiles(
   repositories: readonly string[],
   assignments: RepositoryProfiles,
-  folder: string,
   apply: Apply,
   batch: BatchApply,
-): { readonly path: '/apply' | '/batch'; readonly work: Promise<void> } | undefined {
-  if (repositories.length === 0) {
-    return undefined;
-  }
+): { readonly path: '/apply' | '/batch'; readonly work: Promise<void> } {
   const members = repositories.map((repository) => ({
     repository,
-    profiles: assignments.profilesOf(repository).map((profilePath) => ({
-      file: assignments.fileOf(profilePath),
-      name: profilePath.replace(/\.ya?ml$/iu, ''),
-      folder,
-    })),
+    files: assignments.profilesOf(repository).map((path) => assignments.fileOf(path)),
   }));
   const [only] = members;
   return members.length === 1 && only !== undefined
-    ? { path: '/apply', work: apply.startReview(only.repository, only.profiles) }
+    ? { path: '/apply', work: apply.startReview(only.repository, only.files) }
     : { path: '/batch', work: batch.startFromProfiles(members) };
 }
 

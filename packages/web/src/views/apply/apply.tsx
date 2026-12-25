@@ -13,6 +13,7 @@ import type { Repositories } from '../../app/repositories/repositories.js';
 import { BarActions } from '../layout/action-bar.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { AppliedProfiles } from './applied-profiles.js';
@@ -29,7 +30,6 @@ interface ApplyProps {
   readonly earlierApplies: number;
 }
 
-/** What a page says while its apply waits for those queued before it. */
 export function waitingForEarlier(earlier: number): string {
   return `Waiting for ${earlier === 1 ? '1 earlier apply' : `${earlier} earlier applies`} to finish. Then this one is written.`;
 }
@@ -126,19 +126,11 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
             </p>
           </div>
         </div>
-        {state.kind === 'failed' && (
-          <p class="notice notice-problem" role="alert">
-            {state.message}
-          </p>
-        )}
+        {state.kind === 'failed' && <ProblemNotice>{state.message}</ProblemNotice>}
         {state.kind === 'editing' && editor !== undefined && (
           <>
             <ImportedNotice imported={apply.imported.value} />
-            {apply.editError.value !== undefined && (
-              <p class="notice notice-problem" role="alert">
-                {apply.editError.value}
-              </p>
-            )}
+            <ProblemNotice>{apply.editError.value}</ProblemNotice>
             {state.leftOut.length > 0 && (
               <div class="notice">
                 <p>This apply leaves these out, so they can't be edited here until they are put back:</p>
@@ -175,7 +167,6 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
               onLanded={() => {
                 setEditing(undefined);
               }}
-              ownerTypeHasPushRulesets={editor.ownerType.value !== 'user'}
               saving={{
                 save: () => editor.save((work) => work()),
                 discardDraft: () => Promise.resolve(),
@@ -231,11 +222,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                 removal is included below.
               </p>
             )}
-            {state.notice !== undefined && (
-              <p class="notice notice-problem" role="alert">
-                {state.notice}
-              </p>
-            )}
+            <ProblemNotice>{state.notice}</ProblemNotice>
             {state.assignment.kind === 'add' && (
               <div class="assign-choice">
                 <label class="check">

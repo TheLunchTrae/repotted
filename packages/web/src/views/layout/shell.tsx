@@ -16,7 +16,6 @@ const pages = [
   { path: '/settings', title: 'Settings' },
 ];
 
-/** A dialog that opens as a modal as soon as it is drawn. */
 export function useModal(): RefObject<HTMLDialogElement | null> {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -76,12 +75,11 @@ export function useMenuClosedWhenLayoutChanges(menu: RefObject<HTMLDetailsElemen
   }, [layout, menu]);
 }
 
-type CancelButtonProps = Pick<JSX.IntrinsicElements['button'], 'autofocus' | 'disabled'> & {
+type CancelButtonProps = Pick<JSX.IntrinsicElements['button'], 'autofocus' | 'children' | 'class' | 'disabled'> & {
   readonly dialog: RefObject<HTMLDialogElement | null>;
 };
 
-/** A dialog's Cancel, which closes it with `cancel` as the value it returns. */
-export function CancelButton({ dialog, ...props }: CancelButtonProps): JSX.Element {
+export function CancelButton({ dialog, children = 'Cancel', ...props }: CancelButtonProps): JSX.Element {
   return (
     <button
       class="button button-quiet"
@@ -91,7 +89,7 @@ export function CancelButton({ dialog, ...props }: CancelButtonProps): JSX.Eleme
       }}
       {...props}
     >
-      Cancel
+      {children}
     </button>
   );
 }
@@ -153,13 +151,7 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
         <a class="menu-item" href={repottedAppInstallUrl} target="_blank" rel="noreferrer">
           Add repositories
         </a>
-        <PendingButton
-          pending={account.signingOut.value}
-          class="menu-item"
-          type="button"
-          disabled={account.signingOut.value}
-          onClick={onSignOut}
-        >
+        <PendingButton pending={account.signingOut.value} class="menu-item" type="button" onClick={onSignOut}>
           Sign out
         </PendingButton>
         {account.signOutError.value !== undefined && (

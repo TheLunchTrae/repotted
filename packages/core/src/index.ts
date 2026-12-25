@@ -4,7 +4,7 @@ export {
   describeFoundAction,
   findActions,
 } from './profiles/action-patterns.js';
-export { createGitHub, errorInCauseChain, GitHubError, parseRepo, sameName } from './github/client.js';
+export { createGitHub, errorInCauseChain, GitHubError, parseRepo, repoPath, sameName } from './github/client.js';
 export type { GitHub } from './github/client.js';
 export { findGitHubApp, gitHubAppSlug } from './github/apps.js';
 export type { FoundGitHubApp } from './github/apps.js';

@@ -7,7 +7,6 @@ interface InvalidProfileProps {
   readonly onGoTo: (place: EditorPlace) => void;
 }
 
-/** What makes the profile file invalid, each problem with a link to the setting or entry it is in. */
 export function InvalidProfile({ editor, onGoTo }: InvalidProfileProps): JSX.Element {
   return (
     <div class="notice notice-problem" role="alert">

@@ -8,7 +8,9 @@ import type { Comparison } from '../../app/apply/comparison.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import { Link } from '../layout/link.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
+import { TextList } from '../layout/text-list.js';
 import { ChangeRow } from './change-row.js';
 import { SkippedDrafts } from './review-notes.js';
 
@@ -88,21 +90,13 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
             Compare again
           </PendingButton>
         </p>
-        {state.kind === 'failed' && (
-          <p class="notice notice-problem" role="alert">
-            {state.message}
-          </p>
-        )}
+        {state.kind === 'failed' && <ProblemNotice>{state.message}</ProblemNotice>}
         {state.kind === 'compared' && (
           <>
             {state.warnings.length > 0 && (
               <div class="notice notice-drift">
                 <p>The comparison left some things out:</p>
-                <ul>
-                  {state.warnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
+                <TextList items={state.warnings} />
               </div>
             )}
             <SkippedDrafts drafts={state.skippedDrafts} />

@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useId } from 'preact/hooks';
 
 import type { LinkedReviewNote, SkippedSettingRow } from '../../app/apply/comparison.js';
+import { TextList } from '../layout/text-list.js';
 
 interface ReviewNotesProps {
   readonly notes: readonly LinkedReviewNote[];
@@ -12,7 +13,6 @@ interface ReviewNotesProps {
   readonly class?: string;
 }
 
-/** The review's notes, each that names a setting or entry with **Edit**, which goes back to the edits at it. */
 export function ReviewNotes({ notes, onEdit, editDisabled, class: className }: ReviewNotesProps): JSX.Element {
   const id = useId();
   return (
@@ -46,11 +46,7 @@ export function SkippedDrafts({ drafts }: { readonly drafts: readonly string[] }
   return (
     <div class="notice">
       <p>The profile's draft is left out. It holds:</p>
-      <ul>
-        {drafts.map((draft) => (
-          <li key={draft}>{draft}</li>
-        ))}
-      </ul>
+      <TextList items={drafts} />
     </div>
   );
 }
@@ -63,7 +59,6 @@ interface SkippedSettingProps {
   readonly forWhom?: string;
 }
 
-/** A setting or entry the apply skips, greyed out in place, with **Edit**, which goes back to the edits at it. */
 export function SkippedSetting({ row, onEdit, editDisabled, forWhom }: SkippedSettingProps): JSX.Element {
   return (
     <li class="compare-row compare-row-skipped">

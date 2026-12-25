@@ -4,6 +4,7 @@ import { useId } from 'preact/hooks';
 import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import { definitionTypes } from '../../app/profiles/definition-types.js';
 import type { ReusableSection } from '../../app/profiles/save-reusable-definitions.js';
+import { Check } from '../layout/check.js';
 
 interface ReusableDefinitionOptionProps {
   readonly editor: ProfileEditor;
@@ -32,19 +33,14 @@ export function ReusableDefinitionOption({
   const problem = editor.reusableProblem.value;
   return (
     <fieldset class="reusable-definition-option" disabled={editor.saving.value}>
-      <label class="check check-row">
-        <input
-          type="checkbox"
-          checked={name !== undefined}
-          onChange={(event) => editor.setReusable(section, key, event.currentTarget.checked ? defaultName : undefined)}
-        />
-        <span>
-          Also save as a reusable {noun}
-          <span class="muted small check-note">
-            Create a shared definition and link it to this profile when you save.
-          </span>
-        </span>
-      </label>
+      <Check
+        label={`Also save as a reusable ${noun}`}
+        checked={name !== undefined}
+        onCheck={(checked) => {
+          editor.setReusable(section, key, checked ? defaultName : undefined);
+        }}
+        note="Create a shared definition and link it to this profile when you save."
+      />
       {name !== undefined && (
         <label class="form-field">
           <span>Reusable definition name</span>

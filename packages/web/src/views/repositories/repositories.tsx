@@ -26,6 +26,7 @@ import { Loading, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
 import { run } from '../layout/run.js';
 import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
@@ -316,16 +317,8 @@ export function RepositoriesProblems({ repositories }: { readonly repositories: 
   const preferencesError = repositories.preferences.error.value;
   return (
     <>
-      {error !== undefined && (
-        <p class="notice notice-problem" role="alert">
-          Couldn't read your repositories: {error}
-        </p>
-      )}
-      {preferencesError !== undefined && (
-        <p class="notice notice-problem" role="alert">
-          {preferencesError}
-        </p>
-      )}
+      {error !== undefined && <ProblemNotice>Couldn't read your repositories: {error}</ProblemNotice>}
+      <ProblemNotice>{preferencesError}</ProblemNotice>
     </>
   );
 }
@@ -794,7 +787,7 @@ interface StartHandlers {
   readonly onApply: (repository: string, profile: ComparedProfile | 'once') => void;
   /** Starts an apply that changes what the file sets, once; says why when it can't. */
   readonly onApplyImport: (repository: string, fileName: string, text: string) => Promise<string | undefined>;
-  readonly onApplyProfiles: (repository: string, profiles: readonly ComparedProfile[]) => void;
+  readonly onApplyProfiles: (repository: string, files: readonly string[]) => void;
   /** With `once`, starts a batch that changes settings without a profile. */
   readonly onBatch: (repositories: readonly string[], profile: ComparedProfile | 'once') => void;
   /** Starts a batch that changes what the file sets, once; says why when it can't. */
@@ -878,7 +871,6 @@ function RepositoryPanel({
       <PanelProfiles
         repository={repository}
         assignments={assignments}
-        folder={profiles.folder.value}
         onApplyProfiles={handlers.onApplyProfiles}
         onEdit={() => {
           setEditingProfiles(true);

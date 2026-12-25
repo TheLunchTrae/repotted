@@ -24,6 +24,7 @@ import {
 
 import { mkdir, rm } from '../../engine/files.js';
 import { dirname } from '../../engine/path.js';
+import { counted } from '../counted.js';
 import { failureMessage, messageOf } from '../failure.js';
 import { ProfileEditor } from '../profile-editor/profile-editor.js';
 import {
@@ -127,10 +128,6 @@ function cleaned(message: string): string {
   return message
     .replaceAll(/\/apply\/[^/\s]+\/batch/gu, 'the batch')
     .replaceAll(/\/profiles\/(?:browser\/|github\/[^/]+\/[^/]+\/@[^/]+\/)?/gu, '');
-}
-
-function count(amount: number, noun: string): string {
-  return amount === 1 ? `1 ${noun}` : `${amount} ${noun}s`;
 }
 
 function failureOf(repository: string, error: unknown): BatchResult {
@@ -299,20 +296,20 @@ export class BatchApply {
       [profile.file],
       repositories.map((repository) => ({
         repository,
-        profiles: withOwnSettings(this.#assignments, repository, [profile]).map((source) => source.file),
+        profiles: withOwnSettings(this.#assignments, repository, [profile.file]),
       })),
     );
   }
 
   async startFromProfiles(
-    repositories: readonly { readonly repository: string; readonly profiles: readonly ComparedProfile[] }[],
+    repositories: readonly { readonly repository: string; readonly files: readonly string[] }[],
   ): Promise<void> {
     await this.#start(
       '',
       [],
-      repositories.map(({ repository, profiles }) => ({
+      repositories.map(({ repository, files }) => ({
         repository,
-        profiles: profiles.map((profile) => profile.file),
+        profiles: files,
         authoritative: this.#assignments.authoritativeOf(repository),
       })),
     );
@@ -648,7 +645,7 @@ export class BatchApply {
             finished: true,
             said:
               member.changes.length > 0
-                ? `${count(settled.outcome.applied.length, 'change')} written.`
+                ? `${counted(settled.outcome.applied.length, 'change')} written.`
                 : 'Already in line: nothing to write.',
           });
         }

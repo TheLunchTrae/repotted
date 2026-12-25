@@ -2,6 +2,7 @@ import type { AuthoritativeSection } from '@repotted/core';
 import type { JSX } from 'preact';
 
 import { type OwnableSection, ownableSections } from '../../app/repositories/saved-assignments.js';
+import { Check } from '../layout/check.js';
 
 const choices: Record<OwnableSection, { readonly name: string; readonly removes: string }> = {
   actions_policies: { name: 'Actions policies', removes: 'Deletes Actions policies the profiles don’t list.' },
@@ -33,21 +34,15 @@ export function OwnershipChoices({
         Make the profiles the complete list for a section. Listed entries keep any fields the profiles leave out.
       </p>
       {ownableSections.map((section) => (
-        <label class="check check-row" key={section}>
-          <input
-            type="checkbox"
-            checked={value.includes(section)}
-            onChange={(event) => {
-              onChange(
-                event.currentTarget.checked ? [...value, section] : value.filter((current) => current !== section),
-              );
-            }}
-          />
-          <span>
-            {choices[section].name}
-            <span class="muted small check-note">{choices[section].removes}</span>
-          </span>
-        </label>
+        <Check
+          key={section}
+          label={choices[section].name}
+          checked={value.includes(section)}
+          onCheck={(checked) => {
+            onChange(checked ? [...value, section] : value.filter((current) => current !== section));
+          }}
+          note={choices[section].removes}
+        />
       ))}
     </fieldset>
   );

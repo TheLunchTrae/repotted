@@ -5,7 +5,7 @@ import { PendingButton } from '../layout/pending-button.js';
 import type { SharedPreferences } from '../../app/preferences/shared-preferences.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { run } from '../layout/run.js';
-import { useModal } from '../layout/shell.js';
+import { CancelButton, useModal } from '../layout/shell.js';
 
 interface LeaveProps {
   readonly profiles: Profiles;
@@ -119,16 +119,9 @@ export function SignOutQuestion({ profiles, preferences, keepsFiles, onLeave, on
         </p>
       )}
       <div class="form-actions">
-        <button
-          class="button button-quiet"
-          type="button"
-          disabled={working}
-          onClick={() => {
-            dialog.current?.close();
-          }}
-        >
+        <CancelButton dialog={dialog} disabled={working}>
           Stay signed in
-        </button>
+        </CancelButton>
         {savedButNotSynced ? (
           <button class="button" type="button" autofocus onClick={signOut}>
             Sign out anyway

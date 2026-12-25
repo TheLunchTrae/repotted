@@ -2,10 +2,10 @@ import type { DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { counted } from '../../app/counted.js';
 import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
-import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import type { BackgroundChange } from '../../app/profiles/background-changes.js';
 import type { BranchPreview } from '../../app/profiles/branch-preview.js';
 import type { ProfileAssignee, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
@@ -16,9 +16,9 @@ import { Link } from '../layout/link.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useNotifications, useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { CancelButton, useModal } from '../layout/shell.js';
-import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
 import { previewAddress, PreviewPicker } from './branch-preview.js';
@@ -102,10 +102,6 @@ function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
   );
 }
 
-function counted(count: number, noun: string, nouns: string): string {
-  return `${count} ${count === 1 ? noun : nouns}`;
-}
-
 function assigneesInWords(assignees: readonly ProfileAssignee[]): string {
   const repositories = assignees.filter((assignee) => assignee.kind === 'repository').length;
   const folders = assignees.length - repositories;
@@ -114,7 +110,7 @@ function assigneesInWords(assignees: readonly ProfileAssignee[]): string {
   }
   return [
     ...(repositories > 0 ? [counted(repositories, 'repository', 'repositories')] : []),
-    ...(folders > 0 ? [counted(folders, 'folder', 'folders')] : []),
+    ...(folders > 0 ? [counted(folders, 'folder')] : []),
   ].join(' and ');
 }
 
@@ -247,11 +243,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
         {dependents.length > 0 && (
           <p>Remove references from {dependents.map((item) => item.name).join(', ')} before deleting.</p>
         )}
-        {error !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            {error}
-          </p>
-        )}
+        <ProblemNotice>{error}</ProblemNotice>
         <div class="form-actions">
           {/* The dialog opens with the keyboard on Cancel, so Enter never deletes by itself. */}
           <CancelButton dialog={dialog} disabled={deleting} autofocus />
@@ -292,7 +284,6 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
   const [changingOwner, setChangingOwner] = useState(false);
   const [exporting, exportIt] = usePendingAction();
   const notifications = useNotifications();
-  const [landOn, setLandOn] = useState<EditorPlace | undefined>(undefined);
   const uncaptured = profiles.settingsCaptureCouldNotRead.value.get(listing.file);
   const editor = profiles.editor.value;
   const opened = profiles.opened.value;
@@ -471,19 +462,9 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
       )}
       {listing.problem !== null &&
         editor?.repair.value === undefined &&
-        (editor?.loaded.value === true && editor.configurationProblems.value.length > 0 ? (
-          <InvalidProfile
-            editor={editor}
-            onGoTo={(place) => {
-              // A new object each time, so the same link goes again.
-              setLandOn({ ...place });
-            }}
-          />
-        ) : (
-          <p class="notice notice-problem" role="alert">
-            {listing.problem}
-          </p>
-        ))}
+        !(editor?.loaded.value === true && editor.configurationProblems.value.length > 0) && (
+          <ProblemNotice>{listing.problem}</ProblemNotice>
+        )}
       {editor?.repair.value !== undefined && <RepairProfile editor={editor} save={save} />}
       {editor?.loaded.value === false && editor.loadError.value === undefined && editor.repair.value === undefined && (
         <Loading>Reading the profile…</Loading>
@@ -500,11 +481,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
             onGitHub: profiles.source.value.kind === 'repository',
           }}
           sharedDefinitions={listing.kind === undefined ? { profiles, router } : undefined}
-          ownerTypeHasPushRulesets={listing.owner_type !== 'user'}
-          landOn={landOn}
-          onLanded={() => {
-            setLandOn(undefined);
-          }}
+          listsConfigurationProblems={listing.problem !== null}
         />
       )}
       {showYaml && opened?.file === listing.file && (
@@ -538,9 +515,7 @@ export function Banners({ profiles }: { readonly profiles: Profiles }): JSX.Elem
   return (
     <>
       {profiles.listingError.value !== undefined && (
-        <p class="notice notice-problem" role="alert">
-          Couldn't list the profiles: {profiles.listingError.value}
-        </p>
+        <ProblemNotice>Couldn't list the profiles: {profiles.listingError.value}</ProblemNotice>
       )}
       {profiles.sync.value.status === 'failed' && (
         <div class="notice notice-problem">

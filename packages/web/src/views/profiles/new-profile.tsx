@@ -11,6 +11,7 @@ import type { NewProfileStart, Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { FolderField } from './folder-field.js';
 import { ownerChoices } from './owner-type.js';
@@ -279,11 +280,7 @@ function EmptyOrAskedForm({
         )}
       </fieldset>
 
-      {error !== undefined && (
-        <p class="notice notice-problem" role="alert">
-          {error}
-        </p>
-      )}
+      <ProblemNotice>{error}</ProblemNotice>
       <div class="form-actions">
         <PendingButton
           pending={working}

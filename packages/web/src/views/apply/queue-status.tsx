@@ -2,6 +2,7 @@ import type { JSX, RefObject } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
 
 import type { ApplyQueue, QueuedApply } from '../../app/apply/apply-queue.js';
+import { counted } from '../../app/counted.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SharedPreferences } from '../../app/preferences/shared-preferences.js';
@@ -15,14 +16,6 @@ import { useDismissibleMenu } from '../layout/shell.js';
 import { BackgroundWorkStatus } from '../profiles/background-work-status.js';
 import { SavesStatus } from '../profiles/saves-status.js';
 import { ListSavesStatus } from '../repositories/list-saves-status.js';
-
-function count(amount: number, one: string, many: string): string {
-  return amount === 1 ? `1 ${one}` : `${amount} ${many}`;
-}
-
-function changesOf(amount: number): string {
-  return count(amount, 'change', 'changes');
-}
 
 const waitingStatus: Readonly<Record<'waiting' | 'writing' | 'held', string>> = {
   waiting: 'Waiting',
@@ -48,7 +41,7 @@ function QueuedRow({
       <strong>{apply.repository}</strong>
       <span class="muted small">
         {apply.profileName === '' ? '' : `${apply.profileName}: `}
-        {changesOf(apply.changes)}
+        {counted(apply.changes, 'change')}
       </span>
       {apply.status === 'stale' || apply.status === 'failed' ? (
         <span class="problem small">{apply.message}</span>
@@ -167,8 +160,8 @@ export function QueueStatus({
     held === undefined
       ? ''
       : held.changes > 0
-        ? changesOf(held.changes)
-        : count(held.repositories, 'repository', 'repositories');
+        ? counted(held.changes, 'change')
+        : counted(held.repositories, 'repository', 'repositories');
   // Each part with whether a small phone hides it, where it is still read aloud.
   const summary: readonly (readonly [text: string, hiddenWhenNarrow: boolean])[] =
     progress !== undefined
@@ -188,13 +181,13 @@ export function QueueStatus({
         : saving
           ? [
               ['Saving', false],
-              [` ${changesOf(beingSaved)}`, true],
+              [` ${counted(beingSaved, 'change')}`, true],
             ]
           : capturing
             ? [
                 // The narrowest header has no room for the longer word.
                 [narrow ? 'Reading' : 'Capturing', false],
-                [` ${count(capturesUnderWay.value.length, 'repository', 'repositories')}`, true],
+                [` ${counted(capturesUnderWay.value.length, 'repository', 'repositories')}`, true],
               ]
             : problems > 0
               ? [
@@ -206,7 +199,7 @@ export function QueueStatus({
                 [['Starting', false]];
   // Said once for each turn the queue takes, not for each repository it finishes.
   const problemAnnouncement =
-    problems > 0 ? `${count(problems, problemNoun, problemNounPlural)} ${problemOutcome}.` : '';
+    problems > 0 ? `${counted(problems, problemNoun, problemNounPlural)} ${problemOutcome}.` : '';
   const workAnnouncement =
     progress !== undefined
       ? 'Applying changes to GitHub.'
@@ -259,7 +252,7 @@ export function QueueStatus({
             {problems > 0 && (working || held !== undefined) && (
               <span class="queue-problem-mark">
                 <span class="visually-hidden">
-                  , {count(problems, problemNoun, problemNounPlural)} {problemOutcome}
+                  , {counted(problems, problemNoun, problemNounPlural)} {problemOutcome}
                 </span>
               </span>
             )}
