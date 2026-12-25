@@ -3,18 +3,16 @@ description: >-
   Installs the pinned tools, then runs mise run standards:check, or the part
   of it a job names; the task graph installs the locked dependencies where a
   task first needs them. Check out the repository first, and set MISE_LOCKED
-  and MISE_TRUSTED_CONFIG_PATHS on the job.
+  on the job.
 
 inputs:
   cache:
-    # A release builds only from the locked, checksummed downloads, so it
-    # keeps the default.
+    # A release or deploy builds only from the locked, checksummed downloads,
+    # so it keeps the default.
     description: Restore and save the cache of mise's tools, as true or false.
-    required: false
     default: 'false'
   task:
     description: The mise task to run, standards:check unless the job runs one part of it.
-    required: false
     default: standards:check
 
 runs:
@@ -24,7 +22,6 @@ runs:
       uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       with:
         version: '2026.12.14'
-        install: true
         cache: ${{ inputs.cache }}
     - name: Run the gate task
       shell: bash

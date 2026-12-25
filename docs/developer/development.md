@@ -52,9 +52,8 @@ tool on your machine still works.
 - `devEngines` in `package.json` accepts newer pnpm releases of the same major
   version and fails on another major version, whose lockfile format can
   differ.
-- Dev dependencies use caret ranges, and `savePrefix` in `pnpm-workspace.yaml`
-  gives new dependencies one. TypeScript uses a tilde range, since its minor
-  releases change type checking.
+- Dev dependencies use caret ranges, as `pnpm add` writes them. TypeScript uses
+  a tilde range, since its minor releases change type checking.
 - The published CLI's dependencies, and core's copies of them, use tilde
   ranges; add one with a tilde by hand. `npx` installs them without a
   lockfile or the three-day release hold, so users get new patch releases as
