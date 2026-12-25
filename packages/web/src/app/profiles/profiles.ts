@@ -2500,7 +2500,8 @@ export class Profiles {
   }: { readonly changed?: ReadonlySet<string>; readonly relocation?: Relocation } = {}): Promise<void> {
     try {
       await mkdir(this.folder.value, { recursive: true });
-      const listings = await listProfiles(this.folder.value, pageTurns());
+      // Once there is a list, a turn would let other work find it behind the change it is read again for.
+      const listings = await listProfiles(this.folder.value, this.hasList.value ? undefined : pageTurns());
       batch(() => {
         this.listings.value = listings;
         if (relocation.size > 0) {
