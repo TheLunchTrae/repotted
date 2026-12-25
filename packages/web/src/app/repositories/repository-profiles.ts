@@ -9,7 +9,7 @@ import {
 import * as z from 'zod/mini';
 
 import { basename, join, relative } from '../../engine/path.js';
-import { foldersIn, repositoryFoldersKey, sameName } from '../preferences/preference-changes.js';
+import { folderOfEachRepository, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
 import type { Change } from '../preferences/shared-preferences.js';
 import { reasonOf } from '../profile-editor/profile-repair.js';
 import type { ProfileListing } from '../profiles/profiles.js';
@@ -206,6 +206,7 @@ export class RepositoryProfiles implements ProfileAssignments {
   readonly #assignments = computed(() => assignmentsIn(this.#preferences.read(repositoryProfilesKey)));
   readonly #tagOverrides = computed(() => tagOverridesIn(this.#preferences.read(profileTagsKey)));
   readonly #folders = computed(() => foldersIn(this.#preferences.read(repositoryFoldersKey)));
+  readonly #folderOfEachRepository = computed(() => folderOfEachRepository(this.#folders.value));
 
   /** By path in the profiles folder, every file listed there. Own settings outside their place have a problem. */
   readonly #listed = computed<ReadonlyMap<string, ProfileListing>>(
@@ -309,10 +310,7 @@ export class RepositoryProfiles implements ProfileAssignments {
   }
 
   inheritedProfilesOf(repository: string): readonly string[] {
-    return (
-      this.#folders.value.find((folder) => folder.repositories.some((name) => sameName(name, repository)))?.profiles ??
-      []
-    );
+    return this.#folderOfEachRepository.value.get(keyOf(repository))?.folder.profiles ?? [];
   }
 
   ownProfilesOf(repository: string): readonly string[] {

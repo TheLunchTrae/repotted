@@ -7,6 +7,7 @@ import { messageOf } from '../failure.js';
 import {
   byFolderName,
   type Folder,
+  folderOfEachRepository,
   foldersIn,
   hiddenOwnersKey,
   hiddenRepositoriesKey,
@@ -102,13 +103,13 @@ const sameOwner = sameName;
  * deleted elsewhere meanwhile, is made again, so the repositories aren't lost.
  */
 function withMoved(folders: readonly Folder[], repositories: readonly string[], name: string | undefined): Folder[] {
-  const moving = (filed: string): boolean => repositories.some((repository) => sameName(repository, filed));
+  const moving = new Set(repositories.map((repository) => repository.toLowerCase()));
   if (name !== undefined && !folders.some((folder) => sameName(folder.name, name))) {
     return [...withMoved(folders, repositories, undefined), { name, repositories: [...repositories] }];
   }
   return folders.map((folder) => {
     if (name === undefined || !sameName(folder.name, name)) {
-      return { ...folder, repositories: folder.repositories.filter((filed) => !moving(filed)) };
+      return { ...folder, repositories: folder.repositories.filter((filed) => !moving.has(filed.toLowerCase())) };
     }
     const entering = repositories.filter(
       (repository) => !folder.repositories.some((filed) => sameName(filed, repository)),
@@ -158,6 +159,7 @@ export class Repositories {
     () => new Set(namesIn(this.preferences.read(hiddenRepositoriesKey)).map((name) => name.toLowerCase())),
   );
   readonly #folders = computed<readonly Folder[]>(() => foldersIn(this.preferences.read(repositoryFoldersKey)));
+  readonly #folderOfEachRepository = computed(() => folderOfEachRepository(this.#folders.value));
   /** Kept in this browser alone, so opening or closing a folder commits nothing. */
   readonly #closedFolders = signal<readonly string[]>([]);
   /** Kept in this browser alone, as how the list is viewed rather than how it is organized. */
@@ -252,6 +254,10 @@ export class Repositories {
     this.#ownersRepositories.value.filter((repository) => this.showHidden.value || !this.isHidden(repository)),
   );
 
+  readonly #inEachFolderBeforeSearch = computed(() =>
+    Map.groupBy(this.repositoriesBeforeSearch.value, (repository) => this.folderOf(repository)),
+  );
+
   readonly filterCount = computed(() => filterCount(this.filters.value));
   readonly filtering = computed(() => this.filterCount.value > 0);
   readonly filterChips = computed(() => filterChips(this.filters.value));
@@ -291,14 +297,15 @@ export class Repositories {
    */
   readonly folders = computed<readonly FolderGroup[]>(() => {
     const words = this.search.value.trim().toLowerCase();
-    const listed = this.list.value?.repositories ?? [];
-    const visible = this.#filteredRepositories.value;
+    const foldersHoldingListed = new Set(
+      (this.list.value?.repositories ?? []).map((repository) => this.folderOf(repository)),
+    );
     const filtering = this.filtering.value;
     return this.#folders.value.flatMap((folder) => {
-      const filed = (repository: Repository): boolean =>
-        folder.repositories.some((name) => sameName(name, repository.full_name));
-      const empty = !listed.some(filed);
-      const inView = visible.filter(filed);
+      const empty = !foldersHoldingListed.has(folder.name);
+      const inView = (this.#inEachFolderBeforeSearch.value.get(folder.name) ?? []).filter((repository) =>
+        passesFilters(repository, this.filters.value),
+      );
       const named = words === '' || folder.name.toLowerCase().includes(words);
       const matching = named
         ? inView
@@ -331,18 +338,14 @@ export class Repositories {
   } {
     const folder = this.folder(name);
     const byName = sorted(
-      this.repositoriesBeforeSearch.value.filter(
-        (repository) => folder?.repositories.some((filed) => sameName(filed, repository.full_name)) === true,
-      ),
+      folder === undefined ? [] : (this.#inEachFolderBeforeSearch.value.get(folder.name) ?? []),
       'name-ascending',
     );
     return { byName, chosen: folder?.ordered === true ? inFolderOrder(byName, folder) : undefined };
   }
 
   folderOf(repository: Pick<Repository, 'full_name'>): string | undefined {
-    return this.#folders.value.find((folder) =>
-      folder.repositories.some((name) => sameName(name, repository.full_name)),
-    )?.name;
+    return this.#folderOfEachRepository.value.get(repository.full_name.toLowerCase())?.folder.name;
   }
 
   readonly groups = computed<readonly OwnerGroup[]>(() => {

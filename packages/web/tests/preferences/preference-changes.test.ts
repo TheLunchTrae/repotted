@@ -1,5 +1,5 @@
 import { configCommitMessage } from '@repotted/core';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import {
   hiddenOwnersKey,
@@ -201,4 +201,21 @@ test('names a folder put in another order, and not one that only gains or loses 
   expect(message(folder(['octo/a', 'octo/b'], true), folder(['octo/b', 'octo/a'], true))).toBe('Reorder folder: Work');
   expect(message(folder(['octo/a'], true), folder(['octo/a']))).toBe('Reorder folder: Work');
   expect(message(folder(['octo/a', 'octo/b'], true), folder(['octo/b', 'octo/c'], true))).not.toContain('Reorder');
+});
+
+test('a large folder renamed and put in another order is named without comparing each name to every other', () => {
+  const repositories = Array.from({ length: 600 }, (_, index) => `octo/repository-${index}`);
+  const before = { [repositoryFoldersKey]: [{ name: 'Old', repositories, ordered: true }] };
+  const after = { [repositoryFoldersKey]: [{ name: 'New', repositories: repositories.toReversed(), ordered: true }] };
+
+  const lowerCased = vi.spyOn(String.prototype, 'toLowerCase');
+  try {
+    expect(preferenceChanges(before, after).map((change) => `${change.action} ${change.name}`)).toEqual([
+      'Rename Old to New',
+      'Reorder New',
+    ]);
+    expect(lowerCased.mock.calls.length).toBeLessThan(30 * repositories.length);
+  } finally {
+    lowerCased.mockRestore();
+  }
 });

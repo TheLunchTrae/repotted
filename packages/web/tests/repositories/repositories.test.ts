@@ -1317,3 +1317,35 @@ test('repositories already in a folder keep their places when more are moved in,
     { name: 'Work', repositories: ['trae/app', 'acme/api', 'trae/blog'], ordered: true },
   ]);
 });
+
+test('a list with every repository in a folder is read and changed without comparing each name to every other', async () => {
+  const count = 600;
+  const everyName = Array.from({ length: count }, (_, index) => `trae/repository-${index}`);
+  const folderNames = ['One', 'Two', 'Three'];
+  const repositories = await opened(
+    new FakeGitHub({ account: account(everyName) }),
+    memory({
+      'repository-folders': folderNames.map((name, place) => ({
+        name,
+        repositories: everyName.filter((_, index) => index % folderNames.length === place),
+      })),
+    }),
+  );
+  const [moved] = several(repositories, 'trae/repository-0');
+  if (moved === undefined) {
+    throw new Error('No repository to move.');
+  }
+
+  const lowerCased = vi.spyOn(String.prototype, 'toLowerCase');
+  try {
+    repositories.search.value = 'repository';
+    expect(repositories.folders.value.map((folder) => folder.repositories.length)).toEqual([200, 200, 200]);
+    expect(repositories.groups.value).toEqual([]);
+    expect(folderNames.map((name) => repositories.orderIn(name).byName.length)).toEqual([200, 200, 200]);
+    repositories.moveToFolder([moved], 'Two');
+    expect(repositories.folderOf(moved)).toBe('Two');
+    expect(lowerCased.mock.calls.length).toBeLessThan(30 * count);
+  } finally {
+    lowerCased.mockRestore();
+  }
+});
