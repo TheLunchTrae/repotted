@@ -288,6 +288,10 @@ buttons stay focusable, so focus isn't lost, but suppress activation.
 starts the work straight from the user gesture, which the browser's folder
 prompts need.
 
+`views/layout/form-dialog.tsx` is the shell for a dialog with one submit
+button beside **Cancel**. While `pending`, neither Escape nor **Cancel** closes
+it, so it can show why its work failed.
+
 `views/layout/sync-button.tsx` is the header's one control for reading again. It
 runs `Profiles.refresh` and `Repositories.refresh`, and draws its own pending
 state by turning its icon. Pages have no sync button of their own, except the

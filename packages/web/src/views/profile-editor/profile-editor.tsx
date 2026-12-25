@@ -18,6 +18,7 @@ import type { SettingField } from '../../app/profile-editor/setting-fields.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { dirname } from '../../engine/path.js';
 import { BarActions } from '../layout/action-bar.js';
+import { FormDialog } from '../layout/form-dialog.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
@@ -338,38 +339,23 @@ interface DraftProps {
 function DiscardDraft({ saving, onClose }: Pick<DraftProps, 'saving'> & { readonly onClose: () => void }): JSX.Element {
   const dialog = useModal();
   return (
-    <dialog class="dialog" ref={dialog} aria-labelledby="discard-heading" onClose={onClose}>
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'discard') {
-            run(saving.discardDraft());
-          }
-        }}
-      >
-        <h2 id="discard-heading">Discard the draft?</h2>
-        <p>
-          The profile goes back to what applies now. The changes in the draft can't be brought back
-          {saving.onGitHub ? ", except from the repository's history" : ''}.
-        </p>
-        <div class="form-actions">
-          {/* The dialog opens with the keyboard on Keep it, so Enter never discards by itself. */}
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('keep');
-            }}
-            autofocus
-          >
-            Keep it
-          </button>
-          <button class="button button-danger" type="submit" value="discard">
-            Discard draft
-          </button>
-        </div>
-      </form>
-    </dialog>
+    <FormDialog
+      dialog={dialog}
+      heading="Discard the draft?"
+      startsOn="cancel"
+      cancelLabel="Keep it"
+      submitLabel="Discard draft"
+      isDestructive
+      onSubmit={() => {
+        run(saving.discardDraft());
+      }}
+      onClose={onClose}
+    >
+      <p>
+        The profile goes back to what applies now. The changes in the draft can't be brought back
+        {saving.onGitHub ? ", except from the repository's history" : ''}.
+      </p>
+    </FormDialog>
   );
 }
 

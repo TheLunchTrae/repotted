@@ -450,7 +450,6 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
         {/* Before the action bar, so the bar stays the page's last child. */}
         {confirming && (
           <ConfirmApply
-            headingId="batch-confirm"
             heading={`Apply to ${counted(ready.length, 'repository', 'repositories')}?`}
             onApply={() => {
               run(batch.apply());

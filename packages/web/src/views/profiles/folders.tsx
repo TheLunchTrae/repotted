@@ -6,13 +6,13 @@ import { libraryFolder } from '../../app/profiles/definition-types.js';
 import { libraryOf, nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
+import { FormDialog } from '../layout/form-dialog.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { usePhone } from '../layout/phone.js';
-import { ProblemNotice } from '../layout/problem-notice.js';
 import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
 import { run } from '../layout/run.js';
-import { CancelButton, useModal } from '../layout/shell.js';
+import { useModal } from '../layout/shell.js';
 
 export type FolderDialog =
   | {
@@ -203,86 +203,61 @@ function FolderNameDialog({
     }
   };
   return (
-    <dialog
-      class="dialog"
-      ref={dialog}
-      aria-labelledby="folder-name-heading"
-      onCancel={(event) => {
-        // Escape would hide why a change under way failed.
-        if (saving) {
-          event.preventDefault();
-        }
+    <FormDialog
+      dialog={dialog}
+      heading={renaming === undefined ? 'New folder' : `Rename ${shownFolder(renaming.path)}`}
+      submitLabel={renaming === undefined ? 'Create folder' : 'Rename folder'}
+      submitDisabled={profiles.profileWorkUnderWay.value}
+      pending={saving}
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(save(submit));
       }}
       onClose={() => {
         onClose(landed.current);
       }}
     >
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'save') {
-            event.preventDefault();
-            run(save(submit));
-          }
-        }}
-      >
-        <h2 id="folder-name-heading">
-          {renaming === undefined ? 'New folder' : `Rename ${shownFolder(renaming.path)}`}
-        </h2>
-        <div class="form-field">
-          <label for="folder-name">Name</label>
+      <div class="form-field">
+        <label for="folder-name">Name</label>
+        <input
+          id="folder-name"
+          class="field"
+          value={name}
+          autoComplete="off"
+          aria-invalid={problem !== undefined}
+          aria-describedby={problem === undefined ? 'folder-name-help' : 'folder-name-problem'}
+          onInput={(event) => {
+            setName(event.currentTarget.value);
+            setProblem(undefined);
+          }}
+        />
+        {problem !== undefined ? (
+          <p id="folder-name-problem" class="problem small" role="alert">
+            {problem}
+          </p>
+        ) : (
+          <p id="folder-name-help" class="muted small">
+            {renaming === undefined
+              ? 'For a folder inside another, give both, such as apps/desktop.'
+              : 'Everything in it stays in it, and whatever uses it keeps working.'}
+          </p>
+        )}
+      </div>
+      {listings.length > 0 && (
+        <label class="check">
           <input
-            id="folder-name"
-            class="field"
-            value={name}
-            autoComplete="off"
-            aria-invalid={problem !== undefined}
-            aria-describedby={problem === undefined ? 'folder-name-help' : 'folder-name-problem'}
-            onInput={(event) => {
-              setName(event.currentTarget.value);
-              setProblem(undefined);
+            type="checkbox"
+            checked={putIn}
+            onChange={(event) => {
+              setPutIn(event.currentTarget.checked);
             }}
           />
-          {problem !== undefined ? (
-            <p id="folder-name-problem" class="problem small" role="alert">
-              {problem}
-            </p>
-          ) : (
-            <p id="folder-name-help" class="muted small">
-              {renaming === undefined
-                ? 'For a folder inside another, give both, such as apps/desktop.'
-                : 'Everything in it stays in it, and whatever uses it keeps working.'}
-            </p>
-          )}
-        </div>
-        {listings.length > 0 && (
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={putIn}
-              onChange={(event) => {
-                setPutIn(event.currentTarget.checked);
-              }}
-            />
-            {listings.length === 1
-              ? `Put ${listings[0]?.name ?? ''} in it`
-              : `Put the ${listings.length} selected ${nouns} in it`}
-          </label>
-        )}
-        <div class="form-actions">
-          <CancelButton dialog={dialog} disabled={saving} />
-          <PendingButton
-            pending={saving}
-            class="button button-primary"
-            type="submit"
-            value="save"
-            disabled={profiles.profileWorkUnderWay.value}
-          >
-            {renaming === undefined ? 'Create folder' : 'Rename folder'}
-          </PendingButton>
-        </div>
-      </form>
-    </dialog>
+          {listings.length === 1
+            ? `Put ${listings[0]?.name ?? ''} in it`
+            : `Put the ${listings.length} selected ${nouns} in it`}
+        </label>
+      )}
+    </FormDialog>
   );
 }
 
@@ -336,62 +311,40 @@ function DeleteFolderDialog({
   const parent = parentFolder(folder.path);
   const place = shownFolder(parent);
   return (
-    <dialog
-      class="dialog"
-      ref={dialog}
-      aria-labelledby="delete-folder-heading"
-      onCancel={(event) => {
-        // Escape would hide why a delete under way failed.
-        if (deleting) {
-          event.preventDefault();
-        }
+    <FormDialog
+      dialog={dialog}
+      heading={`Delete ${shownFolder(folder.path)}?`}
+      startsOn="cancel"
+      submitLabel="Delete folder"
+      isDestructive
+      submitDisabled={profiles.profileWorkUnderWay.value}
+      pending={deleting}
+      problem={problem}
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(
+          deleteIt(async () => {
+            const failure = await profiles.deleteFolder(folder.path, () => {
+              confirm('Folder deleted.');
+            });
+            setProblem(failure);
+            if (failure === undefined) {
+              landed.current = parent;
+              dialog.current?.close();
+            }
+          }),
+        );
       }}
       onClose={() => {
         onClose(landed.current);
       }}
     >
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'delete') {
-            event.preventDefault();
-            run(
-              deleteIt(async () => {
-                const failure = await profiles.deleteFolder(folder.path, () => {
-                  confirm('Folder deleted.');
-                });
-                setProblem(failure);
-                if (failure === undefined) {
-                  landed.current = parent;
-                  dialog.current?.close();
-                }
-              }),
-            );
-          }
-        }}
-      >
-        <h2 id="delete-folder-heading">Delete {shownFolder(folder.path)}?</h2>
-        <p>
-          {folder.empty
-            ? 'Nothing is in it.'
-            : `Only the folder is deleted. Its ${nounsOf(library).nouns}${folder.folders.length > 0 ? ' and the folders in it' : ''} stay, ${place === '' ? 'outside any folder' : `in ${place}`}, and whatever uses them keeps working.`}
-        </p>
-        <ProblemNotice>{problem}</ProblemNotice>
-        <div class="form-actions">
-          {/* Cancel takes the focus, so Enter doesn't delete. */}
-          <CancelButton dialog={dialog} disabled={deleting} autofocus />
-          <PendingButton
-            pending={deleting}
-            class="button button-danger"
-            type="submit"
-            value="delete"
-            disabled={profiles.profileWorkUnderWay.value}
-          >
-            Delete folder
-          </PendingButton>
-        </div>
-      </form>
-    </dialog>
+      <p>
+        {folder.empty
+          ? 'Nothing is in it.'
+          : `Only the folder is deleted. Its ${nounsOf(library).nouns}${folder.folders.length > 0 ? ' and the folders in it' : ''} stay, ${place === '' ? 'outside any folder' : `in ${place}`}, and whatever uses them keeps working.`}
+      </p>
+    </FormDialog>
   );
 }
 
