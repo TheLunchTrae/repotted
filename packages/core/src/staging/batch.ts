@@ -854,7 +854,9 @@ async function applyMember(
       return resultWithoutTrying;
     }
     // Even a plan with no changes is planned again, so a member is never called in line on an old read.
-    applied = await applyPlan(github, member.plan, () => beforeApply?.(repository));
+    applied = await withReadLimit(github, 1, (limited) =>
+      applyPlan(limited, member.plan, () => beforeApply?.(repository)),
+    );
   } catch (error) {
     if (error instanceof StalePlanError) {
       return { repository, ended: false, status: 'stale', message: error.message, current: error.current };

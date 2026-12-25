@@ -221,6 +221,26 @@ describe('MCP server', () => {
     expect(github.state.rulesets).toHaveLength(1);
   });
 
+  test('reads one at a time for each of several applies sent together', async () => {
+    const fake = new FakeGitHub();
+    const open = { now: 0, most: 0 };
+    const github: GitHub = {
+      async request(method, requestPath, body) {
+        open.now += 1;
+        open.most = Math.max(open.most, open.now);
+        await new Promise(setImmediate);
+        open.now -= 1;
+        return fake.request(method, requestPath, body);
+      },
+    };
+    const client = await connect(github);
+    const profile = 'repository: { has_wiki: false }\nrulesets: [{ name: Old, absent: true }]\nlabels: []\n';
+    const planned = await Promise.all([1, 2, 3].map(() => call(client, 'plan', { repository: 'lunch/app', profile })));
+    open.most = 0;
+    await Promise.all(planned.map(({ text }) => call(client, 'apply', { plan_id: /plan_id: (\S+)/u.exec(text)?.[1] })));
+    expect(open.most).toBe(3);
+  });
+
   test('refuses a plan the repository has drifted from', async () => {
     const github = new FakeGitHub();
     const client = await connect(github);

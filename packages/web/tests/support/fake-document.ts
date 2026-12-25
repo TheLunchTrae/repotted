@@ -1,0 +1,101 @@
+import { vi } from 'vitest';
+
+/** An element or a text, with what Preact needs of it to draw a page: no styles and no layout. */
+export class FakeNode {
+  readonly nodeType: number;
+  readonly localName: string;
+  readonly data: string;
+  readonly attributes = new Map<string, string>();
+  readonly style = { removeProperty: () => undefined };
+  parentNode: FakeNode | null = null;
+  childNodes: FakeNode[] = [];
+
+  constructor(name: string, text?: string) {
+    this.nodeType = text === undefined ? 1 : 3;
+    this.localName = name;
+    this.data = text ?? '';
+  }
+
+  get firstChild(): FakeNode | null {
+    return this.childNodes[0] ?? null;
+  }
+
+  get nextSibling(): FakeNode | null {
+    const siblings = this.parentNode?.childNodes ?? [];
+    return siblings[siblings.indexOf(this) + 1] ?? null;
+  }
+
+  get classes(): readonly string[] {
+    return (this.attributes.get('class') ?? '').split(' ');
+  }
+
+  get text(): string {
+    return this.data + this.childNodes.map((child) => child.text).join('');
+  }
+
+  insertBefore(child: FakeNode, before: FakeNode | null): FakeNode {
+    child.parentNode?.removeChild(child);
+    const place = before === null ? this.childNodes.length : this.childNodes.indexOf(before);
+    this.childNodes.splice(place, 0, child);
+    child.parentNode = this;
+    return child;
+  }
+
+  removeChild(child: FakeNode): FakeNode {
+    this.childNodes = this.childNodes.filter((other) => other !== child);
+    child.parentNode = null;
+    return child;
+  }
+
+  remove(): void {
+    this.parentNode?.removeChild(this);
+  }
+
+  setAttribute(name: string, value: unknown): void {
+    this.attributes.set(name, String(value));
+  }
+
+  removeAttribute(name: string): void {
+    this.attributes.delete(name);
+  }
+
+  addEventListener(): undefined {
+    return undefined;
+  }
+
+  removeEventListener(): undefined {
+    return undefined;
+  }
+
+  querySelector(): null {
+    return null;
+  }
+
+  /** Every element in it for which `matches` holds, in the page's order. */
+  all(matches: (element: FakeNode) => boolean): FakeNode[] {
+    return this.childNodes.flatMap((child) => [...(matches(child) ? [child] : []), ...child.all(matches)]);
+  }
+}
+
+/** Until `vi.unstubAllGlobals`, a page to draw on where nothing has a size. Returns its body. */
+export function stubDocument(): FakeNode {
+  const body = new FakeNode('body');
+  const listeners = { addEventListener: () => undefined, removeEventListener: () => undefined };
+  vi.stubGlobal('document', {
+    ...listeners,
+    body,
+    activeElement: null,
+    createElementNS: (_namespace: string, name: string) => new FakeNode(name),
+    createTextNode: (text: string) => new FakeNode('#text', text),
+  });
+  vi.stubGlobal('window', listeners);
+  vi.stubGlobal('addEventListener', listeners.addEventListener);
+  vi.stubGlobal('removeEventListener', listeners.removeEventListener);
+  vi.stubGlobal('matchMedia', () => ({ ...listeners, matches: false }));
+  const observer = function () {
+    return { observe: () => undefined, disconnect: () => undefined };
+  };
+  vi.stubGlobal('ResizeObserver', observer);
+  vi.stubGlobal('MutationObserver', observer);
+  return body;
+}
