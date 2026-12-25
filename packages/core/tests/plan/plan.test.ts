@@ -85,9 +85,6 @@ drafts:
       '  · skip draft repository.has_wiki\n  · skip draft security.vulnerability_alerts\n  · skip draft actions.default_workflow_permissions\n  · skip draft pages.build_type\n  · skip draft autolink TICKET-\n  · skip draft ruleset "Later"\n',
     );
     expect(parsePlan(JSON.parse(JSON.stringify(plan))).skipped).toEqual(plan.skipped);
-    // A plan saved before drafts has no skipped list, and reads as skipping none.
-    const { skipped: _skipped, ...older } = plan;
-    expect(parsePlan(JSON.parse(JSON.stringify(older))).skipped).toEqual([]);
     expect(describeSkipped({ section: 'pages', target: 'absent' })).toBe('pages.absent (turns the Pages site off)');
     expect(describeSkipped({ section: 'rulesets', target: 'Legacy', unset: true })).toBe(
       'ruleset "Legacy" (stops managing it)',
@@ -519,20 +516,6 @@ drafts:
     expect(await applyPlan(github, saved)).toHaveLength(plan.changes.length);
   });
 
-  test('reads a plan saved before changes named their entry as stale', async () => {
-    const github = new FakeGitHub();
-    const plan = await createPlan(github, repo, { labels: [{ name: 'bug', color: 'd73a4a' }] });
-    const old = {
-      ...plan,
-      changes: plan.changes.map(({ entry: _entry, ...change }) => change),
-    };
-
-    const applying = applyPlan(github, parsePlan(JSON.parse(JSON.stringify(old))));
-    await expect(applying).rejects.toBeInstanceOf(StalePlanError);
-    await expect(applying).rejects.toHaveProperty('current.changes', plan.changes);
-    expect(github.writes).toEqual([]);
-  });
-
   test('names each environment change by the profile spelling of its environment', async () => {
     const environment = { wait_timer: 0, prevent_self_review: false, reviewers: [], deployment_branch_policy: null };
     const github = new FakeGitHub({
@@ -772,12 +755,8 @@ drafts:
       'Skipped environment "slow": why',
       'Excluding rulesets/Main leaves nothing out',
     ]);
-    // A saved plan keeps every member, and one saved before warnings were data keeps each as its message.
+    // A saved plan keeps every member.
     expect(parsePlan(JSON.parse(JSON.stringify({ ...plan, warnings }))).warnings).toEqual(warnings);
-    const older = { ...plan, warnings: ['Skipped pages: GitHub refused to read GitHub Pages'] };
-    expect(parsePlan(JSON.parse(JSON.stringify(older))).warnings).toEqual([
-      { message: 'Skipped pages: GitHub refused to read GitHub Pages' },
-    ]);
   });
 
   test('skips Actions settings that apply only while Actions allows them, naming each by its section', async () => {

@@ -469,7 +469,10 @@ function readAsPlan<Read>(file: string, read: () => Read): Read {
     return read();
   } catch (error) {
     const problem = error instanceof z.ZodError ? z.prettifyError(error) : messageOf(error);
-    throw new Error(`${file} is not a plan that repotted plan --out saved:\n${problem}`, { cause: error });
+    throw new Error(
+      `${file} is not a plan this version of Repotted can apply. Plan again with repotted plan --out.\n${problem}`,
+      { cause: error },
+    );
   }
 }
 
