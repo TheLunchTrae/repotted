@@ -829,6 +829,20 @@ export async function planStagedApply(
   };
 }
 
+/** All that `planStagedApply` works from except what it reads from GitHub, as text to compare. */
+export async function planInputsBesidesGitHub(file: string): Promise<string> {
+  const text = await readFile(file, 'utf8');
+  const read = await resolveLayer(file, stagedLayer);
+  const resolved = staged(read);
+  return JSON.stringify([
+    text,
+    resolved,
+    read.head.aliases,
+    suppliedByOtherProfiles(read.head, resolved),
+    await overriddenInApply(resolved, read.head, read.overrideWarnings),
+  ]);
+}
+
 /** False for a key excluded already, since the profile then no longer sets what it names. */
 export function stagedSets(staged: StagedApply, key: string): boolean {
   const exclusion = parseExclusion(key);

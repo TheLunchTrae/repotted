@@ -7,7 +7,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { parse, stringify } from 'yaml';
 
-import { type GitHub, GitHubError } from '../../src/github/client.js';
+import { type GitHub, GitHubError, responseError } from '../../src/github/client.js';
 import {
   addToBatch,
   applyBatch,
@@ -485,6 +485,103 @@ describe('editing a batch', () => {
 });
 
 describe('planning a batch', () => {
+  test('given an earlier plan, reads GitHub only for members whose profiles or staged apply changed since', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    const other = path.join(root, 'other.yaml');
+    await writeFile(other, 'labels: [{ name: bug }]\n');
+    const { members } = await createBatch(folder, {
+      repositories: ['lunch/app', { repository: 'lunch/web', profiles: [other] }],
+      profiles: [profile],
+    });
+    const { github, fakes } = fleet('lunch/app', 'lunch/web');
+    const readSinceAsked = (): string[] =>
+      fakes
+        .filter((fake) => fake.calls.splice(0).some((call) => call.path.startsWith('/repos/')))
+        .map((fake) => fake.fullName);
+    const first = await planBatch(github, folder);
+    expect(readSinceAsked()).toEqual(['lunch/app', 'lunch/web']);
+
+    expect(await planBatch(github, folder, first)).toEqual(first);
+    expect(readSinceAsked()).toEqual([]);
+
+    // A draft writes nothing, but the plan names it.
+    await writeFile(other, 'labels: [{ name: bug }]\ndrafts: { repository: { has_wiki: true } }\n');
+    const second = await planBatch(github, folder, first);
+    expect(readSinceAsked()).toEqual(['lunch/web']);
+    expect(second.plans[1]?.skipped).toHaveLength(1);
+
+    await editStagedApply(members[0]?.file ?? '', [{ exclude: 'repository.has_wiki', excluded: true }]);
+    expect((await planBatch(github, folder, second)).plans[0]?.staged.exclude).toEqual(['repository.has_wiki']);
+    expect(readSinceAsked()).toEqual(['lunch/app']);
+
+    await planBatch(github, folder);
+    expect(readSinceAsked()).toEqual(['lunch/app', 'lunch/web']);
+  });
+
+  test('given an earlier plan, plans again once access or what other files say changes it', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    const other = path.join(root, 'other.yaml');
+    const { members } = await createBatch(folder, { repositories: ['lunch/app'], profiles: [profile] });
+    const file = members[0]?.file ?? '';
+    const { github, fakes } = fleet('lunch/app');
+    const [app] = fakes;
+    if (app === undefined) {
+      throw new Error('No fake for lunch/app');
+    }
+    app.state.labels = ['old', 'older'].map((name, id) => ({
+      id,
+      name,
+      color: '000000',
+      description: null,
+      default: false,
+    }));
+
+    const admin = app.state.viewer;
+    app.state.viewer = { ...admin, admin: false };
+    const locked = await planBatch(github, folder);
+    expect(locked.plans[0]?.locks).toHaveLength(1);
+    app.state.viewer = admin;
+    const unlocked = await planBatch(github, folder, locked);
+    expect(unlocked.plans[0]?.locks).toEqual([]);
+
+    await writeFile(profile, 'labels: [{ name: bug }]\n');
+    app.fail(/labels/u, responseError(403, { message: 'Resource not accessible by integration' }), 1);
+    const refused = await planBatch(github, folder, unlocked);
+    expect(refused.plans[0]?.warnings).toMatchObject([{ section: 'labels', cause: 'refused' }]);
+    expect((await planBatch(github, folder, refused)).plans[0]?.changes).toHaveLength(1);
+
+    await writeFile(profile, 'labels: [{ name: new, renamed_from: [old] }]\n');
+    await editStagedApply(file, [{ authoritative: ['labels'] }, { exclude: 'labels/new', excluded: true }]);
+    const renamedFromOld = await planBatch(github, folder);
+    await writeFile(profile, 'labels: [{ name: new, renamed_from: [older] }]\n');
+    expect(await planBatch(github, folder, renamedFromOld)).toEqual(await planBatch(github, folder));
+    expect(await planBatch(github, folder)).not.toEqual(renamedFromOld);
+
+    await writeFile(other, 'labels: [{ name: old }, { name: older }]\n');
+    await writeFile(profile, 'labels: [{ name: bug }]\n');
+    await editStagedApply(file, [{ exclude: 'labels/new', excluded: false }, { assignedProfiles: [profile, other] }]);
+    const suppliedBoth = await planBatch(github, folder);
+    await writeFile(other, 'labels: [{ name: older }]\n');
+    expect(await planBatch(github, folder, suppliedBoth)).toEqual(await planBatch(github, folder));
+    expect(await planBatch(github, folder)).not.toEqual(suppliedBoth);
+  });
+
+  test('given an earlier plan, plans again once a profile sets another value that a later one overrides', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    const later = path.join(root, 'later.yaml');
+    await writeFile(later, 'labels: [{ name: bug, color: ff0000 }]\n');
+    await writeFile(profile, 'labels: [{ name: bug, color: 00ff00 }]\n');
+    await createBatch(folder, { repositories: ['lunch/app'], profiles: [profile, later] });
+    const { github } = fleet('lunch/app');
+    const earlier = await planBatch(github, folder);
+
+    await writeFile(profile, 'labels: [{ name: bug, color: 0000ff }]\n');
+
+    expect((await planBatch(github, folder, earlier)).plans[0]?.overridden).toMatchObject([
+      { key: 'labels/bug', value: { color: '0000ff' } },
+    ]);
+  });
+
   test('plans each member with its access and locks, and reports one it cannot plan on its own', async () => {
     const { profile, folder } = await freshFolderWithProfile();
     await createBatch(folder, { repositories: ['lunch/app', 'lunch/gone', 'lunch/web'], profiles: [profile] });
