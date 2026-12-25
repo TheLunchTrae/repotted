@@ -1,6 +1,8 @@
 import { Octokit } from '@octokit/core';
 import { z } from 'zod';
 
+import { mapConcurrently } from '../shared/concurrency.js';
+
 export type Method = 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE';
 
 /** Responses are untrusted and parsed by each section. */
@@ -178,14 +180,23 @@ export function createGitHub(auth: string | typeof fetch): GitHub {
 
 const pageSize = 100;
 
+interface Page<Item> {
+  readonly items: readonly Item[];
+  readonly total?: number;
+}
+
+function pageUrl(path: string, page: number): string {
+  return `${path}${path.includes('?') ? '&' : '?'}per_page=${pageSize}&page=${page}`;
+}
+
 export async function readAllPages<Item>(
   path: string,
-  fetchPage: (url: string) => Promise<{ readonly items: readonly Item[]; readonly total?: number }>,
+  fetchPage: (url: string) => Promise<Page<Item>>,
+  pagesAlreadyRead: readonly Page<Item>[] = [],
 ): Promise<Item[]> {
   const items: Item[] = [];
-  const separator = path.includes('?') ? '&' : '?';
   for (let page = 1; ; page += 1) {
-    const { items: pageItems, total } = await fetchPage(`${path}${separator}per_page=${pageSize}&page=${page}`);
+    const { items: pageItems, total } = pagesAlreadyRead[page - 1] ?? (await fetchPage(pageUrl(path, page)));
     items.push(...pageItems);
     if (total !== undefined && pageItems.length < pageSize && items.length < total) {
       throw new Error(`GitHub listed only ${items.length} of ${total} entries for ${path}`);
@@ -194,4 +205,38 @@ export async function readAllPages<Item>(
       return items;
     }
   }
+}
+
+/**
+ * Lists that give their total, with at most `limit` pages of all of them read
+ * at once. A list whose total changes meanwhile is read again one page at a
+ * time: pages read out of order can each miss an entry that moved between them.
+ */
+export async function readAllPagesOfLists<Item>(
+  paths: readonly string[],
+  limit: number,
+  fetchPage: (url: string) => Promise<Page<Item>>,
+): Promise<Item[][]> {
+  const lists = await mapConcurrently(paths, limit, async (path) => {
+    const firstPage = await fetchPage(pageUrl(path, 1));
+    return {
+      path,
+      firstPage,
+      pageCount: firstPage.items.length < pageSize ? 1 : Math.ceil((firstPage.total ?? 0) / pageSize),
+    };
+  });
+  const laterPages = await mapConcurrently(
+    lists.flatMap(({ path, pageCount }) =>
+      Array.from({ length: pageCount - 1 }, (_, index) => ({ path, page: index + 2 })),
+    ),
+    limit,
+    async ({ path, page }) => ({ path, ...(await fetchPage(pageUrl(path, page))) }),
+  );
+  const complete: Item[][] = [];
+  for (const { path, firstPage } of lists) {
+    const pages = laterPages.filter((page) => page.path === path);
+    const totalHeld = pages.every((page) => page.total === firstPage.total);
+    complete.push(await readAllPages(path, fetchPage, totalHeld ? [firstPage, ...pages] : []));
+  }
+  return complete;
 }
