@@ -36,6 +36,7 @@ interface BypassListProps {
   readonly entry: Entry;
   readonly saved: Entry | undefined;
   readonly change: (entry: Entry) => void;
+  readonly problem: string | undefined;
   readonly appLookup: GitHubAppLookup | undefined;
   readonly organizationActorsOffered: boolean;
   /** The disabled fieldset around the list doesn't reach its menus, since a summary can't be disabled. */
@@ -332,6 +333,7 @@ export function BypassList({
   entry,
   saved,
   change,
+  problem,
   appLookup,
   organizationActorsOffered,
   disabled,
@@ -417,6 +419,11 @@ export function BypassList({
         {managed && (
           <p class="muted small">
             Always and Pull requests only record each bypass on GitHub. Exempt skips the rules without recording one.
+          </p>
+        )}
+        {problem !== undefined && (
+          <p class="problem small" role="alert">
+            {problem}
           </p>
         )}
       </div>

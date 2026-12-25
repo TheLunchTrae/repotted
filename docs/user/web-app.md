@@ -1120,10 +1120,17 @@ branches. A list that names someone twice can't be saved either. Select
 several to set their mode or remove them together, or choose **Remove all**.
 **Leave it to GitHub** stops managing the list.
 
-A ruleset with no rule selected leaves each repository's rules as they are.
+Until you select a rule, a ruleset leaves each repository's rules as they are.
 Once any rule is selected, the ruleset has exactly the selected rules, and
-applying removes every other rule it has on a repository; the form says
-which holds. **Leave its rules to GitHub** goes back to leaving them alone.
+applying removes every other rule it has on a repository. That still holds
+once a profile saved with rules has the last one deselected: applying then
+removes them all. The form says which holds. **Leave its rules to GitHub**
+goes back to leaving them alone.
+
+Each option of a pull request or status check rule, such as **Require review
+from code owners**, is **On**, **Off**, or not set, as every rule starts out.
+One that isn't set keeps what a repository's ruleset has, and is off where
+applying adds the rule. **Leave it to GitHub** goes back to not set.
 
 A ruleset's **Include** and **Exclude** are options you can select together.
 **Include** offers **Default branch** (each repository's own default),

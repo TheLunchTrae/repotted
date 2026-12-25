@@ -753,6 +753,56 @@ test('an entry changed again while a save runs stays unsaved under its new name'
   expect(text.match(/- name:/gu)).toHaveLength(2);
 });
 
+test('the entry a form opened is followed to the name a save gives it, however it is named after that', async () => {
+  const editor = await opened({ 'web.yaml': entries });
+  const mainKey = entry(editor, 'rulesets', 'Main').key;
+  const newKey = await editor.addEntry('rulesets', { name: 'Tags' });
+  await editor.changeEntry(entry(editor, 'rulesets', 'Main'), { name: 'Main 2' });
+  await editor.save(write);
+  expect(editor.saveError.value).toBeUndefined();
+
+  for (const [key, name] of [
+    [mainKey, 'Main 2'],
+    [newKey, 'Tags'],
+  ] as const) {
+    expect(editor.entryOpenedAs('rulesets', key)).toMatchObject({ savedName: name, unsaved: false });
+    await editor.changeEntry(entry(editor, 'rulesets', name), { name: `${name}3` });
+    expect(editor.entryOpenedAs('rulesets', key)).toMatchObject({ savedName: name, entry: { name: `${name}3` } });
+  }
+  await editor.save(write);
+
+  expect(editor.entryOpenedAs('rulesets', mainKey)).toMatchObject({ savedName: 'Main 23' });
+  expect(editor.entryOpenedAs('rulesets', newKey)).toMatchObject({ savedName: 'Tags3' });
+});
+
+test('a new entry that was reset is not followed to a saved one of its name', async () => {
+  const editor = await opened({ 'web.yaml': entries });
+  const key = await editor.addEntry('rulesets', { name: 'Main' });
+  const added = editor.entryOpenedAs('rulesets', key);
+  if (added === undefined) {
+    throw new Error('The new ruleset should be open.');
+  }
+
+  await editor.resetEntry(added);
+
+  expect(editor.entryOpenedAs('rulesets', key)).toBeUndefined();
+});
+
+test('an entry is not followed to one that had its name before', async () => {
+  const editor = await opened({ 'web.yaml': entries });
+  const { key } = entry(editor, 'rulesets', 'Main');
+  await editor.changeEntry(entry(editor, 'rulesets', 'Main'), { name: 'Tags' });
+  await editor.save(write);
+  await editor.addEntry('rulesets', { name: 'Main' });
+  await editor.save(write);
+  expect(editor.entryOpenedAs('rulesets', key)).toMatchObject({ savedName: 'Main' });
+
+  await writeFile('/profiles/web.yaml', 'rulesets: [{ name: Tags }]\n');
+  await editor.load();
+
+  expect(editor.entryOpenedAs('rulesets', key)).toBeUndefined();
+});
+
 test('an entry that changed elsewhere since its change is held back until the user keeps theirs or resets', async () => {
   const editor = await opened({ 'web.yaml': entries });
   const main = entry(editor, 'rulesets', 'Main');
@@ -1367,3 +1417,72 @@ test.each([false, true])(
     });
   },
 );
+
+test.each([
+  [
+    'an actor with no ID',
+    {
+      rules: [
+        {
+          type: 'restrict_actions_actors',
+          parameters: {
+            allowed_actors: [
+              { type: 'User', id: 5 },
+              { type: 'User', id: '' },
+            ],
+          },
+        },
+      ],
+    },
+    'actor-1-id',
+    "Enter the actor's numeric GitHub ID.",
+  ],
+  [
+    'an actor of no known type',
+    { rules: [{ type: 'restrict_actions_actors', parameters: { allowed_actors: [{ type: 'Person', id: 5 }] } }] },
+    'actor-0-type',
+    "Choose the actor's type.",
+  ],
+  [
+    'an unknown event',
+    { rules: [{ type: 'restrict_action_events', parameters: { allowed_events: ['push', 'pushed'] } }] },
+    'allowed-events',
+    undefined,
+  ],
+  [
+    'an included path beside all workflows',
+    { conditions: { workflow_path: { include: ['~ALL', 'release.yml'], exclude: [] } } },
+    'include-workflow-paths',
+    '~ALL must be the only included workflow pattern',
+  ],
+  [
+    'all workflows excluded',
+    { conditions: { workflow_path: { include: ['release.yml'], exclude: ['~ALL'] } } },
+    'exclude-workflow-paths',
+    '~ALL cannot exclude workflows',
+  ],
+])('an Actions policy problem names the one field it is in: %s', async (_name, changed, expectedField, message) => {
+  const editor = await opened({ 'web.yaml': 'actions_policies: [{ name: Release }]\n' });
+  await editor.changeEntry(entry(editor, 'actions_policies', 'Release'), { name: 'Release', ...changed });
+
+  const { applyProblem, applyProblemField } = entry(editor, 'actions_policies', 'Release');
+
+  expect(applyProblemField).toBe(expectedField);
+  expect(applyProblem).toBe(message ?? applyProblem);
+});
+
+test('an environment that prevents self-review with nobody to review says so by the names the form has', async () => {
+  const editor = await opened({ 'web.yaml': 'environments: [{ name: production }]\n' });
+
+  await editor.changeEntry(entry(editor, 'environments', 'production'), {
+    name: 'production',
+    reviewers: [],
+    prevent_self_review: true,
+  });
+
+  expect(entry(editor, 'environments', 'production')).toMatchObject({
+    applyProblem:
+      'Prevent self-review needs at least one required reviewer. Turn it off, or leave Required reviewers to GitHub.',
+    applyProblemField: 'entry',
+  });
+});

@@ -2149,6 +2149,67 @@ test('Go to it focuses the ruleset pattern that holds Save back', async ({ page 
   await expect(page.getByRole('button', { name: 'New ruleset', exact: true })).toBeVisible();
 });
 
+test('a ruleset stays open under each name typed after the save that added it', async ({ page }) => {
+  await page.goto('/profiles');
+  // A save that repairs a profile leaves it open.
+  await page.getByText('configuration', { exact: true }).click();
+  await chooseOption(page, 'Wiki', 'On');
+  await page.getByRole('button', { name: 'Remove invalid configuration', exact: true }).click();
+  await page.getByRole('tab', { name: /^Rulesets/u }).click();
+  await page.getByRole('button', { name: 'New ruleset', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('Main');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Everything is saved.', { exact: true })).toBeVisible();
+
+  await name.press('End');
+  await name.pressSequentially(' branch');
+
+  await expect(name).toHaveValue('Main branch');
+  await expect(name).toBeFocused();
+});
+
+test('each option of a pull request or status check rule can be left to the repository, and fits', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  await page.getByRole('tab', { name: /^Rulesets/u }).click();
+  await page.getByRole('button', { name: 'New ruleset', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Main');
+  await page.getByRole('checkbox', { name: /^Require a pull request before merging/u }).check();
+  await page.getByRole('checkbox', { name: /^Require status checks to pass/u }).check();
+
+  const codeOwners = page.getByRole('radiogroup', { name: 'Require review from code owners', exact: true });
+  await expect(codeOwners.getByRole('radio', { checked: true })).toHaveCount(0);
+  await chooseOption(page, 'Require review from code owners', 'Off');
+  await chooseOption(page, 'Require branches to be up to date before merging', 'On');
+  expect(await page.evaluate(elementsPastViewportEdges), 'the options fit').toEqual([]);
+
+  await page.getByRole('button', { name: 'Leave Require review from code owners to GitHub', exact: true }).click();
+  await expect(codeOwners.getByRole('radio', { checked: true })).toHaveCount(0);
+});
+
+test('an environment says above its form why it cannot be saved, and counts one minute as one', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  await page.getByRole('tab', { name: /^Environments/u }).click();
+  await page.getByRole('button', { name: 'New environment', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('production');
+  await page.getByRole('textbox', { name: 'Wait timer, in minutes', exact: true }).fill('1');
+  await chooseOption(page, 'Required reviewers', 'None');
+  await chooseOption(page, 'Prevent self-review', 'On');
+  const problem = page.getByRole('alert').filter({ hasText: 'Prevent self-review needs at least one' });
+  await expect(problem).toBeVisible();
+
+  await page.getByRole('button', { name: '1 thing to fix', exact: true }).click();
+  await page.getByRole('button', { name: 'Go to it', exact: true }).click();
+  await expect(problem).toBeFocused();
+
+  await chooseOption(page, 'Prevent self-review', 'Off');
+  await expect(problem).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to environments', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^production.*Waits 1 minute(?!s)/u })).toBeVisible();
+});
+
 test('Go to it focuses a bypass list whose mode no longer fits its target', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByText('website', { exact: true }).click();
@@ -2567,8 +2628,14 @@ test('named Actions policies edit workflow rules and link alongside general sett
   await expect(save).toBeDisabled();
   await page.getByRole('button', { name: '1 thing to fix', exact: true }).click();
   await page.getByRole('button', { name: 'Go to it', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Workflow rules', exact: true })).toBeFocused();
-  await page.getByRole('textbox', { name: 'Actor ID', exact: true }).fill('1234');
+  const actorId = page.getByRole('textbox', { name: 'Actor ID', exact: true });
+  await expect(actorId).toBeFocused();
+  await expect(actorId).toHaveAccessibleDescription("Enter the actor's numeric GitHub ID.");
+  await expect(page.getByRole('textbox', { name: 'Allowed events', exact: true })).toHaveAttribute(
+    'aria-invalid',
+    'false',
+  );
+  await actorId.fill('1234');
   await save.click();
   await expect(page).toHaveURL('/actions-policies');
   await page.getByRole('link', { name: /^Release workflows /u }).click();

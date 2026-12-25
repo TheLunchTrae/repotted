@@ -184,6 +184,29 @@ export function withWorkflowPaths(
   return withKey(entry, 'conditions', Object.keys(next).length === 0 ? undefined : next);
 }
 
+export type WorkflowTargeting = 'all' | 'selected';
+
+export function workflowTargeting(entry: Entry): WorkflowTargeting | undefined {
+  const conditions = isEntry(entry['conditions']) ? entry['conditions'] : {};
+  if (conditions['workflow_path'] === undefined) {
+    return undefined;
+  }
+  const include = workflowPaths(entry, 'include');
+  return include.length === 1 && include[0] === '~ALL' && workflowPaths(entry, 'exclude').length === 0
+    ? 'all'
+    : 'selected';
+}
+
+/** The paths belong to selected workflows, and come back as the file has them when it is chosen again. */
+export function withWorkflowTargeting(entry: Entry, choice: WorkflowTargeting | undefined, saved?: Entry): Entry {
+  if (choice !== 'selected') {
+    return withWorkflowPaths(entry, choice === 'all' ? ['~ALL'] : undefined);
+  }
+  return saved !== undefined && workflowTargeting(saved) === 'selected'
+    ? withWorkflowPaths(entry, workflowPaths(saved, 'include'), workflowPaths(saved, 'exclude'))
+    : withWorkflowPaths(entry, []);
+}
+
 export function ruleOf(entry: Entry | undefined, type: string): Entry | undefined {
   return entries(entry?.['rules']).find((rule) => rule['type'] === type);
 }
@@ -219,22 +242,29 @@ export function withRuleParameter(entry: Entry, type: string, key: string, value
   );
 }
 
-export function statusChecks(entry: Entry): readonly string[] {
+function statusCheckEntries(entry: Entry | undefined): readonly Entry[] {
   const parameters = ruleOf(entry, 'required_status_checks')?.['parameters'];
-  return entries(isEntry(parameters) ? parameters['required_status_checks'] : undefined).map((check) =>
-    String(check['context']),
-  );
+  return entries(isEntry(parameters) ? parameters['required_status_checks'] : undefined);
 }
 
-/** A check the ruleset already names keeps what else the file says of it. */
-export function withStatusChecks(entry: Entry, contexts: readonly string[]): Entry {
-  const parameters = ruleOf(entry, 'required_status_checks')?.['parameters'];
-  const kept = entries(isEntry(parameters) ? parameters['required_status_checks'] : undefined);
+export function statusChecks(entry: Entry): readonly string[] {
+  return statusCheckEntries(entry).map((check) => String(check['context']));
+}
+
+/**
+ * A check the ruleset or its saved shape names keeps what else is said of it.
+ * Each app can report a check of the same name, so a name keeps every one.
+ */
+export function withStatusChecks(entry: Entry, contexts: readonly string[], saved?: Entry): Entry {
+  const known = (context: string): readonly Entry[] | undefined =>
+    [entry, saved]
+      .map((from) => statusCheckEntries(from).filter((check) => check['context'] === context))
+      .find((checks) => checks.length > 0);
   return withRuleParameter(
     entry,
     'required_status_checks',
     'required_status_checks',
-    contexts.map((context) => kept.find((check) => check['context'] === context) ?? { context }),
+    contexts.flatMap((context) => known(context) ?? [{ context }]),
   );
 }
 
@@ -284,13 +314,19 @@ export function branchPolicies(entry: Entry, type: 'branch' | 'tag'): readonly s
     .map((policy) => String(policy['name']));
 }
 
-/** A pattern the environment already has stays as the file writes it. */
-export function withBranchPolicies(entry: Entry, type: 'branch' | 'tag', names: readonly string[]): Entry {
+/** A pattern the environment has, or had as saved, stays as the file writes it. */
+export function withBranchPolicies(
+  entry: Entry,
+  type: 'branch' | 'tag',
+  names: readonly string[],
+  saved?: Entry,
+): Entry {
   const all = entries(entry['branch_policies']);
+  const known = [...all, ...entries(saved?.['branch_policies'])];
   const isType = (policy: Entry): boolean => (policy['type'] ?? 'branch') === type;
   const set = names.map(
     (name) =>
-      all.find((policy) => isType(policy) && policy['name'] === name) ?? (type === 'tag' ? { name, type } : { name }),
+      known.find((policy) => isType(policy) && policy['name'] === name) ?? (type === 'tag' ? { name, type } : { name }),
   );
   const others = all.filter((policy) => !isType(policy));
   // Branches first, as GitHub lists them.

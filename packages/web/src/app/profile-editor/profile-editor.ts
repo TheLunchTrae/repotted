@@ -1417,6 +1417,11 @@ export class ProfileEditor {
     return key;
   }
 
+  /** The row of the entry that had `key` when its form opened, whatever a save named it since. */
+  entryOpenedAs(list: EntryList, key: string): EntryRow | undefined {
+    return this.#entryEdits.rowOpenedAs(list, key);
+  }
+
   async changeEntry(row: EntryRow, entry: Entry): Promise<void> {
     this.#entryEdits.change(row, entry);
     await this.#entriesChanged();

@@ -17,6 +17,8 @@ import {
   withRule,
   withRuleParameter,
   withStatusChecks,
+  withWorkflowTargeting,
+  workflowTargeting,
 } from '../../src/app/profile-editor/entry-forms.js';
 
 const saved = {
@@ -208,6 +210,37 @@ test('status checks keep what the file says of a check, once each, and none name
   expect(statusChecksProblem(withRule(saved, 'required_status_checks', false, saved))).toBeUndefined();
 });
 
+test('status checks typed over and put back are as saved, and checks that share a name stay together', () => {
+  expect(withStatusChecks(withStatusChecks(saved, ['qualit'], saved), ['quality'], saved)).toEqual(saved);
+
+  const checks = [
+    { context: 'build', integration_id: 1 },
+    { context: 'build', integration_id: 2 },
+  ];
+  const shared = { rules: [{ type: 'required_status_checks', parameters: { required_status_checks: checks } }] };
+  expect(withStatusChecks(shared, ['build', 'lint'], shared)['rules']).toEqual([
+    { type: 'required_status_checks', parameters: { required_status_checks: [...checks, { context: 'lint' }] } },
+  ]);
+});
+
+test('an Actions policy gets the paths the file has back with selected workflows', () => {
+  const policy = {
+    name: 'Release',
+    conditions: {
+      workflow_path: { include: ['.github/workflows/release.yml'], exclude: ['.github/workflows/old.yml'] },
+    },
+  };
+  const all = withWorkflowTargeting(policy, 'all', policy);
+  expect(all).toEqual({ name: 'Release', conditions: { workflow_path: { include: ['~ALL'], exclude: [] } } });
+  expect(workflowTargeting(all)).toBe('all');
+  expect(withWorkflowTargeting(all, 'selected', policy)).toEqual(policy);
+  expect(withWorkflowTargeting(policy, undefined, policy)).toEqual({ name: 'Release' });
+
+  const none = { name: 'New', conditions: { workflow_path: { include: [], exclude: [] } } };
+  expect(withWorkflowTargeting({ name: 'New' }, 'selected')).toEqual(none);
+  expect(withWorkflowTargeting(all, 'selected', all)).toEqual({ ...none, name: 'Release' });
+});
+
 test("deployment branches drop their patterns with another choice and get the file's back with chosen", () => {
   const environment = {
     name: 'production',
@@ -247,6 +280,9 @@ test('branch and tag patterns are set apart, and a pattern kept stays as the fil
     { name: 'v*', type: 'tag' },
     { name: 'rc*', type: 'tag' },
   ]);
+
+  const typedOver = withBranchPolicies(environment, 'branch', ['mai', 'tag:odd'], environment);
+  expect(withBranchPolicies(typedOver, 'branch', ['main', 'tag:odd'], environment)).toEqual(environment);
 });
 
 test("a label's old names are checked as apply would", () => {

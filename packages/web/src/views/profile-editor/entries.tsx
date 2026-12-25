@@ -2,6 +2,7 @@ import { isDeepEqual, policyActorTypes } from '@repotted/core';
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
+import { counted } from '../../app/counted.js';
 import type { GitHubAppLookup } from '../../app/profile-editor/bypass-actors.js';
 import {
   canBePutBack,
@@ -31,7 +32,10 @@ import {
   rulesetTarget,
   statusChecks,
   workflowPaths,
+  workflowTargeting,
   withWorkflowPaths,
+  type WorkflowTargeting,
+  withWorkflowTargeting,
   withBranchPolicies,
   withDeploymentBranches,
   withKey,
@@ -261,6 +265,14 @@ function TextBox({
   );
 }
 
+function FieldProblem({ problem }: { readonly problem: string | undefined }): JSX.Element | null {
+  return problem === undefined ? null : (
+    <p class="problem small" role="alert">
+      {problem}
+    </p>
+  );
+}
+
 interface LinesProps extends Omit<TextProps, 'value' | 'onText' | 'multiline'> {
   readonly lines: readonly string[];
   readonly onLines: (lines: string[]) => void;
@@ -398,11 +410,7 @@ function RefTargets({ entry, saved, change, side }: RefTargetsProps): JSX.Elemen
             />
           )}
         </div>
-        {targetsProblem !== undefined && (
-          <p class="problem small" role="alert">
-            {targetsProblem}
-          </p>
-        )}
+        <FieldProblem problem={targetsProblem} />
       </div>
       {patternsSelected && (
         <LinesBox
@@ -425,15 +433,9 @@ function RefTargets({ entry, saved, change, side }: RefTargetsProps): JSX.Elemen
 }
 
 function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.Element {
-  const conditions = isEntry(entry['conditions']) ? entry['conditions'] : {};
   const include = workflowPaths(entry, 'include');
   const exclude = workflowPaths(entry, 'exclude');
-  const targeting =
-    conditions['workflow_path'] === undefined
-      ? undefined
-      : include.length === 1 && include[0] === '~ALL' && exclude.length === 0
-        ? 'all'
-        : 'selected';
+  const targeting = workflowTargeting(entry);
   const events = ruleOf(entry, 'restrict_action_events');
   const eventParameters = isEntry(events?.['parameters']) ? events['parameters'] : {};
   const actors = ruleOf(entry, 'restrict_actions_actors');
@@ -461,24 +463,24 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
         title="Target workflows"
         description="New policies without workflow targets apply to all workflows. Updates preserve targets left unset."
       >
-        <Choice
+        <Choice<WorkflowTargeting>
           label="Workflow targeting"
           options={[
             ['All workflows', 'all'],
             ['Selected workflows', 'selected'],
           ]}
           value={targeting}
-          onChoose={(value) =>
-            change(withWorkflowPaths(entry, value === undefined ? undefined : value === 'all' ? ['~ALL'] : []))
-          }
+          onChoose={(value) => {
+            change(withWorkflowTargeting(entry, value, saved));
+          }}
         />
         {targeting === 'selected' &&
           (['include', 'exclude'] as const).map((side) => (
             <LinesBox
               key={side}
               label={side === 'include' ? 'Include workflow paths' : 'Exclude workflow paths'}
-              field="workflow-paths"
-              problem={problemIn('workflow-paths')}
+              field={`${side}-workflow-paths`}
+              problem={problemIn(`${side}-workflow-paths`) ?? problemIn('workflow-paths')}
               mono
               lines={workflowPaths(entry, side)}
               note={
@@ -496,6 +498,7 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
       </Group>
       <Group title="Rules" description="Control which events and actors can trigger matching workflows.">
         <div data-entry-field="policy-rules" role="region" aria-label="Workflow rules" tabIndex={-1}>
+          <FieldProblem problem={problemIn('policy-rules')} />
           <Check
             label="Restrict events"
             checked={events !== undefined}
@@ -506,8 +509,8 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
             <LinesBox
               label="Allowed events"
               mono
-              field="policy-rules"
-              problem={problemIn('policy-rules')}
+              field="allowed-events"
+              problem={problemIn('allowed-events')}
               lines={items(eventParameters['allowed_events']).map(String)}
               note="One event per line, such as push, pull_request, release, or workflow_dispatch."
               onLines={(allowed) =>
@@ -530,6 +533,8 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
                     <span>Actor type</span>
                     <select
                       class="field"
+                      data-entry-field={`actor-${index}-type`}
+                      aria-invalid={problemIn(`actor-${index}-type`) !== undefined}
                       value={text(actor['type'])}
                       onChange={(event) =>
                         setActors(
@@ -546,11 +551,12 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
                       ))}
                     </select>
                   </label>
+                  <FieldProblem problem={problemIn(`actor-${index}-type`)} />
                   <TextBox
                     label="Actor ID"
                     value={text(actor['id'])}
-                    field="policy-rules"
-                    problem={problemIn('policy-rules')}
+                    field={`actor-${index}-id`}
+                    problem={problemIn(`actor-${index}-id`)}
                     note="The actor’s numeric GitHub ID."
                     onText={(typed) => {
                       const id = /^-?\d+$/u.test(typed) ? Number(typed) : typed;
@@ -631,6 +637,7 @@ function RulesetForm({
         entry={entry}
         saved={saved}
         change={change}
+        problem={problemIn('bypass-list')}
         appLookup={appLookup}
         organizationActorsOffered={ownerTypeHasPushRulesets}
         disabled={disabled}
@@ -682,12 +689,13 @@ function RulesetForm({
                   }}
                 />
                 {pullRequestFlags.map(([key, flag]) => (
-                  <Check
+                  <Choice<unknown>
                     key={key}
                     label={flag}
-                    checked={pullParameters[key] === true}
-                    onCheck={(checked) => {
-                      change(withRuleParameter(entry, type, key, checked));
+                    options={onOrOff}
+                    value={pullParameters[key]}
+                    onChoose={(value) => {
+                      change(withRuleParameter(entry, type, key, value));
                     }}
                   />
                 ))}
@@ -695,11 +703,12 @@ function RulesetForm({
             )}
             {type === 'required_status_checks' && checks !== undefined && (
               <div class="setting-nested rule-options">
-                <Check
+                <Choice<unknown>
                   label="Require branches to be up to date before merging"
-                  checked={checkParameters['strict_required_status_checks_policy'] === true}
-                  onCheck={(checked) => {
-                    change(withRuleParameter(entry, type, 'strict_required_status_checks_policy', checked));
+                  options={onOrOff}
+                  value={checkParameters['strict_required_status_checks_policy']}
+                  onChoose={(value) => {
+                    change(withRuleParameter(entry, type, 'strict_required_status_checks_policy', value));
                   }}
                 />
                 <LinesBox
@@ -709,7 +718,7 @@ function RulesetForm({
                   mono
                   lines={statusChecks(entry)}
                   note="One check a line, by the name it reports."
-                  onLines={(contexts) => change(withStatusChecks(entry, contexts))}
+                  onLines={(contexts) => change(withStatusChecks(entry, contexts, saved))}
                 />
               </div>
             )}
@@ -740,7 +749,7 @@ function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.El
       mono
       lines={branchPolicies(entry, type)}
       note={type === 'branch' ? 'One pattern a line, such as main or release/*.' : 'One pattern a line, such as v*.'}
-      onLines={(names) => change(withBranchPolicies(entry, type, names))}
+      onLines={(names) => change(withBranchPolicies(entry, type, names, saved))}
     />
   );
   return (
@@ -956,7 +965,7 @@ function summary(row: EntryRow): string {
   if (row.list === 'labels') {
     return text(entry['description']);
   }
-  return typeof entry['wait_timer'] === 'number' ? `Waits ${entry['wait_timer']} minutes` : '';
+  return typeof entry['wait_timer'] === 'number' ? `Waits ${counted(entry['wait_timer'], 'minute')}` : '';
 }
 
 interface EntryFormProps {
@@ -974,7 +983,7 @@ function EntryForm({ editor, row, entry, onBack, goTo, single }: EntryFormProps)
   const back = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
   // The form takes the keyboard when it opens, since the row that opened it is gone, or the field it opened to go
-  // to, which is marked; for the entry as a whole, that is the field that names it.
+  // to, which is marked; for an entry with no problem as a whole, that is the field that names it.
   useEffect(() => {
     if (goTo === undefined) {
       back.current?.focus();
@@ -992,6 +1001,7 @@ function EntryForm({ editor, row, entry, onBack, goTo, single }: EntryFormProps)
   }, [goTo]);
   const problemIn = (field: EntryField): string | undefined =>
     row.applyProblemField === field ? row.applyProblem : undefined;
+  const wholeEntryProblem = problemIn('entry');
   const change = (next: Entry): void => {
     run(editor.changeEntry(row, next));
   };
@@ -1054,29 +1064,36 @@ function EntryForm({ editor, row, entry, onBack, goTo, single }: EntryFormProps)
           </button>
         )}
       </div>
-      {row.outOfDate && (
-        <div class="notice notice-drift" role="alert">
-          <p>{row.applyProblem}</p>
-          <div class="notice-actions">
-            <button
-              class="button"
-              type="button"
-              onClick={() => {
-                run(editor.keepEntry(row));
-              }}
-            >
-              Keep mine
-            </button>
-            <button
-              class="button"
-              type="button"
-              onClick={() => {
-                run(editor.resetEntry(row));
-              }}
-            >
-              Reset
-            </button>
-          </div>
+      {wholeEntryProblem !== undefined && (
+        <div
+          class={`notice ${row.outOfDate ? 'notice-drift' : 'notice-problem'}`}
+          role="alert"
+          data-entry-field="entry"
+          tabIndex={-1}
+        >
+          <p>{wholeEntryProblem}</p>
+          {row.outOfDate && (
+            <div class="notice-actions">
+              <button
+                class="button"
+                type="button"
+                onClick={() => {
+                  run(editor.keepEntry(row));
+                }}
+              >
+                Keep mine
+              </button>
+              <button
+                class="button"
+                type="button"
+                onClick={() => {
+                  run(editor.resetEntry(row));
+                }}
+              >
+                Reset
+              </button>
+            </div>
+          )}
         </div>
       )}
       {turnedOff && (
@@ -1212,14 +1229,7 @@ export function Entries({ editor, list: kind, goTo, single }: EntriesProps): JSX
   const missingPermissions = editor.entryListMissingPermissions.value[kind];
   const turnedOff = missingPermissions.length > 0;
   const previewingReferences = editor.previewingReferences.value;
-  // A save gives a new or renamed entry the key of its saved name, so the open one is found by that name then.
-  const openName = useRef<string | undefined>(undefined);
-  const open =
-    (single === true ? rows[0] : rows.find((row) => row.key === openKey)) ??
-    (openKey === undefined || openName.current === undefined
-      ? undefined
-      : rows.find((row) => row.savedName === openName.current));
-  openName.current = typeof open?.entry?.['name'] === 'string' ? open.entry['name'].trim() : undefined;
+  const open = single === true ? rows[0] : openKey === undefined ? undefined : editor.entryOpenedAs(kind, openKey);
   const add = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const shown = open?.entry === undefined ? undefined : open;
