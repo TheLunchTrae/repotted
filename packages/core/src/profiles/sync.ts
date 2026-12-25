@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath } from '../github/client.js';
 import { fromBase64, hexDigest, toBase64 } from '../shared/bytes.js';
+import { mapConcurrently } from '../shared/concurrency.js';
 import { errorCode, replaceFile } from '../shared/files.js';
 import {
   type ConfigChange,
@@ -252,14 +253,22 @@ const reference = z.looseObject({ object: sha });
 const commitInfo = z.looseObject({ tree: sha });
 const treeInfo = z.looseObject({
   truncated: z.boolean(),
-  tree: z.array(z.looseObject({ path: z.string(), type: z.string(), mode: z.string(), sha: z.string() })),
+  tree: z.array(
+    z.looseObject({
+      path: z.string(),
+      type: z.string(),
+      mode: z.string(),
+      sha: z.string(),
+      size: z.number().optional(),
+    }),
+  ),
 });
 const blobInfo = z.looseObject({ content: z.string(), encoding: z.literal('base64') });
 
 interface Remote {
   /** Null when the repository has no commits yet. */
   readonly head: { commit: string; tree: string } | null;
-  readonly files: Map<string, { id: string; mode: string }>;
+  readonly files: Map<string, { id: string; mode: string; size: number | undefined }>;
   /** Every regular file on the branch, by its path in the repository. */
   readonly regularFiles: ReadonlyMap<string, { readonly id: string; readonly mode: string }>;
 }
@@ -293,7 +302,7 @@ async function readRemote(github: GitHub, repo: RepoRef, branch: string, folder:
     );
   }
   const prefix = folder === '' ? '' : `${folder}/`;
-  const files = new Map<string, { id: string; mode: string }>();
+  const files: Remote['files'] = new Map();
   const regularFiles = new Map<string, { id: string; mode: string }>();
   const lowered = new Map<string, string>();
   for (const item of listing.tree) {
@@ -317,7 +326,7 @@ async function readRemote(github: GitHub, repo: RepoRef, branch: string, folder:
       );
     }
     lowered.set(file.toLowerCase(), file);
-    files.set(file, { id: item.sha, mode: item.mode });
+    files.set(file, { id: item.sha, mode: item.mode, size: item.size });
   }
   return { head: { commit, tree }, files, regularFiles };
 }
@@ -353,6 +362,106 @@ async function headDescendsFromLastSyncedCommit(
 async function readBlob(github: GitHub, repo: RepoRef, id: string): Promise<Uint8Array> {
   const blob = blobInfo.parse(await github.request('GET', `${repoPath(repo)}/git/blobs/${id}`));
   return fromBase64(blob.content);
+}
+
+const mostBlobsPerQuery = 100;
+const mostBytesPerQuery = 1_000_000;
+const mostConcurrentBlobRequests = 8;
+
+const queriedBlobs = z.looseObject({
+  data: z.looseObject({ repository: z.record(z.string(), z.unknown()) }),
+});
+const queriedBlob = z.looseObject({ text: z.string() });
+const queryProblem = z.looseObject({ message: z.string().catch('') });
+const queryProblems = z.looseObject({ errors: z.array(queryProblem).catch([]) });
+
+/**
+ * GitHub can answer a query that is over a rate limit with status 200. The
+ * hourly limit is GraphQL's own, so REST can still answer; a secondary one
+ * asks for no more requests at all.
+ */
+function throwIfSecondaryRateLimited(answer: unknown): void {
+  const problems = [queryProblem.safeParse(answer).data, ...(queryProblems.safeParse(answer).data?.errors ?? [])];
+  const limit = problems.find((problem) => /secondary rate limit/iu.test(problem?.message ?? ''));
+  if (limit !== undefined) {
+    throw new GitHubError(403, limit.message, { rateLimited: true });
+  }
+}
+
+/** Leaves out every blob whose text is not exactly its content, such as one that is binary, cut short or re-encoded. */
+async function queryBlobs(github: GitHub, repo: RepoRef, ids: readonly string[]): Promise<[string, Uint8Array][]> {
+  const parameters = ids.map((_, index) => `, $id${index}: GitObjectID!`).join('');
+  const fields = ids.map((_, index) => `blob${index}: object(oid: $id${index}) { ... on Blob { text } }`).join(' ');
+  let answer: unknown;
+  try {
+    answer = await github.request('POST', '/graphql', {
+      query: `query($owner: String!, $name: String!${parameters}) { repository(owner: $owner, name: $name) { ${fields} } }`,
+      variables: {
+        owner: repo.owner,
+        name: repo.name,
+        ...Object.fromEntries(ids.map((id, index) => [`id${index}`, id])),
+      },
+    });
+  } catch (error) {
+    if (error instanceof GitHubError && (error.rateLimited || error.status === 401)) {
+      throw error;
+    }
+    return [];
+  }
+  throwIfSecondaryRateLimited(answer);
+  const blobs = queriedBlobs.safeParse(answer).data?.data.repository ?? {};
+  const read = await Promise.all(
+    ids.map(async (id, index): Promise<[string, Uint8Array][]> => {
+      const text = queriedBlob.safeParse(blobs[`blob${index}`]).data?.text;
+      const content = text === undefined ? undefined : new TextEncoder().encode(text);
+      return content !== undefined && (await gitBlobId(content)) === id ? [[id, content]] : [];
+    }),
+  );
+  return read.flat();
+}
+
+interface BlobToRead {
+  readonly id: string;
+  readonly size?: number | undefined;
+}
+
+function queryBatches(blobs: readonly BlobToRead[]): string[][] {
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let bytes = 0;
+  for (const [id, size] of new Map(blobs.map((blob) => [blob.id, blob.size ?? 0]))) {
+    if (size > mostBytesPerQuery) {
+      continue;
+    }
+    if (batches.length === 0 || batch.length === mostBlobsPerQuery || bytes + size > mostBytesPerQuery) {
+      batch = [];
+      bytes = 0;
+      batches.push(batch);
+    }
+    batch.push(id);
+    bytes += size;
+  }
+  return batches;
+}
+
+/**
+ * Many blobs come a batch at a time through GraphQL, and each one a query
+ * can't give, for whatever reason, by itself. The few that fit in one round
+ * of requests skip GraphQL, which would take as long.
+ */
+export async function readBlobs<Blob extends BlobToRead>(
+  github: GitHub,
+  repo: RepoRef,
+  blobs: readonly Blob[],
+): Promise<(Blob & { readonly content: Uint8Array })[]> {
+  const batches = blobs.length > mostConcurrentBlobRequests ? queryBatches(blobs) : [];
+  const queried = new Map(
+    (await mapConcurrently(batches, mostConcurrentBlobRequests, (ids) => queryBlobs(github, repo, ids))).flat(),
+  );
+  return mapConcurrently(blobs, mostConcurrentBlobRequests, async (blob) => ({
+    ...blob,
+    content: queried.get(blob.id) ?? (await readBlob(github, repo, blob.id)),
+  }));
 }
 
 /** Undefined when the changes can't be joined, or GitHub no longer has the file as both sides last agreed on it. */
@@ -629,7 +738,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     // after its new name is written, on a disk that does not tell them apart.
     toPull.sort((a, b) => Number(a.remoteId !== undefined) - Number(b.remoteId !== undefined));
     const deleted = new Set(toPull.filter((pull) => pull.remoteId === undefined).map((pull) => pull.file));
-    const pulls: { readonly file: string; readonly remoteId?: string; readonly content?: Uint8Array }[] = [];
+    const toRead: { file: string; id: string; size: number | undefined }[] = [];
     for (const { file, remoteId } of toPull) {
       const other = [...localIds.keys()].find(
         (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !deleted.has(name),
@@ -637,14 +746,18 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
       if (remoteId !== undefined && other !== undefined) {
         throw new SyncError(`${other} here and ${file} on GitHub differ only in case. Rename one of them.`);
       }
-      pulls.push(
-        remoteId === undefined ? { file } : { file, remoteId, content: await readBlob(github, repo, remoteId) },
-      );
+      if (remoteId !== undefined) {
+        toRead.push({ file, id: remoteId, size: remote.files.get(file)?.size });
+      }
     }
+    const pulls: { readonly file: string; readonly id?: string; readonly content?: Uint8Array }[] = [
+      ...[...deleted].map((file) => ({ file })),
+      ...(await readBlobs(github, repo, toRead)),
+    ];
     const takenIn: string[] = [];
     await inTurn(async () => {
       const neededNow = await readNeeded();
-      for (const { file, remoteId, content } of pulls) {
+      for (const { file, id: remoteId, content } of pulls) {
         if (remoteId === undefined && Object.hasOwn(neededNow, file)) {
           // Needed since this pass read the folder, so the next sync sends it.
           leaveForNextSync(file);

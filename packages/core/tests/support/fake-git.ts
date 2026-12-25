@@ -91,6 +91,7 @@ export class FakeGitRepository implements GitHub {
   beforeBlobRead: (() => void) | undefined;
   beforeContentsWrite: (() => void) | undefined;
   refuseWrites: GitHubError | undefined;
+  graphqlAnswer: ((answer: unknown) => unknown) | undefined;
   topics: string[] = [];
 
   readonly fullName: string;
@@ -234,7 +235,34 @@ export class FakeGitRepository implements GitHub {
     }
   }
 
+  private queriedBlobs(body: unknown): unknown {
+    const { query, variables } = object(body);
+    const values = object(variables);
+    if (`${String(values['owner'])}/${String(values['name'])}` !== this.fullName) {
+      const message = 'Could not resolve to a Repository.';
+      return { data: { repository: null }, errors: [{ type: 'NOT_FOUND', path: ['repository'], message }] };
+    }
+    const asked = String(query).matchAll(/(\w+): object\(oid: \$(\w+)\) \{ \.\.\. on Blob \{ text \} \}/gu);
+    const repository = Object.fromEntries(
+      [...asked].map(([, alias = '', variable = '']) => {
+        const content = this.blobs.get(String(values[variable]));
+        // GitHub gives no text for a binary file, and cuts a long one short.
+        return [
+          alias,
+          content === undefined
+            ? null
+            : { text: content.includes(0) ? null : new TextDecoder().decode(content.subarray(0, 512_000)) },
+        ];
+      }),
+    );
+    return { data: { repository } };
+  }
+
   private handle(method: Method, path: string, body: unknown): unknown {
+    if (method === 'POST' && path === '/graphql') {
+      const answer = this.queriedBlobs(body);
+      return this.graphqlAnswer === undefined ? answer : this.graphqlAnswer(answer);
+    }
     if (method !== 'GET' && this.refuseWrites !== undefined) {
       throw this.refuseWrites;
     }
@@ -350,7 +378,13 @@ export class FakeGitRepository implements GitHub {
         truncated: false,
         tree: [
           ...[...folders].map((folder) => ({ path: folder, type: 'tree', mode: '040000', sha: hash(folder) })),
-          ...[...tree].map(([file, entry]) => ({ path: file, type: 'blob', mode: entry.mode, sha: entry.id })),
+          ...[...tree].map(([file, entry]) => ({
+            path: file,
+            type: 'blob',
+            mode: entry.mode,
+            sha: entry.id,
+            size: this.blobs.get(entry.id)?.byteLength,
+          })),
         ],
       };
     }
