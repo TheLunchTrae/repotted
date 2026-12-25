@@ -226,20 +226,6 @@ test('connecting to a folder elsewhere in the same repository rewrites its marke
   expect(config.files()[markerFile]).toBe('{\n  "folder": "teams"\n}\n');
 });
 
-test('a repository chosen before repositories were marked gets its mark', async () => {
-  const config = configRepository('trae/config', { 'profiles/base.yaml': base }, []);
-  const { profiles, discovery } = setUp(
-    new FakeFleet([config]),
-    memory({ 'profiles-source': { kind: 'repository', repository: 'trae/config', path: 'profiles' } }),
-  );
-  await profiles.refresh();
-
-  await discovery.look(listed(config));
-
-  expect(config.topics).toEqual([configTopic]);
-  expect(config.files()[markerFile]).toBe('{\n  "folder": "profiles"\n}\n');
-});
-
 test('a topic GitHub refuses still connects, saying a new browser will not find the repository', async () => {
   const config = configRepository('trae/config', {}, []);
   const github: GitHub = {
@@ -308,18 +294,6 @@ test('a profile made here while the marker is read is asked about rather than le
 
   expect(profiles.source.value).toEqual({ kind: 'browser' });
   expect(discovery.state.value).toMatchObject({ status: 'asking', browserProfiles: 1 });
-});
-
-test('a repository whose topic was taken off since keeps it off', async () => {
-  const left = configRepository('trae/config', { [markerFile]: '{\n  "folder": ""\n}\n' }, []);
-  const { discovery } = setUp(
-    new FakeFleet([left]),
-    memory({ 'profiles-source': { kind: 'repository', repository: 'trae/config', path: '' } }),
-  );
-
-  await discovery.look(listed(left));
-
-  expect(left.topics).toEqual([]);
 });
 
 test('a marker commit GitHub refuses says so, unless another browser wrote the same folder', async () => {

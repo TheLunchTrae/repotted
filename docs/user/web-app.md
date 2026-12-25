@@ -1313,8 +1313,9 @@ other topics, and commits a `.repotted.json` file at its root that names the
 profiles folder, such as `{ "folder": "profiles" }`. Moving the profiles to
 the browser, a folder on this computer, or another repository takes the
 topic off the old one; its `.repotted.json` stays and does nothing without
-the topic. If GitHub refuses the topic or the file, Settings says why, and a
-new browser won't find the repository by itself.
+the topic. If GitHub refuses the topic or the file, Settings says why until
+you reload, and a new browser won't find the repository by itself. To try
+again, click **Change repository…** in Settings, then **Use this repository**.
 
 A browser that has never chosen where to keep profiles looks for the topic
 when your repository list first loads:

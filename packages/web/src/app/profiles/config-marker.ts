@@ -33,10 +33,6 @@ function markedFolderOf(text: string): string | undefined {
   }
 }
 
-export async function hasMarker(github: GitHub, repository: string): Promise<boolean> {
-  return (await readRepositoryFile(github, repository, markerFile)) !== undefined;
-}
-
 /** Undefined for a marker that is missing, isn't JSON, or names no folder a sync can use. */
 export async function readMarkedFolder(github: GitHub, repository: string): Promise<string | undefined> {
   const file = await readRepositoryFile(github, repository, markerFile);

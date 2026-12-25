@@ -482,7 +482,7 @@ test('what other work sends to GitHub is no longer shown as saving', async () =>
   expect(profiles.savesToGitHub.value).toBeUndefined();
 
   await failToSave(github, profiles, 'site');
-  await profiles.markRepository();
+  expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
   expect(profiles.savesToGitHub.value).toBeUndefined();
   expect(github.files()['profiles/site.yaml']).toBe(issues);
 });
@@ -768,7 +768,7 @@ test('choosing the repository in use while GitHub is out of reach keeps what was
 test('going back to a repository joins what was changed here and there, as any sync does', async () => {
   const { github, profiles } = await openedForEditing();
   // Marks the repository, which would otherwise sync a second time.
-  await profiles.markRepository();
+  expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
   await profiles.select(called(profiles, 'base')[0]);
   await profiles.editor.value!.set(field('repository.has_projects'), false);
   github.refuse(new Error("GitHub can't be reached."));

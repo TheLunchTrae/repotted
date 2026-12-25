@@ -419,11 +419,10 @@ topic off the repository it left, and says in `markProblem` why when GitHub
 refuses. The marker's commit moves the default branch on, so the working copy
 syncs once more after it. `ConfigDiscovery`
 (`src/app/profiles/config-discovery.ts`) runs once a visit, when the repository
-list first loads, since each listed repository carries its `topics`: it marks a
-chosen repository that has neither the topic nor a marker, as one chosen before
-marks existed, and in a browser that has never chosen (`Profiles.chosen`), uses
-a single marked repository straight away when its marker names a folder and the
-browser holds no profiles, and otherwise offers the marked repositories through
+list first loads, since each listed repository carries its `topics`: in a
+browser that has never chosen (`Profiles.chosen`), it uses a single marked
+repository straight away when its marker names a folder and the browser holds
+no profiles, and otherwise offers the marked repositories through
 `views/profiles/found-config.tsx`, above every page.
 
 `ProfileEditor` (`src/app/profile-editor/profile-editor.ts`) is the open profile's settings
