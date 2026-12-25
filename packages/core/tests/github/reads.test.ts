@@ -1,8 +1,6 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setImmediate as nextRound } from 'node:timers/promises';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { type GitHub, GitHubError, parseRepo, responseError } from '../../src/github/client.js';
 import { withReadLimit } from '../../src/github/reads.js';
@@ -11,7 +9,8 @@ import { captureProfile } from '../../src/plan/capture.js';
 import { createPlan, OwnerMismatchError } from '../../src/plan/plan.js';
 import type { Profile } from '../../src/profiles/schema.js';
 import { applyBatch, createBatch, parseBatchPlan, planBatch } from '../../src/staging/batch.js';
-import { FakeFleet, FakeGitHub } from '../support/fake-github.js';
+import { FakeFleet, FakeGitHub, liveEnvironment } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
 const repo = parseRepo('lunch/app');
 const base = '/repos/lunch/app';
@@ -37,14 +36,12 @@ function repositoryWithEverySection(fullName = 'lunch/app'): FakeGitHub {
         enforcement: 'active',
         rules: [{ type: 'restrict_action_events', parameters: { allowed_events: ['release'] } }],
       })),
-      environments: ['production', 'staging', 'preview'].map((name, index) => ({
-        name,
-        wait_timer: 0,
-        prevent_self_review: false,
-        reviewers: [],
-        deployment_branch_policy: customBranches,
-        branch_policies: [{ id: index + 1, name: 'main', type: 'branch' }],
-      })),
+      environments: ['production', 'staging', 'preview'].map((name, index) =>
+        liveEnvironment(name, {
+          deployment_branch_policy: customBranches,
+          branch_policies: [{ id: index + 1, name: 'main', type: 'branch' }],
+        }),
+      ),
       labels: [{ id: 1, name: 'bug', color: 'ff0000', description: null, default: false }],
       autolinks: [{ id: 1, key_prefix: 'X-', url_template: 'https://x.test/<num>', is_alphanumeric: true }],
       settings: {
@@ -247,46 +244,37 @@ describe('reading before a write, or for many repositories', () => {
   });
 
   test('a batch applies with one request at a time', async () => {
-    const folder = await mkdtemp(path.join(tmpdir(), 'repotted-reads-'));
-    try {
-      const profile = path.join(folder, 'profile.yaml');
-      await writeFile(profile, JSON.stringify(everySection));
-      const batch = path.join(folder, 'batch');
-      await createBatch(batch, { profiles: [profile], repositories: ['lunch/app', 'lunch/api'] });
-      const fleet = new FakeFleet(['lunch/app', 'lunch/api'].map((name) => repositoryWithEverySection(name)));
-      const applying = roundTrips(fleet);
-      const results = await applyBatch(applying, parseBatchPlan(await planBatch(fleet, batch)));
-      expect(results.map((result) => result.status)).toEqual(['applied', 'applied']);
-      expect(applying.mostOpen).toBe(1);
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
+    const { directory, write } = await temporaryFolder(onTestFinished);
+    const profile = await write('profile.yaml', JSON.stringify(everySection));
+    const batch = path.join(directory, 'batch');
+    await createBatch(batch, { profiles: [profile], repositories: ['lunch/app', 'lunch/api'] });
+    const fleet = new FakeFleet(['lunch/app', 'lunch/api'].map((name) => repositoryWithEverySection(name)));
+    const applying = roundTrips(fleet);
+    const results = await applyBatch(applying, parseBatchPlan(await planBatch(fleet, batch)));
+    expect(results.map((result) => result.status)).toEqual(['applied', 'applied']);
+    expect(applying.mostOpen).toBe(1);
   });
 
-  test('a batch reads four repositories at a time, one read each, and one that fails sends no more', async () => {
-    const folder = await mkdtemp(path.join(tmpdir(), 'repotted-reads-'));
-    try {
-      const repositories = Array.from({ length: 6 }, (_, index) => `lunch/app-${index}`);
-      const profile = path.join(folder, 'profile.yaml');
-      await writeFile(profile, JSON.stringify(everySection));
-      const batch = path.join(folder, 'batch');
-      await createBatch(batch, { profiles: [profile], repositories });
-      const fakes = repositories.map((name) => repositoryWithEverySection(name));
-      const github = roundTrips(new FakeFleet(fakes));
-      expect((await planBatch(github, batch)).plans).toHaveLength(6);
-      expect(github.mostOpen).toBe(4);
+  test('a batch reads at most four repositories at a time, one read each, and one that fails sends no more', async () => {
+    const repositories = Array.from({ length: 6 }, (_, index) => `lunch/app-${index}`);
+    const { directory, write } = await temporaryFolder(onTestFinished);
+    const profile = await write('profile.yaml', JSON.stringify(everySection));
+    const batch = path.join(directory, 'batch');
+    await createBatch(batch, { profiles: [profile], repositories });
+    const fakes = repositories.map((name) => repositoryWithEverySection(name));
+    const github = roundTrips(new FakeFleet(fakes));
+    expect((await planBatch(github, batch)).plans).toHaveLength(6);
+    // How many overlap depends on the disk, so batch.test.ts, which holds the requests, checks that four do.
+    expect(github.mostOpen).toBeLessThanOrEqual(4);
 
-      const missing = repositories.map((name) =>
-        repositoryWithEverySection(name).fail(/./u, responseError(404, { message: 'Not Found' })),
-      );
-      expect((await planBatch(new FakeFleet(missing), batch)).failures).toHaveLength(6);
-      expect(missing.map((fake) => fake.calls.length)).toEqual([1, 1, 1, 1, 1, 1]);
+    const missing = repositories.map((name) =>
+      repositoryWithEverySection(name).fail(/./u, responseError(404, { message: 'Not Found' })),
+    );
+    expect((await planBatch(new FakeFleet(missing), batch)).failures).toHaveLength(6);
+    expect(missing.map((fake) => fake.calls.length)).toEqual([1, 1, 1, 1, 1, 1]);
 
-      const limited = repositories.map((name) => repositoryWithEverySection(name).fail(/./u, rateLimit()));
-      expect((await planBatch(roundTrips(new FakeFleet(limited)), batch)).failures).toHaveLength(6);
-      expect(limited.map((fake) => fake.calls.length)).toEqual([1, 1, 1, 1, 1, 1]);
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
+    const limited = repositories.map((name) => repositoryWithEverySection(name).fail(/./u, rateLimit()));
+    expect((await planBatch(roundTrips(new FakeFleet(limited)), batch)).failures).toHaveLength(6);
+    expect(limited.map((fake) => fake.calls.length)).toEqual([1, 1, 1, 1, 1, 1]);
   });
 });

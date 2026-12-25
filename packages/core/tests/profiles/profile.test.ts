@@ -1,7 +1,6 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { afterAll, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import {
   editProfile,
@@ -20,19 +19,9 @@ import {
   profile,
   type Profile,
 } from '../../src/profiles/schema.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-// The real path, because profiles report real paths and macOS links its temporary folder.
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-profile-')));
-
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
-async function write(name: string, text: string): Promise<string> {
-  const file = path.join(directory, name);
-  await writeFile(file, text);
-  return file;
-}
+const { directory, write } = await temporaryFolder();
 
 async function loadProfile(file: string): Promise<Profile> {
   return (await resolveProfile(file)).profile;
@@ -40,13 +29,6 @@ async function loadProfile(file: string): Promise<Profile> {
 
 async function loadTogether(...files: string[]): Promise<Profile> {
   return (await resolveProfilesTogether(files)).profile;
-}
-
-function rejection(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (error: unknown) => error,
-  );
 }
 
 describe('the profile that applies', () => {
@@ -124,10 +106,10 @@ rulesets:
     await write('extended.yaml', 'merge: { allow_rebase_merge: true }\n');
     const file = await write('extending.yaml', 'extends: extended.yaml\nrepository: { has_wiki: false }\n');
 
-    const error = await rejection(loadProfile(file));
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(error).toMatchObject({ problems: [{ file, path: ['extends'] }] });
-    expect(String(error)).toContain('A profile cannot extend another');
+    const loading = loadProfile(file);
+    await expect(loading).rejects.toBeInstanceOf(ProfileError);
+    await expect(loading).rejects.toMatchObject({ problems: [{ file, path: ['extends'] }] });
+    await expect(loading).rejects.toThrow('A profile cannot extend another');
     await expect(parseProfile('extends: extended.yaml\n', directory)).rejects.toThrow(
       'A profile cannot extend another',
     );
@@ -168,11 +150,10 @@ rulesets:
     const earlier = await write(`${section}-duplicate-base.yaml`, `${section}: ${base}\n`);
     const file = await write(`${section}-duplicate-own.yaml`, `${section}: ${override}\n`);
 
-    const error = await rejection(loadTogether(earlier, file));
-
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(String(error)).toContain(`${file} is not a valid profile:`);
-    expect(String(error)).toContain(`${duplicate} appears more than once`);
+    const loading = loadTogether(earlier, file);
+    await expect(loading).rejects.toBeInstanceOf(ProfileError);
+    await expect(loading).rejects.toThrow(`${file} is not a valid profile:`);
+    await expect(loading).rejects.toThrow(`${duplicate} appears more than once`);
   });
 
   test('rejects deployment patterns without custom branch policies', async () => {
@@ -181,7 +162,7 @@ rulesets:
       "environments: [{ name: npm, branch_policies: [{ name: 'v*', type: tag }] }]\n",
     );
 
-    expect(String(await rejection(loadProfile(file)))).toContain('branch_policies needs deployment_branch_policy');
+    await expect(loadProfile(file)).rejects.toThrow('branch_policies needs deployment_branch_policy');
   });
 
   test('rejects a deployment pattern listed twice', async () => {
@@ -190,7 +171,7 @@ rulesets:
       'environments: [{ name: npm, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true }, branch_policies: [{ name: main }, { name: main, type: branch }] }]\n',
     );
 
-    expect(String(await rejection(loadProfile(file)))).toContain('Pattern "branch main" appears more than once');
+    await expect(loadProfile(file)).rejects.toThrow('Pattern "branch main" appears more than once');
   });
 
   test('replaces an earlier environment whose name differs only in case', async () => {
@@ -212,15 +193,15 @@ rulesets:
     };
     for (const [text, problem] of Object.entries(problems)) {
       const file = await write('entry-field.yaml', `${text}\n`);
-      expect(String(await rejection(loadProfile(file)))).toContain(problem);
+      await expect(loadProfile(file)).rejects.toThrow(problem);
     }
   });
 
   test('rejects a custom property name GitHub does not allow, such as one with a dot', async () => {
     const file = await write('property-dot.yaml', 'custom_properties: { "team.name": platform }\n');
-    const error = await rejection(resolveProfile(file));
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(String(error)).toContain('A custom property name is 1 to 75 letters, digits, _, -, $ or #');
+    const resolving = resolveProfile(file);
+    await expect(resolving).rejects.toBeInstanceOf(ProfileError);
+    await expect(resolving).rejects.toThrow('A custom property name is 1 to 75 letters, digits, _, -, $ or #');
   });
 
   test('checks the rule parameters GitHub documents, and leaves other parameters and rule types open', async () => {
@@ -228,7 +209,7 @@ rulesets:
       'no-pull-request-merge.yaml',
       'rulesets: [{ name: Main, rules: [{ type: pull_request, parameters: { allowed_merge_methods: [] } }] }]\n',
     );
-    expect(String(await rejection(loadProfile(empty)))).toContain(
+    await expect(loadProfile(empty)).rejects.toThrow(
       'allowed_merge_methods needs at least one merge method\n  → at rulesets[0].rules[0].parameters.allowed_merge_methods',
     );
     const paths = (rules: unknown[]): string[] =>
@@ -288,7 +269,7 @@ rulesets:
       'merge: { merge_commit_title: MERGE_MESSAGE, merge_commit_message: PR_BODY }\n',
     );
 
-    expect(String(await rejection(loadProfile(file)))).toContain(
+    await expect(loadProfile(file)).rejects.toThrow(
       'GitHub does not allow merge_commit_title: MERGE_MESSAGE with merge_commit_message: PR_BODY',
     );
   });
@@ -491,11 +472,12 @@ describe('editProfile', () => {
     const text = 'merge: { allow_merge_commit: false, allow_squash_merge: false }\n';
     const file = await write('edit-invalid.yaml', text);
 
-    const turnOffLast = rejection(editProfile(file, [{ path: ['merge', 'allow_rebase_merge'], value: false }]));
-    const wrongType = rejection(editProfile(file, [{ path: ['repository', 'has_wiki'], value: 'no' }]));
-
-    expect(String(await turnOffLast)).toContain('Every merge method is off');
-    expect(await wrongType).toBeInstanceOf(ProfileError);
+    await expect(editProfile(file, [{ path: ['merge', 'allow_rebase_merge'], value: false }])).rejects.toThrow(
+      'Every merge method is off',
+    );
+    await expect(editProfile(file, [{ path: ['repository', 'has_wiki'], value: 'no' }])).rejects.toBeInstanceOf(
+      ProfileError,
+    );
     expect(await readFile(file, 'utf8')).toBe(text);
   });
 
@@ -507,21 +489,19 @@ describe('editProfile', () => {
       ['repository', 'has_wiki', 'x'],
       ['repository', 'has_wikki'],
     ]) {
-      expect(String(await rejection(editProfile(file, [{ path: key, value: true }])))).toContain('Cannot edit');
+      await expect(editProfile(file, [{ path: key, value: true }])).rejects.toThrow('Cannot edit');
     }
   });
 
   test('rejects a setting edited twice, since only one value can win', async () => {
     const file = await write('edit-twice.yaml', 'merge: { allow_rebase_merge: true }\n');
 
-    const twice = rejection(
+    await expect(
       editProfile(file, [
         { path: ['repository', 'has_wiki'], value: true },
         { path: ['repository', 'has_wiki'], value: undefined },
       ]),
-    );
-
-    expect(String(await twice)).toContain('more than once');
+    ).rejects.toThrow('more than once');
   });
 
   test('removing a setting the file does not name changes nothing', async () => {
@@ -671,27 +651,26 @@ describe('editProfile', () => {
     const text = 'rulesets: [{ name: Main }, { name: Other }]\n';
     const file = await write('entries-invalid.yaml', text);
 
-    const twice = rejection(
-      editProfile(file, [
-        { list: 'environments', name: 'Staging', entry: undefined },
-        { list: 'environments', name: 'staging', entry: { name: 'staging' } },
-      ]),
-    );
-    const taken = rejection(editProfile(file, [{ list: 'rulesets', name: 'Main', entry: { name: 'Other' } }]));
     const shared = await write(
       'entries-alias.yaml',
       'rulesets:\n  - { name: A, bypass_actors: &admins [] }\n  - { name: B, bypass_actors: *admins }\n',
     );
-    const invalid = rejection(
-      editProfile(file, [{ list: 'rulesets', name: 'Main', entry: { name: 'Main', enforcement: 'sometimes' } }]),
-    );
 
-    expect(String(await twice)).toContain('more than once');
-    expect(String(await taken)).toContain('already has a ruleset named Other');
-    expect(
-      String(await rejection(editProfile(shared, [{ list: 'rulesets', name: 'A', entry: { name: 'A' } }]))),
-    ).toContain('anchors and aliases');
-    expect(await invalid).toBeInstanceOf(ProfileError);
+    await expect(
+      editProfile(file, [
+        { list: 'environments', name: 'Staging', entry: undefined },
+        { list: 'environments', name: 'staging', entry: { name: 'staging' } },
+      ]),
+    ).rejects.toThrow('more than once');
+    await expect(editProfile(file, [{ list: 'rulesets', name: 'Main', entry: { name: 'Other' } }])).rejects.toThrow(
+      'already has a ruleset named Other',
+    );
+    await expect(editProfile(shared, [{ list: 'rulesets', name: 'A', entry: { name: 'A' } }])).rejects.toThrow(
+      'anchors and aliases',
+    );
+    await expect(
+      editProfile(file, [{ list: 'rulesets', name: 'Main', entry: { name: 'Main', enforcement: 'sometimes' } }]),
+    ).rejects.toBeInstanceOf(ProfileError);
     expect(await readFile(file, 'utf8')).toBe(text);
   });
 
@@ -859,7 +838,7 @@ drafts:
       'drafts-autolinks.yaml',
       'autolinks: [{ key_prefix: A-, draft: true }, { key_prefix: A-, draft: true }]\n',
     );
-    expect(String(await rejection(resolveProfile(file)))).toContain('Draft autolink "A-" appears more than once');
+    await expect(resolveProfile(file)).rejects.toThrow('Draft autolink "A-" appears more than once');
   });
 
   test('never replace an entry or setting of an earlier profile applied with them', async () => {
@@ -1012,9 +991,7 @@ drafts:
       'drafts-dup-own.yaml',
       'rulesets: [{ name: Main, draft: true }, { name: Main, draft: true }]\n',
     );
-    expect(String(await rejection(resolveProfilesTogether([base, own])))).toContain(
-      'Draft ruleset "Main" appears more than once',
-    );
+    await expect(resolveProfilesTogether([base, own])).rejects.toThrow('Draft ruleset "Main" appears more than once');
   });
 
   test('may share a name with an entry in the same file, but not with another draft', async () => {
@@ -1025,14 +1002,14 @@ drafts:
       'draft-twice.yaml',
       'environments: [{ name: npm, draft: true }, { name: NPM, draft: true }]\n',
     );
-    expect(String(await rejection(resolveProfile(twice)))).toContain('Draft environment "NPM" appears more than once');
+    await expect(resolveProfile(twice)).rejects.toThrow('Draft environment "NPM" appears more than once');
   });
 
   test('need a name, and drafts holds only settings sections', async () => {
     const nameless = await write('draft-nameless.yaml', 'rulesets: [{ draft: true, enforcement: active }]\n');
     const listed = await write('draft-list.yaml', 'drafts: { rulesets: [{ name: Main }] }\n');
 
-    expect(await rejection(resolveProfile(nameless))).toBeInstanceOf(ProfileError);
+    await expect(resolveProfile(nameless)).rejects.toBeInstanceOf(ProfileError);
     expect((await resolveProfile(listed)).drafts.rulesets).toBeUndefined();
   });
 
@@ -1063,10 +1040,9 @@ describe('editProfile with drafts', () => {
     expect(drafted.profile.rulesets).toEqual([{ name: 'Main' }]);
     expect(drafted.warnings).toHaveLength(2);
 
-    const unfinished = rejection(
+    await expect(
       editProfile(file, [{ list: 'rulesets', name: 'Tags', draft: true, entry: { name: 'Tags', target: 'tags' } }]),
-    );
-    expect(await unfinished).toBeInstanceOf(ProfileError);
+    ).rejects.toBeInstanceOf(ProfileError);
 
     const finished = await editProfile(file, [
       { list: 'rulesets', name: 'Tags', draft: true, entry: { name: 'Tags', target: 'tag' } },
@@ -1092,8 +1068,9 @@ describe('editProfile with drafts', () => {
       security: { vulnerability_alerts: true },
     });
 
-    const outside = rejection(editProfile(file, [{ path: ['drafts', 'actions', 'enabled', 'inner'], value: true }]));
-    expect(String(await outside)).toContain('Cannot edit drafts.actions.enabled.inner');
+    await expect(editProfile(file, [{ path: ['drafts', 'actions', 'enabled', 'inner'], value: true }])).rejects.toThrow(
+      'Cannot edit drafts.actions.enabled.inner',
+    );
   });
 
   test('makes an entry a draft in place, unless the file has a draft of that name', async () => {
@@ -1108,12 +1085,9 @@ describe('editProfile with drafts', () => {
     );
 
     await writeFile(file, 'rulesets: [{ name: Main }, { name: Main, draft: true }]\n');
-    const refused = rejection(
+    await expect(
       editProfile(file, [{ list: 'rulesets', name: 'Main', entry: { name: 'Main', draft: true } }]),
-    );
-    expect(String(await refused)).toContain(
-      'Cannot make Main a draft: the file already has a draft ruleset named Main',
-    );
+    ).rejects.toThrow('Cannot make Main a draft: the file already has a draft ruleset named Main');
   });
 
   test('tells a draft from the entry of the same name', async () => {
@@ -1122,10 +1096,9 @@ describe('editProfile with drafts', () => {
       'rulesets: [{ name: Main }, { name: Main, draft: true, target: tag }]\n',
     );
 
-    const clash = rejection(
+    await expect(
       editProfile(file, [{ list: 'rulesets', name: 'Main', draft: true, entry: { name: 'Main' } }]),
-    );
-    expect(String(await clash)).toContain('Cannot finish the draft Main: the file already has a ruleset named Main');
+    ).rejects.toThrow('Cannot finish the draft Main: the file already has a ruleset named Main');
 
     const replaced = await editProfile(file, [
       { list: 'rulesets', name: 'Main', entry: { name: 'Main', target: 'tag' } },
@@ -1174,8 +1147,7 @@ describe('editProfile with drafts', () => {
       [['environments/NPM', 'environments/npm'], 'environments/npm is in drafts.unset more than once'],
       [['repository.has_projects'], 'repository.has_projects is both in drafts.unset and changed by a draft'],
     ] as const) {
-      const refused = rejection(editProfile(file, [{ path: ['drafts', 'unset'], value: keys }]));
-      expect(String(await refused)).toContain(message);
+      await expect(editProfile(file, [{ path: ['drafts', 'unset'], value: keys }])).rejects.toThrow(message);
     }
   });
 
@@ -1196,7 +1168,7 @@ describe('editProfile with drafts', () => {
       ['drafts', 'repository'],
       ['drafts', 'rulesets', 'x'],
     ]) {
-      expect(String(await rejection(editProfile(file, [{ path: key, value: true }])))).toContain('Cannot edit');
+      await expect(editProfile(file, [{ path: key, value: true }])).rejects.toThrow('Cannot edit');
     }
   });
 });

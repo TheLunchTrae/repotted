@@ -88,6 +88,19 @@ class FakeGitHubLogin implements FlowEnvironment {
   };
 }
 
+function answering(login: FakeGitHubLogin, fetch: FlowEnvironment['fetch']): FlowEnvironment {
+  return { now: login.now, sleep: login.sleep, fetch };
+}
+
+function answerReadsFrom(store: MemoryStore, nth: number, answer: TokenStore['read']): void {
+  const read = store.read.bind(store);
+  let reads = 0;
+  store.read = () => {
+    reads += 1;
+    return reads < nth ? read() : answer();
+  };
+}
+
 const issued = {
   access_token: 'ghu_new',
   expires_in: 28_800,
@@ -103,13 +116,6 @@ function sources(store: TokenStore, environment: FlowEnvironment, extra: Partial
     readGitHubCliToken: () => Promise.reject(new Error('gh is not installed')),
     ...extra,
   };
-}
-
-function rejection(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (error: unknown) => error,
-  );
 }
 
 describe('resolveToken', () => {
@@ -147,27 +153,18 @@ describe('resolveToken', () => {
   test('takes the token another run stored when its own refresh is refused', async () => {
     const login = new FakeGitHubLogin([{ error: 'bad_refresh_token' }]);
     const store = new MemoryStore({ access_token: 'ghu_old', expires_at: 0, refresh_token: 'ghr_old' });
-    const read = store.read.bind(store);
-    let reads = 0;
     // The second read sees what a concurrent run wrote after refreshing first.
-    store.read = () => {
-      reads += 1;
-      return reads === 2 ? Promise.resolve({ access_token: 'ghu_other' }) : read();
-    };
+    answerReadsFrom(store, 2, () => Promise.resolve({ access_token: 'ghu_other' }));
 
     expect(await resolveToken(sources(store, login))).toBe('ghu_other');
+    expect(login.sleeps).toEqual([]);
   });
 
   test('waits a moment for a concurrent run that refreshed first to store its token', async () => {
     const login = new FakeGitHubLogin([{ error: 'bad_refresh_token' }]);
     const store = new MemoryStore({ access_token: 'ghu_old', expires_at: 0, refresh_token: 'ghr_old' });
-    const read = store.read.bind(store);
-    let reads = 0;
     // The other run stores its token only after this one's first look.
-    store.read = () => {
-      reads += 1;
-      return reads === 3 ? Promise.resolve({ access_token: 'ghu_other' }) : read();
-    };
+    answerReadsFrom(store, 3, () => Promise.resolve({ access_token: 'ghu_other' }));
 
     expect(await resolveToken(sources(store, login))).toBe('ghu_other');
     expect(login.sleeps).toEqual([1000]);
@@ -178,49 +175,41 @@ describe('resolveToken', () => {
     const store = new MemoryStore({ access_token: 'ghu_old', expires_at: 0, refresh_token: 'ghr_old' });
     store.write = () => Promise.reject(new Error('the keychain is locked'));
 
-    const error = await rejection(resolveToken(sources(store, login)));
-
-    expect(error).toBeInstanceOf(NotSignedInError);
-    expect(error).toMatchObject({ lost: true });
+    const resolving = resolveToken(sources(store, login));
+    await expect(resolving).rejects.toBeInstanceOf(NotSignedInError);
+    await expect(resolving).rejects.toMatchObject({ lost: true });
     // Nothing else could have stored a token, so there is nothing to wait for.
     expect(login.sleeps).toEqual([]);
   });
 
   test('counts a refused refresh as lost, also when GitHub answers with an error status', async () => {
     const login = new FakeGitHubLogin([]);
-    const refusing: FlowEnvironment = {
-      now: login.now,
-      sleep: login.sleep,
-      fetch: () => Promise.resolve(Response.json({ error: 'bad_refresh_token' }, { status: 400 })),
-    };
+    const refusing = answering(login, () =>
+      Promise.resolve(Response.json({ error: 'bad_refresh_token' }, { status: 400 })),
+    );
     const store = new MemoryStore({ access_token: 'ghu_old', expires_at: 0, refresh_token: 'ghr_old' });
-    const read = store.read.bind(store);
-    let reads = 0;
     // The keychain opens for the sign-in, then not again.
-    store.read = () => {
-      reads += 1;
-      return reads === 1 ? read() : Promise.reject(new Error('unlock dismissed'));
-    };
+    answerReadsFrom(store, 2, () => Promise.reject(new Error('unlock dismissed')));
 
-    const error = await rejection(resolveToken(sources(store, refusing)));
-
-    expect(error).toBeInstanceOf(NotSignedInError);
-    expect(error).toMatchObject({ lost: true });
-    expect(String(error)).toContain('could not be refreshed: GitHub sign-in failed: bad_refresh_token');
+    const resolving = resolveToken(sources(store, refusing));
+    await expect(resolving).rejects.toBeInstanceOf(NotSignedInError);
+    await expect(resolving).rejects.toMatchObject({ lost: true });
+    await expect(resolving).rejects.toThrow('could not be refreshed: GitHub sign-in failed: bad_refresh_token');
   });
 
   test('says the sign-in expired, after the GitHub CLI has no token either', async () => {
     const login = new FakeGitHubLogin([]);
     const store = new MemoryStore({ access_token: 'ghu_old', expires_at: 0 });
 
-    const error = await rejection(resolveToken(sources(store, login)));
-    expect(String(error)).toContain('The Repotted sign-in expired. Not signed in to GitHub. Run repotted login');
-    if (!(error instanceof NotSignedInError)) {
-      throw new Error('expected a NotSignedInError');
-    }
-    expect(error.signInProblems).toHaveLength(1);
-    expect(error.signInProblems[0]).toContain('The Repotted sign-in expired.');
-    expect(error.lost).toBe(true);
+    const resolving = resolveToken(sources(store, login));
+    await expect(resolving).rejects.toBeInstanceOf(NotSignedInError);
+    await expect(resolving).rejects.toThrow(
+      'The Repotted sign-in expired. Not signed in to GitHub. Run repotted login',
+    );
+    await expect(resolving).rejects.toMatchObject({
+      signInProblems: [expect.stringContaining('The Repotted sign-in expired.')],
+      lost: true,
+    });
     expect(await resolveToken(sources(store, login, { readGitHubCliToken: () => Promise.resolve('gho_cli') }))).toBe(
       'gho_cli',
     );
@@ -228,27 +217,19 @@ describe('resolveToken', () => {
   test('counts the sign-in lost only when GitHub refuses it', async () => {
     const expiring = (): MemoryStore =>
       new MemoryStore({ access_token: 'ghu_old', expires_at: 0, refresh_token: 'ghr_old' });
-    const lost = async (source: TokenSources): Promise<boolean> => {
-      const error = await rejection(resolveToken(source));
-      if (!(error instanceof NotSignedInError)) {
-        throw new Error('expected a NotSignedInError');
-      }
-      return error.lost;
-    };
+    const lost = { name: 'NotSignedInError', lost: true };
+    const mayWorkLater = { name: 'NotSignedInError', lost: false };
     const login = new FakeGitHubLogin([]);
 
-    expect(await lost(sources(expiring(), new FakeGitHubLogin([{ error: 'bad_refresh_token' }])))).toBe(true);
-    const answering = (fetch: FlowEnvironment['fetch']): FlowEnvironment => ({
-      now: login.now,
-      sleep: login.sleep,
-      fetch,
-    });
-    const offline = answering(() => Promise.reject(new TypeError('fetch failed')));
-    expect(await lost(sources(expiring(), offline))).toBe(false);
-    const failing = answering(() => Promise.resolve(new Response('', { status: 502 })));
-    expect(await lost(sources(expiring(), failing))).toBe(false);
-    expect(await lost(sources(new BrokenKeychain(), login))).toBe(false);
-    expect(await lost(sources(new MemoryStore(), login))).toBe(true);
+    await expect(
+      resolveToken(sources(expiring(), new FakeGitHubLogin([{ error: 'bad_refresh_token' }]))),
+    ).rejects.toMatchObject(lost);
+    const offline = answering(login, () => Promise.reject(new TypeError('fetch failed')));
+    await expect(resolveToken(sources(expiring(), offline))).rejects.toMatchObject(mayWorkLater);
+    const failing = answering(login, () => Promise.resolve(new Response('', { status: 502 })));
+    await expect(resolveToken(sources(expiring(), failing))).rejects.toMatchObject(mayWorkLater);
+    await expect(resolveToken(sources(new BrokenKeychain(), login))).rejects.toMatchObject(mayWorkLater);
+    await expect(resolveToken(sources(new MemoryStore(), login))).rejects.toMatchObject(lost);
   });
 });
 
@@ -275,25 +256,22 @@ describe('device flow', () => {
     const store = new MemoryStore();
 
     const signIn = await startSignIn(sources(store, login));
-    expect(String(await rejection(signIn.finished))).toContain('The sign-in code expired');
+    await expect(signIn.finished).rejects.toThrow('The sign-in code expired');
     expect(store.token).toBeUndefined();
   });
 
   test("passes on GitHub's reason when it refuses the request", async () => {
     const login = new FakeGitHubLogin([]);
-    const refusing: FlowEnvironment = {
-      now: login.now,
-      sleep: login.sleep,
-      fetch: () =>
-        Promise.resolve(
-          Response.json(
-            { error: 'device_flow_disabled', error_description: 'Device Flow must be explicitly enabled' },
-            { status: 400 },
-          ),
+    const refusing = answering(login, () =>
+      Promise.resolve(
+        Response.json(
+          { error: 'device_flow_disabled', error_description: 'Device Flow must be explicitly enabled' },
+          { status: 400 },
         ),
-    };
+      ),
+    );
 
-    expect(String(await rejection(startSignIn(sources(new MemoryStore(), refusing))))).toContain(
+    await expect(startSignIn(sources(new MemoryStore(), refusing))).rejects.toThrow(
       'GitHub sign-in failed: Device Flow must be explicitly enabled',
     );
   });
@@ -302,9 +280,9 @@ describe('device flow', () => {
     const login = new FakeGitHubLogin([]);
     const token = tokenOrSignIn(sources(new BrokenKeychain(), login));
 
-    const first = String(await rejection(token()));
+    const first = await token().catch(String);
     expect(first).toContain('The OS keychain is not available');
-    expect(String(await rejection(token()))).toBe(first);
+    expect(await token().catch(String)).toBe(first);
     expect(login.requests).toEqual([]);
   });
 
@@ -316,9 +294,9 @@ describe('device flow', () => {
     const environment: FlowEnvironment = { fetch: login.fetch, now: login.now, sleep: () => entered.promise };
     const token = tokenOrSignIn(sources(store, environment));
 
-    const first = String(await rejection(token()));
+    const first = await token().catch(String);
     expect(first).toContain('Ask the user to open https://github.com/login/device and enter the code ABCD-1234');
-    expect(String(await rejection(token()))).toBe(first);
+    expect(await token().catch(String)).toBe(first);
     expect(login.requests.filter((request) => request.url.endsWith('/device/code'))).toHaveLength(1);
 
     entered.resolve(undefined);
@@ -341,12 +319,13 @@ describe('device flow', () => {
     };
     const token = tokenOrSignIn(sources(new MemoryStore(), environment));
 
-    await rejection(token());
+    await expect(token()).rejects.toThrow();
     answered.resolve(undefined);
     await sleep(0);
 
-    const next = String(await rejection(token()));
-    expect(next).toContain('GitHub sign-in failed: The user denied the request. Not signed in to GitHub. Ask the user');
+    await expect(token()).rejects.toThrow(
+      'GitHub sign-in failed: The user denied the request. Not signed in to GitHub. Ask the user',
+    );
     expect(login.requests.filter((request) => request.url.endsWith('/device/code'))).toHaveLength(2);
   });
 
@@ -381,12 +360,12 @@ describe('device flow', () => {
     };
     const token = tokenOrSignIn(sources(store, environment));
 
-    await rejection(token());
+    await expect(token()).rejects.toThrow();
     entered.resolve(undefined);
     await sleep(0);
 
-    expect(String(await rejection(token()))).toContain('Signed in, but the OS keychain could not store the token');
-    expect(String(await rejection(token()))).toContain('Signed in, but the OS keychain could not store the token');
+    await expect(token()).rejects.toThrow('Signed in, but the OS keychain could not store the token');
+    await expect(token()).rejects.toThrow('Signed in, but the OS keychain could not store the token');
     expect(login.requests.filter((request) => request.url.endsWith('/device/code'))).toHaveLength(1);
   });
 

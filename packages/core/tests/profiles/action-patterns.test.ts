@@ -2,27 +2,13 @@ import { describe, expect, test } from 'vitest';
 
 import { type GitHub, GitHubError, responseError } from '../../src/github/client.js';
 import { checkActionPatterns, describeActionCheck, findActions } from '../../src/profiles/action-patterns.js';
-
-/** What `answers` holds that is an error is thrown, and a path it leaves out is a 404. */
-function fakeGitHub(answers: Readonly<Record<string, unknown>>): GitHub & { readonly paths: string[] } {
-  const paths: string[] = [];
-  return {
-    paths,
-    request(_method, path) {
-      paths.push(path);
-      const answer = answers[path];
-      return answer === undefined || answer instanceof Error
-        ? Promise.reject(answer ?? new GitHubError(404, 'Not Found'))
-        : Promise.resolve(answer);
-    },
-  };
-}
+import { gitHubAnswering } from '../support/fake-github.js';
 
 const codeql = { full_name: 'github/codeql-action', archived: false };
 
 describe('checkActionPatterns', () => {
   test('says what is not a pattern without asking GitHub', async () => {
-    const github = fakeGitHub({});
+    const github = gitHubAnswering({});
 
     const checks = await checkActionPatterns(github, [
       'octo org/tools',
@@ -76,7 +62,7 @@ describe('checkActionPatterns', () => {
   });
 
   test('leaves what a wildcard cannot name unchecked, and says whether a pattern blocks', async () => {
-    const github = fakeGitHub({});
+    const github = gitHubAnswering({});
 
     expect(await checkActionPatterns(github, ['*', 'space-org*/*', '!*/octocat**@*'])).toEqual([
       { pattern: '*', blocks: false, status: 'unchecked', why: 'everything' },
@@ -87,7 +73,7 @@ describe('checkActionPatterns', () => {
   });
 
   test('finds the owner of a wildcard repository as GitHub spells it', async () => {
-    const github = fakeGitHub({
+    const github = gitHubAnswering({
       '/users/Actions': { login: 'actions', type: 'Organization' },
       '/users/octocat': { login: 'octocat', type: 'User' },
       '/users/mona_octo': { login: 'mona_octo', type: 'User' },
@@ -120,7 +106,7 @@ describe('checkActionPatterns', () => {
 
   test('finds a repository, its ref and its path, and what is missing', async () => {
     const sha = 'a'.repeat(40);
-    const github = fakeGitHub({
+    const github = gitHubAnswering({
       '/repos/Github/CodeQL-Action': codeql,
       '/repos/Github/CodeQL-Action/git/ref/tags/v3': { ref: 'refs/tags/v3' },
       '/repos/Github/CodeQL-Action/git/ref/heads/releases/v3': { ref: 'refs/heads/releases/v3' },
@@ -201,7 +187,7 @@ describe('checkActionPatterns', () => {
   });
 
   test('asks once for what patterns share, and answers each pattern given, in order', async () => {
-    const github = fakeGitHub({
+    const github = gitHubAnswering({
       '/repos/github/codeql-action': codeql,
       '/repos/github/codeql-action/git/ref/tags/v3': { ref: 'refs/tags/v3' },
     });
@@ -250,7 +236,7 @@ describe('checkActionPatterns', () => {
   });
 
   test('reports a failed lookup on its pattern, and goes on', async () => {
-    const github = fakeGitHub({
+    const github = gitHubAnswering({
       '/repos/octo-org/b': new GitHubError(500, 'Server Error'),
       '/repos/octo-org/c': { full_name: 'octo-org/c' },
     });
@@ -263,7 +249,10 @@ describe('checkActionPatterns', () => {
 
   test('stops asking once GitHub limits a lookup, and says so on each pattern left', async () => {
     const limited = responseError(403, { message: 'API rate limit exceeded' }, { 'x-ratelimit-remaining': '0' });
-    const github = fakeGitHub({ '/repos/octo-org/a0': limited, '/repos/octo-org/a1': { full_name: 'octo-org/a1' } });
+    const github = gitHubAnswering({
+      '/repos/octo-org/a0': limited,
+      '/repos/octo-org/a1': { full_name: 'octo-org/a1' },
+    });
     const error = { blocks: false, status: 'error', message: 'API rate limit exceeded', rate_limited: true };
 
     const checks = await checkActionPatterns(github, [
@@ -288,10 +277,15 @@ describe('checkActionPatterns', () => {
   test('fails as a whole when GitHub rejects the sign-in', async () => {
     const rejected = new GitHubError(401, 'Bad credentials');
 
-    await expect(checkActionPatterns(fakeGitHub({ '/users/actions': rejected }), ['actions/*'])).rejects.toBe(rejected);
+    await expect(checkActionPatterns(gitHubAnswering({ '/users/actions': rejected }), ['actions/*'])).rejects.toBe(
+      rejected,
+    );
 
     // Nothing more is asked once it does: not for the patterns left, nor for the rest of one under way.
-    const github = fakeGitHub({ '/repos/octo-org/a0': rejected, '/repos/octo-org/a1': { full_name: 'octo-org/a1' } });
+    const github = gitHubAnswering({
+      '/repos/octo-org/a0': rejected,
+      '/repos/octo-org/a1': { full_name: 'octo-org/a1' },
+    });
     await expect(
       checkActionPatterns(github, [
         'octo-org/a0',
@@ -311,7 +305,7 @@ describe('checkActionPatterns', () => {
 });
 
 test('describeActionCheck says each check in a line', async () => {
-  const github = fakeGitHub({
+  const github = gitHubAnswering({
     '/users/actions': { login: 'actions', type: 'Organization' },
     '/repos/github/codeql-action': codeql,
     '/repos/github/codeql-action/git/ref/tags/v3': { ref: 'refs/tags/v3' },
@@ -358,7 +352,7 @@ describe('findActions', () => {
   const search = '/search/repositories?q=setup%20dotnet%20archived%3Afalse&sort=stars&order=desc&per_page=10';
 
   test('lists the repositories a search finds, and the action file at the top of each', async () => {
-    const github = fakeGitHub({
+    const github = gitHubAnswering({
       [search]: {
         items: [
           { full_name: 'actions/setup-dotnet', description: 'Set up .NET', stargazers_count: 1100 },
@@ -384,7 +378,7 @@ describe('findActions', () => {
   });
 
   test('counts a repository GitHub fails to list as one with no action file', async () => {
-    const github = fakeGitHub({
+    const github = gitHubAnswering({
       [search]: { items: [{ full_name: 'a/b' }, { full_name: 'a/c' }, { full_name: 'a/d' }] },
       '/repos/a/b/contents/': new GitHubError(500, 'Server Error'),
       '/repos/a/c/contents/': new GitHubError(451, 'Unavailable for legal reasons'),
@@ -400,7 +394,7 @@ describe('findActions', () => {
     const rejected = new GitHubError(401, 'Bad credentials');
     await expect(
       findActions(
-        fakeGitHub({ [search]: { items: [{ full_name: 'a/b' }] }, '/repos/a/b/contents/': rejected }),
+        gitHubAnswering({ [search]: { items: [{ full_name: 'a/b' }] }, '/repos/a/b/contents/': rejected }),
         'setup dotnet',
       ),
     ).rejects.toBe(rejected);
@@ -409,10 +403,10 @@ describe('findActions', () => {
   test('fails with the rate limit when GitHub limits the search or a listing', async () => {
     const limited = responseError(403, { message: 'API rate limit exceeded' }, { 'x-ratelimit-remaining': '0' });
 
-    await expect(findActions(fakeGitHub({ [search]: limited }), 'setup dotnet')).rejects.toBe(limited);
+    await expect(findActions(gitHubAnswering({ [search]: limited }), 'setup dotnet')).rejects.toBe(limited);
     await expect(
       findActions(
-        fakeGitHub({ [search]: { items: [{ full_name: 'a/b' }] }, '/repos/a/b/contents/': limited }),
+        gitHubAnswering({ [search]: { items: [{ full_name: 'a/b' }] }, '/repos/a/b/contents/': limited }),
         'setup dotnet',
       ),
     ).rejects.toBe(limited);

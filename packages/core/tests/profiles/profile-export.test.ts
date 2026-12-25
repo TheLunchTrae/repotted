@@ -1,8 +1,6 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterAll, describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
 import {
   exportProfile,
@@ -11,15 +9,9 @@ import {
   withBundledInside,
 } from '../../src/profiles/profile-export.js';
 import { parseProfile, resolveProfile } from '../../src/profiles/profile.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-const folder = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-export-')));
-afterAll(async () => rm(folder, { recursive: true, force: true }));
-async function write(name: string, text: string): Promise<string> {
-  const file = path.join(folder, name);
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, text);
-  return file;
-}
+const { directory: folder, write } = await temporaryFolder();
 
 await write(
   'definitions/ruleset/main.yaml',
@@ -76,15 +68,11 @@ describe('an exported profile', () => {
       ['release', 'actions-policy'],
     ]);
     const before = await resolveProfile(consumer);
-    const elsewhere = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-import-')));
-    try {
-      const after = await parseProfile(withBundledInside(imported), elsewhere);
-      expect(after.profile).toEqual(before.profile);
-      expect(after.drafts).toEqual(before.drafts);
-      expect(after.references).toBeUndefined();
-    } finally {
-      await rm(elsewhere, { recursive: true, force: true });
-    }
+    const { directory: elsewhere } = await temporaryFolder(onTestFinished);
+    const after = await parseProfile(withBundledInside(imported), elsewhere);
+    expect(after.profile).toEqual(before.profile);
+    expect(after.drafts).toEqual(before.drafts);
+    expect(after.references).toBeUndefined();
   });
 
   test('keeps its own text, with its references, when the definitions stay reusable', async () => {

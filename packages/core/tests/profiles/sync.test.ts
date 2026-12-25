@@ -47,15 +47,6 @@ async function profileTextsByPath(directory: string): Promise<Record<string, str
   return files;
 }
 
-async function syncFailureMessage(promise: Promise<unknown>): Promise<string> {
-  try {
-    await promise;
-  } catch (error) {
-    return String(error);
-  }
-  throw new Error('Expected the sync to fail');
-}
-
 const base = 'repository:\n  has_wiki: false\n';
 const app = 'merge:\n  allow_squash_merge: true\n';
 
@@ -234,21 +225,15 @@ describe('syncFolder', () => {
     await syncFolder(github, local, { repository: 'lunch/config' });
 
     expect(await syncFolder(github, local, { repository: 'LUNCH/Config' })).toMatchObject({ pulled: [] });
-    expect(await syncFailureMessage(syncFolder(github, local, { repository: 'lunch/other' }))).toContain(
-      'syncs with lunch/config',
+    await expect(syncFolder(github, local, { repository: 'lunch/other' })).rejects.toThrow('syncs with lunch/config');
+    await expect(syncFolder(github, local, { path: 'profiles' })).rejects.toThrow('syncs with lunch/config');
+    await expect(syncFolder(github, await folder())).rejects.toThrow('does not sync with a repository yet');
+    await expect(syncFolder(github, await folder(), { repository: 'lunch/config', path: '../x' })).rejects.toThrow(
+      'Expected a folder in the repository',
     );
-    expect(await syncFailureMessage(syncFolder(github, local, { path: 'profiles' }))).toContain(
-      'syncs with lunch/config',
-    );
-    expect(await syncFailureMessage(syncFolder(github, await folder()))).toContain(
-      'does not sync with a repository yet',
-    );
-    expect(
-      await syncFailureMessage(syncFolder(github, await folder(), { repository: 'lunch/config', path: '../x' })),
-    ).toContain('Expected a folder in the repository');
 
     github.write({ 'Base.yaml': base });
-    expect(await syncFailureMessage(syncFolder(github, local))).toContain('differ only in case');
+    await expect(syncFolder(github, local)).rejects.toThrow('differ only in case');
     expect(JSON.parse((await text(path.join(local, syncStateFile))) ?? '{}')).toMatchObject({
       repository: 'lunch/config',
     });
@@ -266,16 +251,17 @@ describe('syncFolder', () => {
       message: 'Repository rule violations found\n\nChanges must be made through a pull request.\n\n',
       ...docs,
     });
-    const ruleset = await syncFailureMessage(syncFolder(github, local));
+    const refusedByRuleset = syncFolder(github, local);
+    await expect(refusedByRuleset).rejects.toThrow(
+      'GitHub refused the commit to main in lunch/config: Repository rule violations found.',
+    );
+    await expect(refusedByRuleset).rejects.toThrow('needs a bypass for you or the Repotted App');
     github.refuseWrites = responseError(403, { message: 'Resource not accessible by integration', ...docs });
-    const permission = await syncFailureMessage(syncFolder(github, local));
+    await expect(syncFolder(github, local)).rejects.toThrow('Contents permission, read and write');
     github.refuseWrites = undefined;
-    const missing = await syncFailureMessage(syncFolder(github, await folder(), { repository: 'lunch/missing' }));
-
-    expect(ruleset).toContain('GitHub refused the commit to main in lunch/config: Repository rule violations found.');
-    expect(ruleset).toContain('needs a bypass for you or the Repotted App');
-    expect(permission).toContain('Contents permission, read and write');
-    expect(missing).toContain('Repotted App must be installed on it');
+    await expect(syncFolder(github, await folder(), { repository: 'lunch/missing' })).rejects.toThrow(
+      'Repotted App must be installed on it',
+    );
     // Nothing was lost: the edit is still here to sync once GitHub allows it.
     expect(await text(path.join(local, 'base.yaml'))).toBe('# mine\n');
     expect((await syncFolder(github, local)).pushed).toEqual(['base.yaml']);
@@ -321,16 +307,12 @@ describe('syncFolder', () => {
     await syncFolder(github, directory, { repository: 'lunch/config' });
     await writeFile(path.join(directory, 'base.yaml'), `${base}  has_issues: true\n`);
     github.write({ 'base.yaml': `${base}${app}` });
-    const refusing = {
-      request: async (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
-        if (args[0] === 'PATCH') {
-          throw new Error("GitHub can't be reached.");
-        }
-        return github.request(...args);
-      },
+    github.beforeRefUpdate = () => {
+      throw new Error("GitHub can't be reached.");
     };
 
-    await syncFailureMessage(syncFolder(refusing, directory, { joinsChanges: true }));
+    await expect(syncFolder(github, directory, { joinsChanges: true })).rejects.toThrow();
+    github.beforeRefUpdate = undefined;
     expect(await profilesChangedSinceSync(directory)).toEqual([{ file: 'base.yaml', kind: 'update' }]);
     github.write({ 'base.yaml': `${base}${app}actions:\n  enabled: true\n` });
 
@@ -347,16 +329,9 @@ describe('syncFolder', () => {
     await writeFile(file, `${base}  has_issues: true\n`);
     github.write({ 'base.yaml': `${base}${app}` });
     const again = `${base}  has_issues: true\n  has_projects: true\n`;
-    const editing = {
-      request: async (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> => {
-        if (args[1].includes('/git/blobs/')) {
-          writeFileSync(file, again);
-        }
-        return github.request(...args);
-      },
-    };
+    github.beforeBlobRead = () => writeFileSync(file, again);
 
-    const result = await syncFolder(editing, directory, { joinsChanges: true });
+    const result = await syncFolder(github, directory, { joinsChanges: true });
     expect(result).toMatchObject({ pulled: [], pushed: [], conflicts: [] });
     expect(await text(file)).toBe(again);
 
@@ -472,16 +447,14 @@ describe('syncFolder', () => {
     await symlink(outside, path.join(local, 'team'));
     github.write({ 'team/web.yaml': app });
 
-    expect(await syncFailureMessage(syncFolder(github, local))).toContain('is a link or a file');
+    await expect(syncFolder(github, local)).rejects.toThrow('is a link or a file');
     expect(await readdir(outside)).toEqual([]);
 
     const other = new FakeGitRepository();
     other.write({ 'Base.yaml': base });
     const copy = await folder();
     await writeFile(path.join(copy, 'base.yaml'), '# mine\n');
-    expect(await syncFailureMessage(syncFolder(other, copy, { repository: 'lunch/config' }))).toContain(
-      'differ only in case',
-    );
+    await expect(syncFolder(other, copy, { repository: 'lunch/config' })).rejects.toThrow('differ only in case');
     expect(await profileTextsByPath(copy)).toEqual({ 'base.yaml': '# mine\n' });
   });
 
@@ -548,12 +521,12 @@ describe('syncFolder', () => {
     github.write({ 'theirs.yaml': base });
     await writeFile(path.join(directory, 'app.yaml'), app);
     await writeFile(path.join(directory, 'base.yaml'), app);
-    const refusing = {
-      request: (...args: Parameters<FakeGitRepository['request']>): Promise<unknown> =>
-        args[0] === 'PATCH' ? Promise.reject(new Error('Refused.')) : github.request(...args),
+    github.beforeRefUpdate = () => {
+      throw new Error('Refused.');
     };
 
-    await expect(syncFolder(refusing, directory)).rejects.toThrow('Refused.');
+    await expect(syncFolder(github, directory)).rejects.toThrow('Refused.');
+    github.beforeRefUpdate = undefined;
 
     expect(await profilesChangedSinceSync(directory)).toEqual([
       { file: 'app.yaml', kind: 'create' },

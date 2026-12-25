@@ -2,21 +2,11 @@ import { expect, test } from 'vitest';
 
 import type { AppAccess } from '../../src/github/permissions.js';
 import { permissionsMissingForProfilePart } from '../../src/plan/part-permissions.js';
+import { everyPermission } from '../support/fake-github.js';
 
 function installedWith(permissions: Record<string, string>): AppAccess {
   return { status: 'installed', permissions, settings_url: 'https://github.com/settings/installations/1' };
 }
-
-const everyPermission = {
-  administration: 'write',
-  contents: 'write',
-  actions: 'write',
-  pages: 'write',
-  repository_custom_properties: 'write',
-  issues: 'write',
-  security_events: 'read',
-  metadata: 'read',
-};
 
 test('a part lacks what reading or writing it needs that the installation was not given', () => {
   const { pages: _pages, actions: _actions, ...withoutPagesOrActions } = everyPermission;

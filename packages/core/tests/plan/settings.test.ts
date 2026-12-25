@@ -10,7 +10,7 @@ import { describeFailure } from '../../src/plan/format.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { editProfile, parseProfile, resolveProfilesTogether, stringifyProfile } from '../../src/profiles/profile.js';
 import { profile as profileSchema, type Profile } from '../../src/profiles/schema.js';
-import { answered, FakeGitHub, type FakeState } from '../support/fake-github.js';
+import { answered, FakeGitHub, type FakeState, liveEnvironment } from '../support/fake-github.js';
 
 const repo = parseRepo('lunch/app');
 
@@ -252,18 +252,12 @@ describe('settings GitHub does not offer or refuses', () => {
       answered(403, 'Resource not accessible by integration'),
     );
 
-    const error = await createPlan(github, repo, { custom_properties: { team: 'web' } }).then((plan) =>
-      applyPlan(github, plan).then(
-        () => undefined,
-        (failure: unknown) => failure,
-      ),
+    const applying = applyPlan(github, await createPlan(github, repo, { custom_properties: { team: 'web' } }));
+    await expect(applying).rejects.toBeInstanceOf(ApplyError);
+    await expect(applying).rejects.toHaveProperty('cause', expect.any(GitHubError));
+    expect(await applying.catch(describeFailure)).toContain(
+      'That change needs the Custom properties write permission.',
     );
-    expect(error).toBeInstanceOf(ApplyError);
-    if (!(error instanceof ApplyError)) {
-      return;
-    }
-    expect(error.cause).toBeInstanceOf(GitHubError);
-    expect(describeFailure(error)).toContain('That change needs the Custom properties write permission.');
   });
 });
 
@@ -428,16 +422,7 @@ describe('capture of every section', () => {
           rules: [{ type: 'deletion' }],
         },
       ],
-      environments: [
-        {
-          name: 'slow',
-          wait_timer: 50_000,
-          prevent_self_review: false,
-          reviewers: [],
-          deployment_branch_policy: null,
-          branch_policies: [],
-        },
-      ],
+      environments: [liveEnvironment('slow', { wait_timer: 50_000 })],
     });
 
     const { profile, warnings } = await captureProfile(github, repo);

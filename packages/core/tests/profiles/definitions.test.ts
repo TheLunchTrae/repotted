@@ -1,8 +1,7 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { afterAll, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { type GitHub, parseRepo } from '../../src/github/client.js';
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
@@ -18,15 +17,10 @@ import {
 } from '../../src/profiles/profile.js';
 import { createStagedApply, planStagedApply } from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-const folder = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-definitions-')));
-afterAll(async () => rm(folder, { recursive: true, force: true }));
+const { directory: folder, write } = await temporaryFolder();
 const repo = parseRepo('lunch/app');
-async function write(name: string, text: string): Promise<string> {
-  const file = path.join(folder, name);
-  await writeFile(file, text);
-  return file;
-}
 const policyText = (enforcement = 'active', name = 'Release'): string =>
   `kind: actions-policy\nactions_policies: [{ name: ${name}, enforcement: ${enforcement}, rules: [{ type: restrict_action_events, parameters: { allowed_events: [release, workflow_dispatch] } }] }]\n`;
 

@@ -1,7 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { GitHubError, parseRepo } from '../../src/github/client.js';
 import { ApplyError, applyPlan, StalePlanError } from '../../src/plan/apply.js';
@@ -12,6 +10,7 @@ import { orderSettingChanges } from '../../src/plan/setting-order.js';
 import { editProfile, parseProfile, stringifyProfile } from '../../src/profiles/profile.js';
 import type { Profile } from '../../src/profiles/schema.js';
 import { FakeGitHub } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
 const repo = parseRepo('lunch/app');
 
@@ -324,30 +323,25 @@ test('uses live dependencies when omitted, and honors a profile that enables the
 });
 
 test('saving removes inactive settings from the edited YAML and preserves drafts and comments', async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'repotted-dependencies-'));
-  try {
-    const file = path.join(directory, 'profile.yaml');
-    await writeFile(
-      file,
-      `# Team profile
+  const { write } = await temporaryFolder(onTestFinished);
+  const file = await write(
+    'profile.yaml',
+    `# Team profile
 repository: { has_wiki: true } # Keep the wiki
 merge: { allow_merge_commit: false, merge_commit_title: PR_TITLE, merge_commit_message: BLANK }
 actions: { enabled: true, allowed_actions: selected, selected_actions: { verified_allowed: true } }
 drafts:
   actions: { selected_actions: { patterns_allowed: ['octo-org/*'] } }
 `,
-    );
-    const resolved = await editProfile(file, [{ path: ['actions', 'enabled'], value: false }]);
-    expect(resolved.profile.merge).toEqual({ allow_merge_commit: false });
-    expect(resolved.profile.actions).toEqual({ enabled: false });
-    expect(resolved.drafts.actions).toEqual({ selected_actions: { patterns_allowed: ['octo-org/*'] } });
-    const text = await readFile(file, 'utf8');
-    expect(text).not.toContain('merge_commit_');
-    expect(text).toContain('# Team profile');
-    expect(text).toContain('# Keep the wiki');
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  );
+  const resolved = await editProfile(file, [{ path: ['actions', 'enabled'], value: false }]);
+  expect(resolved.profile.merge).toEqual({ allow_merge_commit: false });
+  expect(resolved.profile.actions).toEqual({ enabled: false });
+  expect(resolved.drafts.actions).toEqual({ selected_actions: { patterns_allowed: ['octo-org/*'] } });
+  const text = await readFile(file, 'utf8');
+  expect(text).not.toContain('merge_commit_');
+  expect(text).toContain('# Team profile');
+  expect(text).toContain('# Keep the wiki');
 });
 
 test('capture and YAML serialization omit settings disabled by other settings', async () => {

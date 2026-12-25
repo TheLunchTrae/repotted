@@ -1,26 +1,15 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterAll, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { layerSettings } from '../../src/profiles/layered-settings.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-layers-')));
-
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
-async function layers(texts: Readonly<Record<string, string>>): Promise<string[]> {
-  for (const [name, text] of Object.entries(texts)) {
-    await writeFile(path.join(directory, name), text);
-  }
-  return Object.keys(texts).map((name) => path.join(directory, name));
-}
+const { write } = await temporaryFolder();
 
 async function overriddenIn(texts: Readonly<Record<string, string>>): Promise<string[]> {
-  return (await layerSettings(await layers(texts))).overridden.map(
+  const layers = await Promise.all(Object.entries(texts).map(([name, text]) => write(name, text)));
+  return (await layerSettings(layers)).overridden.map(
     ({ key, profile, overridden_by: overriding }) => `${key}: ${path.basename(profile)} < ${path.basename(overriding)}`,
   );
 }
