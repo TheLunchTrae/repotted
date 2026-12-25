@@ -213,12 +213,14 @@ the new paths, since nothing about them changes.
 place for `repotted profile --set`, `--unset`, `--ruleset`, `--environment`,
 and the `--drop-` options. It works on the YAML document rather than the parsed
 value, so an edit changes only what differs and keeps comments, line endings,
-and indent width. Edits under `drafts` address settings and keys within their
+indent width, and whether lists are indented, except that the YAML library
+indents lists whenever the width isn't two. Edits under `drafts` address settings and keys within their
 groups. The web app saves through it, so a profile edited both by hand and in
 the app keeps both sets of changes, except inside an entry the app rewrites. An
 edit writes nothing when the result is not a valid profile, and it refuses a
 list that shares parts through YAML anchors and aliases, which an edit could
-leave dangling or expand.
+leave dangling or expand. It refuses a setting for the same reason when another
+part of the file copies it, or when the section around it is shared.
 
 Every save runs `tidyProfileDocument` in `profiles/profile-fields.ts`, which
 removes unknown fields, including in drafts, keeps known invalid values and

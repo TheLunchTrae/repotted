@@ -95,6 +95,53 @@ describe('an exported profile', () => {
     const broken = await write('broken.yaml', 'references: { rulesets: [./missing.yaml] }\n');
     await expect(exportProfile(broken)).rejects.toThrow('Cannot read reusable definition ./missing.yaml');
   });
+
+  test('refuses a definition that is not valid YAML, by its reference', async () => {
+    await write('not-yaml.yaml', 'kind: ruleset\nrulesets: [{ name: Main\n');
+    const broken = await write('broken-definition.yaml', 'references: { rulesets: [./not-yaml.yaml] }\n');
+    await expect(exportProfile(broken)).rejects.toThrow('The reusable definition ./not-yaml.yaml is not valid YAML');
+  });
+
+  test('keeps the comments of the definitions it carries, reusable or written in', async () => {
+    const definition = [
+      '# Shared by every app',
+      '',
+      '# A ruleset',
+      'kind: ruleset',
+      'rulesets:',
+      '  # Guards main',
+      '  - name: Main # the default branch',
+      '    enforcement: active',
+      '# Ask the platform team first',
+      '',
+    ].join('\n');
+    await write('commented.yaml', definition);
+    const file = await write('commented-profile.yaml', 'references: { rulesets: [./commented.yaml] }\n');
+
+    const imported = readProfileImport(await exportProfile(file));
+
+    expect(imported.bundled[0]?.text).toBe(definition);
+    expect(withBundledInside(imported)).toBe(
+      'rulesets:\n  # Guards main\n  - name: Main # the default branch\n    enforcement: active\n',
+    );
+  });
+
+  test('carries a definition whose parts share YAML anchors', async () => {
+    await write(
+      'anchored.yaml',
+      'kind: ruleset\nrulesets:\n  - { name: Main, rules: &rules [{ type: deletion }] }\n  - { name: Main, draft: true, rules: *rules }\n',
+    );
+    const file = await write(
+      'anchored-profile.yaml',
+      'references: { rulesets: [./anchored.yaml] }\nrepository: { has_wiki: &rules false, has_projects: *rules }\n',
+    );
+    const before = await resolveProfile(file);
+
+    const after = await parseProfile(withBundledInside(readProfileImport(await exportProfile(file))), folder);
+
+    expect(after.profile).toEqual(before.profile);
+    expect(after.drafts).toEqual(before.drafts);
+  });
 });
 
 test('drafts that stop managing an entry are written in once, by the name GitHub matches', async () => {
@@ -110,6 +157,21 @@ test('drafts that stop managing an entry are written in once, by the name GitHub
   const after = await parseProfile(withBundledInside(readProfileImport(await exportProfile(file))), folder);
   expect(after.drafts).toEqual(before.drafts);
   expect(after.profile).toEqual(before.profile);
+});
+
+test('drafts that stop managing an entry are written in where the profile has none', async () => {
+  await write(
+    'definitions/environment/production-only.yaml',
+    'kind: environment\nenvironments: [{ name: production }]\ndrafts: { unset: [environments/staging] }\n',
+  );
+  const file = await write(
+    'apps/no-drafts.yaml',
+    'references: { environments: [../definitions/environment/production-only.yaml] }\n',
+  );
+  const before = await resolveProfile(file);
+  const after = await parseProfile(withBundledInside(readProfileImport(await exportProfile(file))), folder);
+  expect(before.drafts).toEqual({ unset: ['environments/staging'] });
+  expect(after.drafts).toEqual(before.drafts);
 });
 
 test('a definition’s unset of a name the profile drafts inline is left out, since one file cannot hold both', async () => {
@@ -250,6 +312,21 @@ describe('the settings of an import for a one-time apply', () => {
       oneTimeSettings(readProfileImport('references: { rulesets: [./main.yaml] }\nrepository: { has_wiki: false }\n')),
     ).toThrow('references ./main.yaml without carrying it');
   });
+
+  test.each(['{ rulesets: [] }', '{}', '[]'])('take references that name nothing: %s', (references) => {
+    expect(
+      oneTimeSettings(readProfileImport(`references: ${references}\nrepository: { has_wiki: false }\n`)).settings,
+    ).toEqual({ repository: { has_wiki: false } });
+  });
+
+  test.each(['./main.yaml', '{ rulesets: ./main.yaml }', '[./main.yaml]'])(
+    'refuse references that are not lists by section: %s',
+    (references) => {
+      expect(() =>
+        oneTimeSettings(readProfileImport(`references: ${references}\nrepository: { has_wiki: false }\n`)),
+      ).toThrow('references ./main.yaml without carrying it');
+    },
+  );
 
   test('refuse a definition that sets more than its own section, as its library would', () => {
     expect(() =>

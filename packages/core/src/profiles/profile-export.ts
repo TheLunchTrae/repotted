@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLSeq } from 'yaml';
+import { type Document, isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLMap, YAMLSeq } from 'yaml';
 import { z } from 'zod';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
 import { isRecord } from '../shared/records.js';
-import { documentText, removeTopLevelKey } from './profile-fields.js';
-import { declaredReferences, ProfileError } from './profile.js';
+import { documentText, moveLeadingCommentAndBlankLine, removeTopLevelKey } from './profile-fields.js';
+import { declaredReferences, holdsYamlAnchorOrAlias, ProfileError } from './profile.js';
 import {
   definitionKind,
   definitionSections,
@@ -57,6 +57,20 @@ function lineEndingsOf(source: string, text: string): string {
   return source.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
 }
 
+/** YAML keeps a comment set apart at the top or the end of a file outside its contents. */
+function contentsWithAllComments({ contents, commentBefore, comment }: Document.Parsed): unknown {
+  const firstKey = isMap(contents) ? contents.items[0]?.key : undefined;
+  if (isMap(contents) && isNode(firstKey)) {
+    const joined = (...comments: readonly (string | null | undefined)[]): string | null => {
+      const present = comments.filter((each) => typeof each === 'string');
+      return present.length === 0 ? null : present.join('\n\n');
+    };
+    firstKey.commentBefore = joined(commentBefore, firstKey.commentBefore);
+    contents.comment = joined(contents.comment, comment);
+  }
+  return contents;
+}
+
 /**
  * The profile's saved file with each definition its own `references` name
  * carried under `bundled`. A definition exports as its file is, since it
@@ -75,7 +89,7 @@ export async function exportProfile(file: string): Promise<string> {
   if (document.has(bundledKey)) {
     throw new ProfileError(`${file} already has a ${bundledKey} key`);
   }
-  const bundled: Record<string, unknown> = {};
+  const bundled = new YAMLMap();
   for (const reference of references) {
     const target = path.resolve(path.dirname(file), reference);
     let definition: string;
@@ -84,9 +98,14 @@ export async function exportProfile(file: string): Promise<string> {
     } catch (error) {
       throw new ProfileError(`Cannot read reusable definition ${reference}`, { cause: error });
     }
-    bundled[reference] = parse(definition) as unknown;
+    try {
+      parse(definition);
+    } catch (error) {
+      throw new ProfileError(`The reusable definition ${reference} is not valid YAML`, { cause: error });
+    }
+    bundled.set(reference, contentsWithAllComments(parseDocument(definition)));
   }
-  document.set(bundledKey, document.createNode(bundled));
+  document.set(bundledKey, bundled);
   return documentText(document, text);
 }
 
@@ -105,6 +124,12 @@ function referencedSections(value: Record<string, unknown>): Map<string, Definit
     }
   }
   return found;
+}
+
+/** With its comments, unless it shares parts through YAML anchors, which can lie outside it. */
+function definitionText(carriedNodes: unknown, reference: string, definition: unknown): string {
+  const node = isMap(carriedNodes) ? carriedNodes.get(reference, true) : undefined;
+  return stringify(isMap(node) && !holdsYamlAnchorOrAlias(node) ? node : definition, { lineWidth: 0 });
 }
 
 /**
@@ -172,6 +197,7 @@ export function readProfileImport(text: string): ProfileImport {
     throw new ProfileError(`${bundledKey} must map each reference to its definition`);
   }
   const sections = referencedSections(value ?? {});
+  const carriedNodes = document.get(bundledKey);
   const bundled: BundledDefinition[] = [];
   for (const [reference, definition] of Object.entries(carried)) {
     const section = sections.get(reference);
@@ -187,7 +213,7 @@ export function readProfileImport(text: string): ProfileImport {
       kind: definitionKindRead,
       section,
       name: path.basename(reference).replace(/\.ya?ml$/iu, ''),
-      text: lineEndingsOf(text, stringify(definition, { lineWidth: 0 })),
+      text: lineEndingsOf(text, definitionText(carriedNodes, reference, definition)),
     });
   }
   removeTopLevelKey(document, bundledKey);
@@ -225,9 +251,15 @@ export function withBundledInside(imported: ProfileImport): string {
       continue;
     }
     const referenced = definitions.flatMap((item) => {
-      const value: unknown = parse(item.text);
-      const entries = isRecord(value) ? value[section] : undefined;
-      return Array.isArray(entries) ? (entries as unknown[]) : [];
+      const entries = parseDocument(item.text).get(section);
+      if (!isSeq(entries)) {
+        return [];
+      }
+      const [first] = entries.items;
+      if (isNode(first)) {
+        moveLeadingCommentAndBlankLine(entries, first);
+      }
+      return entries.items;
     });
     const existing = document.get(section, true);
     const inlineItems = isSeq(existing) ? [...existing.items] : [];
@@ -235,10 +267,10 @@ export function withBundledInside(imported: ProfileImport): string {
     const used = new Set<number>();
     const items: unknown[] = [];
     for (const entry of referenced) {
-      const key = entryKey(section, entry);
+      const key = entryKey(section, valueOf(entry));
       const replacement = inlineKeys.findIndex((other, index) => !used.has(index) && other === key);
       if (replacement === -1) {
-        items.push(document.createNode(entry));
+        items.push(entry);
       } else {
         used.add(replacement);
         items.push(inlineItems[replacement]);
@@ -268,6 +300,9 @@ export function withBundledInside(imported: ProfileImport): string {
         const comparable = typeof key === 'string' ? (unsetKey(key) ?? key) : undefined;
         if (comparable !== undefined && !known.has(comparable) && !replacedInline.has(comparable)) {
           known.add(comparable);
+          if (!document.hasIn(['drafts', 'unset'])) {
+            document.setIn(['drafts', 'unset'], document.createNode([]));
+          }
           document.addIn(['drafts', 'unset'], key);
         }
       }
@@ -326,13 +361,13 @@ export interface OneTimeSettings {
 export function oneTimeSettings(imported: ProfileImport): OneTimeSettings {
   const value: unknown = parse(withBundledInside(imported));
   const read: Record<string, unknown> = isRecord(value) ? value : {};
-  const references = read['references'];
-  if (references !== undefined) {
-    const named = isRecord(references)
-      ? Object.values(references).flatMap((listed) => (Array.isArray(listed) ? (listed as unknown[]) : []))
-      : [];
+  const { references = {} } = read;
+  const named: unknown[] = (isRecord(references) ? Object.values(references) : [references])
+    .flat()
+    .filter((reference) => reference !== null);
+  if (named.length > 0) {
     throw new ProfileError(
-      `The file references ${named.length === 0 ? 'reusable definitions' : named.join(', ')} without carrying ${named.length === 1 ? 'it' : 'them'}. Export the profile from Repotted to carry its definitions.`,
+      `The file references ${named.join(', ')} without carrying ${named.length === 1 ? 'it' : 'them'}. Export the profile from Repotted to carry its definitions.`,
     );
   }
   if (read['extends'] !== undefined) {
@@ -361,7 +396,7 @@ export function oneTimeSettings(imported: ProfileImport): OneTimeSettings {
       if (kept.length > 0) {
         settings[key] = kept;
       }
-    } else if (key !== 'kind') {
+    } else if (key !== 'kind' && key !== 'references') {
       settings[key] = entry;
     }
   }

@@ -17,6 +17,7 @@ import {
 } from './profile.js';
 import {
   draftSettings,
+  isListSection,
   type ListSection,
   listSections,
   listSectionEntries,
@@ -49,6 +50,18 @@ function issues(schema: z.ZodType, value: unknown, file: string): ConfigurationP
     path: issue.path,
     message: issue.message,
   }));
+}
+
+/** The profile's check sees each list without its drafts and malformed items, so an entry's place there is not its place in the file. */
+function atPlaceInFile(
+  problem: ConfigurationProblem,
+  positions: NonNullable<EditableProfile['entryPositions']>,
+): ConfigurationProblem {
+  const [list, index, ...rest] = problem.path;
+  if (typeof list !== 'string' || !isListSection(list) || typeof index !== 'number') {
+    return problem;
+  }
+  return { ...problem, path: [list, positions[list]?.[index] ?? index, ...rest] };
 }
 
 type EditingSources = { -readonly [Key in keyof ResolvedProfile['sources']]: ResolvedProfile['sources'][Key] };
@@ -105,7 +118,7 @@ export async function readProfileForEditing(file: string, replacementText?: stri
   problems.push(...issues(profileFile, known, resolved));
   const merged: Record<string, unknown> = {};
   const drafts: Drafts = {};
-  const positions: EditableProfile['entryPositions'] = {};
+  const positions: NonNullable<EditableProfile['entryPositions']> = {};
   const draftPositions: EditableProfile['draftEntryPositions'] = {};
   copySettings(merged, sources, data, resolved);
   const type = data['owner_type'];
@@ -163,7 +176,10 @@ export async function readProfileForEditing(file: string, replacementText?: stri
     }
   }
   const edited = { ...merged, ...(owner === undefined ? {} : { owner_type: owner.type }) };
-  const unique = [...problems, ...issues(profile, edited, resolved)].filter(
+  const unique = [
+    ...problems,
+    ...issues(profile, edited, resolved).map((problem) => atPlaceInFile(problem, positions)),
+  ].filter(
     (problem, index, all) =>
       all.findIndex(
         (other) =>

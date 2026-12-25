@@ -183,9 +183,19 @@ export function removeUnknownProfileFields(document: Document): boolean {
   return true;
 }
 
-/** With the source's indent width and line endings. */
+/** Whether the first list written in lines under its key is indented, as lists are by default. */
+function indentsLists(source: string): boolean {
+  const found = /^( *)[^\s#-].*:[ \t]*(?:#.*)?\r?\n(?:[ \t]*(?:#.*)?\r?\n)*( *)- /mu.exec(source);
+  return found === null || found[1] !== found[2];
+}
+
+/** With the source's indent width, list indentation and line endings. */
 export function documentText(document: Document, source: string): string {
-  const text = document.toString({ lineWidth: 0, indent: /^( +)\S/mu.exec(source)?.[1]?.length ?? 2 });
+  const text = document.toString({
+    lineWidth: 0,
+    indent: /^( +)\S/mu.exec(source)?.[1]?.length ?? 2,
+    indentSeq: indentsLists(source),
+  });
   return source.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;
 }
 
