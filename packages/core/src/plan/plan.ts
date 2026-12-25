@@ -2,7 +2,14 @@ import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { begin, readsAtOnceForOneRepository, withReadLimit } from '../github/reads.js';
 import { describeOwnerType, type OwnerType } from '../profiles/owner.js';
 import { type Drafts, ProfileError } from '../profiles/profile.js';
-import { entryName, isListSection, labelKey, type ListSection, type Profile } from '../profiles/schema.js';
+import {
+  entryName,
+  environmentKey,
+  isListSection,
+  labelKey,
+  type ListSection,
+  type Profile,
+} from '../profiles/schema.js';
 import { type Change, type Section, sections, type Warning } from './change.js';
 import { planEndpoint, readEndpoints } from './endpoints.js';
 import {
@@ -131,6 +138,12 @@ async function planRepositoryChanges(
   );
   const namedActionsEndpoints = actionsEndpoints.filter((endpoint) => Object.hasOwn(actions ?? {}, endpoint.key));
   const manages = (section: ListSection): boolean => desired[section] !== undefined || owns(ownership, section);
+  // Full ownership deletes what the profile leaves out, so only then does the plan look at entries it does not name.
+  const keysOfNamedEntriesUnlessOwned = (
+    section: 'rulesets' | 'environments',
+    keyOf: (name: string) => string,
+  ): ReadonlySet<string> | undefined =>
+    owns(ownership, section) ? undefined : new Set((desired[section] ?? []).map((entry) => keyOf(entry.name)));
   const reads = {
     actions: actions !== undefined ? begin(github, () => readActions(github, repo)) : undefined,
     repository: readsRepository
@@ -143,8 +156,20 @@ async function planRepositoryChanges(
     pages: desired.pages !== undefined ? begin(github, () => readPages(github, repo)) : undefined,
     autolinks: manages('autolinks') ? begin(github, () => readAutolinks(github, repo)) : undefined,
     policies: manages('actions_policies') ? begin(github, () => readActionPolicies(github, repo)) : undefined,
-    rulesets: manages('rulesets') ? begin(github, () => readRulesets(github, repo)) : undefined,
-    environments: manages('environments') ? begin(github, () => readEnvironments(github, repo)) : undefined,
+    rulesets: manages('rulesets')
+      ? begin(github, () =>
+          readRulesets(
+            github,
+            repo,
+            keysOfNamedEntriesUnlessOwned('rulesets', (name) => name),
+          ),
+        )
+      : undefined,
+    environments: manages('environments')
+      ? begin(github, () =>
+          readEnvironments(github, repo, keysOfNamedEntriesUnlessOwned('environments', environmentKey)),
+        )
+      : undefined,
     labels: manages('labels') ? begin(github, () => readLabels(github, repo)) : undefined,
   };
   const liveActions = await reads.actions?.();

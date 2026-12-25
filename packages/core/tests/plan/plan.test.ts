@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
-import { parseRepo, repoPath } from '../../src/github/client.js';
+import { type GitHub, parseRepo, repoPath } from '../../src/github/client.js';
 import { ApplyError, applyPlan, resumeApply, StalePlanError } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
 import type { Warning } from '../../src/plan/change.js';
 import { describeSkipped, describeWarning, formatPlan } from '../../src/plan/format.js';
 import { matches } from '../../src/plan/match.js';
-import { createPlan, skippedDrafts } from '../../src/plan/plan.js';
+import { createPlan, type Plan, skippedDrafts } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
 import { EnvironmentSettingsError } from '../../src/plan/sections/environments.js';
 import { MergeSettingsError } from '../../src/plan/sections/repository.js';
@@ -146,6 +146,75 @@ drafts:
       { method: 'PATCH', path: '/repos/lunch/app', body: { delete_branch_on_merge: true } },
     ]);
     expect(github.state.rulesets.map((item) => item.name)).toEqual(['Tags: Protect']);
+  });
+
+  describe('reading a repository with entries the profile does not name', () => {
+    const customPolicy = { protected_branches: false, custom_branch_policies: true };
+    const repositoryWithTwoOfEach = (): FakeGitHub =>
+      new FakeGitHub({
+        rulesets: ['Named', 'Other'].map((name, index) => ({
+          id: index + 1,
+          name,
+          target: 'branch',
+          enforcement: 'active',
+          bypass_actors: [],
+          rules: [],
+        })),
+        environments: ['npm', 'other'].map((name) => ({
+          name,
+          wait_timer: 0,
+          prevent_self_review: false,
+          reviewers: [],
+          deployment_branch_policy: customPolicy,
+          branch_policies: [{ id: 1, name: 'main', type: 'branch' }],
+        })),
+      });
+    const desired: Profile = {
+      rulesets: [{ name: 'Named', enforcement: 'disabled' }],
+      environments: [{ name: 'NPM', wait_timer: 5 }],
+    };
+    const detailsRead = (github: FakeGitHub): string[] =>
+      github.calls
+        .map((call) => call.path.replace('/repos/lunch/app/', ''))
+        .filter((path) => /^rulesets\/|deployment-branch-policies/u.test(path))
+        .map((path) => path.replace(/\?.*$/u, ''))
+        .toSorted();
+    const changesIn = (plan: Plan): string[] => plan.changes.map((change) => `${change.action} ${change.target}`);
+
+    test('leaves their details unread', async () => {
+      const github = repositoryWithTwoOfEach();
+
+      expect(changesIn(await createPlan(github, repo, desired))).toEqual(['update Named', 'update npm']);
+      expect(detailsRead(github)).toEqual(['environments/npm/deployment-branch-policies', 'rulesets/1']);
+    });
+
+    test('reads every one when full ownership deletes them', async () => {
+      const github = repositoryWithTwoOfEach();
+      const plan = await createPlan(github, repo, desired, [], { authoritative: ['rulesets', 'environments'] });
+
+      expect(changesIn(plan)).toEqual(['update Named', 'delete Other', 'update npm', 'delete other']);
+      expect(detailsRead(github)).toEqual([
+        'environments/npm/deployment-branch-policies',
+        'environments/other/deployment-branch-policies',
+        'rulesets/1',
+        'rulesets/2',
+      ]);
+    });
+
+    test('reads a ruleset that GitHub lists without a name', async () => {
+      const github = repositoryWithTwoOfEach();
+      const withoutNames: GitHub = {
+        request: async (method, path, body) =>
+          method === 'GET' && /\/rulesets(?:\?|$)/u.test(path)
+            ? github.state.rulesets.map(({ id }) => ({ id }))
+            : github.request(method, path, body),
+      };
+
+      expect(changesIn(await createPlan(withoutNames, repo, { rulesets: desired.rulesets ?? [] }))).toEqual([
+        'update Named',
+      ]);
+      expect(detailsRead(github)).toEqual(['rulesets/1', 'rulesets/2']);
+    });
   });
 
   test('creates a replacement ruleset before deleting the ones it replaces', async () => {

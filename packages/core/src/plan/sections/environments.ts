@@ -84,12 +84,13 @@ function settingsFrom(listed: z.infer<typeof environmentList>['environments'][nu
   };
 }
 
-async function readAll(github: GitHub, repo: RepoRef): Promise<LiveEnvironment[]> {
+async function readAll(github: GitHub, repo: RepoRef, onlyNamed?: ReadonlySet<string>): Promise<LiveEnvironment[]> {
   const listed = await readAllPages(`${repoPath(repo)}/environments`, async (url) => {
     const page = environmentList.parse(await github.request('GET', url));
     return { total: page.total_count, items: page.environments };
   });
-  return readInOrder(github, listed, async (entry) => {
+  const wanted = onlyNamed === undefined ? listed : listed.filter((entry) => onlyNamed.has(environmentKey(entry.name)));
+  return readInOrder(github, wanted, async (entry) => {
     const settings = settingsFrom(entry);
     const branchPolicies =
       settings.deployment_branch_policy?.custom_branch_policies === true
@@ -105,9 +106,18 @@ async function readAll(github: GitHub, repo: RepoRef): Promise<LiveEnvironment[]
   });
 }
 
-export async function readEnvironments(github: GitHub, repo: RepoRef): Promise<LiveEnvironments> {
+/**
+ * An environment's name patterns take a read of their own. `onlyNamed` holds
+ * `environmentKey`s, and leaves the other environments unread and out of the
+ * result, for a caller that looks at none of them.
+ */
+export async function readEnvironments(
+  github: GitHub,
+  repo: RepoRef,
+  onlyNamed?: ReadonlySet<string>,
+): Promise<LiveEnvironments> {
   try {
-    return { available: true, environments: await readAll(github, repo) };
+    return { available: true, environments: await readAll(github, repo, onlyNamed) };
   } catch (error) {
     // A GitHub App without the Actions read permission gets a 403 listing
     // environments or their deployment patterns.
