@@ -28,6 +28,7 @@ import {
   visibilityLabels,
 } from '../../app/repositories/sort-and-filters.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
+import { FormDialog } from '../layout/form-dialog.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { useNotifications } from '../layout/notifications.js';
@@ -35,7 +36,7 @@ import { usePhone } from '../layout/phone.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
 import { run } from '../layout/run.js';
-import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
+import { useDismissibleMenu, useModal } from '../layout/shell.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
 
@@ -390,74 +391,61 @@ function FolderNameDialog({ repositories, dialog: asked, onClose }: FolderNamePr
   // made with the selected repositories in it, since the selection's panel goes when they are deselected.
   const landed = useRef<string | undefined>(undefined);
   return (
-    <dialog
-      class="dialog"
-      ref={dialog}
-      aria-labelledby="folder-name-heading"
+    <FormDialog
+      dialog={dialog}
+      heading={renaming === undefined ? 'New folder' : `Rename ${renaming}`}
+      submitLabel={renaming === undefined ? 'Create folder' : 'Rename folder'}
+      onSubmit={(event) => {
+        const refused =
+          renaming === undefined
+            ? repositories.createFolder(name, putIn ? moving : [], { deselect: fromSelected })
+            : repositories.renameFolder(renaming, name);
+        if (refused !== undefined) {
+          event.preventDefault();
+          setProblem(refused);
+        } else if (renaming !== undefined || (putIn && fromSelected)) {
+          landed.current = name.trim();
+        }
+      }}
       onClose={() => {
         onClose(landed.current ?? renaming);
       }}
     >
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'save') {
-            const refused =
-              renaming === undefined
-                ? repositories.createFolder(name, putIn ? moving : [], { deselect: fromSelected })
-                : repositories.renameFolder(renaming, name);
-            if (refused !== undefined) {
-              event.preventDefault();
-              setProblem(refused);
-            } else if (renaming !== undefined || (putIn && fromSelected)) {
-              landed.current = name.trim();
-            }
-          }
-        }}
-      >
-        <h2 id="folder-name-heading">{renaming === undefined ? 'New folder' : `Rename ${renaming}`}</h2>
-        <div class="form-field">
-          <label for="folder-name">Name</label>
+      <div class="form-field">
+        <label for="folder-name">Name</label>
+        <input
+          id="folder-name"
+          class="field"
+          value={name}
+          autoComplete="off"
+          aria-invalid={problem !== undefined}
+          aria-describedby={problem === undefined ? undefined : 'folder-name-problem'}
+          onInput={(event) => {
+            setName(event.currentTarget.value);
+            setProblem(undefined);
+          }}
+        />
+        {problem !== undefined && (
+          <p id="folder-name-problem" class="problem small" role="alert">
+            {problem}
+          </p>
+        )}
+      </div>
+      {moving.length > 0 && (
+        <label class="check">
           <input
-            id="folder-name"
-            class="field"
-            value={name}
-            autoComplete="off"
-            aria-invalid={problem !== undefined}
-            aria-describedby={problem === undefined ? undefined : 'folder-name-problem'}
-            onInput={(event) => {
-              setName(event.currentTarget.value);
-              setProblem(undefined);
+            type="checkbox"
+            checked={putIn}
+            onChange={(event) => {
+              setPutIn(event.currentTarget.checked);
             }}
           />
-          {problem !== undefined && (
-            <p id="folder-name-problem" class="problem small" role="alert">
-              {problem}
-            </p>
-          )}
-        </div>
-        {moving.length > 0 && (
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={putIn}
-              onChange={(event) => {
-                setPutIn(event.currentTarget.checked);
-              }}
-            />
-            {moving.length === 1
-              ? `Put ${moving[0]?.full_name} in it`
-              : `Put the ${moving.length} selected repositories in it`}
-          </label>
-        )}
-        <div class="form-actions">
-          <CancelButton dialog={dialog} />
-          <button class="button button-primary" type="submit" value="save">
-            {renaming === undefined ? 'Create folder' : 'Rename folder'}
-          </button>
-        </div>
-      </form>
-    </dialog>
+          {moving.length === 1
+            ? `Put ${moving[0]?.full_name} in it`
+            : `Put the ${moving.length} selected repositories in it`}
+        </label>
+      )}
+    </FormDialog>
   );
 }
 
@@ -471,34 +459,24 @@ function DeleteFolderDialog({
   readonly onClose: (folderToFocus: string | undefined) => void;
 }): JSX.Element {
   const dialog = useModal();
+  const folderToFocus = useRef<string | undefined>(name);
   return (
-    <dialog
-      class="dialog"
-      ref={dialog}
-      aria-labelledby="delete-folder-heading"
+    <FormDialog
+      dialog={dialog}
+      heading={`Delete ${name}?`}
+      startsOn="cancel"
+      submitLabel="Delete folder"
+      isDestructive
+      onSubmit={() => {
+        repositories.deleteFolder(name);
+        folderToFocus.current = undefined;
+      }}
       onClose={() => {
-        onClose(dialog.current?.returnValue === 'delete' ? undefined : name);
+        onClose(folderToFocus.current);
       }}
     >
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'delete') {
-            repositories.deleteFolder(name);
-          }
-        }}
-      >
-        <h2 id="delete-folder-heading">Delete {name}?</h2>
-        <p>Its repositories go back to their owners in the list. Nothing changes on GitHub.</p>
-        <div class="form-actions">
-          {/* Cancel takes the focus, so Enter doesn't delete. */}
-          <CancelButton dialog={dialog} autofocus />
-          <button class="button button-danger" type="submit" value="delete">
-            Delete folder
-          </button>
-        </div>
-      </form>
-    </dialog>
+      <p>Its repositories go back to their owners in the list. Nothing changes on GitHub.</p>
+    </FormDialog>
   );
 }
 

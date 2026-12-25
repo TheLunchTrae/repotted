@@ -1,11 +1,11 @@
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 
+import { FormDialog } from './form-dialog.js';
 import { OrderedList } from './ordered-list.js';
-import { PendingButton, usePendingAction } from './pending-button.js';
-import { ProblemNotice } from './problem-notice.js';
+import { usePendingAction } from './pending-button.js';
 import { run } from './run.js';
-import { CancelButton, useModal } from './shell.js';
+import { useModal } from './shell.js';
 
 export interface ReorderItem {
   readonly key: string;
@@ -51,64 +51,41 @@ export function ReorderDialog({
     }
   };
   return (
-    <dialog
-      class="dialog"
-      ref={dialog}
-      aria-labelledby="reorder-heading"
-      onCancel={(event) => {
-        // Escape would hide why a change under way failed.
-        if (saving) {
-          event.preventDefault();
-        }
+    <FormDialog
+      dialog={dialog}
+      heading={`Reorder ${folderName}`}
+      submitLabel="Save order"
+      submitDisabled={!isChanged || disabled}
+      pending={saving}
+      problem={problem}
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(save(submit));
       }}
       onClose={onClose}
     >
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'save') {
-            event.preventDefault();
-            run(save(submit));
+      <p class="muted small">{note}</p>
+      <OrderedList
+        items={ordered ?? opened.byName}
+        off={saving}
+        onChange={(keys) => {
+          setOrdered(
+            keys.map((key) => opened.byName.find((item) => item.key === key)).filter((item) => item !== undefined),
+          );
+        }}
+      />
+      <button
+        class="button button-quiet button-small reorder-by-name"
+        type="button"
+        aria-disabled={ordered === undefined || saving ? 'true' : undefined}
+        onClick={() => {
+          if (!saving) {
+            setOrdered(undefined);
           }
         }}
       >
-        <h2 id="reorder-heading">Reorder {folderName}</h2>
-        <p class="muted small">{note}</p>
-        <OrderedList
-          items={ordered ?? opened.byName}
-          off={saving}
-          onChange={(keys) => {
-            setOrdered(
-              keys.map((key) => opened.byName.find((item) => item.key === key)).filter((item) => item !== undefined),
-            );
-          }}
-        />
-        <button
-          class="button button-quiet button-small reorder-by-name"
-          type="button"
-          aria-disabled={ordered === undefined || saving ? 'true' : undefined}
-          onClick={() => {
-            if (!saving) {
-              setOrdered(undefined);
-            }
-          }}
-        >
-          Sort A to Z
-        </button>
-        <ProblemNotice>{problem}</ProblemNotice>
-        <div class="form-actions">
-          <CancelButton dialog={dialog} disabled={saving} />
-          <PendingButton
-            pending={saving}
-            class="button button-primary"
-            type="submit"
-            value="save"
-            disabled={!isChanged || disabled}
-          >
-            Save order
-          </PendingButton>
-        </div>
-      </form>
-    </dialog>
+        Sort A to Z
+      </button>
+    </FormDialog>
   );
 }

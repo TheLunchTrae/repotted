@@ -12,13 +12,14 @@ import type { ProfileAssignee, ProfileListing, Profiles } from '../../app/profil
 import type { ApplyAfterSave, SettingsByRepository } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
+import { FormDialog } from '../layout/form-dialog.js';
 import { Link } from '../layout/link.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useNotifications, useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
-import { CancelButton, useModal } from '../layout/shell.js';
+import { useModal } from '../layout/shell.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
 import { backToListClass, focusBackToList } from './back-to-list.js';
@@ -175,97 +176,77 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
   }
   const assignees = stillReferenced ? [] : shownAssignees.current;
   return (
-    <dialog
-      class="dialog"
-      ref={dialog}
-      aria-labelledby="delete-heading"
-      onCancel={(event) => {
-        // Escape would hide why a delete under way failed.
-        if (deleting) {
-          event.preventDefault();
-        }
+    <FormDialog
+      dialog={dialog}
+      heading={one === undefined ? `Delete ${listings.length} ${noun}s?` : `Delete ${one.name}?`}
+      startsOn="cancel"
+      submitLabel={
+        assignees.length > 0
+          ? 'Unassign and delete'
+          : one === undefined
+            ? `Delete ${listings.length} ${noun}s`
+            : one.kind === undefined
+              ? 'Delete profile'
+              : 'Delete definition'
+      }
+      isDestructive
+      submitDisabled={stillReferenced || profiles.profileWorkUnderWay.value}
+      pending={deleting}
+      problem={error}
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(
+          deleteThem(async () => {
+            const failure = await profiles.remove(listings, assignees, () => {
+              confirm(
+                listings.length === 1
+                  ? `${listings[0]?.name ?? 'Profile'} deleted.`
+                  : `${listings.length} ${noun}s deleted.`,
+              );
+            });
+            setError(failure);
+            if (failure === undefined) {
+              deleted.current = true;
+              dialog.current?.close();
+            }
+          }),
+        );
       }}
       onClose={() => {
         onClose(deleted.current);
       }}
     >
-      <form
-        method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'delete') {
-            event.preventDefault();
-            run(
-              deleteThem(async () => {
-                const failure = await profiles.remove(listings, assignees, () => {
-                  confirm(
-                    listings.length === 1
-                      ? `${listings[0]?.name ?? 'Profile'} deleted.`
-                      : `${listings.length} ${noun}s deleted.`,
-                  );
-                });
-                setError(failure);
-                if (failure === undefined) {
-                  deleted.current = true;
-                  dialog.current?.close();
-                }
-              }),
-            );
-          }
-        }}
-      >
-        <h2 id="delete-heading">{one === undefined ? `Delete ${listings.length} ${noun}s?` : `Delete ${one.name}?`}</h2>
-        {one === undefined ? (
-          <ul class="muted small selected-names">
-            {listings.map((listing) => (
-              <li key={listing.file} class="mono">
-                {profiles.pathOf(listing)}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>
-            This deletes <span class="mono">{profiles.pathOf(one)}</span>.
-          </p>
-        )}
+      {one === undefined ? (
+        <ul class="muted small selected-names">
+          {listings.map((listing) => (
+            <li key={listing.file} class="mono">
+              {profiles.pathOf(listing)}
+            </li>
+          ))}
+        </ul>
+      ) : (
         <p>
-          {source === 'repository'
-            ? `The deletion is committed to the repository, whose history keeps ${one === undefined ? 'the files as they were' : 'the file as it was'} at the last sync. Changes made since then can't be brought back.`
-            : source === 'folder'
-              ? `${one === undefined ? 'The files are' : 'The file is'} deleted from the folder on this computer too. ${one === undefined ? 'They' : 'It'} can't be brought back from here.`
-              : `${one === undefined ? 'They' : 'It'} can't be brought back.`}
+          This deletes <span class="mono">{profiles.pathOf(one)}</span>.
         </p>
-        {assignees.length > 0 && (
-          <UnassignedFrom
-            assignees={assignees}
-            deleted={one === undefined ? `these ${noun}s` : `this ${noun}`}
-            namesProfiles={one === undefined}
-          />
-        )}
-        {stillReferenced && (
-          <p>Remove references from {dependents.map((item) => item.name).join(', ')} before deleting.</p>
-        )}
-        <ProblemNotice>{error}</ProblemNotice>
-        <div class="form-actions">
-          {/* The dialog opens with the keyboard on Cancel, so Enter never deletes by itself. */}
-          <CancelButton dialog={dialog} disabled={deleting} autofocus />
-          <PendingButton
-            pending={deleting}
-            class="button button-danger"
-            type="submit"
-            value="delete"
-            disabled={stillReferenced || profiles.profileWorkUnderWay.value}
-          >
-            {assignees.length > 0
-              ? 'Unassign and delete'
-              : one === undefined
-                ? `Delete ${listings.length} ${noun}s`
-                : one.kind === undefined
-                  ? 'Delete profile'
-                  : 'Delete definition'}
-          </PendingButton>
-        </div>
-      </form>
-    </dialog>
+      )}
+      <p>
+        {source === 'repository'
+          ? `The deletion is committed to the repository, whose history keeps ${one === undefined ? 'the files as they were' : 'the file as it was'} at the last sync. Changes made since then can't be brought back.`
+          : source === 'folder'
+            ? `${one === undefined ? 'The files are' : 'The file is'} deleted from the folder on this computer too. ${one === undefined ? 'They' : 'It'} can't be brought back from here.`
+            : `${one === undefined ? 'They' : 'It'} can't be brought back.`}
+      </p>
+      {assignees.length > 0 && (
+        <UnassignedFrom
+          assignees={assignees}
+          deleted={one === undefined ? `these ${noun}s` : `this ${noun}`}
+          namesProfiles={one === undefined}
+        />
+      )}
+      {stillReferenced && (
+        <p>Remove references from {dependents.map((item) => item.name).join(', ')} before deleting.</p>
+      )}
+    </FormDialog>
   );
 }
 

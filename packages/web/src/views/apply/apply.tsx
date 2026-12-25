@@ -342,7 +342,6 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
         {/* Before the action bar, so the bar stays the page's last child. */}
         {confirming && (
           <ConfirmApply
-            headingId="apply-heading"
             heading={`Apply to ${state.repository}?`}
             onApply={() => {
               run(apply.apply());
