@@ -11,8 +11,8 @@ import {
   sectionsInShownOrder,
 } from '@repotted/core';
 
-import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
-import { dirname, join, relative } from '../../engine/path.js';
+import { mkdir, readFile, rm } from '../../engine/files.js';
+import { join, relative } from '../../engine/path.js';
 import {
   kindOf,
   narrowed,
@@ -23,7 +23,7 @@ import {
 } from '../apply/comparison.js';
 import { failureMessage, messageOf } from '../failure.js';
 import { branchPreviewFolder } from '../storage/kept-files.js';
-import { profilePaths } from './profile-files.js';
+import { profilePaths, writeFileMakingFolder } from './profile-files.js';
 import type { ProfilesSource } from './profiles.js';
 
 type ResolvedProfile = Awaited<ReturnType<typeof resolveProfile>>;
@@ -64,8 +64,6 @@ export interface PreviewedProfile {
 }
 
 export interface PreviewedBranch {
-  readonly repository: string;
-  readonly path: string;
   readonly branch: string;
   readonly defaultBranch: string;
   readonly branchCommit: string;
@@ -102,18 +100,11 @@ export interface ProfilesFolderReader {
 
 const syncRecord = '.repotted-sync.json';
 const preferencesFile = '.repotted-preferences.json';
-const entryLists = ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const;
-type EntryList = (typeof entryLists)[number];
-
-function isEntryList(section: Section): section is EntryList {
-  return entryLists.some((list) => list === section);
-}
 
 async function copyVisibleProfiles(from: string, to: string): Promise<void> {
   await mkdir(to, { recursive: true });
   for (const path of await profilePaths(from)) {
-    await mkdir(dirname(join(to, path)), { recursive: true });
-    await writeFile(join(to, path), await readFile(join(from, path)));
+    await writeFileMakingFolder(join(to, path), await readFile(join(from, path)));
   }
 }
 
@@ -136,9 +127,7 @@ async function layBranchChangesOver(folder: string, changes: BranchChanges): Pro
   }
   for (const change of changes.changedProfiles) {
     if (change.status !== 'removed') {
-      const target = join(folder, change.profilePath);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, change.content);
+      await writeFileMakingFolder(join(folder, change.profilePath), change.content);
     }
   }
 }
@@ -195,19 +184,19 @@ function settingKey(path: string): string {
   return path.slice(path.indexOf('.') + 1);
 }
 
-function entryKey(list: EntryList, entry: unknown): string | undefined {
-  const key = isRecord(entry) ? entry[list === 'autolinks' ? 'key_prefix' : 'name'] : undefined;
+function entryKey(section: Section, entry: unknown): string | undefined {
+  const key = isRecord(entry) ? entry[section === 'autolinks' ? 'key_prefix' : 'name'] : undefined;
   return typeof key === 'string' ? key : undefined;
 }
 
 function entries(
-  list: EntryList,
+  section: Section,
   profile: ResolvedProfile | undefined,
 ): Map<string, Readonly<Record<string, unknown>>> {
-  const items: unknown = profile?.profile[list];
+  const items: unknown = profile?.profile[section];
   return new Map(
     (Array.isArray(items) ? items : []).flatMap((item: unknown) => {
-      const key = entryKey(list, item);
+      const key = entryKey(section, item);
       return key === undefined || !isRecord(item) ? [] : [[key, item] as const];
     }),
   );
@@ -218,16 +207,13 @@ export function previewSections(
   after: ResolvedProfile | undefined,
   root: { readonly before: string; readonly after: string },
 ): PreviewSection[] {
-  const fromOtherFile = (
-    side: ResolvedProfile | undefined,
-    file: string | undefined,
-    folder: string,
-  ): string | undefined =>
-    side === undefined || file === undefined || file === side.chain[0] ? undefined : relative(folder, file);
   const sourceOf = (section: Section, key: string, removed: boolean): string | undefined => {
     const side = removed ? before : after;
     const files: Readonly<Record<string, string>> | undefined = side?.sources[section];
-    return fromOtherFile(side, files?.[key], removed ? root.before : root.after);
+    const file = files?.[key];
+    return file === undefined || file === side?.chain[0]
+      ? undefined
+      : relative(removed ? root.before : root.after, file);
   };
   const sections: PreviewSection[] = [];
   const profileRows: PreviewRow[] = [];
@@ -250,7 +236,8 @@ export function previewSections(
   }
   for (const section of sectionsInShownOrder) {
     const rows: PreviewRow[] = [];
-    if (!isEntryList(section)) {
+    const noun = entryNounByList[section];
+    if (noun === undefined) {
       const from: unknown = before?.profile[section];
       const to: unknown = after?.profile[section];
       for (const change of narrowed(section, isRecord(from) ? from : {}, isRecord(to) ? to : {})) {
@@ -268,10 +255,8 @@ export function previewSections(
         });
       }
     } else {
-      const list = section;
-      const was = entries(list, before);
-      const now = entries(list, after);
-      const noun = entryNounByList[list] ?? 'entry';
+      const was = entries(section, before);
+      const now = entries(section, after);
       for (const key of [...new Set([...was.keys(), ...now.keys()])].sort()) {
         const from = was.get(key);
         const to = now.get(key);
@@ -282,7 +267,7 @@ export function previewSections(
             key: `new ${noun}`,
             before: 'Not set',
             after: 'Added',
-            fromOtherFile: sourceOf(list, key, false),
+            fromOtherFile: sourceOf(section, key, false),
           });
         } else if (to === undefined) {
           rows.push({
@@ -291,7 +276,7 @@ export function previewSections(
             key: `${noun} removed`,
             before: 'Set',
             after: 'Removed',
-            fromOtherFile: sourceOf(list, key, true),
+            fromOtherFile: sourceOf(section, key, true),
           });
         } else {
           for (const field of [...new Set([...Object.keys(from), ...Object.keys(to)])]) {
@@ -302,7 +287,7 @@ export function previewSections(
                 key: change.path,
                 before: valueInFewWords(change.from, 'Not set'),
                 after: valueInFewWords(change.to, 'Not set'),
-                fromOtherFile: sourceOf(list, key, false),
+                fromOtherFile: sourceOf(section, key, false),
               });
             }
           }
@@ -481,8 +466,6 @@ export class BranchPreview {
       this.#currentPreviewFolder = folder;
       this.state.value = {
         kind: 'ready',
-        repository: source.repository,
-        path: changes.path,
         branch,
         defaultBranch: changes.defaultBranch,
         branchCommit: changes.branchCommit,

@@ -1,13 +1,16 @@
 import * as z from 'zod/mini';
 
 import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
-import { dirname, join } from '../../engine/path.js';
+import { join } from '../../engine/path.js';
 import { messageOf } from '../failure.js';
-import { profilePaths } from './profile-files.js';
+import { profilePaths, writeFileMakingFolder } from './profile-files.js';
 
 export interface LocalFolder {
   readonly name: string;
-  /** Text by path from the folder, with `/` separators. */
+  /**
+   * The profiles' text by path from the folder, with `/` separators. A sync writes and deletes by what is listed
+   * here, so a hidden file or folder, installed packages, and a file of another kind stay out.
+   */
   files(): Promise<ReadonlyMap<string, string>>;
   write(path: string, text: string): Promise<void>;
   remove(path: string): Promise<void>;
@@ -82,14 +85,7 @@ export async function syncLocalFolder(
   options: { readonly prefer?: 'local' | 'remote'; readonly only?: readonly string[] } = {},
 ): Promise<FolderSyncResult> {
   await mkdir(working, { recursive: true });
-  const [here, listed, base] = await Promise.all([workingFiles(working), folder.files(), agreed(working)]);
-  // Only profiles sync: a hidden file or folder, installed packages, or a file of another kind, is never read, written, or deleted.
-  const there = new Map(
-    [...listed].filter(
-      ([path]) =>
-        /\.ya?ml$/iu.test(path) && !path.split('/').some((part) => part.startsWith('.') || part === 'node_modules'),
-    ),
-  );
+  const [here, there, base] = await Promise.all([workingFiles(working), folder.files(), agreed(working)]);
   const pulled: string[] = [];
   const pushed: string[] = [];
   const conflicts: string[] = [];
@@ -119,8 +115,7 @@ export async function syncLocalFolder(
           if (theirs === undefined) {
             await rm(join(working, path), { force: true });
           } else {
-            await mkdir(dirname(join(working, path)), { recursive: true });
-            await writeFile(join(working, path), theirs);
+            await writeFileMakingFolder(join(working, path), theirs);
           }
           settle(path, theirs);
           pulled.push(path);
@@ -153,8 +148,7 @@ export async function replaceWorkingCopy(from: string, to: string): Promise<void
   await rm(join(to, lastSyncRecordFileName), { force: true });
   await rm(to, { recursive: true, force: true });
   for (const [path, text] of files) {
-    await mkdir(dirname(join(to, path)), { recursive: true });
-    await writeFile(join(to, path), text);
+    await writeFileMakingFolder(join(to, path), text);
   }
   await mkdir(to, { recursive: true });
   await writeFile(join(to, lastSyncRecordFileName), agreedOn);

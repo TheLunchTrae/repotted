@@ -96,7 +96,6 @@ export function SharedDefinition({
         <select
           class="field"
           value=""
-          aria-label={`Use a reusable ${noun}`}
           onChange={(event) => {
             const value = event.currentTarget.value;
             if (value !== '') {

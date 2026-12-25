@@ -524,7 +524,7 @@ function SignedIn({
         ) : library !== undefined ? (
           <DefinitionsPage
             key={library.kind}
-            kind={library.kind}
+            library={library}
             profiles={profiles}
             repositories={repositories}
             applyAfterSave={applyAfterSave}

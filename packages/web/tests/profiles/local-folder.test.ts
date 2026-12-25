@@ -87,7 +87,6 @@ test('a first sync brings each side what the other has and deletes nothing, and 
   const disk = new InMemoryLocalFolder('config', {
     'base.yaml': base,
     'teams/web.yaml': 'labels: [{ name: bug }]\n',
-    '.hidden.yaml': 'x',
   });
   await writeFiles({ 'mine.yaml': 'merge: {}\n' }, working);
 
@@ -113,8 +112,6 @@ test('a first sync brings each side what the other has and deletes nothing, and 
   });
   expect(disk.kept.get('base.yaml')).toBe('repository:\n  has_wiki: true\n');
   expect(disk.kept.has('mine.yaml')).toBe(false);
-  // A file that is not a profile is never touched.
-  expect(disk.kept.get('.hidden.yaml')).toBe('x');
 
   disk.kept.delete('new.yaml');
   expect(await syncLocalFolder(working, disk)).toMatchObject({ pulled: ['new.yaml'], pushed: [] });

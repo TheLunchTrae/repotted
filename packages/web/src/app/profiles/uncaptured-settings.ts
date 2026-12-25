@@ -88,16 +88,12 @@ export function uncapturedSettings(warnings: readonly Warning[], ownerType: Owne
     }
     byRemedy.set(remedyKey, group);
   }
-  const groups = [...byRemedy.values()]
-    .filter(({ settings }) => settings.length > 0)
-    .map(({ first, settings }) => ({ settings, reason: reasonOf(first, settings.length) }));
-  const needsAppPermission = [...byRemedy.values()].some(
-    ({ first, settings }) => settings.length > 0 && first.remedy?.kind === 'permission',
-  );
+  const named = [...byRemedy.values()].filter(({ settings }) => settings.length > 0);
+  const groups = named.map(({ first, settings }) => ({ settings, reason: reasonOf(first, settings.length) }));
   return {
     count: groups.reduce((total, group) => total + group.settings.length, 0),
     groups,
-    needsAppPermission,
+    needsAppPermission: named.some(({ first }) => first.remedy?.kind === 'permission'),
     installationSettingsUrl: null,
   };
 }

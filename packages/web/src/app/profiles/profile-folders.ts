@@ -60,7 +60,7 @@ export function byFolderPath(left: string, right: string): number {
   return left.localeCompare(right, undefined, { sensitivity: 'base', numeric: true });
 }
 
-function withFoldersOver(folders: Iterable<string>, container: string): Set<string> {
+export function withFoldersOver(folders: Iterable<string>, container: string): Set<string> {
   const found = new Set<string>();
   for (const folder of folders) {
     for (let path = folder; path !== container && isInFolder(path, container); path = parentFolder(path)) {

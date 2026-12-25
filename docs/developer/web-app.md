@@ -562,11 +562,10 @@ later one. A late file creation is cleaned up when its work settles. Drafts
 belong to profiles and never form an apply state.
 
 `config-protection.ts` holds the built-in protection for a config
-repository, as profile YAML by what owns the repository, and checks the
+repository that a personal account owns, as profile YAML, and checks the
 repository the profiles are kept in against it. Its apply is an ordinary
 apply whose staged file lists `/built-in/<name>.yaml` in `extends`, which `Apply` marks
-`builtIn` so the edits can't be saved back to it. A new built-in, such as one
-for organizations, is another entry there.
+`builtIn` so the edits can't be saved back to it.
 
 `batch-apply.ts` reviews several repositories through the engine's batch in
 `/apply/<id>/batch`. Each member starts from the selected profile or its

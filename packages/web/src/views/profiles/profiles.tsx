@@ -33,7 +33,7 @@ const ownerTypes = {
   organization: 'For organizations',
 } as const;
 
-type ProfilesDialog = FolderDialog | { readonly kind: 'delete'; readonly listings: readonly ProfileListing[] };
+export type ProfilesDialog = FolderDialog | { readonly kind: 'delete'; readonly listings: readonly ProfileListing[] };
 
 interface RowProps {
   readonly listing: ProfileListing;
@@ -165,7 +165,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
   const dialog = useModal();
   const [error, setError] = useState<string | undefined>(undefined);
   const deleted = useRef(false);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, deleteThem] = usePendingAction();
   const dependents = profiles.dependents(...listings);
   const source = profiles.source.value.kind;
   const one = listings.length === 1 ? listings[0] : undefined;
@@ -197,26 +197,21 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
         onSubmit={(event) => {
           if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'delete') {
             event.preventDefault();
-            setDeleting(true);
             run(
-              profiles
-                .remove(listings, assignees, () => {
+              deleteThem(async () => {
+                const failure = await profiles.remove(listings, assignees, () => {
                   confirm(
                     listings.length === 1
                       ? `${listings[0]?.name ?? 'Profile'} deleted.`
                       : `${listings.length} ${noun}s deleted.`,
                   );
-                })
-                .then((failure) => {
-                  setError(failure);
-                  if (failure === undefined) {
-                    deleted.current = true;
-                    dialog.current?.close();
-                  }
-                })
-                .finally(() => {
-                  setDeleting(false);
-                }),
+                });
+                setError(failure);
+                if (failure === undefined) {
+                  deleted.current = true;
+                  dialog.current?.close();
+                }
+              }),
             );
           }
         }}
@@ -283,7 +278,6 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
 
 interface ProfileProps {
   readonly router: Router;
-  readonly standalone?: boolean;
   readonly listing: ProfileListing;
   readonly profiles: Profiles;
   readonly applyAfterSave: ApplyAfterSave;
@@ -291,7 +285,7 @@ interface ProfileProps {
   readonly onLeave: () => void;
 }
 
-export function Profile({ listing, profiles, applyAfterSave, router, standalone, onLeave }: ProfileProps): JSX.Element {
+export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: ProfileProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const [showYaml, setShowYaml] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -334,7 +328,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
   // The question about the delete closes first.
   if (changing !== undefined && !deleting) {
     return (
-      <article class={standalone === true ? 'definition-editor' : 'page-body'} aria-labelledby="profile-heading">
+      <article class={listing.kind !== undefined ? 'definition-editor' : 'page-body'} aria-labelledby="profile-heading">
         <h1 id="profile-heading">{listing.name}</h1>
         <p class="mono small muted">{profiles.pathOf(listing)}</p>
         <Loading>
@@ -345,7 +339,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
     );
   }
   return (
-    <article class={standalone === true ? 'definition-editor' : 'page-body'} aria-labelledby="profile-heading">
+    <article class={listing.kind !== undefined ? 'definition-editor' : 'page-body'} aria-labelledby="profile-heading">
       <div class="page-heading">
         <div>
           <h1 id="profile-heading">{listing.name}</h1>
@@ -389,7 +383,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
                   exportIt(async () => {
                     let carried: number;
                     try {
-                      carried = await exportListing(profiles, listing);
+                      carried = await exportListing(listing);
                     } catch (error) {
                       notifications?.show({
                         message: `Couldn't export ${listing.name}.yaml.`,
@@ -491,14 +485,6 @@ export function Profile({ listing, profiles, applyAfterSave, router, standalone,
           </p>
         ))}
       {editor?.repair.value !== undefined && <RepairProfile editor={editor} save={save} />}
-      {listing.kind !== undefined && standalone !== true && (
-        <p class="notice">
-          {profiles.consumerNames(listing).length === 0
-            ? 'Not used by anything.'
-            : `Used by: ${profiles.consumerNames(listing).join(', ')}. Saving it changes each of them.`}{' '}
-          Nothing changes on GitHub until you review and apply.
-        </p>
-      )}
       {editor?.loaded.value === false && editor.loadError.value === undefined && editor.repair.value === undefined && (
         <Loading>Reading the profile…</Loading>
       )}
@@ -628,13 +614,11 @@ export function ProfilesPage({
   const heading = useRef<HTMLHeadingElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const listScroll = useRef(0);
-  const first = useRef(true);
   const previous = useRef(showing);
   useEffect(() => {
     const left = previous.current;
     previous.current = showing;
-    if (first.current) {
-      first.current = false;
+    if (left === showing) {
       return;
     }
     // The button that was pressed is gone with the screen it was on, so the new screen takes the focus.
@@ -657,7 +641,6 @@ export function ProfilesPage({
 
   const openProfile = (listing: ProfileListing): void => {
     listScroll.current = scrollY;
-    router.go('/profiles');
     run(profiles.select(listing));
   };
   const focusFolder = useFolderFocus(heading);
@@ -668,33 +651,6 @@ export function ProfilesPage({
       heading.current?.focus();
     });
   };
-
-  const dialogs = (
-    <>
-      {dialog?.kind === 'delete' && (
-        <DeleteProfiles
-          listings={dialog.listings}
-          profiles={profiles}
-          onClose={(deleted) => {
-            setDialog(undefined);
-            if (deleted) {
-              focusFolder(undefined);
-            }
-          }}
-        />
-      )}
-      {dialog !== undefined && dialog.kind !== 'delete' && (
-        <FolderDialogs
-          profiles={profiles}
-          dialog={dialog}
-          focusFolder={focusFolder}
-          onClose={() => {
-            setDialog(undefined);
-          }}
-        />
-      )}
-    </>
-  );
 
   if (importing) {
     return (
@@ -941,7 +897,28 @@ export function ProfilesPage({
           onDeselectAll={deselectAll}
         />
       )}
-      {dialogs}
+      {dialog?.kind === 'delete' && (
+        <DeleteProfiles
+          listings={dialog.listings}
+          profiles={profiles}
+          onClose={(deleted) => {
+            setDialog(undefined);
+            if (deleted) {
+              focusFolder(undefined);
+            }
+          }}
+        />
+      )}
+      {dialog !== undefined && dialog.kind !== 'delete' && (
+        <FolderDialogs
+          profiles={profiles}
+          dialog={dialog}
+          focusFolder={focusFolder}
+          onClose={() => {
+            setDialog(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }
