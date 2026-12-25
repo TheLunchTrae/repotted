@@ -34,9 +34,6 @@ Pull requests merge by squash, and the squash commit's subject on `main` is
 the pull request's title followed by its number. PR Title checks the title
 with `scripts/check-pr-title.mjs`.
 
-The audit includes development dependencies and keeps its low severity
-threshold.
-
 ## Versions
 
 Manifests and tool configs state version ranges, and lockfiles pin the exact

@@ -44,9 +44,10 @@ administers, though the token itself may not be allowed to change them.
 ## Register the App
 
 The Repotted App is owned by the project's owner. Its client ID and slug are
-`app.clientId` and `app.slug` in `packages/cli/src/auth/sign-in.ts`. The client ID is
-public; the device flow needs no client secret or private key, so the CLI
-holds none. The gate fails if `app.clientId` is empty.
+`repottedGitHubApp.clientId` and `repottedGitHubApp.slug` in
+`packages/cli/src/auth/sign-in.ts`. The client ID is public; the device flow
+needs no client secret or private key, so the CLI holds none. The gate fails if
+`repottedGitHubApp.clientId` is empty.
 
 The [web app](web-app.md) signs in with the App's web flow, whose code
 exchange needs a client secret. Only its Worker holds one, as a Worker secret
@@ -56,7 +57,7 @@ Its settings, which a replacement App, registered under Settings, Developer
 settings, GitHub Apps, New GitHub App, uses too:
 
 - Name: Repotted App. Its slug, the name as GitHub writes it in URLs, must
-  match `app.slug`. Homepage: the repository's URL.
+  match `repottedGitHubApp.slug`. Homepage: the repository's URL.
 - Callback URLs: `https://repotted.dev/api/auth/callback` and
   `https://main.preview.repotted.dev/api/auth/callback`, for the web app and
   its preview.
@@ -65,9 +66,8 @@ settings, GitHub Apps, New GitHub App, uses too:
   on; the web app can't keep a sign-in without the refresh token that
   expiring tokens bring.
 - Client secret: one, for the web app's Worker. To rotate it, generate a new
-  one, set it as the `repotted` Worker's `REPOTTED_APP_CLIENT_SECRET` for
-  production, for its Previews Base and for its `main` Preview, then delete the
-  old one.
+  one, set it in the three places [Deploy](web-app.md#deploy) names, then
+  delete the old one.
 - Webhook: clear **Active**.
 - Repository permissions: Administration, Actions, Contents, Pages,
   Custom properties and Issues, read and write; Code scanning alerts, read; and
@@ -76,7 +76,7 @@ settings, GitHub Apps, New GitHub App, uses too:
   says what needs each one.
 - Where it can be installed: any account.
 
-Then copy the client ID, not the App ID, into `app.clientId`.
+Then copy the client ID, not the App ID, into `repottedGitHubApp.clientId`.
 
 The App's permissions can change later in its settings. GitHub asks each
 installation's owner to accept added permissions, and until they do, the App

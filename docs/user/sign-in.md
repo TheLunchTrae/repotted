@@ -44,7 +44,7 @@ The App asks for these repository permissions:
   size limit, and to read and set the OpenID Connect subject claim.
 - **Contents**, read and write: to keep profiles in a GitHub repository and
   commit your changes to them. Repotted reads and writes only YAML profiles
-  there.
+  there, and the web app's `.repotted.json` and `.repotted-preferences.json`.
 - **Pages**, read and write: to manage GitHub Pages.
 - **Custom properties**, read and write: to set a repository's custom
   property values.
@@ -54,11 +54,9 @@ The App asks for these repository permissions:
 
 When the App asks for a permission it didn't have before, GitHub asks an
 owner of each account or organization it is installed on to accept it, and
-until they do, the App goes on without it there. Repotted reads which
-permissions each installation has when it lists your repositories. The
-repositories page names each owner whose installation lacks some, with
-**Review on GitHub** to accept them, and the settings that need them are
-turned off while you edit an apply to one of its repositories.
+until they do, the App goes on without it there. The web app's
+[repositories page](web-app.md#repositories) names each owner whose
+installation lacks some.
 
 Repotted can only do what your own GitHub account may do on a repository. To
 change a repository's settings, you need to be an administrator of it.
@@ -71,9 +69,12 @@ Repotted takes the first sign-in it finds, in this order:
 2. The `repotted login` sign-in.
 3. The GitHub CLI's sign-in for github.com, from `gh auth login`.
 
-A fine-grained personal access token needs the **Administration** permission,
-read to capture and plan and write to apply, **Actions** read to list
-environments, and **Contents** read and write to sync profiles with a GitHub
-repository. A classic token needs the `repo` scope.
+A fine-grained personal access token needs the same repository permissions as
+[the App](#give-the-app-your-repositories); leave out **Contents** unless you
+sync profiles. To only capture and plan, read is enough, except that GitHub
+asks for **Administration** write to show Actions policies, the code quality
+setup, the cap on open pull requests, and who can bypass a ruleset. A capture
+made without it lists nobody who can bypass. A classic token needs the `repo`
+scope.
 
 On Linux without a Secret Service, use a token or the GitHub CLI.

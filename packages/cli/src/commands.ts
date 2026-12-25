@@ -113,7 +113,7 @@ Commands:
   sync <folder> [--repository owner/repo]        Sync a folder of profiles with a GitHub repository
        [--path folder] [--prefer local|remote]   (or a folder in it); --prefer settles files changed on both,
        [--only file] [--message text]            or only the files --only names
-  profile <file> [--set key=json] [--unset key]  Show a profile resolved over its bases; edit its settings
+  profile <file> [--set key=json] [--unset key]  Show a profile with what it references; edit its settings
           [--ruleset json] [--drop-ruleset name]  and its rulesets, environments and labels;
           [--environment json] [--drop-environment name]  drafts.<section>.<key> keys and "draft": true
           [--label json] [--drop-label name]      entries are drafts

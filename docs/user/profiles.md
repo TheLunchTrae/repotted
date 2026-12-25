@@ -7,7 +7,7 @@ each part.
 
 ## Sections
 
-A profile has up to ten sections. Keys are the field names of the
+A profile has these sections, each optional. Keys are the field names of the
 [GitHub REST API](https://docs.github.com/rest), so GitHub's REST docs
 describe each one. Repotted ignores keys it doesn't know when loading and
 removes them when saving edits. A rule's
@@ -124,13 +124,13 @@ until you finish it. Finishing the draft turns the wiki on and stops the
 profile managing projects.
 
 Repotted still reads every draft and checks it against the rules for its
-setting or entry, and warns about what fails, such as a key it doesn't know
-or a value GitHub doesn't take. Rules that tie settings together, such as
-keeping one merge method on, are checked only when you finish the draft.
-To finish a draft, move a setting out of `drafts` into its section, remove
-an entry's `draft: true`, or remove what `drafts.unset` names and its line
-there. From then on it's checked like the rest of the profile. The web app
-finishes the whole draft at once when you click **Save**.
+setting or entry, and warns about what fails, such as a value GitHub doesn't
+take. Rules that tie settings together, such as keeping one merge method on,
+are checked only when you finish the draft. To finish a draft, move a setting
+out of `drafts` into its section, remove an entry's `draft: true`, or remove
+what `drafts.unset` names and its line there. From then on it's checked like
+the rest of the profile. The web app finishes the whole draft at once when you
+click **Save**.
 
 Drafts never change what applies. A draft can share a name with an entry in
 the same profile or in a profile applied before it, and a draft setting can sit beside the
@@ -219,18 +219,8 @@ references:
   rulesets: [main-ruleset.yaml, release-ruleset.yaml]
 ```
 
-References apply after the profiles applied before this one and before inline
-rulesets. An inline entry with the same name replaces the referenced entry
-whole, as a later profile's entry replaces an earlier one's. Two references in one profile cannot supply
-the same target name. A missing definition or a reference to another kind of
-definition blocks resolution.
-
-The editor shows the definition that supplies each ruleset. Editing an inline
-setting keeps references intact. A saved shared edit reaches every profile
-that uses the definition at its next comparison; it changes no repository
-until a fresh reviewed apply. Removing a reference or deleting a saved definition does not
-delete the live ruleset. Unrelated live rulesets and omitted fields remain
-unmanaged.
+[How references resolve](#how-references-resolve) says which entry wins, and
+what changing or removing a definition does.
 
 ## Environments
 
@@ -461,17 +451,17 @@ it and names none. Profiles applied together take the type of the last one
 that names it, and they can't mix types: a personal profile can't be applied
 with an organization one.
 
-`plan`, `apply`, `batch` and the web app refuse a repository whose owner
-is the other kind, before they read anything else. To use a profile's
-settings for the other kind, copy the profile and change the copy's type with
-`profile <file> --owner-type user|organization|any`. The change leaves what
-the new type doesn't have not managed: it removes those settings, drops a
-push ruleset, and keeps a ruleset or environment without the rules, bypass
-actors, or team reviewers it can't have. `--json` lists what each type change
-would remove under `owner_changes` first, drafts included. A reusable
-definition the profile references that sets something the new type doesn't
-have, which the profile doesn't override, stops the change, and the message
-names the definition, since only the definition can drop it.
+`plan`, `apply`, a batch and the web app refuse a repository whose owner is the
+other kind, before they read anything else. To use a profile's settings for the
+other kind, copy the profile and change the copy's type with
+`profile <file> --owner-type user|organization|any`. The change leaves what the
+new type doesn't have not managed: it removes those settings, drops a push
+ruleset, and keeps a ruleset or environment without the rules, bypass actors,
+or team reviewers it can't have. `--json` lists what each type change would
+remove under `owner_changes` first, drafts included. A reusable definition the
+profile references that sets something the new type doesn't have, which the
+profile doesn't override, stops the change, and the message names the
+definition, since only the definition can drop it.
 
 `capture` writes the captured repository's owner type, and leaves out, with a
 warning, anything GitHub reports that the owner doesn't have. When GitHub
@@ -535,13 +525,9 @@ and `exclude: []` to explicitly target all workflows. Actor rules use
 for rule parameters and actor types.
 
 Use a definition directly wherever you choose a profile: compare, stage,
-apply, or assign it to a repository. Partial management applies: unlisted
-policies and omitted policy fields stay unchanged. `absent: true` explicitly
-deletes a named repository policy. Inherited organization and enterprise
-policies remain outside repository control. Removing a reference or deleting a
-definition does not delete live configuration.
-
-A profile references several definitions without copying their contents:
+apply, or assign it to a repository. Inherited organization and enterprise
+policies remain outside repository control. To share it with profiles, list
+its path in each one, beside those of other policies:
 
 ```yaml
 references:
@@ -550,51 +536,39 @@ actions:
   default_workflow_permissions: read
 ```
 
-Paths resolve from the file containing the reference. Profiles applied
-before this one come first, then its referenced policies, then its inline
-policies, then staged one-off edits. A policy replaces a policy of the same name whole. Two referenced
-definitions in one profile cannot supply the same policy name. Ordered profile combinations
-apply each profile's references at that profile's position. The source display
-identifies the definition supplying each value. Editing an inline value or
-saving the profile preserves its references.
+## How references resolve
+
+A profile references reusable [Actions policies](#reusable-actions-policies),
+[rulesets](#reusable-rulesets) and [environments](reusable-environments.md)
+under `references`, by paths that resolve from the file containing the
+reference. Profiles applied before this one come first, then the definitions it
+references, then its inline entries, then staged one-off edits. A policy,
+ruleset or environment replaces an earlier one of the same name whole. When
+several profiles are applied together, each one's references apply at that
+profile's position.
+
+Two references in one profile cannot supply the same name. A missing or invalid
+definition, or a reference to another kind of definition, blocks resolution.
+The source display identifies the definition supplying each value, and editing
+an inline value or saving the profile preserves its references.
 
 Saving a shared definition changes every profile that uses it the next time
-that profile is read; it does not write to GitHub. Assigned profiles report changes to their effective
-settings, including changes through shared definitions. A missing or invalid
-reference blocks resolution. Apply reads the sources again and refuses changed
-writes until you review a fresh plan.
+that profile is read; it does not write to GitHub. Repositories that the
+definition or one of those profiles is assigned to show as changed. Apply reads
+the sources again and refuses changed writes until you review a fresh plan.
 
-Definitions sync, duplicate, and move with profiles. Moves update
-relative references, and deletion refuses definitions still referenced by a
-profile. Update the profiles that use a shared definition before deleting it.
+Partial management applies to definitions too: the fields they omit, and
+policies, rulesets and environments they don't name, stay unchanged. Removing a
+reference or deleting a definition leaves the live policy, ruleset or
+environment in place, unless an apply [fully owns](#full-section-ownership)
+that section. To delete one, name it with `absent: true`.
 
-### Manage reusable definitions in the web app
+Definitions sync, duplicate, and move with profiles. Moves update relative
+references, and deletion refuses definitions still referenced by a profile.
+Update the profiles that use a shared definition before deleting it.
 
-**Actions policies**, **Rulesets**, and **Environments** have their own pages
-in the main navigation. Open a library and choose **New Actions policy**,
-**New ruleset**, or **New environment**. Enter its file name and, for each
-definition, its GitHub name in **Target name**. The form also
-captures a definition from a repository or duplicates a saved definition.
-[Import and export](web-app.md#import-and-export) moves definitions and
-profiles between places. Definitions share profiles' browser, local-folder,
-and config-repository storage and sync.
-
-A profile's **Actions policies**, **Rulesets**, and **Environments** tabs let you
-select existing shared definitions separately from creating inline items.
-When creating an Actions policy, ruleset, or environment, you can also save it as a reusable
-definition and link it to the profile. Each choice saves only that named entry. See [Shared definitions](web-app.md#shared-definitions)
-for selecting, creating, and saving these links.
-
-**Edit shared definition** opens its library editor. **Used by** lists the
-profiles using it, and assigned repositories are shown too. Saving a
-definition updates the profiles that use it without discarding their unsaved edits;
-repository changes still need reviewed apply. Remove references before
-deleting a definition; deleting it
-[takes it off](web-app.md#delete-a-profile) the repositories and folders it
-is assigned to, once you confirm. Each library can have
-[folders](web-app.md#shared-definitions) of its own, and moving a
-definition into one keeps everything that uses it working. The selection
-applies only to that library.
+The web app keeps each kind in a library of its own; see
+[Shared definitions](web-app.md#shared-definitions).
 
 ## Full section ownership
 

@@ -99,12 +99,12 @@ change; the marks only tell you ahead of time.
 
 A staged apply is one apply to one repository, prepared in a file of its own.
 It starts from a profile, or from the repository as it is, and holds one-off
-edits for this apply only, such as a ruleset with enforcement turned off
-while you set a repository up. The profile stays as it is.
+edits for this apply only, such as issues turned off while you set a
+repository up. The profile stays as it is.
 
 ```sh
 npx repotted stage setup.yaml --new octo-org/app --profile app.yaml
-npx repotted stage setup.yaml --ruleset '{"name":"Main","enforcement":"disabled"}'
+npx repotted stage setup.yaml --set repository.has_issues=false
 npx repotted stage setup.yaml --exclude repository.has_wiki
 npx repotted plan --staged setup.yaml --out plan.json
 npx repotted apply plan.json
@@ -394,7 +394,9 @@ and write to push (see [Sign in](sign-in.md#give-the-app-your-repositories)).
 
 `repotted mcp` runs an MCP server that gives an AI agent these tools:
 
-- `capture` returns a repository's profile as YAML.
+- `capture` returns a repository's profile as YAML, or, given a `kind`
+  (`actions-policy`, `ruleset`, or `environment`) and a `name`, that one item
+  as a reusable definition.
 - `plan` compares a repository with a profile, given as YAML or a file path,
   and returns the plan with a `plan_id`. It writes nothing.
 - `apply` applies one plan from `plan`, by its `plan_id`, with the same check
@@ -435,23 +437,22 @@ Capture an independent policy with:
 
 ```sh
 repotted capture octo-org/app --kind actions-policy --name Release --output release.yaml
-repotted profile release.yaml --set actions_policies='[{"name":"Release","enforcement":"evaluate"}]'
 repotted stage apply.yaml --new octo-org/service --profile release.yaml
 repotted plan --staged apply.yaml --out plan.json
 repotted apply plan.json
 ```
 
-Create a definition by writing `kind: actions-policy` and exactly one named
-entry in `actions_policies` in a YAML file. List and sync it with `profiles` and `sync`, just like profiles.
-`profile --set references.actions_policies='["release.yaml"]'` adds a reference to
-an existing profile; `--unset references.actions_policies` removes it without changing
-GitHub. See [reusable policies](profiles.md#reusable-actions-policies) for precedence.
+To change the policy, edit `release.yaml`. `profile --set actions_policies=json`
+replaces the whole list, so give the complete entry; what you leave out is gone
+from the file.
 
-The MCP `capture` tool accepts `kind: "actions-policy"` and the policy name
-in `name`. Its `plan` tool accepts
-a definition as `profile_path` or YAML in `profile`, including profile references.
-Relative references in inline YAML resolve from the server's directory. Apply
-re-resolves references before writing and requires a fresh plan if writes differ.
+Create a definition by writing `kind: actions-policy` and exactly one named
+entry in `actions_policies` in a YAML file. List and sync it with `profiles`
+and `sync`, just like profiles.
+`profile --set references.actions_policies='["release.yaml"]'` adds a reference
+to an existing profile; `--unset references.actions_policies` removes it
+without changing GitHub. See
+[How references resolve](profiles.md#how-references-resolve) for precedence.
 
 ## Reusable rulesets
 
@@ -459,7 +460,6 @@ Capture one repository-owned ruleset by its exact GitHub name:
 
 ```sh
 repotted capture octo-org/app --kind ruleset --name Main --output main-ruleset.yaml
-repotted profile main-ruleset.yaml --ruleset '{"name":"Main","enforcement":"evaluate"}'
 repotted profile service.yaml --set references.rulesets='["main-ruleset.yaml"]'
 repotted stage apply.yaml --new octo-org/service --profile main-ruleset.yaml
 ```
@@ -469,15 +469,13 @@ without writing an output file. A ruleset definition uses `kind: ruleset` and
 one named target in `rulesets`. Its capture reads only repository metadata and
 repository-owned rulesets; it does not copy organization rulesets.
 
-Use `profile --ruleset` to edit the shared definition, and
+To change the shared definition, edit its file, or give `profile --ruleset` the
+complete ruleset, since it replaces the whole entry. Use
 `--set references.rulesets` to replace a profile's list of references. Inline
 rulesets remain editable with the same options, and editing them preserves
 references. See [reusable rulesets](profiles.md#reusable-rulesets) for target
-identity, partial-field behavior, and precedence.
-
-The MCP `capture` tool accepts `kind: "ruleset"` and `name: "Main"`. Its `plan`
-and `apply` tools use the same direct-definition and reference resolution as
-the CLI and web app.
+identity, and [How references resolve](profiles.md#how-references-resolve) for
+precedence.
 
 ### Choose full section ownership
 
