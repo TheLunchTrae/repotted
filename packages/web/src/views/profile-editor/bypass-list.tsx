@@ -10,6 +10,7 @@ import {
   bypassActorProblem,
   bypassActors,
   bypassModeFits,
+  type BypassActorPick,
   type BypassMode,
   bypassModes,
   deployKeysBypassActor,
@@ -20,11 +21,9 @@ import {
   organizationAdminBypassActor,
   parseBypassActorId,
   withBypassActorAdded,
-  withBypassActorAtIndexRemoved,
   withBypassActorsRemoved,
   withBypassListManaged,
   withBypassMode,
-  withBypassModeAtIndex,
 } from '../../app/profile-editor/bypass-actors.js';
 import type { Entry } from '../../app/profile-editor/entry-forms.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
@@ -171,15 +170,44 @@ function useFocusOnOpen(): RefObject<HTMLInputElement | null> {
 
 const alreadyListed = 'Already in the bypass list.';
 
-interface AddAppProps {
+const addFormDetails: Readonly<
+  Record<
+    AddForm,
+    { readonly actorType: string; readonly label: string; readonly note: string; readonly notAnId: string }
+  >
+> = {
+  app: {
+    actorType: 'Integration',
+    label: 'GitHub App',
+    note: 'The app’s ID, from its settings page on GitHub.',
+    notAnId: 'An app’s ID is a whole number.',
+  },
+  team: {
+    actorType: 'Team',
+    label: 'Team ID',
+    note: 'GitHub gives a team’s ID at /orgs/ORGANIZATION/teams/TEAM in its API.',
+    notAnId: 'An ID is a whole number.',
+  },
+  'custom-role': {
+    actorType: 'RepositoryRole',
+    label: 'Custom role ID',
+    note: 'GitHub gives each custom role’s ID at /orgs/ORGANIZATION/custom-repository-roles in its API.',
+    notAnId: 'An ID is a whole number.',
+  },
+};
+
+interface AddActorProps {
+  readonly form: AddForm;
   readonly appLookup: GitHubAppLookup | undefined;
   readonly isListed: (actor: NewBypassActor) => boolean;
   readonly onAdd: (actor: NewBypassActor) => void;
   readonly onClose: () => void;
 }
 
-/** With no way to look an app up, as when applying to one repository, its ID is typed instead. */
-function AddApp({ appLookup, isListed, onAdd, onClose }: AddAppProps): JSX.Element {
+/** A team, a custom role, or an app with no way to look it up, as when applying to one repository, is typed by its ID. */
+function AddActor({ form, appLookup, isListed, onAdd, onClose }: AddActorProps): JSX.Element {
+  const { actorType, label, note, notAnId } = addFormDetails[form];
+  const isApp = form === 'app';
   const id = useId();
   const input = useFocusOnOpen();
   const [typed, setTyped] = useState('');
@@ -188,9 +216,9 @@ function AddApp({ appLookup, isListed, onAdd, onClose }: AddAppProps): JSX.Eleme
   const slug = gitHubAppSlug(typed);
   const ready: NewBypassActor | undefined =
     typedId !== undefined
-      ? { actor_type: 'Integration', actor_id: typedId }
+      ? { actor_type: actorType, actor_id: typedId }
       : state.kind === 'found'
-        ? { actor_type: 'Integration', actor_id: state.app.id }
+        ? { actor_type: actorType, actor_id: state.app.id }
         : undefined;
   const readyIsListed = ready !== undefined && isListed(ready);
   const problem =
@@ -205,7 +233,7 @@ function AddApp({ appLookup, isListed, onAdd, onClose }: AddAppProps): JSX.Eleme
               ? state.message
               : undefined
           : appLookup === undefined
-            ? 'An app’s ID is a whole number.'
+            ? notAnId
             : 'Type the app’s name as its address has it, such as dependabot, or its ID.';
   const status =
     state.kind === 'finding'
@@ -233,11 +261,11 @@ function AddApp({ appLookup, isListed, onAdd, onClose }: AddAppProps): JSX.Eleme
       }}
     >
       <label for={id}>
-        <strong>GitHub App</strong>
+        <strong>{label}</strong>
       </label>
       <span id={`${id}-note`} class="muted small">
         {appLookup === undefined
-          ? 'The app’s ID, from its settings page on GitHub.'
+          ? note
           : 'The name in its address, such as dependabot for github.com/apps/dependabot, or its ID.'}
       </span>
       <div class="bypass-add-row">
@@ -245,8 +273,9 @@ function AddApp({ appLookup, isListed, onAdd, onClose }: AddAppProps): JSX.Eleme
           ref={input}
           id={id}
           class="field mono"
+          inputMode={isApp ? undefined : 'numeric'}
           autoComplete="off"
-          aria-describedby={`${id}-note ${id}-problem ${id}-status`}
+          aria-describedby={`${id}-note ${id}-problem${isApp ? ` ${id}-status` : ''}`}
           aria-invalid={problem !== undefined}
           value={typed}
           onInput={(event) => {
@@ -254,15 +283,21 @@ function AddApp({ appLookup, isListed, onAdd, onClose }: AddAppProps): JSX.Eleme
             appLookup?.reset();
           }}
         />
-        <PendingButton
-          pending={appLookup?.state.value.kind === 'finding'}
-          class="button button-small"
-          type="submit"
-          disabled={ready === undefined && (slug === undefined || appLookup === undefined)}
-          aria-disabled={readyIsListed || undefined}
-        >
-          {ready === undefined ? 'Find' : 'Add'}
-        </PendingButton>
+        {isApp ? (
+          <PendingButton
+            pending={appLookup?.state.value.kind === 'finding'}
+            class="button button-small"
+            type="submit"
+            disabled={ready === undefined && (slug === undefined || appLookup === undefined)}
+            aria-disabled={readyIsListed || undefined}
+          >
+            {ready === undefined ? 'Find' : 'Add'}
+          </PendingButton>
+        ) : (
+          <button class="button button-small" type="submit" disabled={ready === undefined || readyIsListed}>
+            Add
+          </button>
+        )}
         <button class="button button-quiet button-small" type="button" onClick={onClose}>
           Cancel
         </button>
@@ -271,74 +306,11 @@ function AddApp({ appLookup, isListed, onAdd, onClose }: AddAppProps): JSX.Eleme
         <p id={`${id}-problem`} class="problem small" role="alert">
           {problem}
         </p>
-        <p id={`${id}-status`} class="muted small" role="status">
-          {status}
-        </p>
-      </div>
-    </form>
-  );
-}
-
-interface AddByIdProps {
-  readonly form: 'team' | 'custom-role';
-  readonly isListed: (actor: NewBypassActor) => boolean;
-  readonly onAdd: (actor: NewBypassActor) => void;
-  readonly onClose: () => void;
-}
-
-function AddById({ form, isListed, onAdd, onClose }: AddByIdProps): JSX.Element {
-  const id = useId();
-  const input = useFocusOnOpen();
-  const [typed, setTyped] = useState('');
-  const parsed = parseBypassActorId(typed);
-  const actor: NewBypassActor | undefined =
-    parsed === undefined ? undefined : { actor_type: form === 'team' ? 'Team' : 'RepositoryRole', actor_id: parsed };
-  const listed = actor !== undefined && isListed(actor);
-  const problem =
-    typed.trim() !== '' && parsed === undefined ? 'An ID is a whole number.' : listed ? alreadyListed : undefined;
-  return (
-    <form
-      class="bypass-add"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (actor !== undefined && !listed) {
-          onAdd(actor);
-        }
-      }}
-    >
-      <label for={id}>
-        <strong>{form === 'team' ? 'Team ID' : 'Custom role ID'}</strong>
-      </label>
-      <span id={`${id}-note`} class="muted small">
-        {form === 'team'
-          ? 'GitHub gives a team’s ID at /orgs/ORGANIZATION/teams/TEAM in its API.'
-          : 'GitHub gives each custom role’s ID at /orgs/ORGANIZATION/custom-repository-roles in its API.'}
-      </span>
-      <div class="bypass-add-row">
-        <input
-          ref={input}
-          id={id}
-          class="field mono"
-          inputMode="numeric"
-          autoComplete="off"
-          aria-describedby={`${id}-note ${id}-problem`}
-          aria-invalid={problem !== undefined}
-          value={typed}
-          onInput={(event) => {
-            setTyped(event.currentTarget.value);
-          }}
-        />
-        <button class="button button-small" type="submit" disabled={actor === undefined || listed}>
-          Add
-        </button>
-        <button class="button button-quiet button-small" type="button" onClick={onClose}>
-          Cancel
-        </button>
-      </div>
-      <div class="bypass-add-messages">
-        <p id={`${id}-problem`} class="problem small" role="alert">
-          {problem}
-        </p>
+        {isApp && (
+          <p id={`${id}-status`} class="muted small" role="status">
+            {status}
+          </p>
+        )}
       </div>
     </form>
   );
@@ -420,14 +392,16 @@ export function BypassList({
       return rows[firstRemovedIndex] ?? rows.at(-1) ?? focusAddButton(element);
     });
   };
+  const isSelected: BypassActorPick = (actor) => selected.has(bypassActorKey(actor));
   const remove = (keys: ReadonlySet<string>, firstRemovedIndex: number): void => {
     focusRowAfterRemoval(firstRemovedIndex);
     setSelectedKeys(new Set([...selected].filter((key) => !keys.has(key))));
-    change(withBypassActorsRemoved(entry, keys));
+    change(withBypassActorsRemoved(entry, (actor) => keys.has(bypassActorKey(actor))));
   };
+  // A row's own edits go by its place in the list, since a hand-written list can name an actor twice.
   const removeRow = (index: number): void => {
     focusRowAfterRemoval(index);
-    change(withBypassActorAtIndexRemoved(entry, index));
+    change(withBypassActorsRemoved(entry, (_actor, at) => at === index));
   };
   return (
     <section class="settings-group" aria-label="Bypass list" data-entry-field="bypass-list" tabIndex={-1} ref={section}>
@@ -469,21 +443,18 @@ export function BypassList({
                 <SetModeMenu
                   fitsAnySelected={(mode) =>
                     actors.some(
-                      (actor) => selected.has(bypassActorKey(actor)) && bypassModeFits(actor, mode, entry['target']),
+                      (actor, index) => isSelected(actor, index) && bypassModeFits(actor, mode, entry['target']),
                     )
                   }
                   onSet={(mode) => {
-                    change(withBypassMode(entry, selected, mode));
+                    change(withBypassMode(entry, isSelected, mode));
                   }}
                 />
                 <button
                   class="button button-small"
                   type="button"
                   onClick={() => {
-                    remove(
-                      selected,
-                      actors.findIndex((actor) => selected.has(bypassActorKey(actor))),
-                    );
+                    remove(selected, actors.findIndex(isSelected));
                   }}
                 >
                   Remove selected
@@ -552,7 +523,7 @@ export function BypassList({
                     onChange={(event) => {
                       const chosen = event.currentTarget.value;
                       if (isBypassMode(chosen)) {
-                        change(withBypassModeAtIndex(entry, index, chosen));
+                        change(withBypassMode(entry, (_actor, at) => at === index, chosen));
                       }
                     }}
                   >
@@ -579,9 +550,15 @@ export function BypassList({
                 </div>
               );
             })}
-            {openForm === 'app' && <AddApp appLookup={appLookup} isListed={isListed} onAdd={add} onClose={closeForm} />}
-            {(openForm === 'team' || openForm === 'custom-role') && (
-              <AddById key={openForm} form={openForm} isListed={isListed} onAdd={add} onClose={closeForm} />
+            {openForm !== undefined && (
+              <AddActor
+                key={openForm}
+                form={openForm}
+                appLookup={openForm === 'app' ? appLookup : undefined}
+                isListed={isListed}
+                onAdd={add}
+                onClose={closeForm}
+              />
             )}
             <div class="bypass-tools">
               {disabled ? (

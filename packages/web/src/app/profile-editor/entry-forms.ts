@@ -5,7 +5,7 @@
 // has one: a change back to what is saved gives the saved shape again, so an
 // entry typed in and put back is no change.
 
-import { entryValueProblems } from '@repotted/core';
+import { branchPatternProblem, entryValueProblems } from '@repotted/core';
 
 export type Entry = Readonly<Record<string, unknown>>;
 
@@ -13,7 +13,7 @@ export function isEntry(value: unknown): value is Entry {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function items(value: unknown): readonly unknown[] {
+export function items(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
@@ -26,15 +26,12 @@ function sameMembersInAnyOrder(left: readonly string[], right: readonly string[]
   return left.length === right.length && [...left].sort().every((item, index) => item === sortedRight[index]);
 }
 
+export function trimmedNonBlank(lines: readonly string[]): string[] {
+  return lines.map((line) => line.trim()).filter((line) => line !== '');
+}
+
 export function uniqueTrimmedNonBlankLines(text: string): string[] {
-  return [
-    ...new Set(
-      text
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line !== ''),
-    ),
-  ];
+  return [...new Set(trimmedNonBlank(text.split('\n')))];
 }
 
 /** Undefined leaves the key out, so each repository keeps its own. */
@@ -115,8 +112,9 @@ export function withRefPatterns(entry: Entry, side: RefSide, typed: readonly str
 
 const refPrefixes = { branch: 'refs/heads/', tag: 'refs/tags/' } as const;
 
-/** What git refuses in a ref name, leaving out what fnmatch patterns use, such as `^` in `[^_]`. */
-const sequencesRefNamesRefuse = ['..', '//', '\\', ':', '~', '@{'] as const;
+function lowercaseFirst(text: string): string {
+  return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+}
 
 /**
  * Why GitHub would refuse a ref pattern or match nothing with it. A ruleset
@@ -137,34 +135,12 @@ export function refPatternProblem(pattern: string, target: 'branch' | 'tag' | un
         ? 'Start each branch pattern with refs/heads/, as in refs/heads/release/*.'
         : 'Start each pattern with refs/heads/ for branches or refs/tags/ for tags.';
   }
-  const kind = prefix === refPrefixes.tag ? 'tag' : 'branch';
   const name = pattern.slice(prefix.length);
   if (name === '') {
-    return `${pattern} needs a ${kind} name or pattern after it.`;
+    return `${pattern} needs a ${prefix === refPrefixes.tag ? 'tag' : 'branch'} name or pattern after it.`;
   }
-  if (/\s/u.test(name)) {
-    return `${pattern}: a ${kind} name can't have spaces.`;
-  }
-  if (/\p{Cc}/u.test(name)) {
-    return `${pattern}: a ${kind} name can't have control characters.`;
-  }
-  const refused = sequencesRefNamesRefuse.find((sequence) => name.includes(sequence));
-  if (refused !== undefined) {
-    return `${pattern}: a ${kind} name can't have ${refused}.`;
-  }
-  if (name.endsWith('/')) {
-    return `${pattern}: a ${kind} name can't end with /.`;
-  }
-  if (name.endsWith('.')) {
-    return `${pattern}: a ${kind} name can't end with a dot.`;
-  }
-  const parts = name.split('/');
-  if (parts.some((part) => part.endsWith('.lock'))) {
-    return `${pattern}: no part of a ${kind} name can end with .lock.`;
-  }
-  return parts.some((part) => part.startsWith('.'))
-    ? `${pattern}: no part of a ${kind} name can start with a dot.`
-    : undefined;
+  const problem = branchPatternProblem(name);
+  return problem === undefined ? undefined : `${pattern}: ${lowercaseFirst(problem)}`;
 }
 
 /** A push ruleset's patterns are refused whole, by `namedRefTargetsProblem`. */
@@ -190,16 +166,6 @@ export function namedRefTargetsProblem(entry: Entry, side: RefSide): string | un
   return side === 'exclude' && names.includes(allRefsTarget)
     ? `Excluding all ${target === 'tag' ? 'tags' : 'branches'} leaves the ruleset nothing to cover. Deselect it.`
     : undefined;
-}
-
-/** A ruleset that is removed is known by its name alone, so its targets don't matter. */
-export function refTargetsProblem(entry: Entry): string | undefined {
-  if (entry['absent'] === true) {
-    return undefined;
-  }
-  return (['include', 'exclude'] as const)
-    .map((side) => namedRefTargetsProblem(entry, side) ?? refPatternsProblem(entry, side))
-    .find((problem) => problem !== undefined);
 }
 
 export function workflowPaths(entry: Entry, side: RefSide): readonly string[] {
@@ -273,11 +239,11 @@ export function withStatusChecks(entry: Entry, contexts: readonly string[]): Ent
 }
 
 /** What GitHub would refuse in a ruleset that the profile's schema lets through. */
-export function rulesetProblem(entry: Entry): string | undefined {
+export function statusChecksProblem(entry: Entry): string | undefined {
   const checks = ruleOf(entry, 'required_status_checks');
   return checks !== undefined && statusChecks(entry).length === 0
     ? 'Name at least one status check that must pass.'
-    : refTargetsProblem(entry);
+    : undefined;
 }
 
 export type DeploymentBranches = 'any' | 'protected' | 'chosen';
@@ -329,10 +295,6 @@ export function withBranchPolicies(entry: Entry, type: 'branch' | 'tag', names: 
   const others = all.filter((policy) => !isType(policy));
   // Branches first, as GitHub lists them.
   return withKey(entry, 'branch_policies', type === 'branch' ? [...set, ...others] : [...others, ...set]);
-}
-
-function lowercaseFirst(text: string): string {
-  return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
 
 /**

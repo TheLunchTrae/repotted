@@ -550,7 +550,10 @@ test('a bypass list is written as set', async () => {
   const main = entry(editor, 'rulesets', 'Main');
   const listed = withBypassActorAdded(withBypassListManaged(main.entry ?? {}, true, main.saved), deployKeysBypassActor);
 
-  await editor.changeEntry(main, withBypassMode(listed, new Set(['DeployKey']), 'exempt'));
+  await editor.changeEntry(
+    main,
+    withBypassMode(listed, (actor) => actor['actor_type'] === 'DeployKey', 'exempt'),
+  );
   expect(entry(editor, 'rulesets', 'Main').applyProblem).toBeUndefined();
   await editor.save(write);
   expect(await readFile('/profiles/web.yaml', 'utf8')).toMatch(
@@ -1226,3 +1229,29 @@ test('a problem in the profile file leads to its setting, its entry, or its own 
   const unreadable = await opened({ 'other.yaml': 'labels: [42]\n' }, 'other.yaml');
   expect(names(unreadable)).toEqual([['configuration', 'labels.0']]);
 });
+
+test.each([false, true])(
+  'routes an Actions policy problem to its own field, with an unsaved change to the policy: %s',
+  async (changed) => {
+    const editor = await opened({
+      'web.yaml':
+        'actions_policies:\n  - name: Paths\n    conditions:\n      workflow_path: { include: [], exclude: [] }\n  - name: Rules\n    rules: wrong\n',
+    });
+    if (changed) {
+      for (const name of ['Paths', 'Rules']) {
+        const policy = entry(editor, 'actions_policies', name);
+        await editor.changeEntry(policy, { ...policy.entry, enforcement: 'active' });
+      }
+    }
+
+    expect(entry(editor, 'actions_policies', 'Paths')).toMatchObject({
+      unsaved: changed,
+      applyProblem: 'Choose included or excluded workflows; use ~ALL for all workflows',
+      applyProblemField: 'workflow-paths',
+    });
+    expect(entry(editor, 'actions_policies', 'Rules')).toMatchObject({
+      unsaved: changed,
+      applyProblemField: 'policy-rules',
+    });
+  },
+);

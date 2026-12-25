@@ -345,6 +345,17 @@ const patternParameters = z
   .looseObject({ operator: z.enum(['starts_with', 'ends_with', 'contains', 'regex']) })
   .partial();
 
+export const policyActorTypes = [
+  'User',
+  'Bot',
+  'Team',
+  'BusinessTeam',
+  'EnterpriseTeam',
+  'IntegrationInstallation',
+  'App',
+  'RepositoryRole',
+] as const;
+
 /**
  * The parameter values GitHub's REST description allows for known rule types.
  * Each parameter is optional, since a rule keeps the live parameters the
@@ -383,16 +394,7 @@ const ruleParameters: ReadonlyMap<string, z.ZodType> = new Map(
         allowed_actors: z.array(
           z.object({
             id: z.number().int(),
-            type: z.enum([
-              'User',
-              'Bot',
-              'Team',
-              'BusinessTeam',
-              'EnterpriseTeam',
-              'IntegrationInstallation',
-              'App',
-              'RepositoryRole',
-            ]),
+            type: z.enum(policyActorTypes),
           }),
         ),
       })

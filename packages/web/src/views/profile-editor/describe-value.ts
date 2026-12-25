@@ -1,4 +1,5 @@
-import { sameValue } from '../../app/profile-editor/same-value.js';
+import { isDeepEqual } from '@repotted/core';
+
 import type { SettingField } from '../../app/profile-editor/setting-fields.js';
 
 /** A setting's value as the editor names it in a sentence. */
@@ -6,7 +7,7 @@ export function describeValue(field: SettingField, value: unknown): string {
   if (value === undefined) {
     return 'not managed';
   }
-  const option = field.options.find((item) => sameValue(item.value, value));
+  const option = field.options.find((item) => isDeepEqual(item.value, value));
   if (option !== undefined) {
     return option.label;
   }

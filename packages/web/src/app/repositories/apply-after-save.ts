@@ -1,10 +1,16 @@
 import { signal } from '@preact/signals';
-import { type LayeredSettings, layerSettings, sameName, sectionOfSettingKey, type SettingsByKey } from '@repotted/core';
+import {
+  isDeepEqual,
+  type LayeredSettings,
+  layerSettings,
+  sameName,
+  sectionOfSettingKey,
+  type SettingsByKey,
+} from '@repotted/core';
 
 import { exclusionLabel } from '../apply/comparison.js';
 import type { Confirmation } from '../notifications.js';
 import { type Folder, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
-import { sameValue } from '../profile-editor/same-value.js';
 import { ownSettingsFilesOf } from './assignment-review.js';
 import type { Repository } from './repositories.js';
 import {
@@ -41,7 +47,9 @@ export type SettingsByRepository = ReadonlyMap<string, RepositorySettings>;
 
 function changedKeys(before: SettingsByKey | undefined, after: SettingsByKey): Set<string> {
   return new Set(
-    [...after].flatMap(([key, value]) => (before?.has(key) === true && sameValue(before.get(key), value) ? [] : [key])),
+    [...after].flatMap(([key, value]) =>
+      before?.has(key) === true && isDeepEqual(before.get(key), value) ? [] : [key],
+    ),
   );
 }
 
@@ -143,7 +151,7 @@ export class ApplyAfterSave {
       const changedLayers = new Map(
         [...layered.layers].flatMap(([file, settings]): [string, Set<string>][] => {
           const earlier = was?.layered.layers.get(file);
-          return earlier !== undefined && (earlier === settings || sameValue([...earlier], [...settings]))
+          return earlier !== undefined && (earlier === settings || isDeepEqual([...earlier], [...settings]))
             ? []
             : [[file, changedKeys(earlier, settings)]];
         }),

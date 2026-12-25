@@ -2,6 +2,7 @@ import {
   type BundledChoice,
   type BundledDefinition,
   declaredReferences,
+  isDeepEqual,
   type ProfileImport,
   withBundledInside,
   withRewrittenReferences,
@@ -10,7 +11,6 @@ import { parse } from 'yaml';
 
 import { readFile, rm } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
-import { sameValue } from '../profile-editor/same-value.js';
 import { libraryFolder } from './definition-types.js';
 import { entriesIn, profilePaths, writeFileMakingFolder } from './profile-files.js';
 import { isInFolder } from './profile-folders.js';
@@ -72,7 +72,7 @@ async function placed(folder: string, bundled: BundledDefinition, name: string):
   const trimmed = name.trim();
   const existing = await definitionsNamed(library, trimmed);
   for (const file of existing) {
-    if (sameValue(parse(await readFile(file, 'utf8')), parse(bundled.text))) {
+    if (isDeepEqual(parse(await readFile(file, 'utf8')), parse(bundled.text))) {
       return { bundled, name: trimmed, file, state: 'same' };
     }
   }

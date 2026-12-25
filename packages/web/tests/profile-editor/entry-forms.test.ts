@@ -3,10 +3,12 @@ import { expect, test } from 'vitest';
 import {
   branchPolicies,
   labelProblem,
+  namedRefTargetsProblem,
   refPatternProblem,
   refPatterns,
+  refPatternsProblem,
   uniqueTrimmedNonBlankLines,
-  rulesetProblem,
+  statusChecksProblem,
   withBranchPolicies,
   withDeploymentBranches,
   withNamedRefTarget,
@@ -108,17 +110,19 @@ test.each([
   ['v*', 'unset', 'Start each pattern with refs/heads/ for branches or refs/tags/ for tags.'],
   ['~MAIN', 'branch', "~MAIN isn't a target GitHub knows."],
   ['refs/heads/', 'branch', 'refs/heads/ needs a branch name or pattern after it.'],
-  ['refs/heads/my branch', 'branch', "refs/heads/my branch: a branch name can't have spaces."],
-  ['refs/heads/a..b', 'branch', "refs/heads/a..b: a branch name can't have ..."],
-  ['refs/heads/a:b', 'branch', "refs/heads/a:b: a branch name can't have :."],
-  ['refs/tags/v1.lock', 'tag', 'refs/tags/v1.lock: no part of a tag name can end with .lock.'],
-  ['refs/heads/release/', 'branch', "refs/heads/release/: a branch name can't end with /."],
-  ['refs/heads/.hidden', 'branch', 'refs/heads/.hidden: no part of a branch name can start with a dot.'],
-  ['refs/heads/a\tb', 'branch', "refs/heads/a\tb: a branch name can't have spaces."],
-  ['refs/heads/a\u0007b', 'branch', "refs/heads/a\u0007b: a branch name can't have control characters."],
-  ['refs/heads/a.lock/b', 'branch', 'refs/heads/a.lock/b: no part of a branch name can end with .lock.'],
-  ['refs/heads/v1.', 'branch', "refs/heads/v1.: a branch name can't end with a dot."],
-  ['refs/heads/a~1', 'branch', "refs/heads/a~1: a branch name can't have ~."],
+  ['refs/heads/my branch', 'branch', "refs/heads/my branch: a pattern can't have spaces."],
+  ['refs/heads/a..b', 'branch', "refs/heads/a..b: a pattern can't have two dots in a row."],
+  ['refs/heads/a:b', 'branch', "refs/heads/a:b: a pattern can't have ~ : or \\."],
+  ['refs/tags/v1.lock', 'tag', 'refs/tags/v1.lock: no part of a pattern between slashes can end with .lock.'],
+  ['refs/heads/release/', 'branch', "refs/heads/release/: a pattern can't start or end with /, or have two in a row."],
+  ['refs/heads/.hidden', 'branch', 'refs/heads/.hidden: no part of a pattern between slashes can start with a dot.'],
+  ['refs/heads/a\tb', 'branch', "refs/heads/a\tb: a pattern can't have spaces."],
+  ['refs/heads/a\u0007b', 'branch', "refs/heads/a\u0007b: a pattern can't have control characters."],
+  ['refs/heads/a.lock/b', 'branch', 'refs/heads/a.lock/b: no part of a pattern between slashes can end with .lock.'],
+  ['refs/heads/v1.', 'branch', "refs/heads/v1.: a pattern can't end with a dot."],
+  ['refs/heads/a~1', 'branch', "refs/heads/a~1: a pattern can't have ~ : or \\."],
+  ['refs/heads//main', 'branch', "refs/heads//main: a pattern can't start or end with /, or have two in a row."],
+  ['refs/tags//v1', 'tag', "refs/tags//v1: a pattern can't start or end with /, or have two in a row."],
 ] as const)('the ref pattern %s with the target %s', (pattern, target, problem) => {
   expect(refPatternProblem(pattern, target === 'unset' ? undefined : target)).toBe(problem);
 });
@@ -126,32 +130,28 @@ test.each([
 test("a ruleset's targets are refused where GitHub would refuse them or match nothing", () => {
   const branches = { name: 'Main', target: 'branch' };
   const typo = withRefPatterns(branches, 'exclude', ['refs/heads/tmp/*', 'tmp/*']);
-  expect(rulesetProblem(typo)).toBe('Start each branch pattern with refs/heads/, as in refs/heads/release/*.');
-  expect(rulesetProblem(withRefPatterns(typo, 'exclude', ['refs/heads/tmp/*']))).toBeUndefined();
+  expect(refPatternsProblem(typo, 'exclude')).toBe(
+    'Start each branch pattern with refs/heads/, as in refs/heads/release/*.',
+  );
+  expect(refPatternsProblem(withRefPatterns(typo, 'exclude', ['refs/heads/tmp/*']), 'exclude')).toBeUndefined();
 
   const defaultBranch = withNamedRefTarget(branches, 'include', '~DEFAULT_BRANCH', true);
-  expect(rulesetProblem(defaultBranch)).toBeUndefined();
-  expect(rulesetProblem({ ...defaultBranch, target: 'tag' })).toBe(
+  expect(namedRefTargetsProblem(defaultBranch, 'include')).toBeUndefined();
+  expect(namedRefTargetsProblem({ ...defaultBranch, target: 'tag' }, 'include')).toBe(
     "A tag ruleset can't target the default branch. Deselect it.",
   );
-  expect(rulesetProblem({ ...defaultBranch, target: 'push' })).toBe(
+  expect(namedRefTargetsProblem({ ...defaultBranch, target: 'push' }, 'include')).toBe(
     'A push ruleset has no branch or tag targets. Deselect them.',
   );
-  expect(rulesetProblem({ name: 'Pushes', target: 'push' })).toBeUndefined();
-  expect(rulesetProblem(withRefPatterns({ name: 'Pushes', target: 'push' }, 'include', ['refs/heads/a']))).toBe(
+  const pushes = { name: 'Pushes', target: 'push' };
+  expect(namedRefTargetsProblem(pushes, 'include')).toBeUndefined();
+  expect(namedRefTargetsProblem(withRefPatterns(pushes, 'include', ['refs/heads/a']), 'include')).toBe(
     'A push ruleset has no branch or tag targets. Deselect them.',
   );
 
-  expect(rulesetProblem(withNamedRefTarget(branches, 'exclude', '~ALL', true))).toBe(
+  expect(namedRefTargetsProblem(withNamedRefTarget(branches, 'exclude', '~ALL', true), 'exclude')).toBe(
     'Excluding all branches leaves the ruleset nothing to cover. Deselect it.',
   );
-  expect(rulesetProblem({ ...typo, absent: true })).toBeUndefined();
-
-  const noChecks = {
-    ...typo,
-    rules: [{ type: 'required_status_checks', parameters: { required_status_checks: [] } }],
-  };
-  expect(rulesetProblem(noChecks)).toBe('Name at least one status check that must pass.');
 });
 
 test('a rule turned off and on again comes back as saved, and rules the form has no box for stay', () => {
@@ -200,12 +200,12 @@ test('status checks keep what the file says of a check, once each, and none name
     type: 'required_status_checks',
     parameters: { required_status_checks: [{ context: 'quality', integration_id: 15_368 }, { context: 'build' }] },
   });
-  expect(rulesetProblem(next)).toBeUndefined();
-  expect(rulesetProblem(withStatusChecks(saved, []))).toBe('Name at least one status check that must pass.');
-  expect(rulesetProblem({ rules: [{ type: 'required_status_checks' }] })).toBe(
+  expect(statusChecksProblem(next)).toBeUndefined();
+  expect(statusChecksProblem(withStatusChecks(saved, []))).toBe('Name at least one status check that must pass.');
+  expect(statusChecksProblem({ rules: [{ type: 'required_status_checks' }] })).toBe(
     'Name at least one status check that must pass.',
   );
-  expect(rulesetProblem(withRule(saved, 'required_status_checks', false, saved))).toBeUndefined();
+  expect(statusChecksProblem(withRule(saved, 'required_status_checks', false, saved))).toBeUndefined();
 });
 
 test("deployment branches drop their patterns with another choice and get the file's back with chosen", () => {

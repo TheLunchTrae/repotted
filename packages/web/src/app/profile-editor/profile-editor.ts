@@ -5,6 +5,8 @@ import {
   definitionSectionOf,
   changeOwnerType,
   editProfile,
+  getIn,
+  isDeepEqual,
   type OwnerNeed,
   ownerHas,
   type OwnerType,
@@ -19,12 +21,14 @@ import {
   rulesetsWithBypassActorIdsSettledBySave,
   settingPath,
   settingRules,
+  settingsSections as draftSections,
   settingValueProblems,
 } from '@repotted/core';
 import { stringify } from 'yaml';
 
 import { readFile } from '../../engine/files.js';
 import { basename, dirname, relative, resolve } from '../../engine/path.js';
+import { sectionTitles } from '../apply/comparison.js';
 import { profileNameProblem } from '../profiles/profile-name.js';
 import type { ReusableDefinition, ReusableSection } from '../profiles/save-reusable-definitions.js';
 import type { ActionPatternChecks } from './action-pattern-checks.js';
@@ -37,23 +41,16 @@ import {
   EntryEdits,
   type EntryField,
   type EntryList,
-  entryListTitles,
   entryLists,
   entryNouns,
   type EntryRow,
   perEntryList,
   type SaveMode,
 } from './entry-edits.js';
-import type { Entry } from './entry-forms.js';
+import { type Entry, trimmedNonBlank } from './entry-forms.js';
 import { type DiffFold, type DiffLine, diffLines, foldUnchanged } from './line-diff.js';
-import {
-  comparableOwnDraft,
-  ownUnsets,
-  type ResolvedProfile,
-  settingsSections as draftSections,
-} from './own-drafts.js';
+import { comparableOwnDraft, ownUnsets, type ResolvedProfile } from './own-drafts.js';
 import { ProfileRepair, reasonOf } from './profile-repair.js';
-import { sameValue } from './same-value.js';
 import {
   type SettingField,
   type SettingGroup,
@@ -194,12 +191,6 @@ export interface EntryListBatch {
   readonly canBePutBack: number;
 }
 
-/** What Find a setting's Remove all and Reset all would change, counting only the settings found. */
-export interface FoundBatch {
-  readonly namedHere: number;
-  readonly unsaved: number;
-}
-
 /**
  * Where a batch action was pressed: a group, a list, the settings found, the
  * save bar's Reset for the whole profile, or the allowed actions' patterns.
@@ -322,13 +313,6 @@ interface Finding {
 
 const nothingFound: Finding = { query: '', filters: new Set(), fits: new Set(), shown: new Set() };
 
-function getIn(value: unknown, keys: readonly string[]): unknown {
-  return keys.reduce<unknown>(
-    (current, key) => (typeof current === 'object' && current !== null ? Reflect.get(current, key) : undefined),
-    value,
-  );
-}
-
 function yamlLines(resolved: ResolvedProfile): string[] {
   const text = stringify(resolved.profile, { lineWidth: 0 }).trimEnd();
   return text === '' || text === '{}' ? [] : text.split('\n');
@@ -366,7 +350,7 @@ export function nameOfPlace(place: EditorPlace): string {
       const list = entryLists.find((known) => known === place.tab);
       return list === undefined
         ? (settingSections.find((section) => section.section === place.tab)?.name ?? place.tab)
-        : entryListTitles[list];
+        : sectionTitles[list];
     }
   }
 }
@@ -381,12 +365,7 @@ type Parsed = { readonly value: unknown } | { readonly problem: string };
 function parseKind(field: SettingField, text: string): Parsed {
   const trimmed = text.trim();
   if (field.kind === 'list') {
-    return {
-      value: text
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line !== ''),
-    };
+    return { value: trimmedNonBlank(text.split('\n')) };
   }
   if (field.kind === 'number') {
     return /^[1-9]\d*$/u.test(trimmed) ? { value: Number(trimmed) } : { problem: 'Type a whole number, 1 or more.' };
@@ -607,7 +586,7 @@ export class ProfileEditor {
     const edits = new Map(this.#edits.value);
     const original = edits.get('references')?.originalText ?? this.#saved.value?.rawText;
     if (
-      sameValue(
+      isDeepEqual(
         canonicalReferences(this.file, references),
         canonicalReferences(this.file, this.#saved.value?.references ?? {}),
       )
@@ -797,7 +776,7 @@ export class ProfileEditor {
           {
             key: `entry ${row.key}`,
             name: name ?? row.savedName ?? `A new ${entryNouns[list].one}`,
-            where: entryListTitles[list],
+            where: sectionTitles[list],
             tab: list,
             message: row.applyProblem,
             canReset: row.unsaved,
@@ -850,7 +829,7 @@ export class ProfileEditor {
             {
               key: `reusable ${reusable.key}`,
               name: 'Reusable definition',
-              where: entryListTitles[reusable.section],
+              where: sectionTitles[reusable.section],
               tab: reusable.section,
               message: reusable.message,
               canReset: false,
@@ -925,10 +904,7 @@ export class ProfileEditor {
     return installation?.status === 'installed' ? installation.settings_url : null;
   });
 
-  readonly definitionSection = computed<string | undefined>(() => {
-    const kind = this.#saved.value?.kind;
-    return definitionSectionOf(kind);
-  });
+  readonly definitionSection = computed<string | undefined>(() => definitionSectionOf(this.#saved.value?.kind));
 
   readonly sections = computed((): SectionRows[] =>
     settingSections
@@ -945,7 +921,7 @@ export class ProfileEditor {
             const groupLacks = without(permissionsEveryRowLacks(rows), sectionLacks);
             return {
               group,
-              batch: this.#batchOf(group),
+              batch: this.#batchOfFields(this.#fieldsOwnerTypeHas(group)),
               missingPermissions: groupLacks,
               rows: rows.map((row) => ({
                 ...row,
@@ -1037,15 +1013,6 @@ export class ProfileEditor {
     () => searchWords(this.#finding.value.query).length > 0 || this.#finding.value.filters.size > 0,
   );
 
-  /** A setting shown only for what sits under it is not counted. */
-  readonly foundCount = computed(() => {
-    const { fits } = this.#finding.value;
-    return this.found.value.reduce(
-      (count, group) => count + group.rows.filter((row) => fits.has(keyOf(row.field.path))).length,
-      0,
-    );
-  });
-
   /** The settings found themselves, and not those shown only for what sits under them. */
   readonly #foundFields = computed(() => {
     const { fits } = this.#finding.value;
@@ -1054,10 +1021,10 @@ export class ProfileEditor {
     );
   });
 
-  readonly foundBatch = computed((): FoundBatch => {
-    const { namedHere, unsaved } = this.#batchOfFields(this.#foundFields.value);
-    return { namedHere, unsaved };
-  });
+  readonly foundCount = computed(() => this.#foundFields.value.length);
+
+  /** What Find a setting's Remove all and Reset all would change, counting only the settings found. */
+  readonly foundBatch = computed(() => this.#batchOfFields(this.#foundFields.value));
 
   readonly foundSummary = computed(() => {
     const count = this.foundCount.value;
@@ -1283,8 +1250,7 @@ export class ProfileEditor {
     if (field === undefined || this.#patternLines.value === undefined || this.allowsRepository(repository)) {
       return;
     }
-    const lines = this.#patternLines.value.map((line) => line.trim()).filter((line) => line !== '');
-    await this.set(field, [...lines, `${repository}@*`]);
+    await this.set(field, [...trimmedNonBlank(this.#patternLines.value), `${repository}@*`]);
   }
 
   /** The box was left: what was typed shows as its value from now on, unless it can't be one. */
@@ -1558,15 +1524,11 @@ export class ProfileEditor {
       this.#entryEdits.takeOutAllIn(list);
     }
     const at = typeof problem.path[1] === 'number' ? problem.path[1] : undefined;
-    if (at !== undefined && entryLists.some((list) => list === section)) {
-      const row = Object.values(this.entries.value)
-        .flat()
-        .find((row) => row.list === section && row.index === at);
-      if (row !== undefined) {
-        this.#entryEdits.takeOut(row);
-        await this.#previewEdits();
-        return;
-      }
+    const place = this.placeOfConfigurationProblem(problem);
+    if (place.kind === 'entry') {
+      this.#entryEdits.takeOut(place.row);
+      await this.#previewEdits();
+      return;
     }
     const target =
       at !== undefined && ['autolinks', ...entryLists].some((list) => list === section)
@@ -1712,7 +1674,7 @@ export class ProfileEditor {
     this.#changeIn(
       edits,
       field,
-      lines.map((line) => line.trim()).filter((line) => line !== '' && !matchingNothing.has(line)),
+      trimmedNonBlank(lines).filter((line) => !matchingNothing.has(line)),
     );
     await this.#replaceChanges(edits, typed);
   }
@@ -1822,7 +1784,7 @@ export class ProfileEditor {
     }
     const shown = this.ownerLeaving(type);
     await this.#write(write, new Map(), async () => {
-      if (!sameValue(shown, this.ownerLeaving(type))) {
+      if (!isDeepEqual(shown, this.ownerLeaving(type))) {
         throw new Error(
           `${basename(this.file)} changed since it was shown. Check what the change leaves not managed, then change the type.`,
         );
@@ -1899,7 +1861,7 @@ export class ProfileEditor {
         this.#entryEdits.setSaved(current);
         this.#selectedEntryKeys.value = new Set();
         // Every save finishes, adds to, or discards the whole draft, so it acts only on the draft that was shown.
-        if (!sameValue(shown, comparableOwnDraft(current))) {
+        if (!isDeepEqual(shown, comparableOwnDraft(current))) {
           throw new Error("The profile's draft changed elsewhere. Look at it as it is now, then try again.");
         }
         this.#saved.value = await act(written);
@@ -1975,7 +1937,7 @@ export class ProfileEditor {
 
   /** The edit that makes the file's `drafts.unset` hold `keys`, or none when it already does. */
   #unsetWrite(keys: readonly string[]): SettingEdit[] {
-    return sameValue(keys, this.#ownUnsets.value)
+    return isDeepEqual(keys, this.#ownUnsets.value)
       ? []
       : [{ path: ['drafts', 'unset'], value: keys.length === 0 ? undefined : keys }];
   }
@@ -2005,7 +1967,7 @@ export class ProfileEditor {
       }
       const applied = this.#applied(field);
       const final = edit === undefined ? this.#valueRowStartsFrom(field) : edit.value;
-      const differs = !sameValue(final, applied);
+      const differs = !isDeepEqual(final, applied);
       const drafted = draft !== undefined && draft !== 'unset';
       if (mode === 'applies') {
         if (differs) {
@@ -2015,7 +1977,7 @@ export class ProfileEditor {
           writes.push({ path: ['drafts', ...field.path], value: undefined });
         }
       } else if (final !== undefined && differs) {
-        if (!drafted || !sameValue(draft.value, final)) {
+        if (!drafted || !isDeepEqual(draft.value, final)) {
           writes.push({ path: ['drafts', ...field.path], value: final });
         }
       } else {
@@ -2057,7 +2019,7 @@ export class ProfileEditor {
       const key = keyOf(target.path);
       // A change back to what the file has, or will have once a save under way ends, is no change.
       const writing = this.#settingEditsSaveIsWriting.get(key);
-      if (sameValue(next, writing === undefined ? this.#valueRowStartsFrom(target) : writing.value)) {
+      if (isDeepEqual(next, writing === undefined ? this.#valueRowStartsFrom(target) : writing.value)) {
         edits.delete(key);
       } else {
         edits.set(key, { path: target.path, value: next });
@@ -2136,10 +2098,6 @@ export class ProfileEditor {
     );
   }
 
-  #batchOf(group: SettingGroup): GroupBatch {
-    return this.#batchOfFields(this.#fieldsOwnerTypeHas(group));
-  }
-
   #batchOfFields(fields: readonly SettingField[]): GroupBatch {
     if (this.#saved.value === undefined) {
       return { namedHere: 0, namedHereThatGitHubHides: 0, unsaved: 0 };
@@ -2192,14 +2150,7 @@ export class ProfileEditor {
   async #previewEdits(): Promise<void> {
     await this.#previewSave();
     // The list is followed as it is typed, and only while GitHub would show it.
-    const row = this.sections.value
-      .flatMap((section) => section.groups.flatMap((group) => group.rows))
-      .find((item) => keyOf(item.field.path) === this.patternsPath);
-    this.patterns?.follow(
-      row === undefined || !Array.isArray(row.value)
-        ? undefined
-        : (row.textBeingTyped?.split('\n') ?? row.value.map(String)),
-    );
+    this.patterns?.follow(this.#patternLines.value);
   }
 
   async #previewSave(): Promise<void> {
@@ -2284,7 +2235,7 @@ export class ProfileEditor {
     }
     const aboveValue = this.#valueOf(above, edits);
     const own =
-      aboveValue !== undefined && condition.values.some((item) => sameValue(item, aboveValue))
+      aboveValue !== undefined && condition.values.some((item) => isDeepEqual(item, aboveValue))
         ? { field: above, value: aboveValue, hidden: condition.hiddenRatherThanGreyedOut }
         : undefined;
     return own?.hidden === true ? own : (aboveTurnedOff ?? own);

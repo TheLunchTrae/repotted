@@ -19,50 +19,21 @@ interface FieldDetails {
   readonly excludesOtherSettingsInSection: boolean;
 }
 
-export class SettingField implements FieldDetails {
-  readonly section: string;
-  readonly key: string;
-  readonly label: string;
-  readonly kind: FieldDetails['kind'];
-  readonly options: readonly SettingOption[];
-  readonly indentedUnderPreviousSetting: boolean;
-  readonly note: string | undefined;
-  readonly allowsEmpty: boolean;
-  readonly emptyIsNull: boolean;
-  readonly dependsOn: SettingCondition | undefined;
-  readonly excludesOtherSettingsInSection: boolean;
-  readonly #details: FieldDetails;
+export interface SettingField extends FieldDetails {
+  readonly path: readonly string[];
+  readonly under: () => SettingField;
+  readonly noted: (note: string) => SettingField;
+  readonly standsAlone: () => SettingField;
+}
 
-  constructor(details: FieldDetails) {
-    this.#details = details;
-    this.section = details.section;
-    this.key = details.key;
-    this.label = details.label;
-    this.kind = details.kind;
-    this.options = details.options;
-    this.indentedUnderPreviousSetting = details.indentedUnderPreviousSetting;
-    this.note = details.note;
-    this.allowsEmpty = details.allowsEmpty;
-    this.emptyIsNull = details.emptyIsNull;
-    this.dependsOn = details.dependsOn;
-    this.excludesOtherSettingsInSection = details.excludesOtherSettingsInSection;
-  }
-
-  get path(): readonly string[] {
-    return [this.section, ...this.key.split('.')];
-  }
-
-  under(): SettingField {
-    return new SettingField({ ...this.#details, indentedUnderPreviousSetting: true });
-  }
-
-  noted(note: string): SettingField {
-    return new SettingField({ ...this.#details, note });
-  }
-
-  standsAlone(): SettingField {
-    return new SettingField({ ...this.#details, excludesOtherSettingsInSection: true });
-  }
+function settingField(details: FieldDetails): SettingField {
+  return {
+    ...details,
+    path: [details.section, ...details.key.split('.')],
+    under: () => settingField({ ...details, indentedUnderPreviousSetting: true }),
+    noted: (note) => settingField({ ...details, note }),
+    standsAlone: () => settingField({ ...details, excludesOtherSettingsInSection: true }),
+  };
 }
 
 export interface SettingGroup {
@@ -85,7 +56,7 @@ function field(
   options: readonly SettingOption[] = [],
   text: { readonly allowsEmpty?: boolean; readonly emptyIsNull?: boolean } = {},
 ): SettingField {
-  return new SettingField({
+  return settingField({
     section,
     key,
     label,
@@ -100,12 +71,7 @@ function field(
   });
 }
 
-function custom(
-  section: string,
-  key: string,
-  label: string,
-  options: readonly (readonly [string, unknown])[],
-): SettingField {
+function choice(section: string, key: string, label: string, ...options: (readonly [string, unknown])[]): SettingField {
   return field(
     section,
     key,
@@ -115,25 +81,19 @@ function custom(
   );
 }
 
-const disabled = { status: 'disabled' };
-
 function onOff(section: string, key: string, label: string): SettingField {
-  return custom(section, key, label, [
-    ['On', true],
-    ['Off', false],
-  ]);
+  return choice(section, key, label, ['On', true], ['Off', false]);
 }
 
 /** GitHub turns a feature under `security_and_analysis` on and off by a status. */
 function feature(key: string, label: string): SettingField {
-  return custom('security', `security_and_analysis.${key}`, label, [
+  return choice(
+    'security',
+    `security_and_analysis.${key}`,
+    label,
     ['On', { status: 'enabled' }],
-    ['Off', disabled],
-  ]);
-}
-
-function choice(section: string, key: string, label: string, ...options: (readonly [string, string])[]): SettingField {
-  return custom(section, key, label, options);
+    ['Off', { status: 'disabled' }],
+  );
 }
 
 function list(section: string, key: string, label: string): SettingField {
@@ -444,7 +404,7 @@ export const settingSections: readonly SettingSection[] = [
   ]),
   section('Pages', 'pages', [
     group('GitHub Pages', 'The site GitHub publishes from the repository.', [
-      custom('pages', 'absent', 'Take the site down', [['Yes', true]])
+      choice('pages', 'absent', 'Take the site down', ['Yes', true])
         .standsAlone()
         .noted('It deletes the site on each repository. Remove it to describe a site instead.'),
       choice('pages', 'build_type', 'Build from', ['A branch', 'legacy'], ['GitHub Actions', 'workflow']),
@@ -452,10 +412,9 @@ export const settingSections: readonly SettingSection[] = [
       choice('pages', 'source.path', 'Folder', ['/ (root)', '/'], ['/docs', '/docs']).under(),
       text('pages', 'cname', 'Custom domain').noted('To clear a domain, set cname to null in the profile file.'),
       onOff('pages', 'https_enforced', 'Enforce HTTPS'),
-      custom('pages', 'public', 'Who can see the site', [
-        ['Everyone', true],
-        ['People with access', false],
-      ]).noted('GitHub Enterprise Cloud only.'),
+      choice('pages', 'public', 'Who can see the site', ['Everyone', true], ['People with access', false]).noted(
+        'GitHub Enterprise Cloud only.',
+      ),
     ]),
   ]),
 ];

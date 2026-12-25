@@ -11,6 +11,7 @@ export type ActionSearchState =
   | { readonly kind: 'message'; readonly text: string };
 
 const minimumSearchCharacters = 2;
+const typingPauseMilliseconds = 500;
 
 export function foundNotes(found: FoundAction): string {
   const stars = found.stars < 1000 ? String(found.stars) : `${(found.stars / 1000).toFixed(1)}k`;
@@ -31,16 +32,14 @@ function failureOf(error: unknown): string {
  */
 export class ActionSearch {
   readonly #find: (words: string) => Promise<FoundAction[]>;
-  readonly #typingPauseMilliseconds: number;
   readonly #text = signal('');
   readonly #state = signal<ActionSearchState>({ kind: 'closed' });
   #timer: ReturnType<typeof setTimeout> | undefined;
   #latestSearchTurn = 0;
   #wordsOfSearchUnderWay: string | undefined;
 
-  constructor(find: (words: string) => Promise<FoundAction[]>, typingPauseMilliseconds = 500) {
+  constructor(find: (words: string) => Promise<FoundAction[]>) {
     this.#find = find;
-    this.#typingPauseMilliseconds = typingPauseMilliseconds;
   }
 
   readonly text = computed(() => this.#text.value);
@@ -57,7 +56,7 @@ export class ActionSearch {
     // What shows stays until the new search starts: a list still says it is searching, with its search left behind.
     this.#timer = setTimeout(() => {
       this.#search();
-    }, this.#typingPauseMilliseconds);
+    }, typingPauseMilliseconds);
   }
 
   enter(): void {

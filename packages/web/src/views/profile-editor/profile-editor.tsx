@@ -1,10 +1,11 @@
-import { type ConfigurationProblem, permissionsInProse } from '@repotted/core';
+import { type ConfigurationProblem, isDeepEqual, permissionsInProse } from '@repotted/core';
 import type { ComponentChildren, JSX } from 'preact';
 import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
+import { sectionTitles } from '../../app/apply/comparison.js';
 import type { Router } from '../../app/navigation/router.js';
-import { entryListTitles, entryLists, type SaveMode } from '../../app/profile-editor/entry-edits.js';
+import { entryLists, type SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type {
   ChoiceToConfirm,
   EditorPlace,
@@ -12,7 +13,6 @@ import type {
   SettingFilter,
   SettingRow,
 } from '../../app/profile-editor/profile-editor.js';
-import { sameValue } from '../../app/profile-editor/same-value.js';
 import type { SettingField } from '../../app/profile-editor/setting-fields.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { dirname } from '../../engine/path.js';
@@ -53,11 +53,11 @@ function Control({ row, editor }: { readonly row: SettingRow; readonly editor: P
             <input
               type="radio"
               name={id}
-              checked={sameValue(option.value, value)}
+              checked={isDeepEqual(option.value, value)}
               disabled={row.greyedOutOnGitHubWhile !== undefined || row.missingPermissions.length > 0}
               onChange={(event) => {
                 // The browser checks the option at once; it stays as it was while the choice waits for a yes.
-                event.currentTarget.checked = sameValue(option.value, value);
+                event.currentTarget.checked = isDeepEqual(option.value, value);
                 run(editor.choose(field, option.value));
               }}
             />
@@ -337,7 +337,7 @@ interface DraftProps {
   readonly saving: EditorSaving;
 }
 
-function DiscardDraft({ saving, onClose }: DraftProps & { readonly onClose: () => void }): JSX.Element {
+function DiscardDraft({ saving, onClose }: Pick<DraftProps, 'saving'> & { readonly onClose: () => void }): JSX.Element {
   const dialog = useModal();
   return (
     <dialog class="dialog" ref={dialog} aria-labelledby="discard-heading" onClose={onClose}>
@@ -416,7 +416,6 @@ function DraftBanner({ editor, saving }: DraftProps): JSX.Element | null {
       </div>
       {discarding && (
         <DiscardDraft
-          editor={editor}
           saving={saving}
           onClose={() => {
             setDiscarding(false);
@@ -483,7 +482,7 @@ export function ProfileSettings({
     })),
     ...supportedLists.map((item) => ({
       id: item,
-      name: entryListTitles[item],
+      name: sectionTitles[item],
       unsaved:
         entries[item].some((row) => row.unsaved) ||
         editor.reusableDefinitions.value.some((definition) => definition.section === item),
@@ -616,40 +615,38 @@ export function ProfileSettings({
   return (
     <>
       <DraftBanner editor={editor} saving={saving} />
-      {editor.problemsBlockingSave.value
-        .filter((problem) => problem.place.kind === 'configuration')
-        .map((problem) => {
-          const place = problem.place;
-          if (place.kind !== 'configuration') {
-            return null;
-          }
-          return (
-            <div
-              key={problem.key}
-              id={configurationNoticeId(editor, place.problem)}
-              class="notice"
-              role="alert"
-              tabIndex={-1}
-            >
-              <strong>{problem.name}</strong>
-              <p class="problem">{problem.message}</p>
-              {place.problem.file === editor.file ? (
-                <button
-                  class="button button-small"
-                  type="button"
-                  disabled={editor.saving.value}
-                  onClick={() => {
-                    run(editor.removeInvalidConfiguration(place.problem));
-                  }}
-                >
-                  Remove invalid configuration
-                </button>
-              ) : (
-                <p class="muted small">Open {problem.where} to correct this configuration.</p>
-              )}
-            </div>
-          );
-        })}
+      {editor.problemsBlockingSave.value.map((problem) => {
+        const place = problem.place;
+        if (place.kind !== 'configuration') {
+          return null;
+        }
+        return (
+          <div
+            key={problem.key}
+            id={configurationNoticeId(editor, place.problem)}
+            class="notice"
+            role="alert"
+            tabIndex={-1}
+          >
+            <strong>{problem.name}</strong>
+            <p class="problem">{problem.message}</p>
+            {place.problem.file === editor.file ? (
+              <button
+                class="button button-small"
+                type="button"
+                disabled={editor.saving.value}
+                onClick={() => {
+                  run(editor.removeInvalidConfiguration(place.problem));
+                }}
+              >
+                Remove invalid configuration
+              </button>
+            ) : (
+              <p class="muted small">Open {problem.where} to correct this configuration.</p>
+            )}
+          </div>
+        );
+      })}
       {editor.definitionSection.value === undefined && (
         <div class="filters" role="search" aria-label="Settings">
           <input

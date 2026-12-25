@@ -295,7 +295,7 @@ test("Find a setting's Remove all and Reset all change only the settings found, 
   await editor.set(field('security.code_scanning_default_setup.runner_type'), 'labeled');
   editor.search('query suite');
   expect(foundKeys(editor)).toContain('security.code_scanning_default_setup.query_suite');
-  expect(editor.foundBatch.value).toEqual({ namedHere: 1, unsaved: 0 });
+  expect(editor.foundBatch.value).toEqual({ namedHere: 1, namedHereThatGitHubHides: 0, unsaved: 0 });
 
   await editor.removeAllFound();
 
@@ -303,7 +303,7 @@ test("Find a setting's Remove all and Reset all change only the settings found, 
   expect(row(editor, 'security.code_scanning_default_setup.state')?.unsaved).toBe(false);
   expect(row(editor, 'security.code_scanning_default_setup.runner_type')?.value).toBe('labeled');
   expect(editor.batchDone.value).toMatchObject({ scope: 'found', action: 'removed', count: 1 });
-  expect(editor.foundBatch.value).toEqual({ namedHere: 0, unsaved: 1 });
+  expect(editor.foundBatch.value).toEqual({ namedHere: 0, namedHereThatGitHubHides: 0, unsaved: 1 });
 
   await editor.undoBatch();
   expect(row(editor, 'security.code_scanning_default_setup.query_suite')?.unsaved).toBe(false);
@@ -322,7 +322,7 @@ test('a setting shown only for an option found under it is not removed with the 
   const editor = await opened({ 'web.yaml': 'repository:\n  has_pull_requests: true\n' });
   editor.search('who can create');
   expect(foundKeys(editor)).toContain('repository.has_pull_requests');
-  expect(editor.foundBatch.value).toEqual({ namedHere: 0, unsaved: 0 });
+  expect(editor.foundBatch.value).toEqual({ namedHere: 0, namedHereThatGitHubHides: 0, unsaved: 0 });
 
   await editor.removeAllFound();
 

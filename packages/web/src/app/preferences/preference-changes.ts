@@ -1,7 +1,6 @@
-import { type ConfigChange, sameName } from '@repotted/core';
+import { type ConfigChange, isDeepEqual, sameName } from '@repotted/core';
 import * as z from 'zod/mini';
 
-import { sameValue } from '../profile-editor/same-value.js';
 import { profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
 import { isSameList, repositoryProfilesKey } from '../repositories/saved-assignments.js';
 import {
@@ -280,7 +279,7 @@ export function preferenceChanges(
 ): ConfigChange[] {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].toSorted();
   return keys.flatMap((key): ConfigChange[] => {
-    if (sameValue(before[key], after[key])) {
+    if (isDeepEqual(before[key], after[key])) {
       return [];
     }
     const described = changesOf(key, before[key], after[key]);
