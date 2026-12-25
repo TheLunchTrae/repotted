@@ -83,6 +83,22 @@ test('a shared environment edit marks the definition and the profiles that refer
   expect(assignments.status('lunch/service')).toMatchObject({ kind: 'changed', changed: ['service.yaml'] });
 });
 
+test('checking again after an apply is recorded works out no version of a profile that has not changed', async () => {
+  const listings = await profiles({ 'base.yaml': 'repository: { has_wiki: false }\n' });
+  const assignments = new RepositoryProfiles(store(), { listings, listed: signal(true), folder: signal(folder) });
+  assignments.setProfiles('lunch/app', ['base.yaml']);
+  await assignments.check();
+  const digest = vi.spyOn(crypto.subtle, 'digest');
+
+  await assignments.recordApplied('lunch/app', [
+    { profile: 'base.yaml', version: await profileVersion(`${folder}/base.yaml`) },
+  ]);
+  await assignments.check();
+
+  expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
+  expect(digest).not.toHaveBeenCalled();
+});
+
 test('makes a short tag of each name that is its own, after the tags people chose', () => {
   const tags = tagsFor(
     ['npm-package.yaml', 'npm-cli.yaml', 'base.yaml', 'web/base.yaml', 'a-very-long-profile-name.yaml', 'public.yaml'],

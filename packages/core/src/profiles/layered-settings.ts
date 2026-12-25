@@ -20,6 +20,9 @@ export function settingsByKey(profile: Profile): SettingsByKey {
   ]);
 }
 
+/** Only for a resolved profile, which is frozen. */
+const settingsOfResolvedProfiles = new WeakMap<Profile, SettingsByKey>();
+
 function sectionOf(key: string): string {
   return key.split(/[./]/u, 1)[0] ?? key;
 }
@@ -49,7 +52,9 @@ export async function layerSettings(profiles: readonly string[]): Promise<Layere
   const layers = await Promise.all(
     profiles.map(async (profile) => {
       const resolved = await resolveProfile(profile);
-      return { file: resolved.chain[0] ?? profile, settings: settingsByKey(resolved.profile) };
+      const settings = settingsOfResolvedProfiles.get(resolved.profile) ?? settingsByKey(resolved.profile);
+      settingsOfResolvedProfiles.set(resolved.profile, settings);
+      return { file: resolved.chain[0] ?? profile, settings };
     }),
   );
   const overridden = layers.flatMap((layer, index) => {
