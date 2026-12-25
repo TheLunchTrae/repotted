@@ -396,7 +396,7 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
           </p>
         </div>
         {inherited.length > 0 && (
-          <div>
+          <div class="panel-profiles">
             <h3>From its folder</h3>
             <ol class="layers">
               {inherited.map((path) => (

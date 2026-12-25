@@ -30,7 +30,7 @@ export function ListSavesStatus({
           <span class="muted">Saving to {repository}. You can keep working in this tab.</span>
         ) : (
           <>
-            <span class="queue-problem">{/[.!?]$/u.test(problem) ? problem : `${problem}.`}</span>
+            <span class="problem">{/[.!?]$/u.test(problem) ? problem : `${problem}.`}</span>
             <span class="muted">Closing the tab loses these changes.</span>
           </>
         )}
