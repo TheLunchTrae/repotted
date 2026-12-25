@@ -1660,6 +1660,68 @@ test('configuration errors open in the forms and can be saved without editing YA
   await expect(page.getByText('keep', { exact: true })).toBeVisible();
 });
 
+test('the save bar covers nothing that follows it', async ({ page }) => {
+  const overlap = (after: Locator): Promise<number> =>
+    after.evaluate((element) => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const bar = document.querySelector('.save-bar')?.getBoundingClientRect();
+      return (bar?.bottom ?? Number.POSITIVE_INFINITY) - element.getBoundingClientRect().top;
+    });
+  await page.goto('/profiles');
+  await page.getByText('invalid', { exact: true }).click();
+  await page.getByRole('button', { name: 'Show YAML', exact: true }).click();
+  const yaml = page.getByRole('region', { name: 'invalid as YAML', exact: true });
+  await expect(yaml).toBeVisible();
+  expect(await overlap(yaml), 'the YAML').toBeLessThanOrEqual(0);
+
+  if ((page.viewportSize()?.width ?? 0) <= 760) {
+    await page.goto('/rulesets?definition=definitions%2Fruleset%2FMain.yaml');
+    await expect(page.locator('.save-bar')).toBeVisible();
+    expect(await overlap(page.locator('.definition-users')), 'what uses a definition').toBeLessThanOrEqual(0);
+  }
+});
+
+test('forced colors show which option and which tab are chosen, on a border of their own', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/profiles');
+  await page.getByText('base', { exact: true }).click();
+  const bottomBorder = (locator: Locator): Promise<string> =>
+    locator.evaluate((element) => {
+      const { borderBottomWidth, borderBottomStyle, borderBottomColor } = getComputedStyle(element);
+      return `${borderBottomWidth} ${borderBottomStyle} ${borderBottomColor}`;
+    });
+  const wiki = page.getByRole('radiogroup', { name: 'Wiki', exact: true });
+  const chosen = await bottomBorder(wiki.locator('input:checked + span'));
+  const other = await bottomBorder(wiki.locator('input:not(:checked) + span').first());
+  expect(chosen).toMatch(/^3px solid /u);
+  expect(other).toMatch(/^3px solid /u);
+  expect(chosen).not.toBe(other);
+
+  expect(await bottomBorder(page.locator('.tab[aria-selected="true"]'))).toBe(chosen);
+  expect(await bottomBorder(page.locator('.tab[aria-selected="false"]').first())).toBe(other);
+});
+
+test('the keyboard shows on the chosen label color', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  await page.getByRole('tab', { name: /^Labels/u }).click();
+  await page.getByRole('button', { name: 'New label', exact: true }).click();
+  const chosen = page.getByRole('radio', { name: 'Dark red', exact: true });
+  await chosen.check();
+  const look = (color: string): Promise<{ outline: string; border: string }> =>
+    page.locator(`.swatches label[title="${color}"] > span`).evaluate((element) => {
+      const { outlineStyle, borderTopWidth } = getComputedStyle(element);
+      return { outline: outlineStyle, border: borderTopWidth };
+    });
+  await page.getByRole('textbox', { name: /^Hex color/u }).focus();
+  expect(await look('Dark red')).toEqual({ outline: 'none', border: '3px' });
+  expect(await look('Orange')).toEqual({ outline: 'none', border: '1px' });
+
+  await page.keyboard.press('Shift+Tab');
+  await expect(chosen).toBeFocused();
+  expect(await look('Dark red')).toEqual({ outline: 'solid', border: '3px' });
+});
+
 test('invalid profiles keep unsaved YAML across navigation and open the settings after repair', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByText('invalid', { exact: true }).click();
@@ -2073,6 +2135,39 @@ for (const [state, path] of [
     }
   });
 }
+
+test("a folder's profiles and a reusable item are at least 44px tall to the touch", async ({ page }) => {
+  await page.goto('/');
+  await newFolder(page);
+  await openFolderProfiles(page);
+  await page.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+  const heightOf = async (locator: Locator): Promise<number> => {
+    await expect(locator).toBeVisible();
+    return (await locator.boundingBox())?.height ?? 0;
+  };
+  expect(await heightOf(page.locator('.folder-profile-tags'))).toBeGreaterThanOrEqual(44);
+  expect(await heightOf(page.locator('.folder-profile-plus'))).toBeGreaterThanOrEqual(44);
+
+  await page.goto('/rulesets');
+  expect(await heightOf(page.getByRole('link', { name: /Main Used by 2 profiles/u }))).toBeGreaterThanOrEqual(44);
+});
+
+test('a button at work shows the progress cursor, and groups and small headings have no browser frame or space', async ({
+  page,
+}) => {
+  await page.goto('/profiles');
+  await page.getByRole('heading', { name: 'Profiles', exact: true }).waitFor();
+  await page.evaluate(() => {
+    document.body.innerHTML = `<button class="button" aria-disabled="true" aria-busy="true">Saving</button>
+      <fieldset class="settings-group"><legend>Ownership</legend></fieldset><h3>Own profiles</h3>`;
+  });
+  await expect(page.locator('button')).toHaveCSS('cursor', 'progress');
+  await expect(page.locator('fieldset')).toHaveCSS('border-top-width', '0px');
+  await expect(page.locator('fieldset')).toHaveCSS('padding-left', '0px');
+  await expect(page.locator('h3')).toHaveCSS('margin-top', '0px');
+});
 
 test("a repository's checkbox takes taps across a 44px target", async ({ page }) => {
   await page.goto('/');
