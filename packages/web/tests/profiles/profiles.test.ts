@@ -88,7 +88,7 @@ test('profiles start in this browser, listed with their subfolders', async () =>
   expect(drawn(profiles.tree.value)).toEqual(['base', 'teams/ 2', '  web', '  ios/ 1', '    app']);
 });
 
-test('the page gets a turn between profiles that take long to list', async () => {
+test('the page gets turns while profiles are first listed, and none before a change is listed', async () => {
   await inBrowser({ 'a.yaml': base, 'b.yaml': web, 'teams/c.yaml': base, 'teams/d.yaml': web });
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   let now = 0;
@@ -102,6 +102,10 @@ test('the page gets a turn between profiles that take long to list', async () =>
 
   expect(postMessage).toHaveBeenCalledTimes(4);
   expect(profiles.listings.value).toHaveLength(4);
+
+  await profiles.refresh();
+
+  expect(postMessage).toHaveBeenCalledTimes(4);
 });
 
 test('an unread profile folder becomes empty only after a successful read, and an initial failure can recover', async () => {
