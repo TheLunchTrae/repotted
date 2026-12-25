@@ -190,9 +190,11 @@ function ChangedProfile({
         profile.problemOnBranch === undefined &&
         (rows === 0 ? (
           <p class="muted">
-            {profile.status === 'renamed'
-              ? 'It applies the same as before.'
-              : 'Nothing it applies changes: the branch changes only its drafts, comments or layout.'}
+            {profile.status === 'added'
+              ? 'It applies nothing yet.'
+              : profile.status === 'renamed'
+                ? 'It applies the same as before.'
+                : 'Nothing it applies changes: the branch changes only its drafts, comments or layout.'}
           </p>
         ) : (
           profile.sections.map((section) => (

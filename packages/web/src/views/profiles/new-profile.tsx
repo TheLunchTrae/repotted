@@ -16,6 +16,7 @@ import { run } from '../layout/run.js';
 import { FolderField } from './folder-field.js';
 import { ownerChoices } from './owner-type.js';
 import { RadioChoice } from './radio-choice.js';
+import { useRelocations } from './relocations.js';
 
 interface NewProfileProps {
   readonly definitionKind?: DefinitionKind;
@@ -40,6 +41,12 @@ function EmptyOrAskedForm({
     (listing) => listing.problem === null && listing.kind === definitionKind,
   );
   const captured = repositories.list.value?.repositories ?? [];
+  const whyNoRepositories =
+    repositories.error.value !== undefined
+      ? `Couldn't read your repositories (${repositories.error.value}). Refresh at the top of the page to try again.`
+      : repositories.list.value === undefined
+        ? 'Reading your repositories…'
+        : 'No repositories are listed. Add the Repotted App to one first.';
   const library = definitionTypes.find((item) => item.kind === definitionKind);
   const [targetName, setTargetName] = useState(asked?.profile.targetName ?? '');
   const [name, setName] = useState(asked?.profile.name ?? '');
@@ -49,7 +56,7 @@ function EmptyOrAskedForm({
   const [kind, setKind] = useState<NewProfileStart['kind']>(
     (asked?.repository ?? repositoryToCapture) === undefined ? 'empty' : 'repository',
   );
-  const [pickedSource, setSourceFile] = useState<string | undefined>(undefined);
+  const [pickedSource, setPickedSource] = useState<string | undefined>(undefined);
   const [pickedFrom, setFrom] = useState(asked?.repository ?? repositoryToCapture);
   const [owner, setOwner] = useState<OwnerChoice>('any');
   const [working, createProfile] = usePendingAction();
@@ -62,8 +69,10 @@ function EmptyOrAskedForm({
     [],
   );
 
-  const source = listings.find((listing) => listing.file === pickedSource) ?? listings[0];
-  const sourceFile = source?.file ?? '';
+  useRelocations(profiles, (pathNow) => {
+    setPickedSource(pickedSource === undefined ? undefined : pathNow(pickedSource));
+  });
+  const source = listings.find((listing) => profiles.pathOf(listing) === pickedSource);
   const from =
     captured.find((item) => item.full_name === pickedFrom)?.full_name ?? pickedFrom ?? captured[0]?.full_name ?? '';
   const start: NewProfileStart | undefined =
@@ -76,7 +85,12 @@ function EmptyOrAskedForm({
         : from === ''
           ? undefined
           : { kind, repository: from };
-  const fixedOwner = kind === 'repository' ? "The repository's owner sets the type." : undefined;
+  const fixedOwner =
+    kind === 'repository'
+      ? "The repository's owner sets the type."
+      : kind === 'duplicate'
+        ? 'The copy keeps the type of the file it is made from. You can change it once it is created.'
+        : undefined;
   // What is being created is finished once the form is gone.
   useLeaveQuestion(router, () =>
     !working && (name.trim() !== '' || targetName.trim() !== '')
@@ -211,7 +225,7 @@ function EmptyOrAskedForm({
               ? library === undefined
                 ? 'Captures its settings, Actions policies, rulesets, environments, and labels as they are on GitHub now. This only reads from GitHub.'
                 : `Captures the ${nounsOf(library.kind).noun} named above. This only reads from GitHub.`
-              : 'No repositories are listed. Add the Repotted App to one first.'
+              : whyNoRepositories
           }
           checked={kind === 'repository'}
           disabled={captured.length === 0}
@@ -241,9 +255,9 @@ function EmptyOrAskedForm({
         <select
           class="field"
           disabled={working}
-          value={kind === 'duplicate' ? sourceFile : ''}
+          value={kind === 'duplicate' && source !== undefined ? profiles.pathOf(source) : ''}
           onChange={(event) => {
-            setSourceFile(event.currentTarget.value);
+            setPickedSource(event.currentTarget.value);
             setKind('duplicate');
           }}
         >
@@ -251,11 +265,16 @@ function EmptyOrAskedForm({
             Duplicate a profile or definition
           </option>
           {listings.map((item) => (
-            <option key={item.file} value={item.file}>
+            <option key={item.file} value={profiles.pathOf(item)}>
               {profiles.shownPathOf(item)}
             </option>
           ))}
         </select>
+        {kind === 'duplicate' && source === undefined && (
+          <span class="problem small" role="alert">
+            The file you picked is no longer there. Choose another.
+          </span>
+        )}
       </label>
       <fieldset class="choices" disabled={working || fixedOwner !== undefined}>
         <legend>For repositories owned by</legend>

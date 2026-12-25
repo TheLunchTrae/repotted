@@ -884,7 +884,8 @@ other libraries offer only the folders inside that library, and **None**
 puts the new item in the library itself, such as `definitions/ruleset`. Under
 **For repositories owned by**, choose **Personal accounts**,
 **Organizations**, or **Any owner**. A captured profile has the repository's
-owner type.
+owner type, and one that duplicates a saved file keeps that file's type, which
+you can change once it is created.
 [Owner type](profiles.md#owner-type) describes what each type takes.
 
 Repotted never replaces a profile that is already there, whatever the case of
@@ -1366,7 +1367,8 @@ profile that would apply something different: one the branch adds, deletes,
 moves, or changes, and one whose own file is the same but a reusable
 definition it references changes, marked **Changed by a shared definition**.
 Each row shows the value on the default branch and on the branch, and names
-the definition it comes from. **Show YAML** shows the
+the definition it comes from. An entry the branch marks `absent: true` shows
+as deleted from repositories. **Show YAML** shows the
 file's own lines that change, and **Compare with a repository** compares
 the branch's version of a profile with a repository, as
 [Compare a repository with a profile](#compare-a-repository-with-a-profile)

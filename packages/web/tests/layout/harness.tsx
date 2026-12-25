@@ -107,11 +107,11 @@ const config: GitHub = {
   },
 };
 const fleet = new FakeFleet(fakes);
-// Adds a file to the config repository on GitHub, as a push from elsewhere would.
+// Adds a file to the config repository on GitHub, as a push from elsewhere would, to `branch` if it names one.
 window.addEventListener('push-config-file', (event) => {
   // eslint-disable-next-line typescript/no-unsafe-type-assertion -- only the layout test dispatches this event, always with this detail
-  const { path, text } = (event as CustomEvent<{ path: string; text: string }>).detail;
-  configFiles.write({ [path]: text });
+  const { path, text, branch } = (event as CustomEvent<{ path: string; text: string; branch?: string }>).detail;
+  configFiles.write({ [path]: text }, branch === undefined ? {} : { branch });
 });
 
 const signedOut = new URLSearchParams(location.search).has('signed-out');

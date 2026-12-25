@@ -7,6 +7,7 @@ import { Profiles } from '../../src/app/profiles/profiles.js';
 import { readFile, writeFile } from '../../src/engine/files.js';
 import { memory } from '../support/preferences.js';
 import { field } from '../support/profile-editor.js';
+import { listed, writeFiles } from '../support/profile-files.js';
 
 async function createDefinition(
   profiles: Profiles,
@@ -105,6 +106,20 @@ test('unsaved reference edits protect a definition from deletion and detach with
   await kept.save();
   expect((await resolveProfile(api.file)).profile.environments).toBeUndefined();
   expect(await kept.remove([definition])).toBeUndefined();
+});
+
+test('a definition that no longer loads is still protected by the profiles that reference it', async () => {
+  const kept = new Profiles(new FakeGitRepository(), memory(), () => undefined);
+  await writeFiles({
+    'definitions/ruleset/Main.yaml': '<<<<<<< mine\nkind: ruleset\n=======\nkind: ruleset\n>>>>>>> theirs\n',
+    'service.yaml': 'references: { rulesets: [definitions/ruleset/Main.yaml] }\n',
+  });
+  await kept.refresh();
+  const broken = listed(kept, 'Main');
+  expect(broken.kind).toBeUndefined();
+
+  expect(await kept.remove([broken])).toBe('Remove the references in service first.');
+  expect(kept.listings.value).toContainEqual(broken);
 });
 
 test('a queued reference save refuses concurrent profile edits', async () => {

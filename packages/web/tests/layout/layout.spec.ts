@@ -682,6 +682,73 @@ test('a move and a delete go on behind the page, and say so on the rows and in t
   await expect(page.getByRole('region', { name: 'Shared', exact: true }).getByText('website')).toBeVisible();
 });
 
+test('a profile picked to duplicate is followed when it moves, and asked for again when it is deleted', async ({
+  page,
+}) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Profiles');
+  const source = page.getByRole('combobox', { name: /^Or reuse a saved file/u });
+  const create = page.getByRole('button', { name: 'Create', exact: true });
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
+  await page.getByRole('checkbox', { name: 'Select base', exact: true }).check();
+  await newFolder(page, 'Shared');
+  await expect(page.locator('button.row[data-profile$="base.yaml"]')).toContainText('Moving…');
+  await page.getByRole('link', { name: 'New profile', exact: true }).click();
+  await source.selectOption('base');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
+  await expect(source.locator('option:checked')).toHaveText('Shared/base');
+  await expect(create).toBeEnabled();
+
+  await page.getByRole('button', { name: 'All profiles', exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
+  await page.locator('button.row[data-profile$="base.yaml"]').click();
+  await page.getByRole('button', { name: 'Delete profile', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /elete/u }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('link', { name: 'New profile', exact: true }).click();
+  await source.selectOption('Shared/base');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
+  await expect(
+    page.getByText('The file you picked is no longer there. Choose another.', { exact: true }),
+  ).toBeVisible();
+  await expect(create).toBeDisabled();
+});
+
+test('a duplicate says that it keeps the type of its file rather than asking for one', async ({ page }) => {
+  await page.goto('/profiles/new');
+  const owners = page.getByRole('group', { name: 'For repositories owned by', exact: true });
+  await expect(owners.getByRole('radio')).toHaveCount(3);
+  await page.getByRole('combobox', { name: /^Or reuse a saved file/u }).selectOption('base');
+  await expect(owners.getByRole('radio')).toHaveCount(0);
+  await expect(owners).toContainText('The copy keeps the type of the file it is made from.');
+});
+
+test('a new profile says that the repositories are still being read', async ({ page }) => {
+  await page.goto('/profiles/new?hold-github');
+  const capture = page.getByRole('radio', { name: /^A repository/u });
+  await expect(page.getByText('Reading your repositories…', { exact: true })).toBeVisible();
+  await expect(capture).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
+  await expect(capture).toBeEnabled();
+});
+
+test('a branch preview says that a profile the branch adds applies nothing yet', async ({ page }) => {
+  await moveProfilesToGitHub(page);
+  await openPage(page, 'Profiles');
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('push-config-file', {
+        detail: { path: 'later.yaml', text: '# Nothing yet\n', branch: 'feature' },
+      }),
+    ),
+  );
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Preview a branch', exact: true });
+  await picker.getByRole('textbox', { name: 'Branch name', exact: true }).fill('feature');
+  await picker.getByRole('button', { name: 'Preview', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'later', exact: true })).toContainText('It applies nothing yet.');
+});
+
 test('a capture reads on behind the page, and can be stopped from the header', async ({ page }) => {
   await page.goto('/profiles/new');
   const capture = async (name: string): Promise<void> => {
@@ -1048,6 +1115,16 @@ test('an initial profile read shows loading and cannot report that the list is e
   await expect(page.getByRole('heading', { name: 'No profiles yet', exact: true })).toBeVisible();
 });
 
+test('an initial read of a library shows loading rather than nothing', async ({ page }) => {
+  await keepProfilesOnGitHub(page);
+  await page.goto('/rulesets?hold-github');
+  await expect(page.getByText('Reading your rulesets…', { exact: true })).toBeVisible();
+  await expect(page.locator('.skeleton-list')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
+  await expect(page.locator('.skeleton-list')).toHaveCount(0);
+  await expect(page.getByText(/^No rulesets yet\./u)).toBeVisible();
+});
+
 test('retrying a failed first sync keeps an empty cache in the loading state', async ({ page }) => {
   await keepProfilesOnGitHub(page);
   await page.goto('/profiles?fail-first-sync');
@@ -1351,6 +1428,33 @@ test('shared changes reach profile forms and related tabs save relative referenc
   );
 });
 
+test('a library opens each screen at its top, and moves the keyboard to its way back and to what opened it', async ({
+  page,
+}) => {
+  await page.goto('/rulesets');
+  const back = page.getByRole('link', { name: '← All rulesets', exact: true });
+  const row = page.getByRole('link', { name: /^Main Used by 2 profiles/u });
+  const create = page.getByRole('link', { name: 'New ruleset', exact: true });
+  await row.waitFor();
+  await page.evaluate(() => {
+    document.body.style.paddingBottom = '2000px';
+    scrollTo(0, 60);
+  });
+  await row.click();
+  await expect(back).toBeFocused();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await back.click();
+  await expect(row).toBeFocused();
+
+  await create.click();
+  await expect(back).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(create).toBeFocused();
+
+  await importFile(page, 'protect-main.yaml', 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n');
+  await expect(back).toBeFocused();
+});
+
 test('moving a library definition updates consumers without moving selected profiles', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByRole('checkbox', { name: 'Select base', exact: true }).check();
@@ -1409,6 +1513,16 @@ test('a profile in use can be put in a folder, and the folder renamed and delete
   await expect(renamed).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Profiles', level: 1 })).toBeFocused();
   expect(await baseOfApp()).toBe('base.yaml');
+});
+
+test("a folder's Select all in the profiles hands the keyboard to the folder's menu at a phone's width", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto('/profiles');
+  await page.getByRole('button', { name: 'Select all in teams', exact: true }).focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByLabel('Edit teams', { exact: true })).toBeFocused();
 });
 
 test('a folder is put in an order of its own from the keyboard, for profiles and for repositories, without changing what applies', async ({
@@ -2187,6 +2301,35 @@ test('importing a profile with reusable items asks how to keep them', async ({ p
   await expect(page).toHaveURL('/profiles');
   await openPage(page, 'Rulesets');
   await expect(page.getByRole('link', { name: /^Main imported Used by 1 profile/u })).toBeVisible();
+});
+
+test('going back from the question about reusable items drops the import', async ({ page }) => {
+  const dialog = page.getByRole('dialog', { name: 'Save its reusable items separately?' });
+  await page.goto('/rulesets');
+  await openPage(page, 'Profiles');
+  await importFile(
+    page,
+    'service.yaml',
+    'references: { rulesets: [./tags.yaml] }\nbundled:\n  ./tags.yaml: { kind: ruleset, rulesets: [{ name: Tags, enforcement: active }] }\n',
+  );
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Rulesets', exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await openPage(page, 'Profiles');
+  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('an import takes the keyboard, and drops the notice about its name once the name changes', async ({ page }) => {
+  await page.goto('/profiles');
+  await importFile(page, 'base.yaml', 'repository: { has_wiki: false }\n');
+  await expect(page.getByRole('link', { name: '← All profiles', exact: true })).toBeFocused();
+  const notice = page.locator('.import-page .notice-problem');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(notice).toHaveText(/^base\.yaml is already in/u);
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('base imported');
+  await expect(notice).toHaveCount(0);
 });
 
 test('an import asks for no folder when its library has none', async ({ page }) => {

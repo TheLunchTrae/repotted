@@ -1388,10 +1388,8 @@ export class Profiles {
   }
 
   #removeRefused(listings: readonly ProfileListing[]): string | undefined {
-    if (!listings.some((listing) => listing.kind !== undefined)) {
-      return undefined;
-    }
-    for (const listing of listings) {
+    const definitions = listings.some((listing) => listing.kind !== undefined) ? listings : [];
+    for (const listing of definitions) {
       const current = this.listings.value.find((item) => item.file === listing.file);
       if (current !== undefined && current.kind !== listing.kind) {
         return 'This definition changed. Refresh before deleting it.';

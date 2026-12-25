@@ -549,7 +549,12 @@ the comparison's names for settings and values. `keepFiles` keeps nothing under
 one request for the repository, one for the branch, one comparison, and one
 for each changed profile. More than eight changed profiles come through
 `readBlobs`, as a sync's do: GraphQL queries of up to 100 files each, with a
-request of its own for any file a query didn't give exactly.
+request of its own for any file a query didn't give exactly. When the default
+branch has moved on since the last sync, one more comparison
+(`profilesDifferBetweenCommits`) tells whether any profile changed there, so a
+commit of other files alone doesn't make the profiles here older. When that
+comparison fails, the preview shows without the note, since the branch itself
+was read.
 
 `apply.ts` applies a profile through the engine's staged apply, in temporary
 files under `/apply/<id>/apply.yaml`. Its first step is the profile editor

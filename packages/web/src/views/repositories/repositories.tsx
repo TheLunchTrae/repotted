@@ -1,7 +1,7 @@
 import { computed } from '@preact/signals';
 import { type InstallationMissingPermissions, permissionsInProse } from '@repotted/core';
 import type { ComponentChildren, JSX, RefObject } from 'preact';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ChangeOnce } from '../apply/change-once.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
@@ -21,7 +21,7 @@ import {
   visibilityFilters,
   visibilityLabels,
 } from '../../app/repositories/sort-and-filters.js';
-import { FolderMenu, FolderPicker, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
+import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { useNotifications } from '../layout/notifications.js';
@@ -612,18 +612,6 @@ function FolderSection({
   readonly phone: boolean;
   readonly onDialog: (dialog: FolderDialog) => void;
 }): JSX.Element {
-  const section = useRef<HTMLElement>(null);
-  const preserveSelectionFocus = useCallback((element: HTMLButtonElement | null) => {
-    if (element === null) {
-      return;
-    }
-    // Ref cleanup runs before the focused control is removed.
-    return () => {
-      if (element === document.activeElement) {
-        section.current?.querySelector<HTMLElement>('.folder-menu > summary')?.focus();
-      }
-    };
-  }, []);
   const searching = repositories.search.value.trim() !== '';
   const count = folder.repositories.length;
   const everyShownRepositorySelected = useComputedFrom(
@@ -631,8 +619,14 @@ function FolderSection({
       folder.repositories.length > 0 && folder.repositories.every((repository) => repositories.isSelected(repository)),
     [repositories, folder],
   );
+  const select =
+    folder.open && count > 0
+      ? (): void => {
+          repositories.selectEach(folder.repositories, !everyShownRepositorySelected);
+        }
+      : undefined;
   return (
-    <section class="folder" aria-label={folder.name} ref={section}>
+    <section class="folder" aria-label={folder.name}>
       <div class="folder-heading">
         <h2 class="folder-title">
           <FolderToggle
@@ -655,18 +649,8 @@ function FolderSection({
             onDialog({ kind: 'profiles', name: folder.name });
           }}
         />
-        {!phone && folder.open && count > 0 && (
-          <button
-            class="button button-quiet button-small folder-select"
-            ref={preserveSelectionFocus}
-            type="button"
-            aria-label={`${everyShownRepositorySelected ? 'Deselect all in' : 'Select all in'} ${folder.name}`}
-            onClick={() => {
-              repositories.selectEach(folder.repositories, !everyShownRepositorySelected);
-            }}
-          >
-            {everyShownRepositorySelected ? 'Deselect all' : 'Select all'}
-          </button>
+        {!phone && select !== undefined && (
+          <FolderSelectButton name={folder.name} everySelected={everyShownRepositorySelected} onSelect={select} />
         )}
         <FolderMenu
           name={folder.name}
@@ -680,13 +664,7 @@ function FolderSection({
               },
             }))}
           everySelected={everyShownRepositorySelected}
-          onSelect={
-            folder.open && count > 0
-              ? () => {
-                  repositories.selectEach(folder.repositories, !everyShownRepositorySelected);
-                }
-              : undefined
-          }
+          onSelect={select}
         />
       </div>
       {folder.open &&

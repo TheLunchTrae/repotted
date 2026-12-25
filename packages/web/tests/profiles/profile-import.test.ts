@@ -89,6 +89,16 @@ test("a definition with the same settings in one of the library's folders is use
   await expect(files.readFile('/profiles/definitions/ruleset/main.yaml', 'utf8')).rejects.toThrow('ENOENT');
 });
 
+test('a definition of the same name whose YAML is broken counts as a different one', async () => {
+  await write('/profiles/definitions/ruleset/branches/main.yaml', 'rulesets: [\n');
+  expect((await stage('reusable')).definitions.map((item) => [item.state, item.file])).toEqual([
+    ['new', '/profiles/definitions/ruleset/main.yaml'],
+  ]);
+
+  await write('/profiles/definitions/ruleset/main.yaml', 'rulesets: [\n');
+  await expect(stage('reusable')).rejects.toThrow('A different definition named main is already there.');
+});
+
 test('a definition used at staging that is renamed in case before save is referenced by its new name', async () => {
   await write('/profiles/definitions/ruleset/Main.yaml', activeMain);
   const staged = await stage('reusable');

@@ -221,3 +221,39 @@ export async function readBranchChanges(
     otherChangedFiles,
   };
 }
+
+/** Whether any profile in the folder differs, which a commit of other files, such as the shared preferences, leaves alike. */
+export async function profilesDifferBetweenCommits(
+  github: GitHub,
+  earlier: string,
+  later: string,
+  options: BranchOptions,
+): Promise<boolean> {
+  if (earlier === later) {
+    return false;
+  }
+  const folder = repositoryFolder(options.path);
+  const isProfile = (path: string | undefined): boolean => {
+    const file = path === undefined ? undefined : pathRelativeToFolder(path, folder);
+    return file !== undefined && isProfilePath(file);
+  };
+  try {
+    const compared = comparison.parse(
+      await github.request(
+        'GET',
+        `${repoPath(parseRepo(options.repository))}/compare/${earlier}...${later}?per_page=1`,
+      ),
+    );
+    return (
+      compared.behind_by > 0 ||
+      compared.files.length >= comparisonFileListLimit ||
+      compared.files.some((file) => isProfile(file.filename) || isProfile(file.previous_filename))
+    );
+  } catch (error) {
+    // GitHub no longer has the earlier commit, or it shares no history with the later one.
+    if (error instanceof GitHubError && error.status === 404) {
+      return true;
+    }
+    throw explainRefusedRead(error, options.repository, undefined);
+  }
+}
