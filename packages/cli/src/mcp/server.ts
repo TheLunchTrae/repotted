@@ -28,6 +28,7 @@ import {
   skippedDrafts,
   StalePlanError,
   stringifyProfile,
+  withReadLimit,
 } from '@repotted/core';
 import { z } from 'zod';
 
@@ -208,7 +209,7 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
           // Taken before the next await, so two calls with one id cannot both apply it.
           plans.delete(id);
           try {
-            const applied = await applyPlan(github, plan);
+            const applied = await withReadLimit(github, 1, (limited) => applyPlan(limited, plan));
             return text(
               `Applied ${applied.length} ${applied.length === 1 ? 'change' : 'changes'} to ${plan.repository}.`,
             );

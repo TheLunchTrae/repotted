@@ -113,6 +113,43 @@ class GitHubWithHeldRequests extends FakeGitHub {
   }
 }
 
+class GitHubCountingOpenReads extends FakeGitHub {
+  #open = 0;
+  mostReadsOpen = 0;
+
+  override async request(...args: Parameters<FakeGitHub['request']>): Promise<unknown> {
+    if (args[0] !== 'GET') {
+      return super.request(...args);
+    }
+    this.#open += 1;
+    this.mostReadsOpen = Math.max(this.mostReadsOpen, this.#open);
+    await Promise.resolve();
+    this.#open -= 1;
+    return super.request(...args);
+  }
+}
+
+test('an apply alone in the queue reads side by side, and one queued with others reads one at a time', async () => {
+  const github = (name: string) => new GitHubCountingOpenReads({}, name);
+  const alone = github('lunch/alone');
+  const { queue: one } = queueFor(alone);
+  const request = await requestFor(alone);
+  alone.mostReadsOpen = 0;
+  await one.add(request);
+  expect(alone.mostReadsOpen).toBeGreaterThan(1);
+
+  const fakes = ['lunch/app', 'lunch/api'].map(github);
+  const { queue: several } = queueFor(new FakeFleet(fakes));
+  const requests = await Promise.all(fakes.map((fake) => requestFor(fake)));
+  for (const fake of fakes) {
+    fake.mostReadsOpen = 0;
+  }
+  fakes[0]?.fail(/^GET /u, answered(403, 'API rate limit exceeded'));
+  const outcomes = await Promise.allSettled(requests.map((each) => several.add(each)));
+  expect(outcomes.map((outcome) => outcome.status)).toEqual(['rejected', 'fulfilled']);
+  expect(fakes.map((fake) => fake.mostReadsOpen)).toEqual([1, 1]);
+});
+
 test('queued plans are kept as files, written one repository at a time in order, and gone once written', async () => {
   const app = new GitHubWithHeldRequests({}, 'lunch/app');
   const api = new FakeGitHub({}, 'lunch/api');
