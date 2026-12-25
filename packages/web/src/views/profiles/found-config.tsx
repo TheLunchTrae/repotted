@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 
 import type { ConfigDiscovery, FoundRepository } from '../../app/profiles/config-discovery.js';
@@ -139,11 +140,7 @@ export function FoundConfig({ discovery, profiles }: FoundConfigProps): JSX.Elem
           <span>Add the {count === 1 ? 'profile' : `${count} profiles`} from this browser</span>
         </label>
       )}
-      {state.error !== undefined && (
-        <p class="notice notice-problem" role="alert">
-          {state.error}
-        </p>
-      )}
+      <ProblemNotice>{state.error}</ProblemNotice>
       <div class="notice-actions">
         <PendingButton
           pending={usingRepository}

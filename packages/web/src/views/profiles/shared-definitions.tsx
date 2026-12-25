@@ -15,7 +15,6 @@ interface SharedDefinitionProps {
   readonly onChange: (references: ProfileReferences) => void;
   readonly disabled: boolean;
   readonly router?: Router;
-  readonly inherited?: readonly string[];
 }
 
 export function SharedDefinition({
@@ -26,7 +25,6 @@ export function SharedDefinition({
   onChange,
   disabled,
   router,
-  inherited = [],
 }: SharedDefinitionProps): JSX.Element | null {
   const library = definitionTypes.find((item) => item.section === section);
   if (library === undefined) {
@@ -36,10 +34,6 @@ export function SharedDefinition({
   const noun = library.kind === 'actions-policy' ? library.label : library.label.toLowerCase();
   const named = references[kind] ?? [];
   const available = profiles.definitions.value.filter((definition) => definition.kind === library.kind);
-  const inheritedDefinitions = available.filter(
-    (definition) =>
-      inherited.includes(definition.file) && !named.some((name) => resolve(folder, name) === definition.file),
-  );
   const change = (names: string[]): void => {
     const { [kind]: _removed, ...others } = references;
     onChange(names.length === 0 ? others : { ...others, [kind]: names });
@@ -78,19 +72,6 @@ export function SharedDefinition({
           </div>
         );
       })}
-      {inheritedDefinitions.map((definition) => (
-        <div class="shared-definition-row" key={definition.file}>
-          <span>
-            <strong>{definition.name}</strong>
-            <span class="muted small">From a base profile</span>
-          </span>
-          {router !== undefined && (
-            <Link router={router} to={`${library.path}?definition=${encodeURIComponent(profiles.pathOf(definition))}`}>
-              Edit shared definition
-            </Link>
-          )}
-        </div>
-      ))}
       <label class="form-field">
         <span class="visually-hidden">Use a reusable {noun}</span>
         <select

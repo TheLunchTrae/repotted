@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import { sectionTitles } from '../../app/apply/comparison.js';
+import { counted } from '../../app/counted.js';
 import type { Router } from '../../app/navigation/router.js';
 import { entryLists, type SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type {
@@ -20,6 +21,7 @@ import { BarActions } from '../layout/action-bar.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
+import { TextList } from '../layout/text-list.js';
 import { SharedDefinition } from '../profiles/shared-definitions.js';
 import { ActionSearchBox } from './action-search.js';
 import {
@@ -31,6 +33,7 @@ import {
 } from './batch-actions.js';
 import { describeValue } from './describe-value.js';
 import { Entries, type EntryGoTo } from './entries.js';
+import { InvalidProfile } from './invalid-profile.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { PatternChecks } from './pattern-checks.js';
 import { SavePreviewDialog } from './save-preview.js';
@@ -111,14 +114,9 @@ function Control({ row, editor }: { readonly row: SettingRow; readonly editor: P
   );
 }
 
-/** A value in a sentence: on or off as such, and any other by its quoted name. */
 function valueInSentence(field: SettingField, value: unknown): string {
   const named = describeValue(field, value);
   return named === 'On' || named === 'Off' ? named.toLowerCase() : `“${named}”`;
-}
-
-function settingsCounted(count: number): string {
-  return `${String(count)} ${count === 1 ? 'setting' : 'settings'}`;
 }
 
 function ChoiceConfirmation({
@@ -135,7 +133,7 @@ function ChoiceConfirmation({
   return (
     <div class="notice notice-drift choice-confirmation" role="alert" aria-labelledby={headingId}>
       <strong id={headingId}>
-        {removes ? 'Remove' : 'Skip'} {settingsCounted(turnsOff.length)}?
+        {removes ? 'Remove' : 'Skip'} {counted(turnsOff.length, 'setting')}?
       </strong>
       <p class="small">
         GitHub ignores {turnsOff.length === 1 ? 'it' : 'these'} while {field.label} is {valueInSentence(field, value)},
@@ -264,7 +262,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
               : editor.ownSettingsOf === undefined
                 ? 'This apply skips'
                 : 'An apply skips'}{' '}
-            {settingsCounted(row.turnsOff.length)} GitHub ignores while this is {valueInSentence(field, row.value)}:
+            {counted(row.turnsOff.length, 'setting')} GitHub ignores while this is {valueInSentence(field, row.value)}:
           </p>
           <ul>
             {row.turnsOff.map((other) => (
@@ -389,13 +387,7 @@ function DraftBanner({ editor, saving }: DraftProps): JSX.Element | null {
         {count === 1 ? "It doesn't" : "They don't"} apply yet: a plan leaves {count === 1 ? 'it' : 'them'} out until you
         save.
       </p>
-      {warnings.length > 0 && (
-        <ul>
-          {warnings.map((warning) => (
-            <li key={warning}>{warning}</li>
-          ))}
-        </ul>
-      )}
+      {warnings.length > 0 && <TextList items={warnings} />}
       <div class="notice-actions">
         <button
           class="button button-small"
@@ -440,7 +432,8 @@ interface ProfileSettingsProps {
   readonly name: string;
   readonly editor: ProfileEditor;
   readonly saving: EditorSaving;
-  readonly ownerTypeHasPushRulesets: boolean;
+  /** Whether what makes the profile invalid is also listed over the settings, with links to each place. */
+  readonly listsConfigurationProblems?: boolean;
   readonly sharedDefinitions?: { readonly profiles: Profiles; readonly router: Router } | undefined;
   /** A place to go to, as when a link outside the editor names one; each new object is gone to. */
   readonly landOn?: EditorPlace | undefined;
@@ -452,7 +445,7 @@ export function ProfileSettings({
   name,
   editor,
   saving,
-  ownerTypeHasPushRulesets,
+  listsConfigurationProblems = false,
   sharedDefinitions,
   landOn,
   onLanded,
@@ -498,7 +491,6 @@ export function ProfileSettings({
         router={sharedDefinitions.router}
         folder={dirname(editor.file)}
         references={editor.references.value}
-        inherited={editor.sourceFiles.value}
         disabled={editor.saving.value}
         onChange={(references) => run(editor.setReferences(references))}
       />
@@ -555,7 +547,6 @@ export function ProfileSettings({
       setPlaceToLand({ id: `tab-${place.tab}`, marks: '.tab' });
     }
   };
-  // Each new place asked for is gone to, as the same place asked for again is.
   useEffect(() => {
     if (landOn !== undefined) {
       goTo(landOn);
@@ -614,6 +605,9 @@ export function ProfileSettings({
   );
   return (
     <>
+      {listsConfigurationProblems && editor.configurationProblems.value.length > 0 && (
+        <InvalidProfile editor={editor} onGoTo={goTo} />
+      )}
       <DraftBanner editor={editor} saving={saving} />
       {editor.problemsBlockingSave.value.map((problem) => {
         const place = problem.place;
@@ -862,7 +856,6 @@ export function ProfileSettings({
                 key={list}
                 editor={editor}
                 list={list}
-                ownerTypeHasPushRulesets={ownerTypeHasPushRulesets}
                 goTo={entryGoTo?.list === list ? entryGoTo : undefined}
                 single={editor.definitionSection.value === list}
               />

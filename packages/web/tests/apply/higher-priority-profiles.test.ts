@@ -95,7 +95,7 @@ test('all profiles together show what is overridden under the change that a late
 
   await apply.startFromProfiles(
     'lunch/app',
-    assignments.profilesOf('lunch/app').map((path) => ({ name: path, file: assignments.fileOf(path) })),
+    assignments.profilesOf('lunch/app').map((path) => assignments.fileOf(path)),
   );
   await apply.review();
 

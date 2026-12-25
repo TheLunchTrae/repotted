@@ -11,7 +11,6 @@ interface ConfirmApplyProps {
   readonly children: ComponentChildren;
 }
 
-/** Asks before a reviewed apply writes anything to GitHub. */
 export function ConfirmApply({ headingId, heading, onApply, onClose, children }: ConfirmApplyProps): JSX.Element {
   const dialog = useModal();
   return (

@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
-import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import { definitionTypes, libraryFolder } from '../../app/profiles/definition-types.js';
 import { nounsOf } from '../../app/profiles/profile-folders.js';
 import type { ImportedDefinition } from '../../app/profiles/profile-import.js';
@@ -15,9 +14,9 @@ import { Link } from '../layout/link.js';
 import { Loading } from '../layout/loading.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
-import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { FolderField } from './folder-field.js';
 import { RadioChoice } from './radio-choice.js';
@@ -108,7 +107,6 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
       }}
     >
       <form
-        method="dialog"
         onSubmit={(event) => {
           event.preventDefault();
           run(
@@ -346,7 +344,6 @@ export function ImportPage({
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [showYaml, setShowYaml] = useState(false);
   const [yaml, setYaml] = useState<string | undefined>(undefined);
-  const [landOn, setLandOn] = useState<EditorPlace | undefined>(undefined);
   const saved = useRef(false);
   const editor = importing?.editor;
   useLeaveQuestion(router, () =>
@@ -455,24 +452,8 @@ export function ImportPage({
             </p>
           )}
         </div>
-        {problem !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            {problem}
-          </p>
-        )}
-        {editor.loadError.value !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            {editor.loadError.value}
-          </p>
-        )}
-        {editor.loaded.value && editor.configurationProblems.value.length > 0 && (
-          <InvalidProfile
-            editor={editor}
-            onGoTo={(place) => {
-              setLandOn({ ...place });
-            }}
-          />
-        )}
+        <ProblemNotice>{problem}</ProblemNotice>
+        <ProblemNotice>{editor.loadError.value}</ProblemNotice>
         {!editor.loaded.value && editor.loadError.value === undefined && <Loading>Reading the file…</Loading>}
         {editor.loaded.value && (
           <ProfileSettings
@@ -485,11 +466,7 @@ export function ImportPage({
               discardDraft: () => editor.discardDraft((write) => write()),
               onGitHub: profiles.source.value.kind === 'repository',
             }}
-            ownerTypeHasPushRulesets={editor.ownerType.value !== 'user'}
-            landOn={landOn}
-            onLanded={() => {
-              setLandOn(undefined);
-            }}
+            listsConfigurationProblems
           />
         )}
         {showYaml && yaml !== undefined && (

@@ -7,8 +7,9 @@ import type { Repositories } from '../../app/repositories/repositories.js';
 import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { PendingButton } from '../layout/pending-button.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
-import { useDismissibleMenu, useModal } from '../layout/shell.js';
+import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
 import { useRelocations } from '../profiles/relocations.js';
 import { ProfileLayers } from './repository-profiles.js';
 
@@ -256,24 +257,17 @@ export function FolderProfilesDialog({
             <p class="muted small">Moving repositories here opens a review before applying.</p>
           </div>
         </fieldset>
-        {settings.error.value !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            {settings.error.value}
-          </p>
-        )}
+        <ProblemNotice>{settings.error.value}</ProblemNotice>
         <footer class="folder-settings-footer">
           <p class="muted small">{applyHint}</p>
           <div class="form-actions folder-settings-actions">
-            <button
+            <CancelButton
+              dialog={dialog}
               class="button button-quiet folder-settings-cancel"
-              type="button"
               disabled={saving !== undefined}
-              onClick={() => {
-                dialog.current?.close();
-              }}
             >
               {edited ? 'Cancel' : 'Close'}
-            </button>
+            </CancelButton>
             <button
               class="button"
               type="submit"

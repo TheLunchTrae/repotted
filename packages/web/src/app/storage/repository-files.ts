@@ -1,4 +1,4 @@
-import { fromBase64, type GitHub, GitHubError, parseRepo, toBase64 } from '@repotted/core';
+import { fromBase64, type GitHub, GitHubError, parseRepo, repoPath, toBase64 } from '@repotted/core';
 import * as z from 'zod/mini';
 
 export interface RepositoryFile {
@@ -9,9 +9,8 @@ export interface RepositoryFile {
 const contents = z.object({ sha: z.string(), content: z.string() });
 
 function contentsPath(repository: string, file: string): string {
-  const repo = parseRepo(repository);
   const encodedFile = file.split('/').map(encodeURIComponent).join('/');
-  return `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/contents/${encodedFile}`;
+  return `${repoPath(parseRepo(repository))}/contents/${encodedFile}`;
 }
 
 /** Undefined when the default branch has no such file. */

@@ -171,10 +171,7 @@ function SignedIn({
       if (!assigned.areProfilesListed.peek()) {
         return 'Your profiles are still being read.';
       }
-      const review = reviewAssignedProfiles(names, assigned, kept.folder.value, applying, batching);
-      if (review === undefined) {
-        return 'An apply is writing to GitHub.';
-      }
+      const review = reviewAssignedProfiles(names, assigned, applying, batching);
       run(review.work);
       applyStartedIn.current[review.path] = startedIn;
       router.go(review.path);
@@ -482,8 +479,8 @@ function SignedIn({
                 }
                 return start.kind === 'refused' ? start.problem : undefined;
               },
-              onApplyProfiles: (repository, assigned) => {
-                run(apply.startFromProfiles(repository, assigned));
+              onApplyProfiles: (repository, files) => {
+                run(apply.startFromProfiles(repository, files));
                 applyStartedIn.current['/apply'] = '/';
                 router.go('/apply');
               },

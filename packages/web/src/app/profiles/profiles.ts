@@ -44,7 +44,7 @@ import { mkdir, readFile, rm, stat, writeFile } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { inChosenOrder, reorderedAround } from '../chosen-order.js';
-import { failureMessage, messageOf } from '../failure.js';
+import { failureMessage, messageOf, succeeds } from '../failure.js';
 import type { Preferences } from '../preferences/preferences.js';
 import { ActionPatternChecks } from '../profile-editor/action-pattern-checks.js';
 import { ActionSearch } from '../profile-editor/action-search.js';
@@ -53,6 +53,7 @@ import type { SaveMode } from '../profile-editor/entry-edits.js';
 import type { ResolvedProfile } from '../profile-editor/own-drafts.js';
 import { type EditorStore, type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
 import { SerialQueue } from '../storage/serial-queue.js';
+import { withMembers } from '../with-members.js';
 import { BackgroundChanges, type ChangeOfPlaces, type ChangingFolder } from './background-changes.js';
 import { BackgroundWork, type BackgroundWorkItem } from './background-work.js';
 import { markConfigRepository, normalFolder, unmarkConfigRepository } from './config-marker.js';
@@ -309,13 +310,6 @@ function folderOf(source: ProfilesSource): string {
   return `/profiles/github/${source.repository.toLowerCase()}/@${encodeURIComponent(source.path)}`;
 }
 
-async function exists(file: string): Promise<boolean> {
-  return stat(file).then(
-    () => true,
-    () => false,
-  );
-}
-
 /** Outside every profiles folder, so nothing staged is listed or synced. */
 const importStaging = '/imports';
 
@@ -383,10 +377,7 @@ function ownSettingsStore(folder: string, repository: string, profilesUnder: () 
         return alone;
       }
       // Each can be read by itself and they conflict together, which a change here can settle.
-      const profilesCanBeRead = await resolveProfilesTogether(profilesUnder()).then(
-        () => true,
-        () => false,
-      );
+      const profilesCanBeRead = await succeeds(resolveProfilesTogether(profilesUnder()));
       if (alone !== undefined && profilesCanBeRead && error instanceof ProfileError && error.problems.length > 0) {
         return { ...alone, problems: error.problems };
       }
@@ -637,7 +628,8 @@ export class Profiles {
   refresh(): Promise<void> {
     return this.#syncs.run(() =>
       this.#whileWorkShows(async () => {
-        const synced = this.source.value.kind === 'repository' && (await exists(join(this.folder.value, syncRecord)));
+        const synced =
+          this.source.value.kind === 'repository' && (await succeeds(stat(join(this.folder.value, syncRecord))));
         if (synced && !this.hasList.value) {
           this.sync.value = { status: 'syncing' };
           // What an earlier visit left shows while GitHub is read.
@@ -887,13 +879,13 @@ export class Profiles {
     const target = folderOf(source);
     const from = this.folder.value;
     const previous = this.source.value;
-    const synced = await exists(join(target, syncRecord));
+    const synced = await succeeds(stat(join(target, syncRecord)));
     const copied: string[] = [];
     try {
       await mkdir(target, { recursive: true });
       if (addLocal && from !== target) {
         for (const file of await profilePaths(from)) {
-          if (!(await exists(join(target, file)))) {
+          if (!(await succeeds(stat(join(target, file))))) {
             await writeFileMakingFolder(join(target, file), await readFile(join(from, file)));
             copied.push(file);
           }
@@ -1922,7 +1914,7 @@ export class Profiles {
     changes: readonly ConfigChange[],
   ): Promise<string | undefined> {
     for (const { to } of moved) {
-      if (await exists(to)) {
+      if (await succeeds(stat(to))) {
         return this.#takenProblem(to);
       }
     }
@@ -1972,15 +1964,8 @@ export class Profiles {
   }
 
   selectForBatch(listings: readonly ProfileListing[], selected: boolean): void {
-    const next = new Set(this.#selectedForBatch.value);
-    for (const listing of listings.filter((item) => this.#canBeSelected(item))) {
-      if (selected) {
-        next.add(listing.file);
-      } else {
-        next.delete(listing.file);
-      }
-    }
-    this.#selectedForBatch.value = next;
+    const files = listings.filter((listing) => this.#canBeSelected(listing)).map((listing) => listing.file);
+    this.#selectedForBatch.value = withMembers(this.#selectedForBatch.value, files, selected);
   }
 
   #deselect(files: ReadonlySet<string>): void {

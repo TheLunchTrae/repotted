@@ -1,4 +1,4 @@
-import { configCommitMessage, type GitHub, GitHubError, parseRepo, repositoryFolder } from '@repotted/core';
+import { configCommitMessage, type GitHub, GitHubError, parseRepo, repoPath, repositoryFolder } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { readRepositoryFile, writeRepositoryFile } from '../storage/repository-files.js';
@@ -12,8 +12,7 @@ const topicNames = z.object({ names: z.array(z.string()) });
 const marker = z.object({ folder: z.string() });
 
 function topicsPath(repository: string): string {
-  const repo = parseRepo(repository);
-  return `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/topics`;
+  return `${repoPath(parseRepo(repository))}/topics`;
 }
 
 /** As the connect form trims it, so a folder named either way is the same folder. */

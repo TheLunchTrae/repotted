@@ -113,7 +113,7 @@ describe('own settings among what a repository uses', () => {
     assignments.setProfiles('lunch/app', [], ['rulesets']);
     const apply = new Apply(github, () => undefined, undefined, assignments);
 
-    await apply.startReview('lunch/app', [profileFile(place)]);
+    await apply.startReview('lunch/app', [`${folder}/${place}`]);
     const reviewed = apply.state.value;
     expect(reviewed).toMatchObject({ kind: 'reviewed', profileNames: ['Own settings'], assignment: { kind: 'own' } });
     expect(reviewed.kind === 'reviewed' ? reviewed.plan.changes.map((change) => change.target) : []).toEqual(['Stray']);
@@ -157,10 +157,10 @@ test('an apply names its profiles the same way from its start to its end or fail
   });
   const names = ['Apps/Releases', 'Personal/Releases', 'Own settings'];
 
-  await reviewAssignedProfiles(['lunch/app'], assignments, folder, apply, batch)?.work;
+  await reviewAssignedProfiles(['lunch/app'], assignments, apply, batch).work;
   await write({ [place]: 'repository: [' });
   await assignments.check();
-  await reviewAssignedProfiles(['lunch/app'], assignments, folder, apply, batch)?.work;
+  await reviewAssignedProfiles(['lunch/app'], assignments, apply, batch).work;
 
   expect(seen).toEqual([
     ['reviewing', names],

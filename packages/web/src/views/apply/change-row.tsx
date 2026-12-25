@@ -15,7 +15,6 @@ interface ChangeRowProps {
   readonly forWhom?: string;
 }
 
-/** One difference between GitHub and what is wanted, with **Leave out** where the row's change can be. */
 export function ChangeRow({ row, wantedIntro, onLeaveOut, leaveOutDisabled, forWhom }: ChangeRowProps): JSX.Element {
   const { leaveOut } = row;
   return (

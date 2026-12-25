@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { createPlan, type GitHub, isRecord, parseProfile, parseRepo } from '@repotted/core';
+import { createPlan, type GitHub, isRecord, parseProfile, parseRepo, repoPath } from '@repotted/core';
 
 import { mkdir, writeFile } from '../../engine/files.js';
 import type { ComparedProfile } from '../apply/comparison.js';
@@ -86,7 +86,7 @@ export class ConfigProtection {
     let next: ProtectionState;
     try {
       const repo = parseRepo(repository);
-      const answer = await this.#github.request('GET', `/repos/${repo.owner}/${repo.name}`);
+      const answer = await this.#github.request('GET', repoPath(repo));
       // Only an admin can read and change what the protection sets, so no one else is offered it.
       if (!isPersonalWithAdminAccess(answer)) {
         next = { kind: 'none', repository };

@@ -2,7 +2,8 @@ import type { AuthoritativeSection } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 
-import { type ComparedProfile, sectionTitles } from '../../app/apply/comparison.js';
+import { sectionTitles } from '../../app/apply/comparison.js';
+import { counted } from '../../app/counted.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repository } from '../../app/repositories/repositories.js';
 import {
@@ -148,8 +149,7 @@ export function RowProfileTags({ repository, assignments, phone }: RowTagsProps)
 interface PanelProfilesProps {
   readonly repository: Repository;
   readonly assignments: RepositoryProfiles;
-  readonly folder: string;
-  readonly onApplyProfiles: (repository: string, profiles: readonly ComparedProfile[]) => void;
+  readonly onApplyProfiles: (repository: string, files: readonly string[]) => void;
   readonly onEdit: () => void;
   readonly onEditOwnSettings: () => void;
 }
@@ -157,7 +157,6 @@ interface PanelProfilesProps {
 export function PanelProfiles({
   repository,
   assignments,
-  folder,
   onApplyProfiles,
   onEdit,
   onEditOwnSettings,
@@ -177,11 +176,7 @@ export function PanelProfiles({
       onClick={() => {
         onApplyProfiles(
           repository.full_name,
-          profiles.map((profilePath) => ({
-            file: assignments.fileOf(profilePath),
-            name: shownName(profilePath),
-            folder,
-          })),
+          profiles.map((profilePath) => assignments.fileOf(profilePath)),
         );
       }}
     >
@@ -378,10 +373,8 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
     <dialog class="dialog dialog-profiles" ref={dialog} aria-labelledby="edit-profiles-heading" onClose={onClose}>
       <form
         method="dialog"
-        onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'save') {
-            assignments.setProfiles(repository.full_name, list, authoritative);
-          }
+        onSubmit={() => {
+          assignments.setProfiles(repository.full_name, list, authoritative);
         }}
       >
         <div>
@@ -418,17 +411,13 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
         </p>
         <div class="form-actions">
           <CancelButton dialog={dialog} />
-          <button class="button button-primary" type="submit" value="save">
+          <button class="button button-primary" type="submit">
             Save
           </button>
         </div>
       </form>
     </dialog>
   );
-}
-
-function repositoriesCount(amount: number): string {
-  return amount === 1 ? '1 repository' : `${amount} repositories`;
 }
 
 interface ChangedNoticeProps {
@@ -457,7 +446,7 @@ export function ChangedProfilesNotice({ changed, onReviewProfiles }: ChangedNoti
             onReviewProfiles(changed);
           }}
         >
-          Review apply to {repositoriesCount(changed.length)}
+          Review apply to {counted(changed.length, 'repository', 'repositories')}
         </button>
       </p>
     </div>

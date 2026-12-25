@@ -1,14 +1,12 @@
 import { Fragment, type JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { counted } from '../../app/counted.js';
 import type { DiffFold, DiffLine } from '../../app/profile-editor/line-diff.js';
 import type { ProfileEditor, SavePreview } from '../../app/profile-editor/profile-editor.js';
 import { run } from '../layout/run.js';
+import { CancelButton } from '../layout/shell.js';
 import type { EditorSaving } from './profile-editor.js';
-
-function count(amount: number, noun: string): string {
-  return amount === 1 ? `1 ${noun}` : `${amount} ${noun}s`;
-}
 
 function message({ draftChangeCount: drafted, unsavedChangeCount: unsaved }: SavePreview): string {
   if (drafted === 0) {
@@ -17,7 +15,7 @@ function message({ draftChangeCount: drafted, unsavedChangeCount: unsaved }: Sav
   if (unsaved === 0) {
     return 'What applies now against what applies once you save the draft.';
   }
-  return `What applies now against what applies once you save: the draft, and ${count(unsaved, 'change')} not saved yet. Save as draft keeps them all without applying them.`;
+  return `What applies now against what applies once you save: the draft, and ${counted(unsaved, 'change')} not saved yet. Save as draft keeps them all without applying them.`;
 }
 
 function Line({ line }: { readonly line: DiffLine }): JSX.Element {
@@ -77,7 +75,7 @@ export function Diff({
               region.current?.focus();
             }}
           >
-            Show {count(line.lines.length, 'unchanged line')}
+            Show {counted(line.lines.length, 'unchanged line')}
           </button>
         ),
       )}
@@ -150,16 +148,9 @@ export function SavePreviewDialog({ name, editor, saving, preview }: SavePreview
           </p>
         )}
         <div class="form-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              dialog.current?.close('close');
-            }}
-            autofocus
-          >
+          <CancelButton dialog={dialog} autofocus>
             Close
-          </button>
+          </CancelButton>
           {editor.canHoldDrafts && (
             <button class="button" type="submit" value="draft" disabled={!editor.canSaveAsDraft.value}>
               Save as draft

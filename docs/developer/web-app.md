@@ -617,9 +617,9 @@ the same folder never call it. Both move and explicit folder reviews use
 `reviewAssignedProfiles` in `profile-reviews.ts` to open a single review
 or one batch using each member's effective layers. A single review
 starts atomically in `Apply.startReview`, so late work cannot advance a
-newer apply from its edits. An active single or batch write refuses the
-review; a shell notice names the moved repositories and asks for a manual
-review after the write finishes. The move remains saved
+newer apply from its edits. No review starts while the list of profiles is
+still being read; a shell notice names the moved repositories and asks for a
+manual review after that. The move remains saved
 when planning fails or the review closes. Changes read from another browser
 update inherited layers and status through the shared preferences without
 opening a review.

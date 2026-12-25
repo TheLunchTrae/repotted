@@ -2,7 +2,7 @@ import { type AuthoritativeSection, type Plan, repositoryOfOwnSettingsPath, type
 
 import { basename } from '../../engine/path.js';
 import type { LinkedReviewNote } from '../apply/comparison.js';
-import { ownSettingsName, profileName, profileVersion, shownProfileName } from './repository-profiles.js';
+import { profileName, profileVersion, shownProfileName } from './repository-profiles.js';
 import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
 type AssignableProfiles = { readonly kind: 'own' } | { readonly kind: 'add'; readonly profileName: string };
@@ -60,18 +60,12 @@ export function shownNamesOf(assignments: ProfileAssignments, files: readonly st
 }
 
 /** A repository's own settings apply over whatever profiles are applied to it. */
-export function withOwnSettings<Source extends { readonly file: string; readonly name: string }>(
+export function withOwnSettings(
   assignments: ProfileAssignments,
   repository: string,
-  profiles: readonly Source[],
-): readonly (Source | { readonly file: string; readonly name: string })[] {
-  return [
-    ...profiles,
-    ...assignments
-      .ownSettingsOf(repository)
-      .map((path) => ({ file: assignments.fileOf(path), name: ownSettingsName }))
-      .filter((own) => !profiles.some((profile) => profile.file === own.file)),
-  ];
+  files: readonly string[],
+): readonly string[] {
+  return [...files, ...ownSettingsFilesOf(assignments, repository).filter((own) => !files.includes(own))];
 }
 
 /** Own settings that a sync brought in or took away since the apply started, which `files` were made without. */

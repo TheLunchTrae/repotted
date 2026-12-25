@@ -16,6 +16,7 @@ import {
 } from '../preferences/preference-changes.js';
 import type { Preferences } from '../preferences/preferences.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
+import { withMembers } from '../with-members.js';
 import {
   type ArchivedFilter,
   filterChips,
@@ -604,15 +605,8 @@ export class Repositories {
   }
 
   selectEach(repositories: readonly Repository[], selected: boolean): void {
-    const names = new Set(this.#selectedNames.value);
-    for (const repository of repositories) {
-      if (selected) {
-        names.add(repository.full_name);
-      } else {
-        names.delete(repository.full_name);
-      }
-    }
-    this.#setSelected(names);
+    const names = repositories.map((repository) => repository.full_name);
+    this.#setSelected(withMembers(this.#selectedNames.value, names, selected));
   }
 
   isSelected(repository: Repository): boolean {

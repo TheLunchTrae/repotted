@@ -6,11 +6,14 @@ import { ImportedNotice } from './imported-notice.js';
 
 import type { BatchApply, BatchMemberView } from '../../app/apply/batch-apply.js';
 import { exclusionLabel, type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
+import { counted } from '../../app/counted.js';
 import type { Router } from '../../app/navigation/router.js';
 import { BarActions } from '../layout/action-bar.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
+import { TextList } from '../layout/text-list.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { AppliedProfiles } from './applied-profiles.js';
 import { waitingForEarlier } from './apply.js';
@@ -18,14 +21,10 @@ import { ChangeRow } from './change-row.js';
 import { ConfirmApply } from './confirm-apply.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 
-function count(amount: number, noun: string): string {
-  return amount === 1 ? `1 ${noun}` : `${amount} ${noun}s`;
-}
-
 function statusOf(member: BatchMemberView): { readonly text: string; readonly tone: string } {
   switch (member.status) {
     case 'changes':
-      return { text: count(member.changes, 'change'), tone: 'pill pill-drift' };
+      return { text: counted(member.changes, 'change'), tone: 'pill pill-drift' };
     case 'in-line':
       return { text: 'Already in line', tone: 'pill' };
     case 'needs-access':
@@ -83,11 +82,7 @@ function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisab
           <span>In this batch</span>
         </label>
       </div>
-      {member.comparisonFailureMessage !== undefined && (
-        <p class="notice notice-problem" role="alert">
-          {member.comparisonFailureMessage}
-        </p>
-      )}
+      <ProblemNotice>{member.comparisonFailureMessage}</ProblemNotice>
       {member.profiles.length > 0 && <p class="muted small">Profiles, in order: {member.profiles.join(', ')}</p>}
       {member.authoritative.length > 0 && (
         <p class="muted small">
@@ -151,7 +146,6 @@ function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisab
   );
 }
 
-/** The repositories an apply of the batch writes to. */
 function RepositoriesToChange({
   repositories,
   muted = false,
@@ -227,7 +221,6 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
   const members = batch.members.value;
   const refused = state.kind === 'reviewed' ? state.refused : [];
   const leftOutReasons = state.kind === 'reviewed' ? state.leftOutReasons : [];
-  const repositories = (amount: number): string => (amount === 1 ? '1 repository' : `${amount} repositories`);
   const discard = (
     <button
       class="button button-quiet"
@@ -257,7 +250,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
             <p class="muted" role="status">
               {(state.kind === 'reviewing' || state.kind === 'applying') && <Spinner />}
               {state.kind === 'editing'
-                ? `Step 1 of 2: the settings to change on ${repositories(state.repositories.length)}, this once. Nothing else on them is touched.`
+                ? `Step 1 of 2: the settings to change on ${counted(state.repositories.length, 'repository', 'repositories')}, this once. Nothing else on them is touched.`
                 : state.kind === 'reviewing'
                   ? 'Reading from GitHub…'
                   : state.kind === 'applying'
@@ -269,10 +262,10 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                       : state.kind === 'applied'
                         ? state.left === 0
                           ? 'Every repository is finished, and the batch has ended.'
-                          : `${repositories(state.left)} didn't finish and ${state.left === 1 ? 'is' : 'are'} still in the batch.`
+                          : `${counted(state.left, 'repository', 'repositories')} didn't finish and ${state.left === 1 ? 'is' : 'are'} still in the batch.`
                         : ready.length === 0
                           ? 'No repository has changes that can be written.'
-                          : `${repositories(ready.length)} with changes to write. Nothing is written until you apply.`}
+                          : `${counted(ready.length, 'repository', 'repositories')} with changes to write. Nothing is written until you apply.`}
             </p>
             {state.kind === 'editing' && <RepositoriesToChange repositories={state.repositories} muted />}
             {state.kind === 'applying' && (
@@ -286,11 +279,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
             {ready.length > 0 && <RepositoriesToChange repositories={readyRepositories} muted />}
           </div>
         </div>
-        {state.kind === 'failed' && (
-          <p class="notice notice-problem" role="alert">
-            {state.message}
-          </p>
-        )}
+        {state.kind === 'failed' && <ProblemNotice>{state.message}</ProblemNotice>}
         {state.kind === 'editing' && <ImportedNotice imported={batch.imported.value} />}
         {state.kind === 'editing' && editor !== undefined && (
           <ProfileSettings
@@ -301,7 +290,6 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
             onLanded={() => {
               setEditing(undefined);
             }}
-            ownerTypeHasPushRulesets={editor.ownerType.value !== 'user'}
             saving={{
               save: () => editor.save((work) => work()),
               discardDraft: () => Promise.resolve(),
@@ -343,21 +331,13 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                     ? 'Some repositories kept the change:'
                     : "Some repositories couldn't take the edits, so they are left out:"}
                 </p>
-                <ul>
-                  {refused.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
+                <TextList items={refused} />
               </div>
             )}
             {leftOutReasons.length > 0 && (
               <div class="notice notice-drift" role="status">
                 <p>Some repositories are left out of this batch:</p>
-                <ul>
-                  {leftOutReasons.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
+                <TextList items={leftOutReasons} />
               </div>
             )}
             {editor === undefined && batch.addOffer.value !== undefined && (
@@ -471,7 +451,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
         {confirming && (
           <ConfirmApply
             headingId="batch-confirm"
-            heading={`Apply to ${repositories(ready.length)}?`}
+            heading={`Apply to ${counted(ready.length, 'repository', 'repositories')}?`}
             onApply={() => {
               run(batch.apply());
             }}
@@ -507,7 +487,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                     ? 'Mark as applied'
                     : ready.length === 0
                       ? 'Apply'
-                      : `Apply to ${repositories(ready.length)}`}
+                      : `Apply to ${counted(ready.length, 'repository', 'repositories')}`}
                 </PendingButton>
               }
               otherActions={

@@ -190,7 +190,7 @@ test('records an apply of inherited profiles without copying them to the reposit
   });
   const assignments = new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
   const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
-  await apply.startFromProfiles('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base', folder }]);
+  await apply.startFromProfiles('lunch/app', [`${folder}/base.yaml`]);
   await apply.review();
   await apply.apply();
   await assignments.check();
@@ -218,9 +218,9 @@ test('a batch reviews folder then own layers and records only complete successfu
   const github = new FakeFleet(fakes);
   const batch = new BatchApply(github, () => undefined, assignments);
   const apply = new Apply(github, () => undefined, undefined, assignments);
-  const review = reviewAssignedProfiles(names, assignments, folder, apply, batch);
-  expect(review?.path).toBe('/batch');
-  await review?.work;
+  const review = reviewAssignedProfiles(names, assignments, apply, batch);
+  expect(review.path).toBe('/batch');
+  await review.work;
 
   expect(batch.state.value.kind).toBe('reviewed');
   expect(fakes.flatMap((fake) => fake.calls).every((call) => call.method === 'GET')).toBe(true);
@@ -256,7 +256,7 @@ test('an in-line batch can be marked as applied without writing settings', async
   await batch.startFromProfiles(
     names.map((repository) => ({
       repository,
-      profiles: [{ file: `${folder}/base.yaml`, name: 'base', folder }],
+      files: [`${folder}/base.yaml`],
     })),
   );
 
@@ -289,14 +289,14 @@ test('a move review that lands late cannot advance a newer apply from its edits'
   const github = new FakeFleet([new FakeGitHub(), new FakeGitHub({}, 'lunch/other')]);
   const apply = new Apply(github, () => undefined);
   const batch = new BatchApply(github, () => undefined);
-  const late = reviewAssignedProfiles(['lunch/app'], assignments, folder, apply, batch);
+  const late = reviewAssignedProfiles(['lunch/app'], assignments, apply, batch);
   await entered.promise;
   await apply.close();
   await apply.start('lunch/other', { file: `${folder}/base.yaml`, name: 'base', folder });
   expect(apply.state.value).toMatchObject({ kind: 'editing', repository: 'lunch/other' });
 
   held.resolve(undefined);
-  await late?.work;
+  await late.work;
 
   expect(apply.state.value).toMatchObject({ kind: 'editing', repository: 'lunch/other' });
 });
@@ -319,7 +319,7 @@ test.each(['single', 'batch'] as const)(
     const batch = new BatchApply(github, () => undefined);
     const profile = { file: `${folder}/base.yaml`, name: 'base', folder };
     if (kind === 'single') {
-      await apply.startReview('lunch/app', [profile]);
+      await apply.startReview('lunch/app', [profile.file]);
     } else {
       await batch.start(['lunch/app'], profile);
     }
@@ -328,9 +328,9 @@ test.each(['single', 'batch'] as const)(
     await github.entered;
 
     writing = false;
-    const review = reviewAssignedProfiles(['lunch/api'], assignments, folder, apply, batch);
-    expect(review?.path).toBe('/apply');
-    await review?.work;
+    const review = reviewAssignedProfiles(['lunch/api'], assignments, apply, batch);
+    expect(review.path).toBe('/apply');
+    await review.work;
     expect(apply.state.value).toMatchObject({ kind: 'reviewed', repository: 'lunch/api' });
 
     github.release();
@@ -430,11 +430,7 @@ test("an apply of a repository's own profiles records each one's version, and on
   expect(assignments.status('lunch/app')).toMatchObject({ kind: 'changed', notApplied: ['node.yaml'] });
   await apply.startFromProfiles(
     'lunch/app',
-    assignments.profilesOf('lunch/app').map((profilePath) => ({
-      file: assignments.fileOf(profilePath),
-      name: profilePath,
-      folder,
-    })),
+    assignments.profilesOf('lunch/app').map((profilePath) => assignments.fileOf(profilePath)),
   );
   await apply.review();
   expect(apply.state.value).toMatchObject({ assignment: { kind: 'own' } });
@@ -475,7 +471,7 @@ async function appliedTogether(
   const apply = new Apply(github, () => undefined, undefined, assignments);
   await apply.startFromProfiles(
     'lunch/app',
-    profilePaths.map((profilePath) => ({ file: assignments.fileOf(profilePath), name: profilePath, folder })),
+    profilePaths.map((profilePath) => assignments.fileOf(profilePath)),
   );
   await apply.review();
   return apply;
@@ -558,7 +554,7 @@ test('an apply with a one-off edit records no versions', async () => {
   const assignments = new RepositoryProfiles(store(), { listings, listed: signal(true), folder: signal(folder) });
   assignments.setProfiles('lunch/app', ['base.yaml']);
   const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
-  await apply.startFromProfiles('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base', folder }]);
+  await apply.startFromProfiles('lunch/app', [`${folder}/base.yaml`]);
 
   await apply.editor.value?.addEntry('labels', { name: 'docs', color: '0075ca' });
   await apply.review();
@@ -680,9 +676,7 @@ test('a batch owns the complete inherited combination independently per reposito
   const batch = new BatchApply(new FakeFleet([app, api]), () => undefined, assignments);
   const members = ['lunch/app', 'lunch/api'].map((repository) => ({
     repository,
-    profiles: assignments
-      .profilesOf(repository)
-      .map((path) => ({ file: assignments.fileOf(path), name: path, folder })),
+    files: assignments.profilesOf(repository).map((path) => assignments.fileOf(path)),
   }));
   await batch.startFromProfiles(members);
   expect(batch.members.value.map((member) => [member.repository, member.changes, member.authoritative])).toEqual([
@@ -789,7 +783,7 @@ test('one-time ownership overrides never change the saved assignment or mark it 
   await assignments.check();
   const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Keep')] });
   const apply = new Apply(github, () => undefined, undefined, assignments);
-  await apply.startFromProfiles('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base' }]);
+  await apply.startFromProfiles('lunch/app', [`${folder}/base.yaml`]);
   await apply.setAuthoritative([]);
   await apply.review();
   expect(apply.state.value).toMatchObject({
@@ -814,11 +808,11 @@ test.each(['single', 'batch'] as const)(
     const github = holdRequests(fake, (method) => hold && method === 'GET');
     const apply = new Apply(github, () => undefined, undefined, assignments);
     const batch = new BatchApply(github, () => undefined, assignments);
-    const chosenProfiles = [{ file: `${folder}/base.yaml`, name: 'base' }];
+    const profileFiles = [`${folder}/base.yaml`];
     if (kind === 'single') {
-      await apply.startReview('lunch/app', chosenProfiles);
+      await apply.startReview('lunch/app', profileFiles);
     } else {
-      await batch.startFromProfiles([{ repository: 'lunch/app', profiles: chosenProfiles }]);
+      await batch.startFromProfiles([{ repository: 'lunch/app', files: profileFiles }]);
     }
     hold = true;
     const applying = kind === 'single' ? apply.apply() : batch.apply();
@@ -850,7 +844,7 @@ test('marking an unchanged assignment as applied rechecks live drift before reco
   await assignments.check();
   const github = new FakeGitHub();
   const apply = new Apply(github, () => undefined, undefined, assignments);
-  await apply.startReview('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base' }]);
+  await apply.startReview('lunch/app', [`${folder}/base.yaml`]);
   expect(apply.canRecordWithoutChanges.value).toBe(true);
   github.state.rulesets.push(liveRuleset(1, 'Manual'));
   await apply.apply();
@@ -888,7 +882,7 @@ test('missing definitions change assignment status and block authoritative revie
   expect(assignments.status('lunch/app')).toMatchObject({ kind: 'missing', unreadable: ['service.yaml'] });
   const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Preserve')] });
   const apply = new Apply(github, () => undefined, undefined, assignments);
-  await apply.startReview('lunch/app', [{ file: `${folder}/service.yaml`, name: 'service' }]);
+  await apply.startReview('lunch/app', [`${folder}/service.yaml`]);
   expect(apply.state.value.kind).toBe('failed');
   await apply.apply();
   expect(github.writes).toEqual([]);
@@ -916,17 +910,17 @@ test.each(['single', 'batch'] as const)(
       }
       return readVersion(file);
     });
-    const chosenProfiles = [{ file: `${folder}/base.yaml`, name: 'base' }];
+    const profileFiles = [`${folder}/base.yaml`];
     if (kind === 'single') {
       const apply = new Apply(github, () => undefined, undefined, assignments);
-      await apply.startReview('lunch/app', chosenProfiles);
+      await apply.startReview('lunch/app', profileFiles);
       expect(apply.state.value.kind).toBe('failed');
       if (apply.state.value.kind === 'failed') {
         expect(apply.state.value.message).toContain('sources changed during review');
       }
     } else {
       const batch = new BatchApply(github, () => undefined, assignments);
-      await batch.startFromProfiles([{ repository: 'lunch/app', profiles: chosenProfiles }]);
+      await batch.startFromProfiles([{ repository: 'lunch/app', files: profileFiles }]);
       expect(batch.state.value.kind).toBe('failed');
       if (batch.state.value.kind === 'failed') {
         expect(batch.state.value.message).toContain('sources changed during review');

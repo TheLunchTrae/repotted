@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 
 import { OrderedList } from './ordered-list.js';
 import { PendingButton, usePendingAction } from './pending-button.js';
+import { ProblemNotice } from './problem-notice.js';
 import { run } from './run.js';
 import { CancelButton, useModal } from './shell.js';
 
@@ -94,11 +95,7 @@ export function ReorderDialog({
         >
           Sort A to Z
         </button>
-        {problem !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            {problem}
-          </p>
-        )}
+        <ProblemNotice>{problem}</ProblemNotice>
         <div class="form-actions">
           <CancelButton dialog={dialog} disabled={saving} />
           <PendingButton

@@ -9,6 +9,7 @@ import { FolderMenu, FolderPicker, FolderToggle, newFolderChoice } from '../layo
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { usePhone } from '../layout/phone.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
 import { run } from '../layout/run.js';
 import { CancelButton, useModal } from '../layout/shell.js';
@@ -382,11 +383,7 @@ function DeleteFolderDialog({
             ? 'Nothing is in it.'
             : `Only the folder is deleted. Its ${nounsOf(library).nouns}${folder.folders.length > 0 ? ' and the folders in it' : ''} stay, ${place === '' ? 'outside any folder' : `in ${place}`}, and whatever uses them keeps working.`}
         </p>
-        {problem !== undefined && (
-          <p class="notice notice-problem" role="alert">
-            {problem}
-          </p>
-        )}
+        <ProblemNotice>{problem}</ProblemNotice>
         <div class="form-actions">
           {/* Cancel takes the focus, so Enter doesn't delete. */}
           <CancelButton dialog={dialog} disabled={deleting} autofocus />

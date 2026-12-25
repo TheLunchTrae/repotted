@@ -10,6 +10,7 @@ import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import type { Keeping } from '../../app/storage/kept-files.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
+import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { Banners } from '../profiles/profiles.js';
 import { SyncNote } from '../profiles/sync-note.js';
@@ -18,7 +19,6 @@ interface ConnectFormProps {
   readonly profiles: Profiles;
   readonly repositories: Repositories;
   readonly onClose: () => void;
-  /** Called once the profiles are kept in the repository named. */
   readonly onConnected: () => void;
 }
 
@@ -108,13 +108,9 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
           </span>
         </label>
       )}
-      {error !== undefined && (
-        <p class="notice notice-problem" role="alert">
-          {error}
-        </p>
-      )}
+      <ProblemNotice>{error}</ProblemNotice>
       <div class="form-actions">
-        <PendingButton pending={working} class="button button-primary" type="submit" disabled={working}>
+        <PendingButton pending={working} class="button button-primary" type="submit">
           Use this repository
         </PendingButton>
         <button class="button button-quiet" type="button" disabled={working} onClick={onClose}>
@@ -135,7 +131,6 @@ const protectionText =
 
 interface ProtectionProps {
   readonly protection: ConfigProtection;
-  /** The repository the profiles are kept in. */
   readonly repository: string;
   readonly onReview: () => Promise<void>;
 }
@@ -180,7 +175,6 @@ function ProtectionOffer({
   );
 }
 
-/** Whether the repository the profiles are kept in has Repotted's built-in protection, with the way to apply it. */
 function ProtectionRow({ protection, repository, onReview }: ProtectionProps): JSX.Element | null {
   const [reviewing, review] = usePendingAction();
   const state = protection.state.value;
@@ -315,7 +309,6 @@ export function SettingsPage({
                 pending={account.signingOut.value}
                 class="button button-quiet"
                 type="button"
-                disabled={account.signingOut.value}
                 onClick={onSignOut}
               >
                 Sign out
