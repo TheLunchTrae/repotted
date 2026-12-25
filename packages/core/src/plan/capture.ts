@@ -28,7 +28,7 @@ import { describeLabel, readLabels } from './sections/labels.js';
 import { describePages, readPages } from './sections/pages.js';
 import { captureCustomProperties, readCustomProperties } from './sections/properties.js';
 import { readRepository, repositoryEndpoints } from './sections/repository.js';
-import { readRulesets } from './sections/rulesets.js';
+import { readRulesets, unreportedBypassActorsWarning } from './sections/rulesets.js';
 import { liveSecurityAndAnalysis, securityEndpoints } from './sections/security.js';
 
 /**
@@ -184,6 +184,11 @@ async function captureRepository(github: GitHub, repo: RepoRef): Promise<{ profi
         warnings,
       )
     : undefined;
+  for (const entry of rulesets.available ? rulesets.rulesets : []) {
+    if (entry.ruleset.bypass_actors === undefined) {
+      warnings.push(unreportedBypassActorsWarning(entry.ruleset.name));
+    }
+  }
   const capturedRulesets = rulesets.available
     ? loadableEntries(
         'rulesets',

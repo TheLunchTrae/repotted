@@ -33,7 +33,7 @@ export function describeWarning({ section, key, field, cause, message }: Warning
   }
   const where =
     isListSection(section) && key !== undefined
-      ? `${listSectionEntries[section].noun} "${key}"`
+      ? `${field === undefined ? '' : `${field} of `}${listSectionEntries[section].noun} "${key}"`
       : [section, key, field].filter((part) => part !== undefined).join('.');
   return `Skipped ${where}: ${message}`;
 }

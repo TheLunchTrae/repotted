@@ -74,7 +74,7 @@ A fine-grained personal access token needs the same repository permissions as
 sync profiles. To only capture and plan, read is enough, except that GitHub
 asks for **Administration** write to show Actions policies, the code quality
 setup, the cap on open pull requests, and who can bypass a ruleset. A capture
-made without it lists nobody who can bypass. A classic token needs the `repo`
-scope.
+or plan made without it leaves those out and says so. A classic token needs the
+`repo` scope.
 
 On Linux without a Secret Service, use a token or the GitHub CLI.

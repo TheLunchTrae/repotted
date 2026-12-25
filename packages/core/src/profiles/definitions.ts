@@ -5,7 +5,7 @@ import type { Warning } from '../plan/change.js';
 import { describeActionPolicy, readActionPolicies } from '../plan/sections/action-policies.js';
 import { describeEnvironment, readEnvironments } from '../plan/sections/environments.js';
 import { repositoryOwnerType } from '../plan/sections/repository.js';
-import { readRulesets } from '../plan/sections/rulesets.js';
+import { readRulesets, unreportedBypassActorsWarning } from '../plan/sections/rulesets.js';
 import { withoutOwnerConflicts } from './owner.js';
 import { actionPolicy, type DefinitionKind, environmentKey, profile, type Profile, ruleset } from './schema.js';
 
@@ -55,7 +55,10 @@ async function captureNamedDefinition(
     }
     return {
       profile: { kind, ...(owner === undefined ? {} : { owner_type: owner }), ...value },
-      warnings: dropped.map(ownerConflictWarning),
+      warnings: [
+        ...(matches[0].ruleset.bypass_actors === undefined ? [unreportedBypassActorsWarning(targetName)] : []),
+        ...dropped.map(ownerConflictWarning),
+      ],
     };
   }
   const live = await readActionPolicies(github, repo);

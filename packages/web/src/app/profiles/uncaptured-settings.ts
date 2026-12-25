@@ -1,6 +1,6 @@
 import { type OwnerType, partOwnerTypeCannotHold, type Plan } from '@repotted/core';
 
-import { sectionTitles } from '../apply/comparison.js';
+import { entryFieldLabel, sectionTitles } from '../apply/comparison.js';
 import { type SettingField, settingSections } from '../profile-editor/setting-fields.js';
 
 type Warning = Plan['warnings'][number];
@@ -43,7 +43,7 @@ function settingNamesOf({ section, key, field }: Warning, ownerType: OwnerType |
   const path = [section, key, field].filter((part) => part !== undefined);
   const underPath = editorFields.filter((editorField) => path.every((part, index) => editorField.path[index] === part));
   if (underPath.length === 0) {
-    return [capitalized((field ?? key).replaceAll('_', ' '))];
+    return [capitalized(entryFieldLabel(field ?? key))];
   }
   const covered = underPath.filter((editorField) => ownerTypeCanHold(editorField, ownerType));
   const exact = covered.find((editorField) => editorField.path.length === path.length);

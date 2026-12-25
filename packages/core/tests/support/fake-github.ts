@@ -443,7 +443,7 @@ export class FakeGitHub implements GitHub {
       case `POST ${base}/rulesets`:
         return this.saveRuleset(this.nextId++, record(body));
       case `GET ${base}/rulesets/:id`:
-        return this.findRuleset(Number(rulesetId));
+        return this.reportedRuleset(Number(rulesetId));
       case `PUT ${base}/rulesets/:id`:
         return this.saveRuleset(Number(rulesetId), { ...this.findRuleset(Number(rulesetId)), ...record(body) });
       case `GET ${base}/environments`:
@@ -878,6 +878,12 @@ export class FakeGitHub implements GitHub {
       throw new GitHubError(404, 'Not Found');
     }
     return { ...found, source_type: 'Repository', source: this.fullName, node_id: `RRS_${id}` };
+  }
+
+  /** GitHub reports who can bypass a ruleset only to those who can change it. */
+  private reportedRuleset(id: number): Record<string, unknown> {
+    const { bypass_actors: bypassActors, ...rest } = this.findRuleset(id);
+    return this.state.viewer.admin ? { ...rest, bypass_actors: bypassActors } : rest;
   }
 
   private saveRuleset(id: number, body: Record<string, unknown>): unknown {
