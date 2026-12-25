@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { repoPattern } from '../github/client.js';
 import { listSections, profile } from '../profiles/schema.js';
-import { sections, skipCauses, type Warning } from './change.js';
+import { sections, skipCauses } from './change.js';
 import { authoritativeSchema } from './ownership.js';
 import type { Plan } from './plan.js';
 
@@ -31,14 +31,10 @@ const savedWrite = {
 const savedChange = z.union([
   z.object({
     section: z.enum(sections).extract(listSections),
-    // Plans saved before changes named their entry have none. No entry has
-    // an empty name, so such a plan never matches a new one and reads as stale.
-    entry: z
-      .object({
-        name: z.string(),
-        branch_policy: z.object({ name: z.string(), type: z.enum(['branch', 'tag']) }).exactOptional(),
-      })
-      .default({ name: '' }),
+    entry: z.object({
+      name: z.string(),
+      branch_policy: z.object({ name: z.string(), type: z.enum(['branch', 'tag']) }).exactOptional(),
+    }),
     ...savedWrite,
   }),
   z.object({ section: z.enum(sections).exclude(listSections), ...savedWrite }),
@@ -51,32 +47,24 @@ const savedPlan = z.object({
   repository: z.string().regex(repoPattern),
   desired: profile,
   changes: z.array(savedChange),
-  // Plans saved before drafts existed have none.
-  skipped: z
-    .array(z.object({ section: z.enum(sections), target: z.string(), unset: z.literal(true).optional() }))
-    .default([]),
+  skipped: z.array(z.object({ section: z.enum(sections), target: z.string(), unset: z.literal(true).optional() })),
   warnings: z.array(
-    z.union([
-      z.object({
-        section: z.enum(sections).exactOptional(),
-        key: z.string().exactOptional(),
-        field: z.string().exactOptional(),
-        cause: z.enum(skipCauses).exactOptional(),
-        remedy: z
-          .discriminatedUnion('kind', [
-            z.object({ kind: z.literal('permission'), permission: z.string() }),
-            z.object({ kind: z.literal('admin_role') }),
-            z.object({ kind: z.literal('payment_method') }),
-          ])
-          .exactOptional(),
-        exclusion: z.string().exactOptional(),
-        inactive_while: z.object({ key: z.string(), values: z.array(z.unknown()) }).exactOptional(),
-        message: z.string(),
-      }),
-      // Plans saved before warnings were data give each as text. Apply
-      // compares only changes, so such a warning is kept as its message.
-      z.string().transform((message): Warning => ({ message })),
-    ]),
+    z.object({
+      section: z.enum(sections).exactOptional(),
+      key: z.string().exactOptional(),
+      field: z.string().exactOptional(),
+      cause: z.enum(skipCauses).exactOptional(),
+      remedy: z
+        .discriminatedUnion('kind', [
+          z.object({ kind: z.literal('permission'), permission: z.string() }),
+          z.object({ kind: z.literal('admin_role') }),
+          z.object({ kind: z.literal('payment_method') }),
+        ])
+        .exactOptional(),
+      exclusion: z.string().exactOptional(),
+      inactive_while: z.object({ key: z.string(), values: z.array(z.unknown()) }).exactOptional(),
+      message: z.string(),
+    }),
   ),
 });
 

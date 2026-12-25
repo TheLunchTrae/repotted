@@ -161,8 +161,24 @@ describe('apply', () => {
     const result = await cli(new FakeGitHub(), 'apply', file, '--yes');
 
     expect(result.code).toBe(1);
-    expect(result.err).toContain(`${file} is not a plan that repotted plan --out saved:\n`);
+    expect(result.err).toContain(
+      `${file} is not a plan this version of Repotted can apply. Plan again with repotted plan --out.\n`,
+    );
     expect(result.err).toContain(problem);
+  });
+
+  test('refuses a plan that version 0.2.0 saved, which has no list of skipped drafts', async () => {
+    const github = new FakeGitHub();
+    const file = await savePlan(github, 'older.json');
+    const plan = parsePlan(JSON.parse(await readFile(file, 'utf8')));
+    await writeFile(file, JSON.stringify({ ...plan, skipped: undefined }));
+
+    const result = await cli(github, 'apply', file, '--yes');
+
+    expect(result.code).toBe(1);
+    expect(result.err).toContain('Plan again with repotted plan --out.\n');
+    expect(result.err).toContain('→ at skipped');
+    expect(github.writes).toEqual([]);
   });
 
   test.each([
