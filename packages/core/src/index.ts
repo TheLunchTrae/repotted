@@ -34,11 +34,14 @@ export {
   assertOwnSettings,
   resolveProfile,
   settingPath,
+  settingsSections,
   settingValueProblems,
   stringifyProfile,
 } from './profiles/profile.js';
 export { layerSettings, sectionOfSettingKey } from './profiles/layered-settings.js';
 export type { LayeredSettings, OverriddenSetting, SettingsByKey } from './profiles/layered-settings.js';
+export { branchPatternProblem } from './profiles/ref-names.js';
+export { isDeepEqual } from './shared/equal.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
 export { tidiedProfileText } from './profiles/profile-fields.js';
@@ -53,6 +56,8 @@ export {
   definitionKind,
   definitionSectionOf,
   listSectionEntries,
+  listSections,
+  policyActorTypes,
   profileFileJsonSchema,
   profileReferences,
 } from './profiles/schema.js';

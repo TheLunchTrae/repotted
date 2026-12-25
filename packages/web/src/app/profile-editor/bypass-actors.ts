@@ -97,43 +97,24 @@ export function withBypassActorAdded(entry: Entry, actor: NewBypassActor): Entry
   ]);
 }
 
+export type BypassActorPick = (actor: Entry, index: number) => boolean;
+
 /** Removing every actor leaves an empty list, which still manages it: nobody bypasses. */
-export function withBypassActorsRemoved(entry: Entry, keys: ReadonlySet<string>): Entry {
+export function withBypassActorsRemoved(entry: Entry, picks: BypassActorPick): Entry {
   return withKey(
     entry,
     'bypass_actors',
-    bypassActors(entry).filter((actor) => !keys.has(bypassActorKey(actor))),
-  );
-}
-
-/** A row's own edits go by its place in the list, since a hand-written list can name an actor twice. */
-export function withBypassActorAtIndexRemoved(entry: Entry, index: number): Entry {
-  return withKey(
-    entry,
-    'bypass_actors',
-    bypassActors(entry).filter((_actor, at) => at !== index),
-  );
-}
-
-export function withBypassModeAtIndex(entry: Entry, index: number, mode: BypassMode): Entry {
-  return withKey(
-    entry,
-    'bypass_actors',
-    bypassActors(entry).map((actor, at) =>
-      at === index && bypassModeFits(actor, mode, entry['target']) ? { ...actor, bypass_mode: mode } : actor,
-    ),
+    bypassActors(entry).filter((actor, index) => !picks(actor, index)),
   );
 }
 
 /** An actor the mode doesn't fit keeps the mode it has. */
-export function withBypassMode(entry: Entry, keys: ReadonlySet<string>, mode: BypassMode): Entry {
+export function withBypassMode(entry: Entry, picks: BypassActorPick, mode: BypassMode): Entry {
   return withKey(
     entry,
     'bypass_actors',
-    bypassActors(entry).map((actor) =>
-      keys.has(bypassActorKey(actor)) && bypassModeFits(actor, mode, entry['target'])
-        ? { ...actor, bypass_mode: mode }
-        : actor,
+    bypassActors(entry).map((actor, index) =>
+      picks(actor, index) && bypassModeFits(actor, mode, entry['target']) ? { ...actor, bypass_mode: mode } : actor,
     ),
   );
 }

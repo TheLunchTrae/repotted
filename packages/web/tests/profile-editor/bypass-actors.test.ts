@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import {
   bypassActorKey,
+  type BypassActorPick,
   bypassActorNote,
   bypassListProblem,
   deployKeysBypassActor,
@@ -10,16 +11,23 @@ import {
   organizationAdminBypassActor,
   parseBypassActorId,
   withBypassActorAdded,
-  withBypassActorAtIndexRemoved,
   withBypassActorsRemoved,
   withBypassListManaged,
   withBypassMode,
-  withBypassModeAtIndex,
 } from '../../src/app/profile-editor/bypass-actors.js';
 
 const admin = { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'exempt' };
 const dependabot = { actor_id: 29_110, actor_type: 'Integration', bypass_mode: 'always' };
 const saved = { name: 'Main', target: 'branch', bypass_actors: [admin, dependabot] };
+
+const byKey =
+  (...keys: string[]): BypassActorPick =>
+  (actor) =>
+    keys.includes(bypassActorKey(actor));
+const byIndex =
+  (picked: number): BypassActorPick =>
+  (_actor, index) =>
+    index === picked;
 
 test('an actor is added once, in the always mode, after the ones listed', () => {
   const added = withBypassActorAdded(saved, deployKeysBypassActor);
@@ -35,14 +43,14 @@ test('an actor is added once, in the always mode, after the ones listed', () => 
 });
 
 test('removing every actor still manages the list, so nobody bypasses', () => {
-  const keys = new Set([bypassActorKey(admin), bypassActorKey(dependabot)]);
-  expect(withBypassActorsRemoved(saved, keys)['bypass_actors']).toEqual([]);
-  expect(withBypassActorsRemoved(saved, new Set([bypassActorKey(admin)]))['bypass_actors']).toEqual([dependabot]);
+  const both = byKey(bypassActorKey(admin), bypassActorKey(dependabot));
+  expect(withBypassActorsRemoved(saved, both)['bypass_actors']).toEqual([]);
+  expect(withBypassActorsRemoved(saved, byKey(bypassActorKey(admin)))['bypass_actors']).toEqual([dependabot]);
 });
 
 test('a mode set on several actors skips the ones GitHub does not allow it for', () => {
   const listed = withBypassActorAdded(saved, deployKeysBypassActor);
-  const every = new Set(['RepositoryRole:5', 'Integration:29110', 'DeployKey']);
+  const every = byKey('RepositoryRole:5', 'Integration:29110', 'DeployKey');
   expect(withBypassMode(listed, every, 'pull_request')['bypass_actors']).toEqual([
     { ...admin, bypass_mode: 'pull_request' },
     { ...dependabot, bypass_mode: 'pull_request' },
@@ -58,8 +66,8 @@ test('a mode set on several actors skips the ones GitHub does not allow it for',
 });
 
 test('a pull request mode GitHub would refuse blocks the save', () => {
-  expect(bypassListProblem(withBypassMode(saved, new Set(['RepositoryRole:5']), 'pull_request'))).toBeUndefined();
-  const onPullRequests = withBypassMode(saved, new Set(['RepositoryRole:5']), 'pull_request');
+  expect(bypassListProblem(withBypassMode(saved, byKey('RepositoryRole:5'), 'pull_request'))).toBeUndefined();
+  const onPullRequests = withBypassMode(saved, byKey('RepositoryRole:5'), 'pull_request');
   expect(bypassListProblem({ ...onPullRequests, target: 'tag' })).toBe(
     'A bypass is set to Pull requests only where GitHub doesn’t allow it.',
   );
@@ -88,14 +96,14 @@ test('a list that names someone twice blocks the save, even with two modes', () 
 
 test('a row named twice is removed or changed alone, so the other stays', () => {
   const twice = { target: 'branch', bypass_actors: [admin, dependabot, { ...admin, bypass_mode: 'always' }] };
-  expect(withBypassActorAtIndexRemoved(twice, 2)['bypass_actors']).toEqual([admin, dependabot]);
-  expect(bypassListProblem(withBypassActorAtIndexRemoved(twice, 2))).toBeUndefined();
-  expect(withBypassModeAtIndex(twice, 0, 'pull_request')['bypass_actors']).toEqual([
+  expect(withBypassActorsRemoved(twice, byIndex(2))['bypass_actors']).toEqual([admin, dependabot]);
+  expect(bypassListProblem(withBypassActorsRemoved(twice, byIndex(2)))).toBeUndefined();
+  expect(withBypassMode(twice, byIndex(0), 'pull_request')['bypass_actors']).toEqual([
     { ...admin, bypass_mode: 'pull_request' },
     dependabot,
     { ...admin, bypass_mode: 'always' },
   ]);
-  expect(withBypassModeAtIndex({ ...twice, target: 'tag' }, 0, 'pull_request')['bypass_actors']).toEqual(
+  expect(withBypassMode({ ...twice, target: 'tag' }, byIndex(0), 'pull_request')['bypass_actors']).toEqual(
     twice.bypass_actors,
   );
 });

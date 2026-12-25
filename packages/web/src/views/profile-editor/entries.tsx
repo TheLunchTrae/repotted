@@ -1,3 +1,4 @@
+import { isDeepEqual, policyActorTypes } from '@repotted/core';
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
@@ -16,6 +17,7 @@ import {
   type Entry,
   hexColor,
   isEntry,
+  items,
   parseWholeNumberUpTo,
   uniqueTrimmedNonBlankLines,
   allRefsTarget,
@@ -40,7 +42,6 @@ import {
   withStatusChecks,
 } from '../../app/profile-editor/entry-forms.js';
 import type { EntryListBatch, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
-import { sameValue } from '../../app/profile-editor/same-value.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import { type BatchAction, BatchActions, describeEntriesDone } from './batch-actions.js';
@@ -104,10 +105,6 @@ function text(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 }
 
-function items(value: unknown): readonly unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
 interface FormProps {
   readonly entry: Entry;
   readonly saved: Entry | undefined;
@@ -123,15 +120,15 @@ export interface EntryGoTo {
   readonly field: EntryField;
 }
 
-interface ChoiceProps {
+interface ChoiceProps<Value> {
   readonly label: string;
-  readonly options: readonly (readonly [string, unknown])[];
+  readonly options: readonly (readonly [string, Value])[];
   /** The value chosen, or undefined when each repository keeps its own. */
-  readonly value: unknown;
-  readonly onChoose: (value: unknown) => void;
+  readonly value: Value | undefined;
+  readonly onChoose: (value: Value | undefined) => void;
 }
 
-function Choice({ label, options, value, onChoose }: ChoiceProps): JSX.Element {
+function Choice<Value>({ label, options, value, onChoose }: ChoiceProps<Value>): JSX.Element {
   const id = useId();
   return (
     <div class="setting">
@@ -146,7 +143,7 @@ function Choice({ label, options, value, onChoose }: ChoiceProps): JSX.Element {
               <input
                 type="radio"
                 name={id}
-                checked={value !== undefined && sameValue(option, value)}
+                checked={value !== undefined && isDeepEqual(option, value)}
                 onChange={() => {
                   onChoose(option);
                 }}
@@ -268,7 +265,6 @@ interface LinesProps extends Omit<TextProps, 'value' | 'onText' | 'multiline'> {
   readonly onLines: (lines: string[]) => void;
 }
 
-/** A text box of one item a line, which gives each line once, trimmed, and leaves out the blank ones. */
 function LinesBox({ lines, onLines, ...box }: LinesProps): JSX.Element {
   return (
     <TextBox
@@ -326,7 +322,7 @@ function Group({ title, description, children }: GroupProps): JSX.Element {
   );
 }
 
-interface KeyChoiceProps extends Pick<FormProps, 'entry' | 'change'>, Pick<ChoiceProps, 'label' | 'options'> {
+interface KeyChoiceProps extends Pick<FormProps, 'entry' | 'change'>, Pick<ChoiceProps<unknown>, 'label' | 'options'> {
   readonly name: string;
 }
 
@@ -354,27 +350,6 @@ const onOrOff = [
   ['On', true],
   ['Off', false],
 ] as const;
-
-interface KeptProps extends Omit<FormProps, 'problemIn'> {
-  readonly name: string;
-  readonly label: string;
-  readonly none: string;
-  readonly noun: string;
-}
-
-/**
- * A list the form keeps or clears, since its items, such as reviewers by id,
- * are set in the profile file. The list to keep is the saved entry's, so it
- * can be chosen again after it was cleared.
- */
-function Kept({ entry, saved, change, name, label, none, noun }: KeptProps): JSX.Element {
-  const kept = items(saved?.[name]);
-  const options: (readonly [string, unknown])[] = [[none, []]];
-  if (kept.length > 0) {
-    options.push([`${kept.length} ${kept.length === 1 ? noun : `${noun}s`}, as in the profile file`, kept]);
-  }
-  return <KeyChoice entry={entry} change={change} name={name} label={label} options={options} />;
-}
 
 interface RefTargetsProps extends Omit<FormProps, 'problemIn'> {
   readonly side: RefSide;
@@ -492,12 +467,7 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
     change(withRuleParameter(entry, 'restrict_actions_actors', 'allowed_actors', next));
   const toggleRule = (type: string, key: string, on: boolean): void => {
     const next = withRule(entry, type, on, saved);
-    const parameters = ruleOf(next, type)?.['parameters'];
-    change(
-      on && ruleOf(saved, type) === undefined && (!isEntry(parameters) || parameters[key] === undefined)
-        ? withRuleParameter(next, type, key, [])
-        : next,
-    );
+    change(on && ruleOf(saved, type) === undefined ? withRuleParameter(next, type, key, []) : next);
   };
   const otherRules = items(entry['rules'])
     .filter(isEntry)
@@ -593,16 +563,7 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
                         )
                       }
                     >
-                      {[
-                        'User',
-                        'Bot',
-                        'Team',
-                        'BusinessTeam',
-                        'EnterpriseTeam',
-                        'IntegrationInstallation',
-                        'App',
-                        'RepositoryRole',
-                      ].map((type) => (
+                      {policyActorTypes.map((type) => (
                         <option key={type} value={type}>
                           {type}
                         </option>
@@ -792,12 +753,9 @@ const branchChoices: readonly (readonly [string, DeploymentBranches])[] = [
   ['Chosen branches and tags', 'chosen'],
 ];
 
-function isDeploymentBranches(value: unknown): value is DeploymentBranches | undefined {
-  return value === undefined || branchChoices.some(([, choice]) => choice === value);
-}
-
 function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.Element {
   const branches = deploymentBranches(entry);
+  const savedReviewers = items(saved?.['reviewers']);
   const patterns = (type: 'branch' | 'tag'): JSX.Element => (
     <LinesBox
       label={type === 'branch' ? 'Branch patterns' : 'Tag patterns'}
@@ -825,14 +783,23 @@ function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.El
             return undefined;
           }}
         />
-        <Kept
+        {/* Reviewers are set by ID in the profile file, so the form only clears the saved list or takes it back. */}
+        <KeyChoice
           entry={entry}
-          saved={saved}
           change={change}
           name="reviewers"
           label="Required reviewers"
-          none="None"
-          noun="reviewer"
+          options={[
+            ['None', []],
+            ...(savedReviewers.length > 0
+              ? [
+                  [
+                    `${savedReviewers.length} ${savedReviewers.length === 1 ? 'reviewer' : 'reviewers'}, as in the profile file`,
+                    savedReviewers,
+                  ] as const,
+                ]
+              : []),
+          ]}
         />
         <KeyChoice
           entry={entry}
@@ -855,9 +822,7 @@ function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.El
           options={branchChoices}
           value={branches}
           onChoose={(value) => {
-            if (isDeploymentBranches(value)) {
-              change(withDeploymentBranches(entry, value, saved));
-            }
+            change(withDeploymentBranches(entry, value, saved));
           }}
         />
         {branches === 'chosen' && patterns('branch')}
@@ -1219,12 +1184,9 @@ function EntryForm({
           <LabelForm entry={entry} saved={row.saved} change={change} problemIn={problemIn} savedName={appliedName} />
         )}
       </fieldset>
-      {single !== true &&
-        row.source === undefined &&
-        !absent &&
-        (row.list === 'actions_policies' || row.list === 'environments' || row.list === 'rulesets') && (
-          <ReusableDefinitionOption editor={editor} section={row.list} entryKey={row.key} defaultName={name} />
-        )}
+      {single !== true && row.source === undefined && !absent && row.list !== 'labels' && (
+        <ReusableDefinitionOption editor={editor} section={row.list} entryKey={row.key} defaultName={name} />
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { EditableProfile } from '@repotted/core';
+import { type EditableProfile, getIn, listSections, settingsSections } from '@repotted/core';
 
 /** A profile, or a staged apply's file, which resolves over profiles as a profile does. */
 export type ResolvedProfile = Pick<EditableProfile, 'chain' | 'profile' | 'drafts' | 'warnings' | 'sources'> &
@@ -17,21 +17,9 @@ export type ResolvedProfile = Pick<EditableProfile, 'chain' | 'profile' | 'draft
     >
   >;
 
-/**
- * The engine files each key under the name GitHub knows its entry by, so a
- * key that differs only in case still counts as the open file's own.
- */
 export function ownUnsets(saved: ResolvedProfile): string[] {
-  const files = Object.entries(saved.sources.drafts.unset);
-  return (saved.drafts.unset ?? []).filter((key) => {
-    const file =
-      saved.sources.drafts.unset[key] ?? files.find(([known]) => known.toLowerCase() === key.toLowerCase())?.[1];
-    return file === saved.chain[0];
-  });
+  return (saved.drafts.unset ?? []).filter((key) => saved.sources.drafts.unset[key] === saved.chain[0]);
 }
-
-export const settingsSections = ['repository', 'merge', 'actions', 'security', 'custom_properties', 'pages'] as const;
-const entrySections = ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const;
 
 export function comparableOwnDraft(saved: ResolvedProfile): unknown {
   const own = saved.chain[0];
@@ -44,13 +32,10 @@ export function comparableOwnDraft(saved: ResolvedProfile): unknown {
     settings: settingsSections.map((section) =>
       mine(saved.sources.drafts[section]).map((key) => [
         key,
-        (section === 'custom_properties' ? [key] : key.split('.')).reduce<unknown>(
-          (value, part) => (typeof value === 'object' && value !== null ? Reflect.get(value, part) : undefined),
-          saved.drafts[section],
-        ),
+        getIn(saved.drafts[section], section === 'custom_properties' ? [key] : key.split('.')),
       ]),
     ),
-    entries: entrySections.map((list) => {
+    entries: listSections.map((list) => {
       const names = new Set(mine(saved.sources.drafts[list]).map((name) => name.toLowerCase()));
       const key = list === 'autolinks' ? 'key_prefix' : 'name';
       return (saved.drafts[list] ?? []).filter((entry) => names.has(String(Reflect.get(entry, key)).toLowerCase()));

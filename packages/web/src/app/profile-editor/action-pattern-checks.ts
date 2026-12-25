@@ -72,10 +72,7 @@ export function gitHubPageOf(state: PatternLine['state']): string | undefined {
 }
 
 const patternsPerCheckRun = 100;
-
-function patternOf(line: string): string {
-  return line.trim();
-}
+const typingPauseMilliseconds = 600;
 
 function checkable(pattern: string): boolean {
   return pattern !== '' && !pattern.includes(',');
@@ -88,20 +85,18 @@ function checkable(pattern: string): boolean {
  */
 export class ActionPatternChecks {
   readonly #check: (patterns: readonly string[]) => Promise<ActionPatternCheck[]>;
-  readonly #typingPauseMilliseconds: number;
   readonly #known = signal<ReadonlyMap<string, PatternCheckState>>(new Map());
   readonly #lines = signal<readonly string[] | undefined>(undefined);
   #firstRunStarted = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(check: (patterns: readonly string[]) => Promise<ActionPatternCheck[]>, typingPauseMilliseconds = 600) {
+  constructor(check: (patterns: readonly string[]) => Promise<ActionPatternCheck[]>) {
     this.#check = check;
-    this.#typingPauseMilliseconds = typingPauseMilliseconds;
   }
 
   readonly lines = computed((): PatternLine[] =>
     (this.#lines.value ?? []).map((text) => {
-      const pattern = patternOf(text);
+      const pattern = text.trim();
       return {
         text,
         state: pattern === '' ? undefined : checkable(pattern) ? this.#known.value.get(pattern) : { kind: 'several' },
@@ -183,7 +178,7 @@ export class ActionPatternChecks {
     if ([...known.values()].some((state) => state.kind === 'waiting')) {
       this.#timer = setTimeout(() => {
         this.#run();
-      }, this.#typingPauseMilliseconds);
+      }, typingPauseMilliseconds);
     }
   }
 
@@ -199,7 +194,7 @@ export class ActionPatternChecks {
   }
 
   #checkablePatterns(): string[] {
-    return [...new Set((this.#lines.value ?? []).map(patternOf).filter(checkable))];
+    return [...new Set((this.#lines.value ?? []).map((line) => line.trim()).filter(checkable))];
   }
 
   #run(): void {

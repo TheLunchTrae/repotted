@@ -13,9 +13,7 @@ test('lines only one text has are removed or added, and the rest keep their orde
   expect(marked('abc', 'bcd')).toEqual(['-a', ' b', ' c', '+d']);
   expect(marked('', 'ab')).toEqual(['+a', '+b']);
   expect(marked('ab', '')).toEqual(['-a', '-b']);
-  // A repeated line pairs with its own place, not the first like it.
-  expect(marked('abab', 'ab')).toHaveLength(4);
-  expect(marked('abab', 'ab').filter((line) => line.startsWith(' '))).toEqual([' a', ' b']);
+  expect(marked('abab', 'ab')).toEqual([' a', ' b', '-a', '-b']);
 });
 
 test('unchanged lines away from a change are folded, and those beside it stay', () => {

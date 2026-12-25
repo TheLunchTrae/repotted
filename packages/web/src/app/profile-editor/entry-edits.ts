@@ -1,5 +1,5 @@
 import { computed, signal } from '@preact/signals';
-import { entryValueProblems } from '@repotted/core';
+import { entryValueProblems, isDeepEqual } from '@repotted/core';
 
 import { basename } from '../../engine/path.js';
 import { bypassListProblem } from './bypass-actors.js';
@@ -11,10 +11,9 @@ import {
   labelProblem,
   namedRefTargetsProblem,
   refPatternsProblem,
-  rulesetProblem,
+  statusChecksProblem,
 } from './entry-forms.js';
 import { ownUnsets, type ResolvedProfile } from './own-drafts.js';
-import { sameValue } from './same-value.js';
 
 export const entryLists = ['actions_policies', 'rulesets', 'environments', 'labels'] as const;
 export type EntryList = (typeof entryLists)[number];
@@ -28,13 +27,6 @@ export function perEntryList<Value>(valueOf: (list: EntryList) => Value): Readon
     labels: valueOf('labels'),
   };
 }
-
-export const entryListTitles: Readonly<Record<EntryList, string>> = {
-  actions_policies: 'Actions policies',
-  rulesets: 'Rulesets',
-  environments: 'Environments',
-  labels: 'Labels',
-};
 
 /** How the editor names a list's entries: one in a sentence, with its article, several, and one where a heading starts. */
 export const entryNouns: Readonly<
@@ -138,7 +130,7 @@ interface EntryChange {
   readonly entry: Entry | undefined;
   readonly savedEntryChangeWasMadeOn: Entry | undefined;
   /** The entry as it was managed, while the change removes it from repositories, so managing it again brings it back. */
-  readonly kept?: Entry;
+  readonly kept?: Entry | undefined;
 }
 
 interface Slot {
@@ -169,23 +161,19 @@ function identity(list: EntryList, name: string): string {
 
 const colorProblem = 'The color is six hex digits, such as a2eeef, with or without #.';
 
+const fieldOfInvalidKey: Readonly<Record<EntryList, Readonly<Record<string, EntryField>>>> = {
+  actions_policies: { name: 'name', conditions: 'workflow-paths', rules: 'policy-rules' },
+  rulesets: { name: 'name' },
+  environments: { name: 'name' },
+  labels: { name: 'name', color: 'color' },
+};
+
 /** What GitHub would refuse in one of the entry's own fields, past its name. `otherNames` are the list's other names, as GitHub knows them. */
 function fieldProblem(list: EntryList, entry: Entry, otherNames: readonly string[]): EntryProblem | undefined {
   const problemIn = (field: EntryField, message: string | undefined): EntryProblem | undefined =>
     message === undefined ? undefined : { field, message };
   if (list === 'actions_policies') {
-    const invalid = entryValueProblems(list, entry)[0];
-    return invalid === undefined
-      ? undefined
-      : {
-          field:
-            invalid.path[0] === 'conditions'
-              ? 'workflow-paths'
-              : invalid.path[0] === 'rules'
-                ? 'policy-rules'
-                : 'entry',
-          message: invalid.message,
-        };
+    return undefined;
   }
   if (list === 'rulesets') {
     return (
@@ -193,7 +181,7 @@ function fieldProblem(list: EntryList, entry: Entry, otherNames: readonly string
       problemIn('include-patterns', refPatternsProblem(entry, 'include')) ??
       problemIn('exclude-targets', namedRefTargetsProblem(entry, 'exclude')) ??
       problemIn('exclude-patterns', refPatternsProblem(entry, 'exclude')) ??
-      problemIn('status-checks', rulesetProblem(entry)) ??
+      problemIn('status-checks', statusChecksProblem(entry)) ??
       problemIn('bypass-list', bypassListProblem(entry))
     );
   }
@@ -214,7 +202,7 @@ function entryRowStartsFrom(slot: Slot): Entry | undefined {
 }
 
 function same(left: Entry | undefined, right: Entry | undefined): boolean {
-  return sameValue(
+  return isDeepEqual(
     left === undefined ? undefined : withTrimmedNameFirst(left),
     right === undefined ? undefined : withTrimmedNameFirst(right),
   );
@@ -470,7 +458,7 @@ export class EntryEdits {
         return this.#slotNamed(change.list, nameOf(change.entry)) !== undefined;
       }
       const slot = this.#slot(change.list, key);
-      return slot === undefined || !sameValue(change.savedEntryChangeWasMadeOn, entryRowStartsFrom(slot));
+      return slot === undefined || !isDeepEqual(change.savedEntryChangeWasMadeOn, entryRowStartsFrom(slot));
     });
   }
 
@@ -490,7 +478,7 @@ export class EntryEdits {
       const was = writing.get(key);
       if (was === undefined) {
         left.set(key, change);
-      } else if (change !== was && !sameValue(change.entry, was.entry)) {
+      } else if (change !== was && !isDeepEqual(change.entry, was.entry)) {
         // The row the save left the entry in, which the change is now made on.
         const slot =
           was.entry === undefined ? this.#slot(change.list, key) : this.#slotNamed(change.list, nameOf(was.entry));
@@ -538,11 +526,7 @@ export class EntryEdits {
             name: row.savedName,
             entry: next.entry,
             savedEntryChangeWasMadeOn: current === undefined ? saved : current.savedEntryChangeWasMadeOn,
-            ...(next.kept === undefined
-              ? current?.kept === undefined
-                ? {}
-                : { kept: current.kept }
-              : { kept: next.kept }),
+            kept: next.kept ?? current?.kept,
           },
     );
   }
@@ -639,12 +623,7 @@ export class EntryEdits {
     const add = (list: EntryList, slot: Slot | undefined, final: Entry | undefined): void => {
       const planned = writesFor(list, slot, final, mode);
       writes.push(
-        ...planned.writes.map((write) => ({
-          ...write,
-          ...((write.draft === true ? slot?.draftIndex : slot?.index) === undefined
-            ? {}
-            : { index: write.draft === true ? slot?.draftIndex : slot?.index }),
-        })),
+        ...planned.writes.map((write) => ({ ...write, index: write.draft === true ? slot?.draftIndex : slot?.index })),
       );
       if (planned.unset !== undefined) {
         unsets.push(planned.unset);
@@ -700,7 +679,7 @@ export class EntryEdits {
                 : slot.applied === undefined
                   ? ('new' as const)
                   : ('changed' as const),
-        outOfDate: change !== undefined && !sameValue(change.savedEntryChangeWasMadeOn, start),
+        outOfDate: change !== undefined && !isDeepEqual(change.savedEntryChangeWasMadeOn, start),
       };
     });
     const known = new Set(listed.map((row) => row.key));
@@ -797,9 +776,6 @@ export class EntryEdits {
     const invalid = entryValueProblems(list, entry)[0];
     return invalid === undefined
       ? undefined
-      : {
-          field: invalid.path[0] === 'name' ? 'name' : invalid.path[0] === 'color' ? 'color' : 'entry',
-          message: invalid.message,
-        };
+      : { field: fieldOfInvalidKey[list][String(invalid.path[0])] ?? 'entry', message: invalid.message };
   }
 }
