@@ -195,7 +195,7 @@ rulesets:
     expect(result).toMatchObject({ code: 0, err: '' });
     await fixture('capture', result);
     expect((await cli(github, 'capture', 'lunch/app')).err).toBe(
-      'warning: Skipped environments: GitHub refused to read environments (Resource not accessible by integration); reading them needs the Actions read permission\n',
+      'warning: Skipped environments: GitHub refused to read environments (Resource not accessible by integration); that needs the Actions read permission\n',
     );
   });
 

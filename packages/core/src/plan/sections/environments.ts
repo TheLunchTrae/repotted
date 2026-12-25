@@ -4,7 +4,7 @@ import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '
 import { readInOrder } from '../../github/reads.js';
 import { type Environment, type EnvironmentEntry, environmentKey } from '../../profiles/schema.js';
 import type { Change, SectionPlan } from '../change.js';
-import { type Unavailable, warningForUnavailable } from '../endpoints.js';
+import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches } from '../match.js';
 
 type Reviewer = NonNullable<Environment['reviewers']>[number];
@@ -119,15 +119,8 @@ export async function readEnvironments(
   try {
     return { available: true, environments: await readAll(github, repo, onlyNamed) };
   } catch (error) {
-    // A GitHub App without the Actions read permission gets a 403 listing
-    // environments or their deployment patterns.
     if (error instanceof GitHubError && error.status === 403 && !error.rateLimited) {
-      return {
-        available: false,
-        cause: 'refused',
-        reason: `GitHub refused to read environments (${error.message}); reading them needs the Actions read permission`,
-        remedy: { kind: 'permission', permission: 'Actions read' },
-      };
+      return refusedRead(error, `${repoPath(repo)}/environments`, 'environments');
     }
     throw error;
   }

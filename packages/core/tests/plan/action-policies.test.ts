@@ -116,7 +116,7 @@ test.each([
     createPlan(incomplete, repo, { actions_policies: [{ name: 'Quality', enforcement: 'disabled' }] }, [], {
       authoritative: ['actions_policies'],
     }),
-  ).rejects.toThrow('of 2 Actions policies');
+  ).rejects.toThrow('of 2 entries for /repos/lunch/app/actions/policies');
 });
 
 test('profile capture includes named policies separately from general Actions settings', async () => {

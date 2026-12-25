@@ -258,28 +258,6 @@ describe('the permissions an installation has not accepted', () => {
     expect(await readInstallationSettingsUrl(github, 'ACME')).toBe('https://github.com/settings/installations/2');
     expect(await readInstallationSettingsUrl(github, 'nobody')).toBeNull();
   });
-
-  test('are none for an installation GitHub answers without its permissions', async () => {
-    const fake = new FakeGitHub({
-      account: {
-        login: 'lunch',
-        name: null,
-        installations: [{ id: 1, repositories: repositories('lunch', 1) }],
-        repositories: [],
-      },
-    });
-    const github: GitHub = {
-      request: (method, path, body) =>
-        path.startsWith('/user/installations?')
-          ? Promise.resolve({
-              total_count: 1,
-              installations: [{ id: 1, account: { login: 'lunch' }, repository_selection: 'selected' }],
-            })
-          : fake.request(method, path, body),
-    };
-
-    expect((await listRepositories(github)).missing_permissions).toEqual([]);
-  });
 });
 
 test('currentUser reads the signed-in account', async () => {

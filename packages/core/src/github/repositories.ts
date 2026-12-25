@@ -38,9 +38,9 @@ const repository = z.object({
 const installation = z.object({
   id: z.number().int(),
   account: z.object({ login: z.string() }).partial().nullish(),
-  repository_selection: z.enum(['all', 'selected']).optional(),
-  permissions: z.record(z.string(), z.string()).optional(),
-  html_url: z.string().optional(),
+  repository_selection: z.enum(['all', 'selected']),
+  permissions: z.record(z.string(), z.string()),
+  html_url: z.string(),
 });
 
 const installationPage = z.object({
@@ -103,11 +103,10 @@ async function installationRepositories(
     for (const entry of repositories) {
       found.set(entry.full_name, describe(entry));
     }
-    const permissions =
-      installed.permissions === undefined ? [] : permissionsInstallationHasNotAccepted(installed.permissions);
+    const permissions = permissionsInstallationHasNotAccepted(installed.permissions);
     const owner = installed.account?.login;
     if (repositories.length > 0 && permissions.length > 0 && owner !== undefined) {
-      missing.push({ owner, permissions, settings_url: installed.html_url ?? null });
+      missing.push({ owner, permissions, settings_url: installed.html_url });
     }
   }
   return {
@@ -192,10 +191,7 @@ async function readAppAccess(github: GitHub, fullNameOnGitHubNow: string): Promi
   if (owned === undefined || !covers) {
     return { status: 'not_installed' };
   }
-  if (owned.permissions === undefined) {
-    return { status: 'unknown' };
-  }
-  return { status: 'installed', permissions: owned.permissions, settings_url: owned.html_url ?? null };
+  return { status: 'installed', permissions: owned.permissions, settings_url: owned.html_url };
 }
 
 export async function readInstallationSettingsUrl(github: GitHub, owner: string): Promise<string | null> {

@@ -2,13 +2,9 @@ import { z } from 'zod';
 
 import { type GitHub, GitHubError } from './client.js';
 
-export interface FoundGitHubApp {
-  readonly id: number;
-  readonly slug: string;
-  readonly name: string;
-}
-
 const app = z.object({ id: z.number().int(), slug: z.string(), name: z.string() });
+
+export type FoundGitHubApp = z.infer<typeof app>;
 
 /** Also takes the app's address on github.com. */
 export function gitHubAppSlug(typed: string): string | undefined {
@@ -32,5 +28,5 @@ export async function findGitHubApp(github: GitHub, slug: string): Promise<Found
   if (!found.success) {
     throw new Error(`GitHub’s answer for the app ${slug} wasn’t an app.`);
   }
-  return { id: found.data.id, slug: found.data.slug, name: found.data.name };
+  return found.data;
 }

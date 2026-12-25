@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { OwnerType } from '../profiles/owner.js';
-import { type ListSection, listSections, listSectionEntries, isListSection } from '../profiles/schema.js';
+import { type ListSection, listSections, listSectionEntries } from '../profiles/schema.js';
 import type { Change, Section, Warning } from './change.js';
 
 /** Any list section can be owned in full. */
@@ -24,11 +24,11 @@ export function owns(ownership: Ownership, section: Section): boolean {
   );
 }
 
-function key(section: Section, name: string): string {
-  return isListSection(section) ? listSectionEntries[section].key(name) : name;
+function key(section: ListSection, name: string): string {
+  return listSectionEntries[section].key(name);
 }
 
-export function excludedEntry(ownership: Ownership, section: Section, name: string): boolean {
+export function excludedEntry(ownership: Ownership, section: ListSection, name: string): boolean {
   return (
     ownership.exclude?.some((excluded) => {
       const prefix = `${section}/`;
@@ -38,7 +38,7 @@ export function excludedEntry(ownership: Ownership, section: Section, name: stri
 }
 
 export function pruneEntries<Entry>(
-  section: Section,
+  section: ListSection,
   ownership: Ownership,
   desired: readonly Entry[],
   liveNames: readonly string[],
@@ -52,12 +52,9 @@ export function pruneEntries<Entry>(
     throw new Error(`Cannot fully own ${section}: live entries have duplicate names, so their targets are ambiguous`);
   }
   const wanted = new Set([...desired.map(nameOf), ...aliases].map((name) => key(section, name)));
-  return [
-    ...desired,
-    ...liveNames
-      .filter((name) => !wanted.has(key(section, name)) && !excludedEntry(ownership, section, name))
-      .map(absent),
-  ].filter((entry) => !excludedEntry(ownership, section, nameOf(entry)));
+  return [...desired, ...liveNames.filter((name) => !wanted.has(key(section, name))).map(absent)].filter(
+    (entry) => !excludedEntry(ownership, section, nameOf(entry)),
+  );
 }
 
 /** `repositoryOwner` is undefined when GitHub doesn't say what owns the repository. */
@@ -71,7 +68,7 @@ export function ownershipWarnings(
     (warning) =>
       warning.section !== undefined &&
       owns(ownership, warning.section) &&
-      (warning.cause === 'refused' || warning.cause === 'unavailable' || warning.cause === 'unloadable'),
+      (warning.cause === 'refused' || warning.cause === 'unavailable'),
   );
   if (blocked !== undefined) {
     throw new Error(

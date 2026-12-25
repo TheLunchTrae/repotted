@@ -1,15 +1,16 @@
 import { z } from 'zod';
 
-import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
+import { type GitHub, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
 import { begin } from '../../github/reads.js';
 import type { ActionPolicy, ActionPolicyEntry } from '../../profiles/schema.js';
-import { type Change, entryChange, type SectionPlan } from '../change.js';
-import { readResource, type Unavailable, warningForUnavailable } from '../endpoints.js';
-import { bodyChanges, matches, overlay } from '../match.js';
+import { isRecord } from '../../shared/records.js';
+import type { SectionPlan } from '../change.js';
+import { readResource, type Unavailable, unavailableFrom, warningForUnavailable } from '../endpoints.js';
+import { planEntriesById } from '../entries.js';
+import { overlay } from '../match.js';
 
 const policySummary = z.object({ id: z.number().int(), source_type: z.string() });
 const policyList = z.object({ total_count: z.number().int(), policies: z.array(policySummary) });
-const policyPageSize = 100;
 const livePolicy = z.object({
   id: z.number().int(),
   name: z.string(),
@@ -29,25 +30,15 @@ interface LivePolicy {
 type LivePolicies = { readonly available: true; readonly policies: readonly LivePolicy[] } | Unavailable;
 
 export async function readActionPolicies(github: GitHub, repo: RepoRef): Promise<LivePolicies> {
-  const listed: z.infer<typeof policySummary>[] = [];
-  for (let page = 1; ; page += 1) {
-    const read = await readResource(
-      github,
-      repo,
-      `/actions/policies?has_parents=false&per_page=${policyPageSize}&page=${page}`,
-      'Actions policies',
-    );
-    if (!read.available) {
-      return read;
-    }
-    const data = policyList.parse(read.value);
-    listed.push(...data.policies);
-    if (data.policies.length < policyPageSize && listed.length < data.total_count) {
-      throw new Error(`GitHub listed only ${listed.length} of ${data.total_count} Actions policies`);
-    }
-    if (listed.length >= data.total_count) {
-      break;
-    }
+  const path = `${repoPath(repo)}/actions/policies`;
+  let listed: z.infer<typeof policySummary>[];
+  try {
+    listed = await readAllPages(`${path}?has_parents=false`, async (url) => {
+      const page = policyList.parse(await github.request('GET', url));
+      return { total: page.total_count, items: page.policies };
+    });
+  } catch (error) {
+    return unavailableFrom(error, path, 'Actions policies');
   }
   const policies: LivePolicy[] = [];
   const policyReads = listed
@@ -75,20 +66,17 @@ export async function readActionPolicies(github: GitHub, repo: RepoRef): Promise
 export function describeActionPolicy(policy: StoredPolicy): StoredPolicy {
   const workflow = policy.conditions?.['workflow_path'];
   if (
-    typeof workflow !== 'object' ||
-    workflow === null ||
-    !('include' in workflow) ||
-    !('exclude' in workflow) ||
-    !Array.isArray(workflow.include) ||
-    !Array.isArray(workflow.exclude) ||
-    workflow.include.length + workflow.exclude.length > 0
+    !isRecord(workflow) ||
+    !Array.isArray(workflow['include']) ||
+    !Array.isArray(workflow['exclude']) ||
+    workflow['include'].length + workflow['exclude'].length > 0
   ) {
     return policy;
   }
   return { ...policy, conditions: { ...policy.conditions, workflow_path: { include: ['~ALL'], exclude: [] } } };
 }
 
-function writePolicy(entry: ActionPolicy, current?: StoredPolicy): StoredPolicy {
+function writePolicy(entry: ActionPolicy, current: StoredPolicy | undefined): StoredPolicy {
   const conditions =
     entry.conditions === undefined ? current?.conditions : overlay(entry.conditions, current?.conditions);
   const rules =
@@ -124,30 +112,16 @@ export function planActionPolicies(
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'actions_policies', ...warningForUnavailable(live) }] };
   }
-  const byName = new Map(live.policies.map((item) => [item.policy.name, item]));
+  const byName = new Map(live.policies.map(({ id, policy }) => [policy.name, { id, stored: policy }]));
   if (byName.size !== live.policies.length) {
     throw new Error('Cannot manage Actions policies with duplicate names; their targets are ambiguous');
   }
-  const base = `${repoPath(repo)}/actions/policies`;
-  const creates: Change[] = [];
-  const updates: Change[] = [];
-  const deletes: Change[] = [];
-  for (const entry of desired) {
-    const current = byName.get(entry.name);
-    if (entry.absent === true) {
-      if (current !== undefined) {
-        const request = { method: 'DELETE', path: `${base}/${current.id}` } as const;
-        deletes.push(entryChange('actions_policies', 'delete', entry.name, [], request));
-      }
-    } else if (current === undefined) {
-      const body = writePolicy(entry);
-      const request = { method: 'POST', path: base, body } as const;
-      creates.push(entryChange('actions_policies', 'create', entry.name, bodyChanges(body, undefined), request));
-    } else if (!matches(entry, current.policy)) {
-      const body = writePolicy(entry, current.policy);
-      const request = { method: 'PUT', path: `${base}/${current.id}`, body } as const;
-      updates.push(entryChange('actions_policies', 'update', entry.name, bodyChanges(body, current.policy), request));
-    }
-  }
-  return { changes: [...creates, ...updates, ...deletes], warnings: [] };
+  const changes = planEntriesById({
+    section: 'actions_policies',
+    base: `${repoPath(repo)}/actions/policies`,
+    desired,
+    live: byName,
+    write: writePolicy,
+  });
+  return { changes, warnings: [] };
 }

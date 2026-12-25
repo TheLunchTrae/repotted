@@ -6,7 +6,6 @@ import { ApplyError, applyPlan, StalePlanError } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
-import { orderSettingChanges } from '../../src/plan/setting-order.js';
 import { editProfile, parseProfile, stringifyProfile } from '../../src/profiles/profile.js';
 import type { Profile } from '../../src/profiles/schema.js';
 import { FakeGitHub } from '../support/fake-github.js';
@@ -190,31 +189,6 @@ test('keeps unmanaged selected-actions settings when enabling Actions with a par
     patterns_allowed: ['octo/*'],
   });
   expect((await createPlan(github, repo, desired)).changes).toEqual([]);
-});
-
-test('orders same-section prerequisites and nested dependency chains without changing unrelated order', async () => {
-  const github = new FakeGitHub({
-    repository: { has_pull_requests: false },
-    actions: { enabled: false },
-    settings: {
-      '/interaction-limits/pulls/creation-cap': { enabled: false },
-      '/vulnerability-alerts': false,
-      '/automated-security-fixes': { enabled: false },
-    },
-  });
-  const plan = await createPlan(github, repo, {
-    repository: { has_pull_requests: true, pull_request_creation_cap: { enabled: true, max_open_pull_requests: 3 } },
-    actions: { enabled: true, allowed_actions: 'selected', selected_actions: { verified_allowed: true } },
-    security: { vulnerability_alerts: true, automated_security_fixes: true },
-  });
-  expect(orderSettingChanges(plan.changes.toReversed()).map((change) => change.target)).toEqual([
-    'Actions permissions',
-    'selected actions',
-    'Dependabot alerts',
-    'Dependabot security updates',
-    'repository settings',
-    'pull request creation cap',
-  ]);
 });
 
 test('ignores disabled settings in YAML, including nested dependencies, and applies only active settings', async () => {

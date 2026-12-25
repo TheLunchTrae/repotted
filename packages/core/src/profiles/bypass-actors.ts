@@ -60,7 +60,7 @@ function bypassActorsOf(ruleset: ProfileRuleset | undefined): readonly BypassAct
   return ruleset !== undefined && 'bypass_actors' in ruleset ? ruleset.bypass_actors : undefined;
 }
 
-function withIdsGitHubKeeps(actors: readonly BypassActor[]): BypassActor[] {
+export function withIdsGitHubKeeps(actors: readonly BypassActor[]): BypassActor[] {
   return actors.map((actor) => ({ ...actor, actor_id: bypassActorIdGitHubKeeps(actor.actor_type, actor.actor_id) }));
 }
 
