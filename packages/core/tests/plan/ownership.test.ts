@@ -1,6 +1,7 @@
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
+import { stringify } from 'yaml';
 
 import { type GitHub, parseRepo } from '../../src/github/client.js';
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
@@ -156,6 +157,56 @@ test('drafts do not silently shield unexpected live entries from explicit owners
       warning.message.includes('so full ownership deletes the Draft already on the repository'),
     ),
   ).toBe(true);
+});
+
+test('says that a deleted entry is only a draft, however the draft spells its name', async () => {
+  const github = new FakeGitHub({
+    environments: [liveEnvironment('Production')],
+    labels: [{ id: 1, name: 'bug', color: 'ffffff', description: null, default: false }],
+  });
+  const plan = await createPlan(
+    github,
+    repo,
+    {},
+    [
+      { section: 'environments', target: 'production' },
+      { section: 'labels', target: 'Bug' },
+    ],
+    { authoritative: ['environments', 'labels'] },
+  );
+  expect(
+    plan.warnings.flatMap(({ key, message }) => (message.includes('is only a draft in the profile') ? [key] : [])),
+  ).toEqual(['Production', 'bug']);
+});
+
+test('deleting a branch pattern of an environment that is a draft too does not say the environment is deleted', async () => {
+  const { directory, write } = await temporaryFolder(onTestFinished);
+  const patterns = { protected_branches: false, custom_branch_policies: true };
+  const base = await write(
+    'base.yaml',
+    stringify({
+      environments: [{ name: 'prod', deployment_branch_policy: patterns, branch_policies: [{ name: 'main' }] }],
+    }),
+  );
+  const top = await write('top.yaml', 'environments: [{ name: prod, draft: true, wait_timer: 5 }]\n');
+  const file = path.join(directory, 'apply.yaml');
+  await createStagedApply(file, 'lunch/app', [base, top], ['environments']);
+  const github = new FakeGitHub({
+    environments: [
+      liveEnvironment('prod', {
+        deployment_branch_policy: patterns,
+        branch_policies: [
+          { id: 1, name: 'main', type: 'branch' },
+          { id: 2, name: 'old', type: 'branch' },
+        ],
+      }),
+    ],
+  });
+
+  const { plan } = await planStagedApply(github, file);
+
+  expect(plan.changes.map((change) => `${change.action} ${change.target}`)).toEqual(['delete prod: branch old']);
+  expect(plan.warnings).toEqual([]);
 });
 
 test('apply re-resolves staged ownership and exclusions, including choices with the same writes', async () => {

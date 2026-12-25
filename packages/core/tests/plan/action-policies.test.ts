@@ -94,7 +94,22 @@ test('full policy ownership preserves inherited and excluded policies, and refus
   await expect(createPlan(github, repo, {}, [], ownership)).rejects.toThrow('Cannot fully own actions_policies');
 });
 
-test('policy reads include every page and ignore inherited entries even if GitHub lists them', async () => {
+test('full policy ownership never deletes an organization policy, even if GitHub lists it as asked not to', async () => {
+  const github = new FakeGitHub({
+    policies: [policy(1, 'Remove'), { ...policy(2, 'Organization policy'), source_type: 'Organization' }],
+  });
+  const listingInherited: GitHub = {
+    request: (method, path, body) =>
+      github.request(method, path.replace('has_parents=false', 'has_parents=true'), body),
+  };
+  expect(await listingInherited.request('GET', '/repos/lunch/app/actions/policies?has_parents=false')).toMatchObject({
+    total_count: 2,
+  });
+  const plan = await createPlan(listingInherited, repo, {}, [], { authoritative: ['actions_policies'] });
+  expect(plan.changes.map((change) => change.target)).toEqual(['Remove']);
+});
+
+test('policy reads include every page', async () => {
   const github = new FakeGitHub({ policies: Array.from({ length: 101 }, (_, i) => policy(i + 1, `Policy ${i + 1}`)) });
   const plan = await createPlan(github, repo, { actions_policies: [{ name: 'Policy 101', enforcement: 'disabled' }] });
   expect(plan.changes.map((change) => change.request.path)).toEqual(['/repos/lunch/app/actions/policies/101']);
@@ -150,7 +165,9 @@ test('capturing stored empty workflow targets produces an applicable all-workflo
   const expected = { workflow_path: { include: ['~ALL'], exclude: [] } };
   const captured = await captureDefinition(github, repo, 'actions-policy', 'Release');
   expect(captured.profile.actions_policies?.[0]).toMatchObject({ conditions: expected });
-  expect((await captureProfile(github, repo)).profile.actions_policies?.[0]).toMatchObject({ conditions: expected });
+  const { profile } = await captureProfile(github, repo);
+  expect(profile.actions_policies?.[0]).toMatchObject({ conditions: expected });
+  expect((await createPlan(github, repo, { actions_policies: profile.actions_policies ?? [] })).changes).toEqual([]);
 });
 
 test('partial policy updates normalize stored empty workflow targets in the reviewed request', async () => {

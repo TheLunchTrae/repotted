@@ -12,7 +12,7 @@ import { parsePlan } from '../../src/plan/saved-plan.js';
 import { EnvironmentSettingsError } from '../../src/plan/sections/environments.js';
 import { MergeSettingsError } from '../../src/plan/sections/repository.js';
 import { resolveProfile, resolveProfilesTogether } from '../../src/profiles/profile.js';
-import type { Profile } from '../../src/profiles/schema.js';
+import type { PagesEntry, Profile } from '../../src/profiles/schema.js';
 import { answered, FakeGitHub, liveEnvironment, liveRuleset } from '../support/fake-github.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
@@ -603,6 +603,83 @@ drafts:
     expect(finished.map((change) => change.target)).toEqual(['Main']);
     expect(github.writes.slice(writtenBefore).map((call) => call.method)).toEqual(['POST']);
     expect(await resumeApply(github, saved)).toEqual([]);
+  });
+
+  test('finishes remaking an autolink that was deleted before it stopped, unless another took its prefix', async () => {
+    const autolink = { id: 1, key_prefix: 'JIRA-', url_template: 'https://old/<num>', is_alphanumeric: true };
+    const github = new FakeGitHub({ autolinks: [autolink] });
+    const plan = await createPlan(github, repo, {
+      autolinks: [{ key_prefix: 'JIRA-', url_template: 'https://new/<num>' }],
+    });
+    const saved = parsePlan(JSON.parse(JSON.stringify(plan)));
+    github.fail(/^POST /u, new Error('closed'), 1);
+    await expect(applyPlan(github, saved)).rejects.toBeInstanceOf(ApplyError);
+    expect(github.state.autolinks).toEqual([]);
+
+    github.state.autolinks.push({ ...autolink, id: 9, url_template: 'https://elsewhere/<num>' });
+    await expect(resumeApply(github, saved)).rejects.toBeInstanceOf(StalePlanError);
+    expect(github.state.autolinks.map((item) => item.id)).toEqual([9]);
+
+    github.state.autolinks = [];
+    expect((await resumeApply(github, saved)).map((change) => change.action)).toEqual(['create']);
+    expect(github.state.autolinks).toMatchObject([{ key_prefix: 'JIRA-', url_template: 'https://new/<num>' }]);
+  });
+
+  test.each<{ name: string; pages: PagesEntry; body: Record<string, unknown> }>([
+    {
+      name: 'built by a workflow',
+      pages: { build_type: 'workflow', cname: 'example.com' },
+      body: { cname: 'example.com' },
+    },
+    {
+      name: 'with a setting it has by default',
+      pages: { build_type: 'workflow', cname: 'example.com', https_enforced: true },
+      body: { cname: 'example.com' },
+    },
+    {
+      name: 'built from a branch',
+      pages: { source: { branch: 'main', path: '/' }, https_enforced: false },
+      body: { https_enforced: false, source: { branch: 'main', path: '/' } },
+    },
+  ])('finishes setting up a new Pages site $name', async ({ pages, body }) => {
+    const github = new FakeGitHub({ settings: { '/pages': null } });
+    const saved = parsePlan(JSON.parse(JSON.stringify(await createPlan(github, repo, { pages }))));
+    github.fail(/^PUT /u, new Error('closed'), 1);
+    await expect(applyPlan(github, saved)).rejects.toBeInstanceOf(ApplyError);
+
+    expect((await resumeApply(github, saved)).map((change) => change.request.body)).toEqual([body]);
+    expect(await resumeApply(github, saved)).toEqual([]);
+  });
+
+  test.each([
+    { name: 'a domain', site: { build_type: 'workflow', cname: 'other.example' } },
+    { name: 'another way to build', site: { build_type: 'legacy', source: { branch: 'main', path: '/' } } },
+  ])('refuses to finish a new Pages site that got $name since', async ({ site }) => {
+    const github = new FakeGitHub({ settings: { '/pages': null } });
+    const plan = await createPlan(github, repo, { pages: { build_type: 'workflow', cname: 'example.com' } });
+    github.state.settings['/pages'] = site;
+
+    await expect(resumeApply(github, plan)).rejects.toBeInstanceOf(StalePlanError);
+    expect(github.writes).toEqual([]);
+  });
+
+  test('refuses to finish a new Pages site that got a domain the review set none for', async () => {
+    const github = new FakeGitHub({ settings: { '/pages': null } });
+    const plan = await createPlan(github, repo, { pages: { build_type: 'workflow', https_enforced: false } });
+    github.state.settings['/pages'] = { build_type: 'workflow', cname: 'other.example', https_enforced: true };
+
+    await expect(resumeApply(github, plan)).rejects.toBeInstanceOf(StalePlanError);
+    expect(github.writes).toEqual([]);
+  });
+
+  test('does not finish a plan over a value that changed again after the review', async () => {
+    const github = new FakeGitHub();
+    github.state.repository['description'] = 'Reviewed';
+    const plan = await createPlan(github, repo, { repository: { description: 'Wanted' } });
+    github.state.repository['description'] = 'Changed since';
+
+    await expect(resumeApply(github, plan)).rejects.toBeInstanceOf(StalePlanError);
+    expect(github.writes).toEqual([]);
   });
 
   test('does not take a rate limit for nothing left to write when it finishes a plan', async () => {
