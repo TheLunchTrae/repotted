@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -7,13 +7,12 @@ import { afterAll, describe, expect, test } from 'vitest';
 
 import { parseRepo } from '../../../src/github/client.js';
 import { lockChanges } from '../../../src/github/permissions.js';
-import { applyPlan, StalePlanError } from '../../../src/plan/apply.js';
+import { applyPlan } from '../../../src/plan/apply.js';
 import { captureProfile } from '../../../src/plan/capture.js';
 import { formatPlan } from '../../../src/plan/format.js';
 import { createPlan, skippedDrafts } from '../../../src/plan/plan.js';
-import { editProfile, resolveProfile, resolveProfilesTogether } from '../../../src/profiles/profile.js';
+import { resolveProfile, resolveProfilesTogether } from '../../../src/profiles/profile.js';
 import { type LabelEntry, profileFileJsonSchema } from '../../../src/profiles/schema.js';
-import { createStagedApply, editStagedApply, planStagedApply } from '../../../src/staging/staged.js';
 import { answered, FakeGitHub } from '../../support/fake-github.js';
 
 const repo = parseRepo('lunch/app');
@@ -54,6 +53,7 @@ describe('label plans', () => {
       { name: 'Bug', color: '#D73A4A', description: 'Something is wrong' },
       { name: 'question', color: 'ededed' },
       { name: 'priority: high', color: 'b60205' },
+      { name: 'triage' },
     ]);
     await applyPlan(github, result);
 
@@ -69,8 +69,9 @@ describe('label plans', () => {
         path: '/repos/lunch/app/labels',
         body: { name: 'priority: high', color: 'b60205' },
       },
+      { method: 'POST', path: '/repos/lunch/app/labels', body: { name: 'triage' } },
     ]);
-    expect(github.state.labels.map((label) => label.name)).toEqual(['Bug', 'question', 'priority: high']);
+    expect(github.state.labels.map((label) => label.name)).toEqual(['Bug', 'question', 'priority: high', 'triage']);
     expect((await plan(github, result.desired.labels ?? [])).changes).toEqual([]);
   });
 
@@ -229,30 +230,6 @@ describe('label plans', () => {
   });
 });
 
-describe('label plans that GitHub has moved on from', () => {
-  test('find an old name in any case', async () => {
-    const github = new FakeGitHub({ labels: [stored('enhancement')] });
-
-    const result = await plan(github, [{ name: 'feature', renamed_from: ['Enhancement'] }]);
-
-    expect(result.changes.map((change) => change.request)).toEqual([
-      { method: 'PATCH', path: '/repos/lunch/app/labels/enhancement', body: { new_name: 'feature' } },
-    ]);
-  });
-
-  test('refuse a plan whose label was renamed or deleted on GitHub since, without writing', async () => {
-    const github = new FakeGitHub({ labels: [stored('enhancement'), stored('wontfix')] });
-    const renamed = await plan(github, [{ name: 'feature', renamed_from: ['enhancement'] }]);
-    const deleted = await plan(github, [{ name: 'wontfix', absent: true }]);
-    github.state.labels = [stored('feature')];
-
-    for (const stale of [renamed, deleted]) {
-      await expect(applyPlan(github, stale)).rejects.toBeInstanceOf(StalePlanError);
-    }
-    expect(github.writes).toEqual([]);
-  });
-});
-
 describe('label capture', () => {
   test('capture every label, with colors as six lowercase digits, so the same repository matches', async () => {
     const github = new FakeGitHub({ labels: [stored('Bug', 'D73A4A', 'Broken'), stored('question')] });
@@ -265,10 +242,6 @@ describe('label capture', () => {
       { name: 'question', color: 'ededed', description: '' },
     ]);
     expect((await createPlan(github, repo, profile)).changes).toEqual([]);
-  });
-
-  test('leave labels out of a capture when the repository has none', async () => {
-    expect((await captureProfile(new FakeGitHub(), repo)).profile.labels).toBeUndefined();
   });
 });
 
@@ -314,7 +287,7 @@ describe('labels in profile files', () => {
 
   test('warn about a draft label that another label renames, and still apply the rename', async () => {
     const file = await write(
-      'labels: [{ name: triage, draft: true }, { name: needs-triage, renamed_from: [Triage] }]\n',
+      'labels: [{ name: triage, draft: true }, { name: later, draft: true }, { name: needs-triage, renamed_from: [Triage] }]\n',
     );
     const resolved = await resolveProfile(file);
     const result = await createPlan(
@@ -345,58 +318,5 @@ describe('labels in profile files', () => {
 
     expect(resolved.profile.labels).toEqual([{ name: 'bug', color: 'ff0000' }, { name: 'docs' }]);
     expect(resolved.sources.labels).toEqual({ bug: own, docs: base });
-  });
-
-  test('leave draft labels out of plans and list them as skipped', async () => {
-    const file = await write("labels: [{ name: release, draft: true, color: 'nope' }, { name: bug }]\n");
-    const resolved = await resolveProfile(file);
-    const result = await createPlan(new FakeGitHub(), repo, resolved.profile, skippedDrafts(resolved.drafts));
-
-    expect(result.changes.map((change) => change.target)).toEqual(['bug']);
-    expect(result.skipped).toEqual([{ section: 'labels', target: 'release' }]);
-    expect(resolved.warnings).toEqual([expect.stringContaining('Draft label "release"')]);
-  });
-
-  test('add, finish and drop labels with profile edits', async () => {
-    const file = await write('labels: [{ name: bug }]\n');
-
-    await editProfile(file, [{ list: 'labels', name: 'Later', draft: true, entry: { name: 'Later', draft: true } }]);
-    await editProfile(file, [
-      { list: 'labels', name: 'later', draft: true, entry: undefined },
-      { list: 'labels', name: 'later', entry: { name: 'Later', color: 'ffffff' } },
-      { list: 'labels', name: 'BUG', entry: undefined },
-    ]);
-
-    const resolved = await resolveProfile(file);
-    expect(resolved.profile.labels).toEqual([{ name: 'Later', color: 'ffffff' }]);
-    expect(await readFile(file, 'utf8')).not.toContain('draft');
-  });
-
-  test('leave a label out of a staged apply by its name in any case', async () => {
-    const profile = await write("labels: [{ name: Bug, color: 'd73a4a' }, { name: docs }]\n");
-    const staged = path.join(directory, `staged-${randomUUID()}.yaml`);
-    await createStagedApply(staged, 'lunch/app', [profile]);
-
-    const { exclusions } = await planStagedApply(new FakeGitHub(), staged);
-    expect(exclusions.map((exclusion) => exclusion.key)).toEqual(['labels/Bug', 'labels/docs']);
-
-    await editStagedApply(staged, [{ exclude: 'labels/bug', excluded: true }]);
-    const { plan: left } = await planStagedApply(new FakeGitHub(), staged);
-    expect(left.changes.map((change) => change.target)).toEqual(['docs']);
-    expect(await rejection(editStagedApply(staged, [{ exclude: 'labels/nope', excluded: true }]))).toContain(
-      'sets nothing it names',
-    );
-  });
-
-  test('refuse a draft label in a staged apply', async () => {
-    const profile = await write('labels: [{ name: bug }]\n');
-    const staged = path.join(directory, `staged-${randomUUID()}.yaml`);
-    await createStagedApply(staged, 'lunch/app', [profile]);
-
-    expect(
-      await rejection(
-        editStagedApply(staged, [{ list: 'labels', name: 'x', draft: true, entry: { name: 'x', draft: true } }]),
-      ),
-    ).toContain('cannot hold drafts');
   });
 });

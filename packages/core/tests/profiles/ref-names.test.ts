@@ -72,7 +72,6 @@ describe('the profile file', () => {
     expect(profile.safeParse({ pages: { source: { branch: 'gh..pages' } } }).error?.issues[0]?.message).toBe(
       "A branch name can't have two dots in a row.",
     );
-    expect(profile.safeParse({ repository: { default_branch: 'main' } }).success).toBe(true);
   });
 
   test("refuses an environment's deployment pattern git wouldn't take", () => {

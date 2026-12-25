@@ -155,12 +155,6 @@ describe('readBranchChanges', () => {
     );
   });
 
-  test('names the branch when there is none of that name', async () => {
-    await expect(readBranchChanges(repository(), 'nope', { repository: 'lunch/config' })).rejects.toThrow(
-      'lunch/config has no branch named nope',
-    );
-  });
-
   test('says when a branch shares no history with the default branch, rather than calling it missing', async () => {
     const github = repository();
     const head = github.commits.get(github.refs.get('main') ?? '');

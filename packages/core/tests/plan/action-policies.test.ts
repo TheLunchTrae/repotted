@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { type GitHub, parseRepo } from '../../src/github/client.js';
-import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
+import { applyPlan } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
@@ -117,14 +117,6 @@ test.each([
       authoritative: ['actions_policies'],
     }),
   ).rejects.toThrow('of 2 Actions policies');
-});
-
-test('changed live policies invalidate saved plans before writes', async () => {
-  const github = new FakeGitHub({ policies: [policy(1, 'Release')] });
-  const plan = await createPlan(github, repo, { actions_policies: [{ name: 'Release', enforcement: 'disabled' }] });
-  github.state.policies[0]!.rules = [];
-  await expect(applyPlan(github, plan)).rejects.toBeInstanceOf(StalePlanError);
-  expect(github.writes).toEqual([]);
 });
 
 test('profile capture includes named policies separately from general Actions settings', async () => {

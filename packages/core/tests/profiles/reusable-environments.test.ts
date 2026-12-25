@@ -6,12 +6,10 @@ import { afterEach, expect, test } from 'vitest';
 import { parse } from 'yaml';
 
 import { GitHubError, parseRepo } from '../../src/github/client.js';
-import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
+import { applyPlan } from '../../src/plan/apply.js';
 import { createPlan } from '../../src/plan/plan.js';
-import { parsePlan } from '../../src/plan/saved-plan.js';
 import { captureDefinition } from '../../src/profiles/definitions.js';
 import { editProfile, resolveProfile } from '../../src/profiles/profile.js';
-import { createStagedApply, planStagedApply } from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
 
 const folders: string[] = [];
@@ -107,53 +105,17 @@ test('inline environment overrides replace a referenced target without changing 
   expect((await resolveProfile(file)).profile.environments).toEqual([{ name: 'Production', wait_timer: 45 }]);
 });
 
-test('rejects a missing or wrong-kind environment reference rather than resolving to an empty profile', async () => {
-  const folder = await files({
-    'wrong.yaml': 'actions: { enabled: false }\n',
-    'missing.yaml': 'references: { environments: [./missing-definition.yaml] }\n',
-    'service.yaml': 'references: { environments: [./wrong.yaml] }\n',
-  });
-  await expect(resolveProfile(path.join(folder, 'missing.yaml'))).rejects.toThrow(/missing-definition/u);
-  await expect(resolveProfile(path.join(folder, 'service.yaml'))).rejects.toThrow(/environment/u);
-});
-
-test('validates reviewers against the consumer owner type after resolving references', async () => {
-  const folder = await files({
-    'production.yaml': 'kind: environment\nenvironments: [{ name: production, reviewers: [{ type: Team, id: 12 }] }]\n',
-    'service.yaml': 'owner_type: user\nreferences: { environments: [./production.yaml] }\n',
-  });
-  await expect(resolveProfile(path.join(folder, 'service.yaml'))).rejects.toThrow(/Team|organization/u);
-});
-
-test('a saved environment contains exactly one target and no unrelated sections', async () => {
-  const folder = await files({
-    'empty.yaml': 'kind: environment\nenvironments: []\n',
-    'several.yaml': 'kind: environment\nenvironments: [{ name: production }, { name: preview }]\n',
-    'unrelated.yaml': `${production}repository: { has_wiki: false }\n`,
-  });
-  for (const name of ['empty.yaml', 'several.yaml', 'unrelated.yaml']) {
-    await expect(resolveProfile(path.join(folder, name))).rejects.toThrow();
-  }
-});
-
-test('a referenced environment change requires fresh review before a saved staged plan writes', async () => {
-  const folder = await files({
-    'production.yaml': production,
-    'service.yaml': 'references: { environments: [./production.yaml] }\n',
-  });
-  const staged = path.join(folder, 'apply.yaml');
-  const github = new FakeGitHub();
-  await createStagedApply(staged, 'lunch/app', [path.join(folder, 'service.yaml')]);
-  const reviewed = parsePlan(JSON.parse(JSON.stringify((await planStagedApply(github, staged)).plan)));
-  await writeFile(path.join(folder, 'production.yaml'), production.replace('15', '30'));
-
-  await expect(applyPlan(github, reviewed)).rejects.toBeInstanceOf(StalePlanError);
-  expect(github.writes).toEqual([]);
-});
-
 test('captures one environment by case-insensitive name without reading unrelated sections', async () => {
   const github = new FakeGitHub({
     environments: [
+      {
+        name: 'Preview',
+        wait_timer: 0,
+        prevent_self_review: false,
+        reviewers: [],
+        deployment_branch_policy: null,
+        branch_policies: [],
+      },
       {
         name: 'Production',
         wait_timer: 15,

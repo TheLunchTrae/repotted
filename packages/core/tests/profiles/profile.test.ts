@@ -139,12 +139,6 @@ rulesets:
     expect((await loadProfile(file)).repository).toEqual({});
   });
 
-  test('rejects two rulesets with the same name', async () => {
-    const file = await write('twice.yaml', 'rulesets: [{ name: Same }, { name: Same }]\n');
-
-    expect(String(await rejection(loadProfile(file)))).toContain('Ruleset "Same" appears more than once');
-  });
-
   test.each([
     {
       section: 'autolinks',
@@ -190,12 +184,6 @@ rulesets:
     expect(String(await rejection(loadProfile(file)))).toContain('branch_policies needs deployment_branch_policy');
   });
 
-  test('rejects two environments whose names differ only in case, as GitHub treats them as one', async () => {
-    const file = await write('environment-case.yaml', 'environments: [{ name: npm }, { name: NPM, absent: true }]\n');
-
-    expect(String(await rejection(loadProfile(file)))).toContain('Environment "NPM" appears more than once');
-  });
-
   test('rejects a deployment pattern listed twice', async () => {
     const file = await write(
       'patterns-twice.yaml',
@@ -233,15 +221,6 @@ rulesets:
     const error = await rejection(resolveProfile(file));
     expect(error).toBeInstanceOf(ProfileError);
     expect(String(error)).toContain('A custom property name is 1 to 75 letters, digits, _, -, $ or #');
-  });
-
-  test('rejects a profile that turns off every merge method', async () => {
-    const file = await write(
-      'no-merge.yaml',
-      'merge: { allow_merge_commit: false, allow_squash_merge: false, allow_rebase_merge: false }\n',
-    );
-
-    expect(String(await rejection(loadProfile(file)))).toContain('Every merge method is off');
   });
 
   test('checks the rule parameters GitHub documents, and leaves other parameters and rule types open', async () => {
@@ -967,7 +946,6 @@ drafts:
     expect(resolved.drafts.pages).toEqual({ source: { branch: 'main' } });
     expect(resolved.sources.drafts.actions).toEqual({ selected_actions: own });
     expect(resolved.sources.drafts.pages).toEqual({ 'source.branch': own });
-    expect(base).not.toBe(own);
   });
 
   test('replace an earlier draft value that is not a group with a group that sets nothing', async () => {

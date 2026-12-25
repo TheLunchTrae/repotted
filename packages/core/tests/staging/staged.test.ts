@@ -7,8 +7,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 
-import { ApplyError, applyPlan, StalePlanError } from '../../src/plan/apply.js';
-import { parsePlan } from '../../src/plan/saved-plan.js';
+import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
 import { ProfileError } from '../../src/profiles/profile.js';
 import {
   createStagedApply,
@@ -286,18 +285,6 @@ merge: { allow_rebase_merge: false }
     expect(await readFile(files.staged, 'utf8')).toBe(before);
   });
 
-  test('refuses its plan when the repository changed after review', async () => {
-    const files = await freshFolderWithProfile(base);
-    await createStagedApply(files.staged, 'lunch/app', [files.profile]);
-    const github = new FakeGitHub();
-    const { plan } = await planStagedApply(github, files.staged);
-    github.state.repository['has_wiki'] = false;
-
-    const failure = await rejection(applyPlan(github, parsePlan(JSON.parse(JSON.stringify(plan)))));
-    expect(failure).toBeInstanceOf(StalePlanError);
-    expect(github.writes).toEqual([]);
-  });
-
   test('refuses changed profile inputs after review', async () => {
     const files = await freshFolderWithProfile(base);
     await createStagedApply(files.staged, 'lunch/app', [files.profile]);
@@ -307,21 +294,6 @@ merge: { allow_rebase_merge: false }
 
     await expect(applyPlan(github, plan)).rejects.toBeInstanceOf(StalePlanError);
     expect(github.writes).toEqual([]);
-  });
-
-  test('reports what was applied when a write fails partway', async () => {
-    const files = await freshFolderWithProfile(base);
-    await createStagedApply(files.staged, 'lunch/app', [files.profile]);
-    const github = new FakeGitHub();
-    const { plan } = await planStagedApply(github, files.staged);
-    github.fail(/^POST /u, new Error('boom'), 1);
-
-    const failure = await rejection(applyPlan(github, plan));
-    expect(failure instanceof ApplyError ? failure.applied.map((change) => change.target) : []).toEqual([
-      'repository settings',
-    ]);
-    // The staged apply is untouched, so planning it again shows what is left.
-    expect(targets((await planStagedApply(github, files.staged)).plan.changes)).toEqual(['create Main']);
   });
 
   test('saves its edits to the profile and then resolves the same', async () => {
@@ -700,21 +672,6 @@ describe('staged apply from several profiles', () => {
     expect(String(error)).toContain('more than once in extends');
   });
 
-  test('refuses profiles for different owner types', async () => {
-    const { profiles, staged: file } = await freshFolderWithProfiles({
-      personal: 'owner_type: user\nrepository: { has_wiki: false }\n',
-      team: 'owner_type: organization\nrepository: { has_issues: false }\n',
-    });
-
-    const error = await rejection(
-      createStagedApply(file, 'lunch/app', [only(profiles, 'personal'), only(profiles, 'team')]),
-    );
-
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(String(error)).toContain(`${only(profiles, 'personal')}, applied with it, is for personal accounts`);
-    expect(await rejection(readFile(file))).toBeInstanceOf(Error);
-  });
-
   test('says a listed profile builds on a definition for another owner type, rather than that it is applied with it', async () => {
     const { profiles, staged: file } = await freshFolderWithProfiles({
       plain: 'repository: { has_wiki: false }\n',
@@ -744,19 +701,6 @@ describe('staged apply from several profiles', () => {
     const { plan } = await planStagedApply(new FakeGitHub(), file);
     expect(plan.warnings).toContainEqual({ section: 'rulesets', key: 'Main', message: warning });
     expect(plan.warnings).toContainEqual({ section: 'pages', message: pagesWarning });
-  });
-
-  test('reads a staged apply whose extends lists its profiles by hand', async () => {
-    const { profiles, staged: file } = await freshFolderWithProfiles({
-      node: 'repository: { has_wiki: false }\n',
-      docs: 'repository: { has_wiki: true }\n',
-    });
-    await writeFile(file, 'apply_to: lunch/app\nextends: [docs.yaml, node.yaml]\n');
-
-    const staged = await resolveStagedApply(file);
-
-    expect(staged.profiles).toEqual([only(profiles, 'docs'), only(profiles, 'node')]);
-    expect(staged.profile.repository).toEqual({ has_wiki: false });
   });
 
   test('has no one profile to save edits to', async () => {

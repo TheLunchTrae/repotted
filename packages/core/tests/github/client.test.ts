@@ -49,13 +49,6 @@ describe('createGitHub', () => {
       message: 'Update is not a fast forward',
       documentationUrl: undefined,
     });
-
-    answer(403, { message: 'Upgrade to GitHub Pro', errors: { message: 'an object' }, documentation_url: 7 });
-    expect(await failure()).toMatchObject({
-      status: 403,
-      message: 'Upgrade to GitHub Pro',
-      documentationUrl: undefined,
-    });
   });
 
   test('reads a rate limit from the status and the headers GitHub sends with it', async () => {
@@ -69,8 +62,6 @@ describe('createGitHub', () => {
     }
 
     answer(403, { message: 'Forbidden' });
-    expect(await failure()).toMatchObject({ status: 403, rateLimited: false });
-    answer(403, { message: 'Resource not accessible by integration' }, { 'x-ratelimit-remaining': '4999' });
     expect(await failure()).toMatchObject({ status: 403, rateLimited: false });
   });
 

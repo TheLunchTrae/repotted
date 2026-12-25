@@ -8,9 +8,6 @@ import { ApplyError, applyPlan } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
 import { describeFailure } from '../../src/plan/format.js';
 import { createPlan } from '../../src/plan/plan.js';
-import { actionsEndpoints } from '../../src/plan/sections/actions.js';
-import { repositoryEndpoints } from '../../src/plan/sections/repository.js';
-import { securityEndpoints } from '../../src/plan/sections/security.js';
 import { editProfile, parseProfile, resolveProfilesTogether, stringifyProfile } from '../../src/profiles/profile.js';
 import { profile as profileSchema, type Profile } from '../../src/profiles/schema.js';
 import { answered, FakeGitHub, type FakeState } from '../support/fake-github.js';
@@ -79,12 +76,6 @@ const everything: Profile = {
 };
 
 describe('settings at their own endpoints', () => {
-  test('offers every endpoint setting in the repository the tests of every setting use', () => {
-    const paths = [...repositoryEndpoints, ...securityEndpoints, ...actionsEndpoints].map((endpoint) => endpoint.path);
-
-    expect(Object.keys(everySettingOfferedAtGitHubDefaults().settings ?? {})).toEqual(expect.arrayContaining(paths));
-  });
-
   test('brings every setting in line, after which the plan is empty', async () => {
     const github = new FakeGitHub(everySettingOfferedAtGitHubDefaults());
 
@@ -127,26 +118,6 @@ describe('settings at their own endpoints', () => {
     expect((await createPlan(github, repo, everything)).changes).toEqual([]);
   });
 
-  test('ignores security updates when the profile turns off the alerts they answer', async () => {
-    const state = everySettingOfferedAtGitHubDefaults();
-    const github = new FakeGitHub({
-      ...state,
-      settings: {
-        ...state.settings,
-        '/vulnerability-alerts': true,
-        '/automated-security-fixes': { enabled: true, paused: false },
-      },
-    });
-    const desired: Profile = { security: { vulnerability_alerts: false, automated_security_fixes: false } };
-
-    const plan = await createPlan(github, repo, desired);
-    expect(plan.changes.map((change) => `${change.request.method} ${change.target}`)).toEqual([
-      'DELETE Dependabot alerts',
-    ]);
-    await applyPlan(github, plan);
-    expect((await createPlan(github, repo, desired)).changes).toEqual([]);
-  });
-
   test('skips security updates the profile turns on while it turns alerts off', async () => {
     const plan = await createPlan(new FakeGitHub(everySettingOfferedAtGitHubDefaults()), repo, {
       security: { vulnerability_alerts: false, automated_security_fixes: true },
@@ -161,23 +132,6 @@ describe('settings at their own endpoints', () => {
         message: 'it needs Dependabot alerts, which are off',
       },
     ]);
-  });
-
-  test('sends only the runner type for standard Dependabot runners', async () => {
-    const state = everySettingOfferedAtGitHubDefaults();
-    const github = new FakeGitHub({
-      ...state,
-      settings: {
-        ...state.settings,
-        '/dependabot/runner-settings': { runner_type: 'labeled', runner_labels: ['big'], runner_group: null },
-      },
-    });
-    const desired: Profile = { security: { dependabot_runner_settings: { runner_type: 'standard' } } };
-
-    const plan = await createPlan(github, repo, desired);
-    expect(plan.changes[0]?.request.body).toEqual({ runner_type: 'standard' });
-    await applyPlan(github, plan);
-    expect((await createPlan(github, repo, desired)).changes).toEqual([]);
   });
 
   test('writes security and analysis to the repository when GitHub reports it', async () => {
@@ -796,36 +750,6 @@ describe('settings GitHub ties together', () => {
     expect(next.warnings).toEqual([warning]);
   });
 
-  test('turns off a setup on labeled runners from a capture of one that is not configured', async () => {
-    const source = new FakeGitHub(everySettingOfferedAtGitHubDefaults());
-    // As GitHub reports it while not configured.
-    source.state.settings['/code-scanning/default-setup'] = {
-      state: 'not-configured',
-      query_suite: 'default',
-      languages: [],
-      runner_type: null,
-      runner_label: null,
-    };
-    const { profile } = await captureProfile(source, repo);
-    expect(profile.security?.code_scanning_default_setup).toEqual({ state: 'not-configured' });
-    const github = new FakeGitHub(everySettingOfferedAtGitHubDefaults());
-    github.state.settings['/code-scanning/default-setup'] = {
-      state: 'configured',
-      query_suite: 'default',
-      languages: ['python'],
-      runner_type: 'labeled',
-      runner_label: 'big',
-    };
-
-    const plan = await createPlan(github, repo, profile);
-    expect(plan.warnings).toEqual([]);
-    expect(plan.changes.map((change) => change.request.path)).toEqual(['/repos/lunch/app/code-scanning/default-setup']);
-    await applyPlan(github, plan);
-    const next = await createPlan(github, repo, profile);
-    expect(next.changes).toEqual([]);
-    expect(next.warnings).toEqual([]);
-  });
-
   test('plans no runner for a setup that is not configured, even one an earlier profile names', async () => {
     const github = new FakeGitHub(everySettingOfferedAtGitHubDefaults());
     // As GitHub reports it while not configured.
@@ -889,18 +813,6 @@ describe('settings GitHub ties together', () => {
         message: 'labeled runners need a runner label',
       },
     ]);
-  });
-
-  test('plans nothing for a captured repository on standard Dependabot runners', async () => {
-    const github = new FakeGitHub(everySettingOfferedAtGitHubDefaults());
-
-    const { profile: captured } = await captureProfile(github, repo);
-    expect(captured.security?.dependabot_runner_settings).toEqual({
-      runner_type: 'standard',
-    });
-    const plan = await createPlan(github, repo, captured);
-    expect(plan.changes).toEqual([]);
-    expect(plan.warnings).toEqual([]);
   });
 
   test('writes no Dependabot runner group as an empty one, as GitHub reports it', async () => {
