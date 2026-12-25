@@ -278,7 +278,7 @@ async function check(get: Get, checkRun: CheckRun, pattern: string): Promise<Act
   }
 }
 
-const lookupsAtOnce = 4;
+const lookupsAtOnce = 16;
 
 /**
  * Patterns that are the same, or that name the same repository, share their

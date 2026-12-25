@@ -609,7 +609,7 @@ pattern, so one pattern's failure leaves the others checked. Once GitHub
 limits a lookup, the patterns not yet looked up get the same error without a
 request; a rejected sign-in fails the command instead, so the caller hears
 `signed_out`, and nothing more is asked. Lookups
-are shared by path within one run, and four patterns run at once. GitHub has
+are shared by path within one run, and 16 patterns run at once. GitHub has
 no API that searches the Marketplace's actions, so `findActions` searches
 repositories and lists the top of each for an action file; a repository
 GitHub fails to list counts as one without, and only a rate limit or a
