@@ -461,7 +461,7 @@ const routes: Record<string, { method: string; handle: Handler }> = {
   '/api/auth/sign-out': { method: 'POST', handle: signOut },
 };
 
-// eslint-disable-next-line standards/no-default-export -- the Workers runtime calls the module's default export
+// eslint-disable-next-line import/no-default-export -- the Workers runtime calls the module's default export
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
     const route = routes[new URL(request.url).pathname];

@@ -63,5 +63,5 @@ export function relative(from: string, to: string): string {
   return [...start.slice(shared).map(() => '..'), ...end.slice(shared)].join('/');
 }
 
-// eslint-disable-next-line standards/no-default-export -- the engine imports node:path by its default export, and this module stands in for it
+// eslint-disable-next-line import/no-default-export -- the engine imports node:path by its default export, and this module stands in for it
 export default { basename, dirname, isAbsolute, join, relative, resolve, sep };

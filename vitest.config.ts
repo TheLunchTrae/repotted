@@ -9,7 +9,7 @@ const webTestAliases = {
   'cloudflare:sockets': fileURLToPath(new URL('packages/web/tests/support/cloudflare-sockets.ts', import.meta.url)),
 };
 
-// eslint-disable-next-line standards/no-default-export -- Vitest reads the config from the module's default export
+// eslint-disable-next-line import/no-default-export -- Vitest reads the config from the module's default export
 export default defineConfig({
   test: {
     projects: [

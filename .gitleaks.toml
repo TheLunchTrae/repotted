@@ -4,5 +4,12 @@ title = "Project secret scanning"
 useDefault = true
 
 [[allowlists]]
-description = "Generated dependency, build, cache, and release-output paths"
-paths = ['''(^|/)\.git/''', '''(^|/)artifacts/''', '''(^|/)dist/''', '''(^|/)node_modules/''']
+description = "Generated paths, and the local client secret that docs/developer/web-app.md has you keep there"
+paths = [
+  '''(^|/)\.git/''',
+  '''(^|/)artifacts/''',
+  '''(^|/)dist/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)packages/web/\.dev\.vars$''',
+  '''(^|/)packages/web/\.wrangler/''',
+]
