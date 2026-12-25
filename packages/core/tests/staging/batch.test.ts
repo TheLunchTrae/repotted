@@ -7,7 +7,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { parse, stringify } from 'yaml';
 
-import { type GitHub, GitHubError } from '../../src/github/client.js';
+import { type GitHub, GitHubError, responseError } from '../../src/github/client.js';
 import {
   addToBatch,
   applyBatch,
@@ -541,7 +541,14 @@ describe('planning a batch', () => {
     const locked = await planBatch(github, folder);
     expect(locked.plans[0]?.locks).toHaveLength(1);
     app.state.viewer = admin;
-    expect((await planBatch(github, folder, locked)).plans[0]?.locks).toEqual([]);
+    const unlocked = await planBatch(github, folder, locked);
+    expect(unlocked.plans[0]?.locks).toEqual([]);
+
+    await writeFile(profile, 'labels: [{ name: bug }]\n');
+    app.fail(/labels/u, responseError(403, { message: 'Resource not accessible by integration' }), 1);
+    const refused = await planBatch(github, folder, unlocked);
+    expect(refused.plans[0]?.warnings).toMatchObject([{ section: 'labels', cause: 'refused' }]);
+    expect((await planBatch(github, folder, refused)).plans[0]?.changes).toHaveLength(1);
 
     await writeFile(profile, 'labels: [{ name: new, renamed_from: [old] }]\n');
     await editStagedApply(file, [{ authoritative: ['labels'] }, { exclude: 'labels/new', excluded: true }]);
