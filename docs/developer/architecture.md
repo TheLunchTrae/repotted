@@ -56,8 +56,8 @@ merges them, and validates the result. Validating after the merge lets an
 earlier profile rely on what a later one adds.
 
 Files are read again each time, but `RecentResults` keeps what each text was
-last parsed to, by its path and text, so only a changed file is parsed and
-checked again. A profile resolves to the same object while its own layer and
+last parsed to, by its path and text, so a file without problems is parsed and
+checked again only once it changes. A profile resolves to the same object while its own layer and
 those of the definitions it references are the same, so what is worked out from
 it can be kept by that object. These objects are shared and frozen: copy one to
 change it.

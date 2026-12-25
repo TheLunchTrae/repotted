@@ -1,4 +1,4 @@
-const resultsKeptBesidesListedFiles = 500;
+const resultsKeptBesidesListedFiles = 100;
 
 export function deepFrozen<Value>(value: Value): Value {
   // A YAML file can hold bytes, which can't be frozen.

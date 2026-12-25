@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 
 import { RecentResults } from '../../src/shared/recent-results.js';
 
-test('drops the result used longest ago once more than 500 are kept, or 500 more than the files listed', () => {
+test('drops the result used longest ago once more than 100 are kept, or 100 more than the files listed', () => {
   const results = new RecentResults<{ readonly key: string }>();
   const make = vi.fn((key: string) => ({ key }));
   const read = (from: number, to: number): void => {
@@ -10,18 +10,18 @@ test('drops the result used longest ago once more than 500 are kept, or 500 more
       results.get(String(index), () => make(String(index)));
     }
   };
-  read(0, 500);
+  read(0, 100);
   read(0, 1);
-  read(500, 501);
+  read(100, 101);
   read(0, 1);
-  expect(make).toHaveBeenCalledTimes(501);
+  expect(make).toHaveBeenCalledTimes(101);
   read(1, 2);
-  expect(make).toHaveBeenCalledTimes(502);
+  expect(make).toHaveBeenCalledTimes(102);
 
   results.makeRoomFor(1000);
-  read(0, 1500);
+  read(0, 1100);
   make.mockClear();
-  read(0, 1500);
+  read(0, 1100);
   expect(make).not.toHaveBeenCalled();
 });
 
