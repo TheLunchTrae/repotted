@@ -1,4 +1,4 @@
-import type { BundledChoice, DefinitionKind } from '@repotted/core';
+import { type BundledChoice, type DefinitionKind, exportProfile } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -7,6 +7,7 @@ import type { Router } from '../../app/navigation/router.js';
 import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { EditorPlace } from '../../app/profile-editor/profile-editor.js';
 import { definitionTypes, libraryFolder } from '../../app/profiles/definition-types.js';
+import { nounsOf } from '../../app/profiles/profile-folders.js';
 import type { ImportedDefinition } from '../../app/profiles/profile-import.js';
 import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
@@ -20,12 +21,6 @@ import { InvalidProfile } from '../profile-editor/invalid-profile.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { FolderField } from './folder-field.js';
 import { RadioChoice } from './radio-choice.js';
-
-const kindNames: Readonly<Record<DefinitionKind, string>> = {
-  'actions-policy': 'an Actions policy',
-  ruleset: 'a ruleset',
-  environment: 'an environment',
-};
 
 function landingOf(kind: DefinitionKind | undefined): string {
   return definitionTypes.find((item) => item.kind === kind)?.path ?? '/profiles';
@@ -147,7 +142,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
         <ul>
           {bundled.map((item) => (
             <li key={item.reference}>
-              <strong>{item.name}</strong>, {kindNames[item.kind]}
+              <strong>{item.name}</strong> ({nounsOf(item.kind).noun})
             </li>
           ))}
         </ul>
@@ -185,8 +180,8 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
                   ) : (
                     <label class="form-field">
                       <span>
-                        <strong>{item.bundled.name}</strong> is a different{' '}
-                        {kindNames[item.bundled.kind].replace(/^an? /u, '')}. Save this one as:
+                        <strong>{item.bundled.name}</strong> is a different {nounsOf(item.bundled.kind).noun}. Save this
+                        one as:
                       </span>
                       <input
                         class="field"
@@ -454,7 +449,7 @@ export function ImportPage({
             <p class="small muted">
               {added.length > 0 &&
                 `With ${added.length === 1 ? '1 new reusable item' : `${added.length} new reusable items`}: ${added
-                  .map((item) => `${item.name} (${kindNames[item.bundled.kind].replace(/^an? /u, '')})`)
+                  .map((item) => `${item.name} (${nounsOf(item.bundled.kind).noun})`)
                   .join(', ')}. `}
               {kept.length > 0 && `It uses your ${kept.map((item) => item.name).join(', ')}.`}
             </p>
@@ -508,8 +503,8 @@ export function ImportPage({
 }
 
 /** Downloads the listing as an export: a profile with its reusable definitions, or a definition as it is. */
-export async function exportListing(profiles: Profiles, listing: ProfileListing): Promise<number> {
-  const text = await profiles.exported(listing);
+export async function exportListing(listing: ProfileListing): Promise<number> {
+  const text = await exportProfile(listing.file);
   const url = URL.createObjectURL(new Blob([text], { type: 'application/yaml' }));
   const link = document.createElement('a');
   link.href = url;

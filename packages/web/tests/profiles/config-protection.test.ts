@@ -21,7 +21,6 @@ test("checking a personal repository counts the protection's changes and writes 
   expect(protection.state.value).toEqual({
     kind: 'checked',
     repository: 'lunch/app',
-    owner: 'user',
     changeCount: 3,
     limits: [],
   });

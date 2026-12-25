@@ -32,9 +32,6 @@ export function SignOutQuestion({ profiles, preferences, keepsFiles, onLeave, on
     onLeave();
   };
   const leave = async (save: boolean): Promise<void> => {
-    if (working) {
-      return;
-    }
     setSaving(save);
     setWorking(true);
     setProblem(undefined);

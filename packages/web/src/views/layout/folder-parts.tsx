@@ -85,3 +85,53 @@ export function FolderMenu({ name, phone, onSelect, everySelected, actions }: Fo
     </details>
   );
 }
+
+/** What a `FolderPicker` answers for a new folder, which no folder's name can be. */
+export const newFolderChoice = '\u0000new';
+const unchosen = '\u0000unchosen';
+
+interface FolderPickerProps {
+  readonly id: string;
+  readonly folders: readonly string[];
+  readonly nameOf?: (folder: string) => string;
+  /** What it answers for no folder. */
+  readonly noFolder: string;
+  readonly value: string | undefined;
+  readonly describedBy?: string | undefined;
+  readonly onChange: (value: string) => void;
+}
+
+export function FolderPicker({
+  id,
+  folders,
+  nameOf = (folder) => folder,
+  noFolder,
+  value,
+  describedBy,
+  onChange,
+}: FolderPickerProps): JSX.Element {
+  return (
+    <select
+      id={id}
+      class="field"
+      value={value ?? unchosen}
+      aria-describedby={describedBy}
+      onChange={(event) => {
+        onChange(event.currentTarget.value);
+      }}
+    >
+      {value === undefined && (
+        <option value={unchosen} disabled>
+          Choose a folder
+        </option>
+      )}
+      <option value={noFolder}>No folder</option>
+      {folders.map((folder) => (
+        <option key={folder} value={folder}>
+          {nameOf(folder)}
+        </option>
+      ))}
+      <option value={newFolderChoice}>New folder…</option>
+    </select>
+  );
+}

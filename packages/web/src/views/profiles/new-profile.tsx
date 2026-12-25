@@ -1,33 +1,27 @@
-import type { DefinitionKind, ownerTypes } from '@repotted/core';
+import type { DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import type { Router } from '../../app/navigation/router.js';
+import type { OwnerChoice } from '../../app/profile-editor/profile-editor.js';
 import { definitionTypes, libraryFolder } from '../../app/profiles/definition-types.js';
-import { shownFolder } from '../../app/profiles/profile-folders.js';
+import { nounsOf, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { NewProfileStart, Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
 import { FolderField } from './folder-field.js';
+import { ownerChoices } from './owner-type.js';
 import { RadioChoice } from './radio-choice.js';
-
-type OwnerChoice = (typeof ownerTypes)[number] | 'any';
-
-const ownerLabels: Readonly<Record<OwnerChoice, string>> = {
-  user: 'Personal accounts',
-  organization: 'Organizations',
-  any: 'Any owner',
-};
 
 interface NewProfileProps {
   readonly definitionKind?: DefinitionKind;
   readonly profiles: Profiles;
   readonly repositories: Repositories;
   readonly router: Router;
-  readonly repositoryToCapture: string | undefined;
+  readonly repositoryToCapture?: string | undefined;
 }
 
 type CaptureToChange = NonNullable<Profiles['captureToChange']['value']>;
@@ -57,8 +51,7 @@ function EmptyOrAskedForm({
   const [pickedSource, setSourceFile] = useState<string | undefined>(undefined);
   const [pickedFrom, setFrom] = useState(asked?.repository ?? repositoryToCapture);
   const [owner, setOwner] = useState<OwnerChoice>('any');
-  const [creating, createProfile] = usePendingAction();
-  const working = creating;
+  const [working, createProfile] = usePendingAction();
   const [error, setError] = useState<string | undefined>(undefined);
   const formClosed = useRef(new AbortController());
   useEffect(
@@ -85,7 +78,7 @@ function EmptyOrAskedForm({
   const fixedOwner = kind === 'repository' ? "The repository's owner sets the type." : undefined;
   // What is being created is finished once the form is gone.
   useLeaveQuestion(router, () =>
-    !creating && (name.trim() !== '' || targetName.trim() !== '')
+    !working && (name.trim() !== '' || targetName.trim() !== '')
       ? { kind: 'new-profile', name: name.trim() }
       : undefined,
   );
@@ -123,11 +116,10 @@ function EmptyOrAskedForm({
     }
     if (failure === undefined) {
       const created = profiles.selected.value;
-      const destination = definitionTypes.find((item) => item.kind === created?.kind);
       router.go(
-        destination === undefined || created === undefined
+        library === undefined || created === undefined
           ? '/profiles'
-          : `${destination.path}?definition=${encodeURIComponent(profiles.pathOf(created))}`,
+          : `${library.path}?definition=${encodeURIComponent(profiles.pathOf(created))}`,
         { withoutAsking: true },
       );
     } else {
@@ -146,11 +138,7 @@ function EmptyOrAskedForm({
     >
       <div class="page-heading">
         <div>
-          <h1 id="new-profile-heading">
-            {library === undefined
-              ? 'New profile'
-              : `New ${library.kind === 'actions-policy' ? library.label : library.label.toLowerCase()}`}
-          </h1>
+          <h1 id="new-profile-heading">New {nounsOf(definitionKind).noun}</h1>
           <p class="muted">
             Repotted never replaces {library === undefined ? 'a profile' : 'a definition'} that is already there.
           </p>
@@ -221,7 +209,7 @@ function EmptyOrAskedForm({
             captured.length > 0
               ? library === undefined
                 ? 'Captures its settings, Actions policies, rulesets, environments, and labels as they are on GitHub now. This only reads from GitHub.'
-                : `Captures the ${library.kind === 'actions-policy' ? library.label : library.label.toLowerCase()} named above. This only reads from GitHub.`
+                : `Captures the ${nounsOf(library.kind).noun} named above. This only reads from GitHub.`
               : 'No repositories are listed. Add the Repotted App to one first.'
           }
           checked={kind === 'repository'}
@@ -272,17 +260,17 @@ function EmptyOrAskedForm({
         <legend>For repositories owned by</legend>
         {fixedOwner === undefined ? (
           <div class="segments">
-            {(['user', 'organization', 'any'] as const).map((choice) => (
-              <label key={choice}>
+            {ownerChoices.map(({ type, label }) => (
+              <label key={type}>
                 <input
                   type="radio"
                   name="owner"
-                  checked={owner === choice}
+                  checked={owner === type}
                   onChange={() => {
-                    setOwner(choice);
+                    setOwner(type);
                   }}
                 />
-                <span>{ownerLabels[choice]}</span>
+                <span>{label}</span>
               </label>
             ))}
           </div>
@@ -298,7 +286,7 @@ function EmptyOrAskedForm({
       )}
       <div class="form-actions">
         <PendingButton
-          pending={creating}
+          pending={working}
           class="button button-primary"
           type="submit"
           disabled={working || problem !== undefined || start === undefined}

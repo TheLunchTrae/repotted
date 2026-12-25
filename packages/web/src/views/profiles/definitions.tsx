@@ -1,48 +1,42 @@
-import type { DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import type { Router } from '../../app/navigation/router.js';
-import { definitionTypes } from '../../app/profiles/definition-types.js';
+import type { definitionTypes } from '../../app/profiles/definition-types.js';
 import { nounsOf } from '../../app/profiles/profile-folders.js';
-import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
+import type { Profiles } from '../../app/profiles/profiles.js';
 import type { ApplyAfterSave } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { resolve } from '../../engine/path.js';
 import { Link } from '../layout/link.js';
 import { run } from '../layout/run.js';
-import { type FolderDialog, FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
+import { FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
-import { Banners, CapturesUnderWay, ChangingPill, DeleteProfiles, Profile } from './profiles.js';
+import { Banners, CapturesUnderWay, ChangingPill, DeleteProfiles, Profile, type ProfilesDialog } from './profiles.js';
 import { useRelocations } from './relocations.js';
 
 export function DefinitionsPage({
-  kind,
+  library,
   profiles,
   repositories,
   applyAfterSave,
   router,
 }: {
-  readonly kind: DefinitionKind;
+  readonly library: (typeof definitionTypes)[number];
   readonly profiles: Profiles;
   readonly repositories: Repositories;
   readonly applyAfterSave: ApplyAfterSave;
   readonly router: Router;
 }): JSX.Element {
-  const library = definitionTypes.find((item) => item.kind === kind) ?? definitionTypes[0];
-  if (library === undefined) {
-    throw new Error('The definition library is not configured.');
-  }
+  const { kind } = library;
   const query = new URLSearchParams(router.search.value);
   const named = query.get('definition');
   const creating = query.has('new');
   const importing = query.has('import');
   const definitions = profiles.definitions.value.filter((listing) => listing.kind === kind);
   const batch = profiles.batch.value.filter((listing) => listing.kind === kind);
-  const [dialog, setDialog] = useState<
-    FolderDialog | { readonly kind: 'delete'; readonly listings: readonly ProfileListing[] } | undefined
-  >(undefined);
+  const [dialog, setDialog] = useState<ProfilesDialog | undefined>(undefined);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusFolder = useFolderFocus(heading);
   const tree = profiles.libraryTree(kind);
@@ -77,10 +71,7 @@ export function DefinitionsPage({
     (row ?? heading.current)?.focus();
   }, [named, creating, library.path]);
   const users = listing === undefined ? [] : profiles.dependents(listing);
-  const assignments =
-    listing === undefined
-      ? []
-      : profiles.consumerNames(listing).filter((name) => !users.some((user) => user.name === name));
+  const assignments = listing === undefined ? [] : profiles.repositoriesUsing(listing);
   return (
     <div class={`page${!creating && !importing && named === null && batch.length > 0 ? ' page-with-panel' : ''}`}>
       {importing ? (
@@ -103,7 +94,6 @@ export function DefinitionsPage({
             profiles={profiles}
             repositories={repositories}
             router={router}
-            repositoryToCapture={undefined}
             definitionKind={kind}
           />
         </div>
@@ -123,7 +113,6 @@ export function DefinitionsPage({
                 profiles={profiles}
                 applyAfterSave={applyAfterSave}
                 router={router}
-                standalone
                 onLeave={() => {
                   // Only from the definition's own address: a save that ends after the page was left leaves it be.
                   if (
@@ -207,7 +196,7 @@ export function DefinitionsPage({
             <div class="page-actions">
               <ImportButton profiles={profiles} router={router} kind={kind} />
               <Link class="button button-primary" router={router} to={`${library.path}?new`}>
-                New {kind === 'actions-policy' ? library.label : library.label.toLowerCase()}
+                New {noun}
               </Link>
             </div>
           </div>

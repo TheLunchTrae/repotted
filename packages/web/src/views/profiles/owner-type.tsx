@@ -9,7 +9,7 @@ import { run } from '../layout/run.js';
 import { CancelButton } from '../layout/shell.js';
 import { RadioChoice } from './radio-choice.js';
 
-const choices: readonly { readonly type: OwnerChoice; readonly label: string; readonly help: string }[] = [
+export const ownerChoices: readonly { readonly type: OwnerChoice; readonly label: string; readonly help: string }[] = [
   { type: 'user', label: 'Personal accounts', help: 'Settings only organizations have stay hidden.' },
   {
     type: 'organization',
@@ -22,12 +22,6 @@ const choices: readonly { readonly type: OwnerChoice; readonly label: string; re
     help: "For a profile that both kinds use. GitHub skips what a repository's owner doesn't have.",
   },
 ];
-
-const changeLabels: Readonly<Record<OwnerChoice, string>> = {
-  user: 'Change to personal accounts',
-  organization: 'Change to organizations',
-  any: 'Change to any owner',
-};
 
 interface OwnerTypeProps {
   readonly editor: ProfileEditor;
@@ -48,7 +42,7 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
   }, [editor]);
   const from = editor.ownerTypeFrom.value;
   const leaving = editor.ownerLeaving(picked);
-  const label = choices.find((choice) => choice.type === picked)?.label ?? '';
+  const label = ownerChoices.find((choice) => choice.type === picked)?.label ?? '';
   const error = editor.saveError.value;
   return (
     <dialog class="dialog" ref={dialog} aria-labelledby="owner-heading" onClose={onClose}>
@@ -75,7 +69,7 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
         {from !== undefined && <p class="notice">{from} sets the type, so it is changed there.</p>}
         <fieldset class="choices" disabled={from !== undefined}>
           <legend class="visually-hidden">Owner type</legend>
-          {choices.map(({ type, label: title, help }) => (
+          {ownerChoices.map(({ type, label: title, help }) => (
             <RadioChoice
               key={type}
               name="owner-type"
@@ -114,7 +108,7 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
             value="change"
             disabled={picked === current || from !== undefined || !editor.canChangeOwnerType.value}
           >
-            {changeLabels[picked]}
+            Change to {label.toLowerCase()}
           </PendingButton>
         </div>
       </form>

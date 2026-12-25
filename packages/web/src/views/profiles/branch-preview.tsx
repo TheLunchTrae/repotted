@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { Loading, Spinner } from '../layout/loading.js';
 import { PendingButton } from '../layout/pending-button.js';
 
@@ -10,6 +10,7 @@ import { diffLines, foldUnchanged } from '../../app/profile-editor/line-diff.js'
 import type { BranchPreview, PreviewedProfile, PreviewRow, PreviewStatus } from '../../app/profiles/branch-preview.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { run } from '../layout/run.js';
+import { CancelButton, useModal } from '../layout/shell.js';
 import { Diff } from '../profile-editor/save-preview.js';
 
 export function previewAddress(branch: string): string {
@@ -38,10 +39,9 @@ interface PickerProps {
 }
 
 export function PreviewPicker({ preview, repository, onPick, onClose }: PickerProps): JSX.Element {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [typed, setTyped] = useState('');
   useEffect(() => {
-    dialog.current?.showModal();
     run(preview.listBranches(repository));
   }, [preview, repository]);
   const list = preview.branches.value;
@@ -54,12 +54,8 @@ export function PreviewPicker({ preview, repository, onPick, onClose }: PickerPr
       <form
         method="dialog"
         onSubmit={(event) => {
-          if (event.submitter instanceof HTMLButtonElement && event.submitter.value === 'typed') {
-            event.preventDefault();
-            if (typed.trim() !== '') {
-              pick(typed.trim());
-            }
-          }
+          event.preventDefault();
+          pick(typed.trim());
         }}
       >
         <h2 id="preview-pick">Preview a branch</h2>
@@ -112,14 +108,12 @@ export function PreviewPicker({ preview, repository, onPick, onClose }: PickerPr
               setTyped(event.currentTarget.value);
             }}
           />
-          <button class="button" type="submit" value="typed" disabled={typed.trim() === ''}>
+          <button class="button" type="submit" disabled={typed.trim() === ''}>
             Preview
           </button>
         </div>
         <div class="form-actions">
-          <button class="button button-quiet" type="submit" value="cancel">
-            Cancel
-          </button>
+          <CancelButton dialog={dialog} />
         </div>
       </form>
     </dialog>

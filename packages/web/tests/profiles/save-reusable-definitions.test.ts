@@ -7,6 +7,7 @@ import { Profiles } from '../../src/app/profiles/profiles.js';
 import * as files from '../../src/engine/files.js';
 import { memory } from '../support/preferences.js';
 import { field } from '../support/profile-editor.js';
+import { writeFiles } from '../support/profile-files.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -192,4 +193,22 @@ test("Undo after the save bar's Reset brings back a new entry's reusable name", 
 
   await editor.undoBatch();
   expect(editor.reusableName(key)).toBe('Production');
+});
+
+test('a reusable definition can take the name of a folder in its library', async () => {
+  const profiles = await setup();
+  const listing = profiles.selected.value!;
+  await writeFiles({
+    'definitions/environment/production/europe.yaml': 'kind: environment\nenvironments: [{ name: europe }]\n',
+  });
+  const editor = profiles.editor.value!;
+  const key = await editor.addEntry('environments', { name: 'production' });
+  editor.setReusable('environments', key, 'Production');
+
+  await profiles.save();
+
+  expect(editor.saveError.value).toBeUndefined();
+  expect(parse(await files.readFile(listing.file, 'utf8'))).toEqual({
+    references: { environments: ['../definitions/environment/Production.yaml'] },
+  });
 });

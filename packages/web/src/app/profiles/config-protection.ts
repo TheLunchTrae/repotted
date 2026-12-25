@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { createPlan, type GitHub, type OwnerType, parseProfile, parseRepo } from '@repotted/core';
+import { createPlan, type GitHub, isRecord, parseProfile, parseRepo } from '@repotted/core';
 
 import { mkdir, writeFile } from '../../engine/files.js';
 import type { ComparedProfile } from '../apply/comparison.js';
@@ -10,14 +10,13 @@ export const builtInFolder = '/built-in';
 
 /**
  * The protection Repotted offers for the repository the profiles are kept
- * in, by what owns it. Each one leaves the default branch open to the direct
- * commits a sync makes: it never requires pull requests, and blocks only
- * what a sync never does.
+ * in, when a personal account owns it. It leaves the default branch open to
+ * the direct commits a sync makes: it never requires pull requests, and blocks
+ * only what a sync never does.
  */
-const builtIns: Partial<Record<OwnerType, { readonly name: string; readonly text: string }>> = {
-  user: {
-    name: 'config repository protection',
-    text: `# Repotted's built-in protection for a personal config repository.
+const builtIn = {
+  name: 'config repository protection',
+  text: `# Repotted's built-in protection for a personal config repository.
 owner_type: user
 
 # Workflows get a read-only token and can't approve pull requests.
@@ -42,7 +41,6 @@ rulesets:
     rules:
       - type: non_fast_forward
 `,
-  },
 };
 
 export type ProtectionState =
@@ -53,23 +51,18 @@ export type ProtectionState =
   | {
       readonly kind: 'checked';
       readonly repository: string;
-      readonly owner: OwnerType;
       readonly changeCount: number;
       /** Why part of the protection can't be had there, such as a plan with no rulesets. */
       readonly limits: readonly string[];
     }
   | { readonly kind: 'failed'; readonly repository: string; readonly message: string };
 
-function signedInAccountIsRepositoryAdmin(answer: unknown): boolean {
-  const permissions: unknown =
-    typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'permissions') : undefined;
-  return typeof permissions === 'object' && permissions !== null && Reflect.get(permissions, 'admin') === true;
-}
-
-function ownerOf(answer: unknown): OwnerType | undefined {
-  const owner: unknown = typeof answer === 'object' && answer !== null ? Reflect.get(answer, 'owner') : undefined;
-  const type: unknown = typeof owner === 'object' && owner !== null ? Reflect.get(owner, 'type') : undefined;
-  return type === 'User' ? 'user' : type === 'Organization' ? 'organization' : undefined;
+function isPersonalWithAdminAccess(repository: unknown): boolean {
+  if (!isRecord(repository)) {
+    return false;
+  }
+  const { owner, permissions } = repository;
+  return isRecord(owner) && owner['type'] === 'User' && isRecord(permissions) && permissions['admin'] === true;
 }
 
 // Checking only reads; the protection is written only by an apply the user
@@ -94,10 +87,8 @@ export class ConfigProtection {
     try {
       const repo = parseRepo(repository);
       const answer = await this.#github.request('GET', `/repos/${repo.owner}/${repo.name}`);
-      const owner = ownerOf(answer);
-      const builtIn = owner === undefined ? undefined : builtIns[owner];
       // Only an admin can read and change what the protection sets, so no one else is offered it.
-      if (owner === undefined || builtIn === undefined || !signedInAccountIsRepositoryAdmin(answer)) {
+      if (!isPersonalWithAdminAccess(answer)) {
         next = { kind: 'none', repository };
       } else {
         const { profile } = await parseProfile(builtIn.text, builtInFolder);
@@ -105,7 +96,6 @@ export class ConfigProtection {
         next = {
           kind: 'checked',
           repository,
-          owner,
           changeCount: plan.changes.length,
           limits: plan.warnings.filter((warning) => warning.cause === 'unavailable').map((warning) => warning.message),
         };
@@ -126,12 +116,7 @@ export class ConfigProtection {
   // Written afresh each time, so an apply starts from the protection this
   // version of Repotted has.
   async writeProfileForApply(): Promise<ComparedProfile | undefined> {
-    const state = this.state.value;
-    if (state.kind !== 'checked') {
-      return undefined;
-    }
-    const builtIn = builtIns[state.owner];
-    if (builtIn === undefined) {
+    if (this.state.value.kind !== 'checked') {
       return undefined;
     }
     const file = `${builtInFolder}/${builtIn.name}.yaml`;

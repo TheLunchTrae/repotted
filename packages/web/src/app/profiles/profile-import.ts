@@ -8,11 +8,12 @@ import {
 } from '@repotted/core';
 import { parse } from 'yaml';
 
-import { mkdir, readFile, rm, writeFile } from '../../engine/files.js';
+import { readFile, rm } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
 import { sameValue } from '../profile-editor/same-value.js';
 import { libraryFolder } from './definition-types.js';
-import { entriesIn, profilePaths } from './profile-files.js';
+import { entriesIn, profilePaths, writeFileMakingFolder } from './profile-files.js';
+import { isInFolder } from './profile-folders.js';
 import { profileNameProblem } from './profile-name.js';
 
 export interface ImportedDefinition {
@@ -39,13 +40,7 @@ export interface StagedImport {
   readonly staging: string;
   /** The staged profile or definition, which the editor opens. */
   readonly file: string;
-  /** Where the file goes on save. */
-  readonly destination: string;
   readonly definitions: readonly ImportedDefinition[];
-}
-
-function under(folder: string, target: string): boolean {
-  return target === folder || target.startsWith(`${folder}/`);
 }
 
 /**
@@ -59,7 +54,7 @@ function reRooted(text: string, from: string, to: string, move: (target: string)
 }
 
 /** The library's definitions of that name, in any case, with those in none of its folders first. */
-async function definitionsNamed(library: string, name: string): Promise<string[]> {
+export async function definitionsNamed(library: string, name: string): Promise<string[]> {
   const paths = (await entriesIn(library)).length === 0 ? [] : await profilePaths(library);
   return paths
     .filter(
@@ -124,9 +119,6 @@ export async function stageProfileImport(options: {
   readonly names?: Readonly<Record<string, string>>;
 }): Promise<StagedImport> {
   const { folder, staging, destination, imported, choice } = options;
-  if (!under(folder, destination)) {
-    throw new Error('Import into the profiles folder.');
-  }
   const definitions = choice === 'reusable' ? await placeBundledDefinitions(folder, imported, options.names) : [];
   const taken = definitions.filter((item) => item.state === 'taken');
   if (taken.length > 0) {
@@ -148,14 +140,11 @@ export async function stageProfileImport(options: {
     return definition.state === 'new' ? join(staging, relative(folder, definition.file)) : definition.file;
   });
   await rm(staging, { recursive: true, force: true });
-  await mkdir(dirname(stagedFile), { recursive: true });
-  await writeFile(stagedFile, staged);
+  await writeFileMakingFolder(stagedFile, staged);
   for (const definition of definitions.filter((item) => item.state === 'new')) {
-    const file = join(staging, relative(folder, definition.file));
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, definition.bundled.text);
+    await writeFileMakingFolder(join(staging, relative(folder, definition.file)), definition.bundled.text);
   }
-  return { folder, staging, file: stagedFile, destination, definitions };
+  return { folder, staging, file: stagedFile, definitions };
 }
 
 /**
@@ -167,10 +156,7 @@ export async function stageProfileImport(options: {
  * of it is written. Answers every file the import needs there, those it
  * found included.
  */
-export async function saveStagedImport(
-  staged: StagedImport,
-  destination = staged.destination,
-): Promise<readonly string[]> {
+export async function saveStagedImport(staged: StagedImport, destination: string): Promise<readonly string[]> {
   // Placed again, since a sync may have brought in a definition of the same name since the import was staged.
   const definitions = await Promise.all(
     staged.definitions.map((item) => placed(staged.folder, item.bundled, item.name).then((now) => ({ item, now }))),
@@ -198,7 +184,7 @@ export async function saveStagedImport(
   );
   const fromStaging = (target: string): string =>
     moved.get(target) ??
-    (under(staged.staging, target) ? join(staged.folder, relative(staged.staging, target)) : target);
+    (isInFolder(target, staged.staging) ? join(staged.folder, relative(staged.staging, target)) : target);
   const text = reRooted(await readFile(staged.file, 'utf8'), dirname(staged.file), dirname(destination), fromStaging);
   const writes = definitions
     .filter(({ item, now }) => item.state === 'new' && now.state === 'new')
@@ -208,13 +194,11 @@ export async function saveStagedImport(
   try {
     for (const write of writes) {
       writing = write.to;
-      await mkdir(dirname(write.to), { recursive: true });
-      await writeFile(write.to, await readFile(write.from, 'utf8'), { flag: 'wx' });
+      await writeFileMakingFolder(write.to, await readFile(write.from, 'utf8'), { flag: 'wx' });
       created.push(write.to);
     }
     writing = destination;
-    await mkdir(dirname(destination), { recursive: true });
-    await writeFile(destination, text, { flag: 'wx' });
+    await writeFileMakingFolder(destination, text, { flag: 'wx' });
   } catch (error) {
     for (const file of created.toReversed()) {
       await rm(file, { force: true });

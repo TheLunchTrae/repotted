@@ -1,10 +1,10 @@
 import { editProfile, parseProfile, previewProfileChanges, stringifyProfile, type ProfileEdit } from '@repotted/core';
 
-import { mkdir, rm, writeFile } from '../../engine/files.js';
+import { rm } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
 import { definitionTypes, libraryFolder } from './definition-types.js';
-import { entriesIn } from './profile-files.js';
-import { profileNameProblem } from './profile-name.js';
+import { writeFileMakingFolder } from './profile-files.js';
+import { definitionsNamed } from './profile-import.js';
 
 export type ReusableSection = 'actions_policies' | 'rulesets' | 'environments';
 
@@ -22,9 +22,6 @@ export async function saveReusableDefinitions(
   definitions: readonly ReusableDefinition[],
 ): ReturnType<typeof editProfile> {
   const after = await previewProfileChanges(file, edits);
-  if (after.kind !== undefined) {
-    throw new Error('Create reusable definitions from a profile, rather than another definition.');
-  }
   const references = { ...after.references };
   const files: { file: string; text: string }[] = [];
   const writes: ProfileEdit[] = edits.filter((edit) =>
@@ -33,24 +30,15 @@ export async function saveReusableDefinitions(
       : edit.path[0] !== 'references',
   );
   for (const definition of definitions) {
-    const problem = profileNameProblem(definition.name, 'reusable definition');
-    if (problem !== undefined) {
-      throw new Error(problem);
-    }
     const library = definitionTypes.find((item) => item.section === definition.section);
     if (library === undefined) {
       throw new Error(`Cannot save a reusable definition for ${definition.section}.`);
     }
     const destination = join(folder, libraryFolder(library.kind));
-    const path = join(destination, `${definition.name.trim()}.yaml`);
-    const existing = await entriesIn(destination);
-    if (
-      existing.some(
-        (item) => item.name.replace(/\.ya?ml$/iu, '').toLowerCase() === definition.name.trim().toLowerCase(),
-      ) ||
-      files.some((item) => item.file.toLowerCase() === path.toLowerCase())
-    ) {
-      throw new Error(`${definition.name.trim()} is already in ${relative(folder, destination)}.`);
+    const name = definition.name.trim();
+    const path = join(destination, `${name}.yaml`);
+    if ((await definitionsNamed(destination, name)).some((existing) => dirname(existing) === destination)) {
+      throw new Error(`${name} is already in ${relative(folder, destination)}.`);
     }
     const value = after.profile[definition.section]?.find((entry) => entry.name === definition.targetName);
     if (value === undefined || Object.keys(value).length === 0) {
@@ -70,8 +58,7 @@ export async function saveReusableDefinitions(
   const created: string[] = [];
   try {
     for (const item of files) {
-      await mkdir(dirname(item.file), { recursive: true });
-      await writeFile(item.file, item.text, { flag: 'wx' });
+      await writeFileMakingFolder(item.file, item.text, { flag: 'wx' });
       created.push(item.file);
     }
     return await editProfile(file, writes);

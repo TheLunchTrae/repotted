@@ -21,7 +21,7 @@ import {
   visibilityFilters,
   visibilityLabels,
 } from '../../app/repositories/sort-and-filters.js';
-import { FolderMenu, FolderToggle } from '../layout/folder-parts.js';
+import { FolderMenu, FolderPicker, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { Loading, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { useNotifications } from '../layout/notifications.js';
@@ -309,7 +309,6 @@ type FolderDialog =
   | { readonly kind: 'profiles'; readonly name: string }
   | { readonly kind: 'delete'; readonly name: string };
 
-const newFolderChoice = '\u0000new';
 const noFolderChoice = '';
 
 export function RepositoriesProblems({ repositories }: { readonly repositories: Repositories }): JSX.Element {
@@ -531,41 +530,6 @@ function ReorderFolderDialog({
         onClose(name);
       }}
     />
-  );
-}
-
-interface FolderPickerProps {
-  readonly repositories: Repositories;
-  readonly id: string;
-  readonly value: string | undefined;
-  readonly onChange: (value: string) => void;
-}
-
-const unchosen = '\u0000unchosen';
-
-function FolderPicker({ repositories, id, value, onChange }: FolderPickerProps): JSX.Element {
-  return (
-    <select
-      id={id}
-      class="field"
-      value={value ?? unchosen}
-      onChange={(event) => {
-        onChange(event.currentTarget.value);
-      }}
-    >
-      {value === undefined && (
-        <option value={unchosen} disabled>
-          Choose a folder
-        </option>
-      )}
-      <option value={noFolderChoice}>No folder</option>
-      {repositories.folderNames.value.map((name) => (
-        <option key={name} value={name}>
-          {name}
-        </option>
-      ))}
-      <option value={newFolderChoice}>New folder…</option>
-    </select>
   );
 }
 
@@ -898,8 +862,9 @@ function RepositoryPanel({
       <div class="panel-form">
         <label for="repository-folder">Folder</label>
         <FolderPicker
-          repositories={repositories}
           id="repository-folder"
+          folders={repositories.folderNames.value}
+          noFolder={noFolderChoice}
           value={repositories.folderOf(repository) ?? noFolderChoice}
           onChange={(value) => {
             if (value === newFolderChoice) {
@@ -1159,8 +1124,9 @@ function SelectedPanel({
         <label for="move-folder">Move to a folder</label>
         <div class="move-row">
           <FolderPicker
-            repositories={repositories}
             id="move-folder"
+            folders={repositories.folderNames.value}
+            noFolder={noFolderChoice}
             value={
               target === undefined
                 ? undefined

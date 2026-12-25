@@ -1,5 +1,5 @@
-import { type Dirent, readdir } from '../../engine/files.js';
-import { join } from '../../engine/path.js';
+import { type Dirent, mkdir, readdir, writeFile } from '../../engine/files.js';
+import { dirname, join } from '../../engine/path.js';
 
 /**
  * The profiles under a folder, by path from it with `/` separators. Hidden
@@ -20,6 +20,15 @@ export async function profilePaths(folder: string, alsoLeftOut?: string, prefix 
     }
   }
   return paths;
+}
+
+export async function writeFileMakingFolder(
+  file: string,
+  content: Uint8Array | string,
+  options?: { readonly flag: 'wx' },
+): Promise<void> {
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, content, options);
 }
 
 /** What a folder holds, or nothing for a folder that isn't there. */

@@ -5,7 +5,7 @@ import { useRef, useState } from 'preact/hooks';
 import { libraryFolder } from '../../app/profiles/definition-types.js';
 import { libraryOf, nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
-import { FolderMenu, FolderToggle } from '../layout/folder-parts.js';
+import { FolderMenu, FolderPicker, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { usePhone } from '../layout/phone.js';
@@ -429,9 +429,6 @@ export function FolderDialogs({ profiles, dialog, focusFolder, onClose }: Folder
   );
 }
 
-const unchosen = '\u0000unchosen';
-const newFolderChoice = '\u0000new';
-
 interface SelectedProps {
   readonly library: DefinitionKind | undefined;
   readonly profiles: Profiles;
@@ -497,29 +494,18 @@ export function SelectedPanel({
       >
         <label for="move-folder">Move to a folder</label>
         <div class="move-row">
-          <select
+          <FolderPicker
             id="move-folder"
-            class="field"
-            value={target ?? unchosen}
-            aria-describedby={problem === undefined ? undefined : 'move-problem'}
-            onChange={(event) => {
-              setPicked(event.currentTarget.value);
+            folders={folders}
+            nameOf={shownFolder}
+            noFolder={noFolder}
+            value={target}
+            describedBy={problem === undefined ? undefined : 'move-problem'}
+            onChange={(value) => {
+              setPicked(value);
               setProblem(undefined);
             }}
-          >
-            {target === undefined && (
-              <option value={unchosen} disabled>
-                Choose a folder
-              </option>
-            )}
-            <option value={noFolder}>No folder</option>
-            {folders.map((folder) => (
-              <option key={folder} value={folder}>
-                {shownFolder(folder)}
-              </option>
-            ))}
-            <option value={newFolderChoice}>New folder…</option>
-          </select>
+          />
           <PendingButton pending={moving} class="button" type="submit" disabled={target === undefined || busy}>
             {target === newFolderChoice ? 'New folder' : 'Move'}
           </PendingButton>

@@ -117,6 +117,7 @@ test.each([
   ['naming no folder', '{"path": "profiles"}'],
   ['naming a hidden folder', '{"folder": ".github/profiles"}'],
   ['leaving the repository', '{"folder": "../elsewhere"}'],
+  ['naming a folder no sync can use', '{"folder": "teams:web"}'],
 ])('a marker %s asks for the folder rather than guessing it', async (_case, marker) => {
   const config = configRepository(
     'trae/config',

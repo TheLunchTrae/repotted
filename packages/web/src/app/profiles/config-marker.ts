@@ -1,4 +1,4 @@
-import { configCommitMessage, type GitHub, GitHubError, parseRepo } from '@repotted/core';
+import { configCommitMessage, type GitHub, GitHubError, parseRepo, repositoryFolder } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { readRepositoryFile, writeRepositoryFile } from '../storage/repository-files.js';
@@ -21,29 +21,17 @@ export function normalFolder(folder: string): string {
   return folder.trim().replace(/^\/+|\/+$/gu, '');
 }
 
-/** A sync never reads a hidden folder, and `..` would leave the repository. */
-function usableFolder(folder: string): boolean {
-  return folder === '' || folder.split('/').every((part) => part !== '' && !part.startsWith('.'));
-}
-
 function markerText(folder: string): string {
   return `${JSON.stringify({ folder }, null, 2)}\n`;
 }
 
 /** Undefined for a marker that isn't JSON or names no folder a sync can use. */
 function markedFolderOf(text: string): string | undefined {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    return repositoryFolder(marker.parse(JSON.parse(text)).folder.trim());
   } catch {
     return undefined;
   }
-  const found = marker.safeParse(parsed);
-  if (!found.success) {
-    return undefined;
-  }
-  const folder = normalFolder(found.data.folder);
-  return usableFolder(folder) ? folder : undefined;
 }
 
 export async function hasMarker(github: GitHub, repository: string): Promise<boolean> {

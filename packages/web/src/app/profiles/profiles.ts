@@ -19,7 +19,6 @@ import {
   listProfiles,
   assertOwnSettings,
   editOwnSettings,
-  ownSettingsPath,
   type OwnerType,
   type OwnSettings,
   parseRepo,
@@ -34,7 +33,6 @@ import {
   repositoryOfOwnSettingsPath,
   resolveOwnSettings,
   resolveProfilesTogether,
-  exportProfile,
   stringifyProfile,
   syncFolder,
   type SyncOptions,
@@ -67,7 +65,7 @@ import {
   unsyncedFiles,
 } from './local-folder.js';
 import { pageTurns } from './page-turns.js';
-import { profilePaths } from './profile-files.js';
+import { profilePaths, writeFileMakingFolder } from './profile-files.js';
 import {
   folderAfterMove,
   folderChange,
@@ -85,6 +83,7 @@ import {
   parentFolder,
   type SavedFolder,
   shownFolder,
+  withFoldersOver,
 } from './profile-folders.js';
 import {
   type ImportedDefinition,
@@ -140,7 +139,6 @@ interface AskedCreate {
   readonly onWritten: (() => void) | undefined;
 }
 
-/** A folder is one that holds profiles, or a new one under the profiles folder, never a way out of it. */
 function folderProblem(folder: string): string | undefined {
   if (isOwnSettingsFolder(folder)) {
     return `${folder} is where Repotted keeps repositories' own settings. Choose another folder.`;
@@ -514,11 +512,7 @@ export class Profiles {
   readonly unsavedNames = computed(() =>
     this.#editors.value
       .filter((editor) => editor.dirty.value)
-      .map((editor) =>
-        editor.ownSettingsOf === undefined
-          ? relative(this.folder.value, editor.file).replace(/\.ya?ml$/iu, '')
-          : shownFileName(ownSettingsPath(editor.ownSettingsOf)),
-      ),
+      .map((editor) => shownFileName(this.#pathOfFile(editor.file))),
   );
 
   /**
@@ -715,7 +709,7 @@ export class Profiles {
         return problem;
       });
     }
-    const problem = await this.#folderTurns.run(async () => {
+    return this.#folderTurns.run(async () => {
       const refused = await change();
       if (refused === undefined && this.source.value.kind !== 'browser') {
         // Queued before the list says what GitHub lacks, so it reads as saving from the start.
@@ -724,7 +718,6 @@ export class Profiles {
       await this.#list({ changed });
       return refused;
     });
-    return problem;
   }
 
   /**
@@ -775,15 +768,13 @@ export class Profiles {
       // profile that differs from the folder's is a conflict to settle, not a loss.
       const carried = from === computerFolder ? await unsyncedFiles(from) : new Map<string, string>();
       for (const [file, text] of carried) {
-        await mkdir(dirname(join(nextComputerFolder, file)), { recursive: true });
-        await writeFile(join(nextComputerFolder, file), text);
+        await writeFileMakingFolder(join(nextComputerFolder, file), text);
       }
       if (addLocal) {
         for (const file of await profilePaths(from)) {
           // A name the folder has in any case is skipped, since some computers take the two for one file.
           if (!taken.has(file.toLowerCase()) && !carried.has(file)) {
-            await mkdir(dirname(join(nextComputerFolder, file)), { recursive: true });
-            await writeFile(join(nextComputerFolder, file), await readFile(join(from, file)));
+            await writeFileMakingFolder(join(nextComputerFolder, file), await readFile(join(from, file)));
           }
         }
       }
@@ -903,8 +894,7 @@ export class Profiles {
       if (addLocal && from !== target) {
         for (const file of await profilePaths(from)) {
           if (!(await exists(join(target, file)))) {
-            await mkdir(dirname(join(target, file)), { recursive: true });
-            await writeFile(join(target, file), await readFile(join(from, file)));
+            await writeFileMakingFolder(join(target, file), await readFile(join(from, file)));
             copied.push(file);
           }
         }
@@ -1003,16 +993,12 @@ export class Profiles {
   }
 
   /** From the profiles folder, whatever they hold. */
-  readonly #everyFolder = computed<ReadonlySet<string>>(() => {
-    const folders = new Set<string>();
-    const saved = this.#savedFolders.map(({ path }) => path);
-    for (const folder of [...this.listings.value.map((listing) => listing.folder), ...saved]) {
-      for (let path = folder; path !== ''; path = parentFolder(path)) {
-        folders.add(path);
-      }
-    }
-    return folders;
-  });
+  readonly #everyFolder = computed<ReadonlySet<string>>(() =>
+    withFoldersOver(
+      [...this.listings.value.map((listing) => listing.folder), ...this.#savedFolders.map(({ path }) => path)],
+      '',
+    ),
+  );
 
   /** The folders a library offers, or the profiles with no kind, from the profiles folder; the library itself is not one. */
   foldersIn(kind: DefinitionKind | undefined): readonly string[] {
@@ -1129,24 +1115,14 @@ export class Profiles {
     const targetName = profile.targetName?.trim();
     const folder = this.folder.value;
     let text: string;
-    let uncaptured: UncapturedSettings = {
-      count: 0,
-      groups: [],
-      needsAppPermission: false,
-      installationSettingsUrl: null,
-    };
+    let uncaptured = uncapturedSettings([], undefined);
     if (profile.start.kind === 'repository') {
       try {
         const repository = parseRepo(profile.start.repository);
         const captured =
           profile.definitionKind === undefined
             ? await captureProfile(this.#github, repository)
-            : await captureDefinition(
-                this.#github,
-                repository,
-                profile.definitionKind,
-                definition !== undefined ? targetName : undefined,
-              );
+            : await captureDefinition(this.#github, repository, profile.definitionKind, targetName);
         text = stringifyProfile(captured.profile);
         uncaptured = uncapturedSettings(captured.warnings, captured.profile.owner_type);
         if (uncaptured.needsAppPermission) {
@@ -1208,8 +1184,7 @@ export class Profiles {
         if (profile.definitionKind !== undefined && parsed.kind !== profile.definitionKind) {
           throw new Error('That file changed since it was listed. Choose another to duplicate.');
         }
-        await mkdir(dirname(file), { recursive: true });
-        await writeFile(file, text, { flag: 'wx' });
+        await writeFileMakingFolder(file, text, { flag: 'wx' });
       } catch (error) {
         const exists = error instanceof Error && 'code' in error && error.code === 'EEXIST';
         return exists ? `${basename(file)} is already there.` : messageOf(error);
@@ -1241,12 +1216,9 @@ export class Profiles {
     return this.listings.value.filter((other) => !gone.has(other.file) && found.has(other.file));
   }
 
-  consumerNames(listing: ProfileListing): readonly string[] {
-    const profiles = this.dependents(listing);
-    return [
-      ...profiles.map((item) => item.name),
-      ...(this.#profileUse.value?.repositoriesUsing([listing.file, ...profiles.map((item) => item.file)]) ?? []),
-    ];
+  repositoriesUsing(definition: ProfileListing): readonly string[] {
+    const files = [definition, ...this.dependents(definition)].map((listing) => listing.file);
+    return this.#profileUse.value?.repositoriesUsing(files) ?? [];
   }
 
   assigneesOf(listings: readonly ProfileListing[]): readonly ProfileAssignee[] {
@@ -1326,13 +1298,12 @@ export class Profiles {
     make: (startsWriting: (files: ReadonlySet<string>) => void) => Promise<string | undefined>,
     onMade: OnMade,
   ): void {
-    const { folder } = this;
-    const askedIn = folder.value;
+    const askedIn = this.folder.value;
     this.backgroundChanges
       .start(change, {
         make: (startsWriting) =>
           this.#syncs.run(async () => {
-            if (folder.value !== askedIn) {
+            if (this.folder.value !== askedIn) {
               return 'Your profiles are kept somewhere else now, so nothing was changed.';
             }
             await this.#syncBesideChanges();
@@ -1655,12 +1626,8 @@ export class Profiles {
   /** A file such as `apps.yaml` and a folder of that very name can't both be there. */
   #profileInTheWay(folder: string): string | undefined {
     const listed = new Set(this.listings.value.map((listing) => this.pathOf(listing).toLowerCase()));
-    for (let over = folder; over !== ''; over = parentFolder(over)) {
-      if (listed.has(over.toLowerCase())) {
-        return `${shownFolder(over)} is a profile, so it can't be a folder.`;
-      }
-    }
-    return undefined;
+    const inTheWay = [...withFoldersOver([folder], '')].find((over) => listed.has(over.toLowerCase()));
+    return inTheWay === undefined ? undefined : `${shownFolder(inTheWay)} is a profile, so it can't be a folder.`;
   }
 
   /**
@@ -1914,8 +1881,7 @@ export class Profiles {
     try {
       for (const { to, text } of moved) {
         writing = to;
-        await mkdir(dirname(to), { recursive: true });
-        await writeFile(to, text, { flag: 'wx' });
+        await writeFileMakingFolder(to, text, { flag: 'wx' });
         takeBacks.push(() => rm(to, { force: true }));
       }
       for (const { file, text, before } of repointed) {
@@ -2179,11 +2145,6 @@ export class Profiles {
     return file === undefined ? undefined : readFile(file, 'utf8');
   }
 
-  /** The file as it is saved, with each definition a profile references carried in it. */
-  exported(listing: ProfileListing): Promise<string> {
-    return exportProfile(listing.file);
-  }
-
   /** Once what is staging or saving it ends, so a save that is writing finishes or takes back what it wrote. */
   async cancelImport(): Promise<void> {
     this.importing.value = undefined;
@@ -2444,10 +2405,7 @@ export class Profiles {
     await (options.inTurn === undefined ? show() : options.inTurn(show));
   }
 
-  async #syncFolder(options: {
-    readonly prefer?: 'local' | 'remote';
-    readonly only?: readonly string[];
-  }): Promise<void> {
+  async #syncFolder(options: Pick<SyncOptions, 'prefer' | 'only'>): Promise<void> {
     this.sync.value = { status: 'syncing' };
     try {
       if (this.#localFolder === undefined) {
