@@ -190,8 +190,8 @@ revoke it there.
 ## The app
 
 `App` draws the sign-in page until `Account` reads who is signed in, and the
-shell with its pages after. A 401 from GitHub anywhere in the app means the
-sign-in no longer works, so the part that met it calls
+shell with its pages after. A 401 from GitHub anywhere in the app, except to
+the GraphQL query of a sync, means the sign-in no longer works, so the part that met it calls
 `Account.gitHubRefusedSignIn`, and the app returns to the sign-in page with
 why, and with word of any change to the repository list that wasn't saved.
 

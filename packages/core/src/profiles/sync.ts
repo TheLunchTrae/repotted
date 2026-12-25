@@ -372,7 +372,8 @@ async function queryBlobs(github: GitHub, repo: RepoRef, ids: readonly string[])
       },
     });
   } catch (error) {
-    if (error instanceof GitHubError && (error.rateLimited || error.status === 401)) {
+    // GitHub documents a 401 for a query that lacks a permission too, so only a blob's own read tells that the sign-in ended.
+    if (error instanceof GitHubError && error.rateLimited) {
       throw error;
     }
     return [];
