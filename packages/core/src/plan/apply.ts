@@ -5,6 +5,7 @@ import { isDeepEqual } from '../shared/equal.js';
 import { planStagedApply } from '../staging/staged.js';
 import type { Change } from './change.js';
 import { createPlan, type Plan, skippedDrafts } from './plan.js';
+import { readPages } from './sections/pages.js';
 
 export class StalePlanError extends Error {
   readonly current: Plan;
@@ -100,10 +101,51 @@ export async function applyPlan(github: GitHub, reviewed: Plan, beforeWrite?: ()
 }
 
 /**
+ * Whether the reviewed plan lists the change, whole. The fields of a create
+ * don't count, since it overwrites nothing: they only show what an autolink
+ * is made in place of, and its delete may be done already.
+ */
+function isReviewedChange(change: Change, reviewed: Plan): boolean {
+  const comparable = (item: Change): unknown => jsonValue(item.action === 'create' ? { ...item, fields: [] } : item);
+  const left = comparable(change);
+  return reviewed.changes.some((listed) => isDeepEqual(comparable(listed), left));
+}
+
+/**
+ * A new Pages site gets its domain, HTTPS and visibility in a second change,
+ * planned before the site is there. Once it is, that change is planned as an
+ * update of what GitHub gave the site, so it counts by the values it sets.
+ */
+function finishesNewPagesSite(change: Change, reviewed: Plan): boolean {
+  const reviewedPages = reviewed.changes.filter((listed) => listed.section === 'pages');
+  return (
+    change.section === 'pages' &&
+    change.action === 'update' &&
+    reviewedPages.some((listed) => listed.action === 'create') &&
+    change.fields.every(({ field, to }) =>
+      reviewedPages.some((listed) => listed.fields.some((item) => item.field === field && isDeepEqual(item.to, to))),
+    )
+  );
+}
+
+/** A domain the site has that the review didn't set came from someone else, whose site it then is. */
+async function pagesSiteHasDomainNotReviewed(github: GitHub, reviewed: Plan): Promise<boolean> {
+  const live = await readPages(github, parseRepo(reviewed.repository));
+  const domain = live.available ? (live.site?.cname ?? null) : null;
+  return (
+    domain !== null &&
+    !reviewed.changes.some(
+      (listed) =>
+        listed.section === 'pages' && listed.fields.some((item) => item.field === 'cname' && item.to === domain),
+    )
+  );
+}
+
+/**
  * Finishes an apply of a reviewed plan that was cut off after it began, so
  * some of its changes may be written already. The repository is planned
- * again, and what is left only runs when every change of the new plan is one
- * the reviewed plan lists, whole.
+ * again, and what is left only runs when the reviewed plan lists every change
+ * of the new plan.
  */
 export async function resumeApply(
   github: GitHub,
@@ -111,12 +153,12 @@ export async function resumeApply(
   beforeWrite?: () => void,
 ): Promise<readonly Change[]> {
   const current = await withReadLimit(github, 1, (limited) => replan(limited, reviewed));
-  const reviewedChanges = reviewed.changes.map(jsonValue);
-  const isReviewed = (change: Change): boolean => {
-    const left = jsonValue(change);
-    return reviewedChanges.some((listed) => isDeepEqual(listed, left));
-  };
-  if (!current.changes.every(isReviewed) || !hasReviewedOwnership(current, reviewed)) {
+  const notListed = current.changes.filter((change) => !isReviewedChange(change, reviewed));
+  if (
+    !notListed.every((change) => finishesNewPagesSite(change, reviewed)) ||
+    (notListed.length > 0 && (await pagesSiteHasDomainNotReviewed(github, reviewed))) ||
+    !hasReviewedOwnership(current, reviewed)
+  ) {
     throw new StalePlanError(current);
   }
   return writeChanges(github, current.changes, beforeWrite);

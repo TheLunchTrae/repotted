@@ -7,7 +7,7 @@ import { isRecord } from '../../shared/records.js';
 import type { SectionPlan } from '../change.js';
 import { readResource, type Unavailable, unavailableFrom, warningForUnavailable } from '../endpoints.js';
 import { planEntriesById } from '../entries.js';
-import { overlay } from '../match.js';
+import { matches, overlay } from '../match.js';
 
 const policySummary = z.object({ id: z.number().int(), source_type: z.string() });
 const policyList = z.object({ total_count: z.number().int(), policies: z.array(policySummary) });
@@ -116,10 +116,15 @@ export function planActionPolicies(
   if (byName.size !== live.policies.length) {
     throw new Error('Cannot manage Actions policies with duplicate names; their targets are ambiguous');
   }
+  // A capture describes empty workflow targets as all workflows, which alone is no change to the policy.
+  const differing = desired.filter((entry) => {
+    const current = byName.get(entry.name);
+    return current === undefined || !matches(entry, describeActionPolicy(current.stored));
+  });
   const changes = planEntriesById({
     section: 'actions_policies',
     base: `${repoPath(repo)}/actions/policies`,
-    desired,
+    desired: differing,
     live: byName,
     write: writePolicy,
   });

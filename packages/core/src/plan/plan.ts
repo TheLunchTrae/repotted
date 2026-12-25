@@ -8,6 +8,7 @@ import {
   isListSection,
   labelKey,
   type ListSection,
+  listSectionEntries,
   type Profile,
 } from '../profiles/schema.js';
 import { type Change, type Section, sections, type Warning } from './change.js';
@@ -272,11 +273,15 @@ async function planRepositoryChanges(
 
   for (const change of changes) {
     if (
-      change.action === 'delete' &&
-      change.entry !== undefined &&
-      owns(ownership, change.section) &&
-      skipped.some((draft) => draft.section === change.section && draft.target === change.entry.name)
+      change.action !== 'delete' ||
+      change.entry === undefined ||
+      change.entry.branch_policy !== undefined ||
+      !owns(ownership, change.section)
     ) {
+      continue;
+    }
+    const { key } = listSectionEntries[change.section];
+    if (skipped.some((draft) => draft.section === change.section && key(draft.target) === key(change.entry.name))) {
       warnings.push({
         section: change.section,
         key: change.entry.name,
