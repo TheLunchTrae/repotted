@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
+import { readInOrder } from '../../github/reads.js';
 import { type Environment, type EnvironmentEntry, environmentKey } from '../../profiles/schema.js';
 import type { Change, SectionPlan } from '../change.js';
 import { type Unavailable, warningForUnavailable } from '../endpoints.js';
@@ -88,8 +89,7 @@ async function readAll(github: GitHub, repo: RepoRef): Promise<LiveEnvironment[]
     const page = environmentList.parse(await github.request('GET', url));
     return { total: page.total_count, items: page.environments };
   });
-  const environments: LiveEnvironment[] = [];
-  for (const entry of listed) {
+  return readInOrder(github, listed, async (entry) => {
     const settings = settingsFrom(entry);
     const branchPolicies =
       settings.deployment_branch_policy?.custom_branch_policies === true
@@ -101,9 +101,8 @@ async function readAll(github: GitHub, repo: RepoRef): Promise<LiveEnvironment[]
             };
           })
         : [];
-    environments.push({ name: entry.name, settings, branchPolicies });
-  }
-  return environments;
+    return { name: entry.name, settings, branchPolicies };
+  });
 }
 
 export async function readEnvironments(github: GitHub, repo: RepoRef): Promise<LiveEnvironments> {

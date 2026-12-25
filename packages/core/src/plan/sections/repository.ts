@@ -1,4 +1,5 @@
 import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
+import { begin } from '../../github/reads.js';
 import type { OwnerType } from '../../profiles/owner.js';
 import {
   commitPairs,
@@ -65,6 +66,13 @@ export async function readRepository(
   repo: RepoRef,
   endpointKeys: readonly string[] = repositoryEndpoints.map((endpoint) => endpoint.key),
 ): Promise<LiveRepository> {
+  const readNamedEndpoints = begin(github, () =>
+    readEndpoints(
+      github,
+      repo,
+      repositoryEndpoints.filter((endpoint) => endpointKeys.includes(endpoint.key)),
+    ),
+  );
   const data = await github.request('GET', repoPath(repo));
   const record = isRecord(data) ? data : {};
   const repository = pick(record, [...Object.keys(repositoryFields), 'topics']);
@@ -79,11 +87,7 @@ export async function readRepository(
     merge: pick(record, Object.keys(mergeFields)),
     securityAndAnalysis: isRecord(security) ? security : undefined,
     owner: repositoryOwnerType(record),
-    endpoints: await readEndpoints(
-      github,
-      repo,
-      repositoryEndpoints.filter((endpoint) => endpointKeys.includes(endpoint.key)),
-    ),
+    endpoints: await readNamedEndpoints(),
   };
 }
 

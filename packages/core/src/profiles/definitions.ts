@@ -1,6 +1,7 @@
 import { stringify } from 'yaml';
 
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
+import { readsAtOnceForOneRepository, withReadLimit } from '../github/reads.js';
 import type { Warning } from '../plan/change.js';
 import { describeActionPolicy, readActionPolicies } from '../plan/sections/action-policies.js';
 import { describeEnvironment, readEnvironments } from '../plan/sections/environments.js';
@@ -9,11 +10,11 @@ import { readRulesets } from '../plan/sections/rulesets.js';
 import { withoutOwnerConflicts } from './owner.js';
 import { actionPolicy, type DefinitionKind, environmentKey, profile, type ProfileFile, ruleset } from './schema.js';
 
-export async function captureDefinition(
+async function captureNamedDefinition(
   github: GitHub,
   repo: RepoRef,
   kind: DefinitionKind,
-  targetName?: string,
+  targetName: string | undefined,
 ): Promise<{ definition: ProfileFile; warnings: Warning[] }> {
   if (targetName === undefined || targetName.trim() === '') {
     throw new Error(`Give the name of the ${kind} to capture.`);
@@ -66,6 +67,17 @@ export async function captureDefinition(
     definition: { kind, ...(owner === undefined ? {} : { owner_type: owner }), actions_policies: [captured] },
     warnings: [],
   };
+}
+
+export async function captureDefinition(
+  github: GitHub,
+  repo: RepoRef,
+  kind: DefinitionKind,
+  targetName?: string,
+): Promise<{ definition: ProfileFile; warnings: Warning[] }> {
+  return withReadLimit(github, readsAtOnceForOneRepository, (limited) =>
+    captureNamedDefinition(limited, repo, kind, targetName),
+  );
 }
 
 export function stringifyDefinition(definition: ProfileFile): string {

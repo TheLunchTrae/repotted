@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { type GitHub, GitHubError, repoPath, type RepoRef } from '../github/client.js';
 import { requiredPermission } from '../github/permissions.js';
+import { readInOrder } from '../github/reads.js';
 import { activeSettings } from '../profiles/setting-dependencies.js';
 import { isRecord } from '../shared/records.js';
 import type { Change, RefusalRemedy, Section, SectionPlan, SettingsSection, Warning } from './change.js';
@@ -170,11 +171,12 @@ export async function readEndpoints(
   repo: RepoRef,
   endpoints: readonly Endpoint[],
 ): Promise<Map<string, EndpointValue>> {
-  const values = new Map<string, EndpointValue>();
-  for (const endpoint of endpoints) {
-    values.set(endpoint.key, await readEndpoint(github, repo, endpoint));
-  }
-  return values;
+  const values = await readInOrder(
+    github,
+    endpoints,
+    async (endpoint) => [endpoint.key, await readEndpoint(github, repo, endpoint)] as const,
+  );
+  return new Map(values);
 }
 
 export function activeSettingsForPlan<T extends object>(

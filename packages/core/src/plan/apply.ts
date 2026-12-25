@@ -1,4 +1,5 @@
 import { type GitHub, parseRepo } from '../github/client.js';
+import { withReadLimit } from '../github/reads.js';
 import { parseProfile, resolveProfile } from '../profiles/profile.js';
 import { isDeepEqual } from '../shared/equal.js';
 import { planStagedApply } from '../staging/staged.js';
@@ -88,7 +89,7 @@ function hasReviewedOwnership(current: Plan, reviewed: Plan): boolean {
  * plan only runs when that yields exactly the reviewed changes.
  */
 export async function applyPlan(github: GitHub, reviewed: Plan, beforeWrite?: () => void): Promise<readonly Change[]> {
-  const current = await replan(github, reviewed);
+  const current = await withReadLimit(github, 1, (limited) => replan(limited, reviewed));
   if (
     !isDeepEqual(jsonValue(current.changes), jsonValue(reviewed.changes)) ||
     !hasReviewedOwnership(current, reviewed)
@@ -109,7 +110,7 @@ export async function resumeApply(
   reviewed: Plan,
   beforeWrite?: () => void,
 ): Promise<readonly Change[]> {
-  const current = await replan(github, reviewed);
+  const current = await withReadLimit(github, 1, (limited) => replan(limited, reviewed));
   const reviewedChanges = reviewed.changes.map(jsonValue);
   const isReviewed = (change: Change): boolean => {
     const left = jsonValue(change);

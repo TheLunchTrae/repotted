@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
+import { readInOrder } from '../../github/reads.js';
 import { bypassActorIdGitHubKeeps } from '../../profiles/bypass-actors.js';
 import type { Ruleset, RulesetEntry } from '../../profiles/schema.js';
 import { type Change, entryChange, type SectionPlan } from '../change.js';
@@ -89,10 +90,9 @@ export async function readRulesets(github: GitHub, repo: RepoRef): Promise<LiveR
     throw error;
   }
   const ids = listed.filter((item) => (item.source_type ?? 'Repository') === 'Repository').map((item) => item.id);
-  const rulesets: LiveRuleset[] = [];
-  for (const id of ids) {
-    rulesets.push(normalize(await github.request('GET', `${base}/${id}`)));
-  }
+  const rulesets = await readInOrder(github, ids, async (id) =>
+    normalize(await github.request('GET', `${base}/${id}`)),
+  );
   return { available: true, rulesets };
 }
 

@@ -433,6 +433,14 @@ message, so they carry no docs link; the CLI's text output names it after a
 failure. The in-memory GitHub builds its refusals with the same
 `responseError`, from the bodies GitHub sends.
 
+A capture or a plan of one repository sends its reads side by side, at most 16
+at a time, through `begin` and `withReadLimit` in `github/reads.ts`. It awaits them in a
+fixed order, so its warnings and the failure it reports don't depend on which
+answer arrives first. A rate limit, or a failure that ends the work, keeps the
+reads that haven't been sent from being sent. The plan that an apply makes
+before it writes, and each repository of a batch, reads one at a time, to stay
+within GitHub's rate limits.
+
 ## Apply
 
 `applyPlan` in `packages/core/src/plan/apply.ts` takes a reviewed plan, plans again from the plan's saved profile,

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
+import { begin } from '../../github/reads.js';
 import type { ActionPolicy, ActionPolicyEntry } from '../../profiles/schema.js';
 import { type Change, entryChange, type SectionPlan } from '../change.js';
 import { readResource, type Unavailable, warningForUnavailable } from '../endpoints.js';
@@ -49,8 +50,11 @@ export async function readActionPolicies(github: GitHub, repo: RepoRef): Promise
     }
   }
   const policies: LivePolicy[] = [];
-  for (const item of listed.filter((item) => item.source_type === 'Repository')) {
-    const read = await readResource(github, repo, `/actions/policies/${item.id}`, 'Actions policy');
+  const policyReads = listed
+    .filter((item) => item.source_type === 'Repository')
+    .map((item) => begin(github, () => readResource(github, repo, `/actions/policies/${item.id}`, 'Actions policy')));
+  for (const readPolicy of policyReads) {
+    const read = await readPolicy();
     if (!read.available) {
       return read;
     }
