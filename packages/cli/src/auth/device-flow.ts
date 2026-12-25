@@ -16,6 +16,9 @@ export class GrantRefusedError extends AuthError {
   }
 }
 
+/** GitHub answered with a server error, which says nothing about the sign-in. */
+class GitHubUnavailableError extends AuthError {}
+
 export const storedToken = z.object({
   access_token: z.string().min(1),
   /** Epoch milliseconds; absent when the App does not expire user tokens. */
@@ -73,6 +76,9 @@ async function post(environment: FlowEnvironment, url: string, fields: Record<st
     headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(fields).toString(),
   });
+  if (response.status >= 500) {
+    throw new GitHubUnavailableError(`GitHub sign-in failed: HTTP ${response.status}`);
+  }
   const data: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
     const parsed = errorResponse.safeParse(data);
@@ -127,16 +133,26 @@ export async function waitForToken(
   environment: FlowEnvironment,
 ): Promise<StoredToken> {
   let pollIntervalSeconds = code.pollIntervalSeconds;
+  let whyUnreachable: string | undefined;
   while (environment.now() < code.expiresAtEpochMilliseconds) {
     await environment.sleep(pollIntervalSeconds * 1000);
-    const token = parse(
-      tokenResponse,
-      await post(environment, 'https://github.com/login/oauth/access_token', {
+    let answer: unknown;
+    try {
+      answer = await post(environment, 'https://github.com/login/oauth/access_token', {
         client_id: clientId,
         device_code: code.deviceCode,
         grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      }),
-    );
+      });
+    } catch (error) {
+      if (error instanceof AuthError && !(error instanceof GitHubUnavailableError)) {
+        throw error;
+      }
+      whyUnreachable = error instanceof Error ? error.message : String(error);
+      pollIntervalSeconds += 5;
+      continue;
+    }
+    whyUnreachable = undefined;
+    const token = parse(tokenResponse, answer);
     if ('error' in token && token.error === 'authorization_pending') {
       continue;
     }
@@ -147,7 +163,11 @@ export async function waitForToken(
     }
     return toStored(environment, token);
   }
-  throw new AuthError('The sign-in code expired before it was entered. Sign in again.');
+  throw new AuthError(
+    whyUnreachable === undefined
+      ? 'The sign-in code expired before it was entered. Sign in again.'
+      : `The sign-in code expired while GitHub could not be reached: ${whyUnreachable}. Sign in again.`,
+  );
 }
 
 // Device-flow tokens refresh without a client secret.

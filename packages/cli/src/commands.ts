@@ -8,6 +8,7 @@ import {
   ApplyError,
   applyPlan,
   type Batch,
+  type AuthoritativeSection,
   batchMemberFile,
   chosenMembers,
   type BatchPlan,
@@ -24,6 +25,7 @@ import {
   readBatch,
   captureProfile,
   captureDefinition,
+  type DefinitionKind,
   definitionKind,
   checkActionPatterns,
   createGitHub,
@@ -104,7 +106,9 @@ Commands:
   capture <owner/repo> [--output file]          Write the repository's setup as a YAML profile
           [--kind actions-policy|ruleset|environment] Capture one reusable definition instead
           [--name target]                     The GitHub policy, ruleset, or environment name to capture
-  plan <owner/repo> --profile file [--out file]  Show the changes a profile needs; --out saves the plan
+  plan <owner/repo> --profile file [--out file]  Show the changes a profile needs; --out saves the plan;
+       [--authoritative section]...              --authoritative deletes what the section holds and the
+                                                 profile doesn't
   plan [owner/repo] --staged file [--out file]   Show the changes a staged apply needs, or each repository
                                                  of a batch, when file is a batch folder
   apply <plan.json> [--yes]                      Apply a saved plan if the repository has not changed; a
@@ -126,9 +130,9 @@ Commands:
                                                  profiles applied in order (later ones override earlier
                                                  ones) or over the repository as it is
   stage <file> [--set key=json] [--unset key]    Show a staged apply resolved; edit it as profile does, and
-        [--authoritative section]... [--partial]
-        [--exclude key] [--include key]              exclude values of its profile, as repository.has_wiki or
-        [--save-to-profile] [--discard]          rulesets/Main; save its edits to its profile; or remove it
+        [--exclude key] [--include key]          exclude values of its profile, as repository.has_wiki or
+        [--authoritative section]... [--partial]  rulesets/Main; own sections in full, or none with --partial;
+        [--save-to-profile] [--discard]          save its edits to its profile; or remove it
   stage <folder> --batch --new owner/repo ...    Start a batch: a staged apply for each repository, all from
         [--profile file]... [--join file]        the same profiles; --join adds a staged apply as it is
         [--staged-dir folder]                    (new ones go in folder/<owner>/<name>.yaml)
@@ -154,6 +158,29 @@ Options:
 
 class UsageError extends Error {}
 
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const alternatives = new Intl.ListFormat('en', { type: 'disjunction' });
+
+function repositoryNamed(value: string): ReturnType<typeof parseRepo> {
+  try {
+    return parseRepo(value);
+  } catch (error) {
+    throw new UsageError(messageOf(error));
+  }
+}
+
+function sectionsNamed(values: readonly string[]): AuthoritativeSection[] {
+  const sections = authoritativeSchema.safeParse(values);
+  if (!sections.success) {
+    const known = alternatives.format(authoritativeSchema.element.options);
+    throw new UsageError(`--authoritative is ${known}, each given once at most`);
+  }
+  return sections.data;
+}
+
 function only(positionals: string[], label: string): string {
   const [value, ...rest] = positionals;
   if (value === undefined || rest.length > 0) {
@@ -177,6 +204,14 @@ function warn(io: Io, lines: readonly string[]): void {
   }
 }
 
+function definitionKindNamed(value: string): DefinitionKind {
+  const kind = definitionKind.safeParse(value);
+  if (!kind.success) {
+    throw new UsageError(`--kind is ${alternatives.format(definitionKind.options)}`);
+  }
+  return kind.data;
+}
+
 async function capture(io: Io, args: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args,
@@ -188,10 +223,10 @@ async function capture(io: Io, args: string[]): Promise<number> {
       name: { type: 'string' },
     },
   });
-  const repo = parseRepo(only(positionals, 'repository'));
-  const kind = values.kind === undefined ? undefined : definitionKind.parse(values.kind);
+  const repo = repositoryNamed(only(positionals, 'repository'));
+  const kind = values.kind === undefined ? undefined : definitionKindNamed(values.kind);
   if (kind === undefined && values.name !== undefined) {
-    throw new Error('--name needs --kind to select a reusable definition.');
+    throw new UsageError('--name needs --kind to select a reusable definition.');
   }
   const captured =
     kind === undefined
@@ -272,13 +307,17 @@ function describeMemberResult(result: MemberResult): string {
   }
 }
 
+function rateLimitMark(error: unknown): { readonly rate_limited?: true } {
+  return errorInCauseChain(error, GitHubError)?.rateLimited === true ? { rate_limited: true } : {};
+}
+
 function memberResultJsonDocument(result: MemberResult): unknown {
   if (result.status !== 'apply_failed') {
     return result;
   }
-  // An apply failure's cause says no more than its message.
-  const { cause: _cause, ...rest } = result;
-  return rest;
+  // An apply failure's cause says no more than its message, but for a rate limit.
+  const { cause, ...rest } = result;
+  return { ...rest, ...rateLimitMark(cause) };
 }
 
 interface BatchApplyFlags {
@@ -288,8 +327,11 @@ interface BatchApplyFlags {
   readonly json: boolean;
 }
 
-async function applyBatchCommand(io: Io, data: unknown, flags: BatchApplyFlags): Promise<number> {
-  const reviewed = parseBatchPlan(data);
+async function applyBatchCommand(
+  io: Io,
+  reviewed: ReturnType<typeof parseBatchPlan>,
+  flags: BatchApplyFlags,
+): Promise<number> {
   // Checked before anything prints, so a name the plan lacks stops the run at once.
   const chosen = chosenMembers(reviewed, flags.only);
   if (!flags.json) {
@@ -356,17 +398,16 @@ async function plan(io: Io, args: string[]): Promise<number> {
   let stagedPlan: StagedPlan | undefined;
   let github: GitHub;
   if (values.staged === undefined) {
-    repo = parseRepo(only(positionals, 'repository'));
+    repo = repositoryNamed(only(positionals, 'repository'));
     if (values.profile === undefined) {
       throw new UsageError('plan needs --profile or --staged.');
     }
+    const authoritative = values.authoritative === undefined ? undefined : sectionsNamed(values.authoritative);
     const desired = await resolveProfile(values.profile);
     github = await io.github();
     result = {
       ...(await createPlan(github, repo, desired.profile, skippedDrafts(desired.drafts), {
-        ...(values.authoritative === undefined
-          ? {}
-          : { authoritative: authoritativeSchema.parse(values.authoritative) }),
+        ...(authoritative === undefined ? {} : { authoritative }),
       })),
       source: { profile: path.resolve(values.profile) },
     };
@@ -422,6 +463,15 @@ async function plan(io: Io, args: string[]): Promise<number> {
   return 0;
 }
 
+function readAsPlan<Read>(file: string, read: () => Read): Read {
+  try {
+    return read();
+  } catch (error) {
+    const problem = error instanceof z.ZodError ? z.prettifyError(error) : messageOf(error);
+    throw new Error(`${file} is not a plan that repotted plan --out saved:\n${problem}`, { cause: error });
+  }
+}
+
 async function apply(io: Io, args: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args,
@@ -438,9 +488,11 @@ async function apply(io: Io, args: string[]): Promise<number> {
   if (values.json === true && values.yes !== true) {
     throw new UsageError('apply --json needs --yes.');
   }
-  const data: unknown = JSON.parse(await readFile(file, 'utf8'));
+  const text = await readFile(file, 'utf8');
+  const data = readAsPlan(file, (): unknown => JSON.parse(text));
   if (isBatchPlan(data)) {
-    return applyBatchCommand(io, data, {
+    const reviewed = readAsPlan(file, () => parseBatchPlan(data));
+    return applyBatchCommand(io, reviewed, {
       yes: values.yes === true,
       only: values.only,
       stopOnFailure: values['stop-on-failure'] === true,
@@ -450,7 +502,7 @@ async function apply(io: Io, args: string[]): Promise<number> {
   if (values.only !== undefined || values['stop-on-failure'] === true) {
     throw new UsageError('--only and --stop-on-failure are for a batch plan, which lists several repositories.');
   }
-  const reviewed = parsePlan(data);
+  const reviewed = readAsPlan(file, () => parsePlan(data));
   if (values.json !== true) {
     io.out(`${formatPlan(reviewed)}\n`);
   }
@@ -464,7 +516,7 @@ async function apply(io: Io, args: string[]): Promise<number> {
     if (!io.interactive) {
       throw new UsageError('apply asks before it writes. Run it in a terminal, or pass --yes.');
     }
-    if (!(await io.confirm(`Apply ${reviewed.changes.length} changes to ${reviewed.repository}? [y/N] `))) {
+    if (!(await io.confirm(`Apply ${plural(reviewed.changes.length, 'change')} to ${reviewed.repository}? [y/N] `))) {
       io.err('Nothing applied.\n');
       return 1;
     }
@@ -495,6 +547,7 @@ async function apply(io: Io, args: string[]): Promise<number> {
             applied: error.applied,
             failed: error.failed,
             reason: failureReason(error),
+            ...rateLimitMark(error),
           },
         });
       } else {
@@ -551,6 +604,9 @@ async function sync(io: Io, args: string[]): Promise<number> {
   }
   if (values.only !== undefined && prefer === undefined) {
     throw new UsageError('--only names the files that --prefer settles, so it needs --prefer.');
+  }
+  if (values.repository !== undefined) {
+    repositoryNamed(values.repository);
   }
   const result = await syncFolder(await io.github(), folder, {
     ...(values.repository === undefined ? {} : { repository: values.repository }),
@@ -973,7 +1029,7 @@ async function stage(io: Io, args: string[]): Promise<number> {
   const edits: StagedEdit[] = [
     ...(values.authoritative === undefined && values.partial !== true
       ? []
-      : [{ authoritative: authoritativeSchema.parse(values.authoritative ?? []) }]),
+      : [{ authoritative: sectionsNamed(values.authoritative ?? []) }]),
     ...profileEdits(tokens),
     ...tokens.flatMap((token) =>
       token.kind === 'option' && (token.name === 'exclude' || token.name === 'include')
@@ -982,6 +1038,9 @@ async function stage(io: Io, args: string[]): Promise<number> {
     ),
   ];
   const repositories = values.new ?? [];
+  for (const repository of repositories) {
+    repositoryNamed(repository);
+  }
   const options = {
     profiles: values.profile ?? [],
     saveToProfile: values['save-to-profile'] === true,
@@ -1165,7 +1224,7 @@ async function login(io: Io, args: string[]): Promise<number> {
     } catch (error) {
       json(io, {
         event: 'error',
-        error: { kind: 'error', message: error instanceof Error ? error.message : String(error) },
+        error: { kind: 'error', message: messageOf(error) },
       });
       return 1;
     }
@@ -1249,7 +1308,7 @@ async function dispatch(io: Io, argv: string[]): Promise<number> {
     io.out(`${io.version}\n`);
     return 0;
   }
-  const handler = commands[command];
+  const handler = Object.hasOwn(commands, command) ? commands[command] : undefined;
   if (handler === undefined) {
     throw new UsageError(`Unknown command: ${command}`);
   }
@@ -1280,13 +1339,10 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const misused =
       error instanceof UsageError ||
       (error instanceof Error && 'code' in error && String(error.code).startsWith('ERR_PARSE_ARGS'));
-    const message = error instanceof Error ? error.message : String(error);
+    const message = messageOf(error);
     // Also --json=true, which parseArgs rejects, so the rejection is JSON too.
     if (argv.some((arg) => /^--json(?:=|$)/.test(arg))) {
-      const rateLimited = errorInCauseChain(error, GitHubError)?.rateLimited === true;
-      json(io, {
-        error: { kind: failureKind(error, misused), message, ...(rateLimited ? { rate_limited: true } : {}) },
-      });
+      json(io, { error: { kind: failureKind(error, misused), message, ...rateLimitMark(error) } });
     } else {
       io.err(`repotted: ${message}\n${docsLink(error)}`);
       if (misused) {

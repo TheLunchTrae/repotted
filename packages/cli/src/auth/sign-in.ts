@@ -248,17 +248,21 @@ export interface SignIn {
   readonly finished: Promise<void>;
 }
 
+async function checkKeychainOpens(store: TokenStore): Promise<void> {
+  try {
+    await store.read();
+  } catch (error) {
+    throw new KeychainError('The OS keychain is not available, so a sign-in could not be kept', error);
+  }
+}
+
 export async function startSignIn(sources: Pick<TokenSources, 'env' | 'store' | 'environment'> = {}): Promise<SignIn> {
   const clientId = appClientId(sources.env ?? process.env);
   const environment = sources.environment ?? defaultEnvironment;
   const store = sources.store ?? keychain;
   // Check the keychain first, so the user does not enter a code for a
   // token that cannot be kept.
-  try {
-    await store.read();
-  } catch (error) {
-    throw new KeychainError('The OS keychain is not available, so a sign-in could not be kept', error);
-  }
+  await checkKeychainOpens(store);
   const code = await requestDeviceCode(clientId, environment);
   const finished = (async () => {
     const token = await waitForToken(clientId, code, environment);
@@ -284,6 +288,7 @@ export function tokenOrSignIn(sources: TokenSources = {}): () => Promise<string>
   let keychainFailure: KeychainError | undefined;
   let tokenLookupInFlight: Promise<string> | undefined;
   return async () => {
+    let notSignedIn: NotSignedInError;
     try {
       // Concurrent calls share one lookup, so they refresh an expiring token
       // once: GitHub takes each refresh token only once.
@@ -295,11 +300,18 @@ export function tokenOrSignIn(sources: TokenSources = {}): () => Promise<string>
       if (!(error instanceof NotSignedInError)) {
         throw error;
       }
+      notSignedIn = error;
     }
     if (keychainFailure !== undefined) {
       throw keychainFailure;
     }
-    const previous = failure === undefined ? '' : `${endWithFullStop(failure)} `;
+    if (!notSignedIn.lost) {
+      await checkKeychainOpens(sources.store ?? keychain);
+      throw new AuthError(
+        `${notSignedIn.signInProblems.join(' ')} Call this tool again. If it keeps failing, ask the user to run repotted login.`,
+      );
+    }
+    const problems = [...(failure === undefined ? [] : [endWithFullStop(failure)]), ...notSignedIn.signInProblems];
     failure = undefined;
     // Concurrent calls share one sign-in, and so one code.
     pendingSignIn ??= startSignIn(sources).then((started) => {
@@ -330,7 +342,10 @@ export function tokenOrSignIn(sources: TokenSources = {}): () => Promise<string>
       throw error;
     }
     throw new AuthError(
-      `${previous}Not signed in to GitHub. Ask the user to ${enterCode(signIn.code)}, then call this tool again.`,
+      [
+        ...problems,
+        `Not signed in to GitHub. Ask the user to ${enterCode(signIn.code)}, then call this tool again.`,
+      ].join(' '),
     );
   };
 }

@@ -16,7 +16,7 @@ import {
   resolveProfilesTogether,
 } from '../../src/profiles/profile.js';
 import { createStagedApply, planStagedApply } from '../../src/staging/staged.js';
-import { FakeGitHub } from '../support/fake-github.js';
+import { FakeGitHub, liveRuleset } from '../support/fake-github.js';
 import { holdRequests } from '../support/hold-requests.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
@@ -135,6 +135,25 @@ test('saved and staged plans refuse changed or missing shared policies before wr
   await rm(policy);
   await expect(applyPlan(github, plan)).rejects.toThrow('Cannot read reusable definition');
   expect(github.writes).toEqual([]);
+});
+
+test('a captured ruleset says why it leaves out what only organizations have', async () => {
+  const github = new FakeGitHub({
+    ownerType: 'User',
+    rulesets: [liveRuleset(1, 'Main', { bypass_actors: [{ actor_id: 7, actor_type: 'Team', bypass_mode: 'always' }] })],
+  });
+
+  const captured = await captureDefinition(github, repo, 'ruleset', 'Main');
+
+  expect(captured.profile.rulesets?.[0]).not.toHaveProperty('bypass_actors');
+  expect(captured.warnings).toEqual([
+    {
+      section: 'rulesets',
+      key: 'Main',
+      cause: 'unloadable',
+      message: 'Ruleset "Main" lets Team bypass it, which only organizations have, so it is left out',
+    },
+  ]);
 });
 
 test('capture selects exactly one repository policy and reads only policy endpoints and owner metadata', async () => {

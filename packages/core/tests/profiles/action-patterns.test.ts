@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'vitest';
 
 import { type GitHub, GitHubError, responseError } from '../../src/github/client.js';
-import { checkActionPatterns, describeActionCheck, findActions } from '../../src/profiles/action-patterns.js';
+import {
+  checkActionPatterns,
+  describeActionCheck,
+  describeFoundAction,
+  findActions,
+} from '../../src/profiles/action-patterns.js';
 import { gitHubAnswering } from '../support/fake-github.js';
 
 const codeql = { full_name: 'github/codeql-action', archived: false };
@@ -369,6 +374,12 @@ test('describeActionCheck says each check in a line', async () => {
 });
 
 describe('findActions', () => {
+  test('counts one star in the singular', () => {
+    const found = { repository: 'octo-org/action', description: null, action_file: 'action.yml' };
+    expect(describeFoundAction({ ...found, stars: 1 })).toBe('octo-org/action (1 star, action.yml)');
+    expect(describeFoundAction({ ...found, stars: 0 })).toBe('octo-org/action (0 stars, action.yml)');
+  });
+
   const search = '/search/repositories?q=setup%20dotnet%20archived%3Afalse&sort=stars&order=desc&per_page=10';
 
   test('lists the repositories a search finds, and the action file at the top of each', async () => {

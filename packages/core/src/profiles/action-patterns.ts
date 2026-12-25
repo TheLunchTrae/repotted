@@ -411,6 +411,6 @@ export async function findActions(github: GitHub, words: string): Promise<FoundA
 
 export function describeFoundAction(found: FoundAction): string {
   const stars = found.stars < 1000 ? String(found.stars) : `${(found.stars / 1000).toFixed(1)}k`;
-  const notes = `${stars} stars, ${found.action_file ?? 'no action.yml at the top'}`;
+  const notes = `${stars} ${found.stars === 1 ? 'star' : 'stars'}, ${found.action_file ?? 'no action.yml at the top'}`;
   return `${found.repository} (${notes})${found.description === null ? '' : `: ${found.description}`}`;
 }
