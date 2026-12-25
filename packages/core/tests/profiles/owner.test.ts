@@ -1,7 +1,6 @@
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { afterAll, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 
 import { applyPlan } from '../../src/plan/apply.js';
@@ -11,26 +10,10 @@ import { changeOwnerType, ProfileError, resolveProfile, resolveProfilesTogether 
 import { profile, profileFileJsonSchema } from '../../src/profiles/schema.js';
 import { createStagedApply } from '../../src/staging/staged.js';
 import { answered, FakeGitHub } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-owner-')));
+const { directory, write } = await temporaryFolder();
 const repo = { owner: 'lunch', name: 'app' };
-
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
-async function write(name: string, text: string): Promise<string> {
-  const file = path.join(directory, name);
-  await writeFile(file, text);
-  return file;
-}
-
-function rejection(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (error: unknown) => error,
-  );
-}
 
 function problems(value: unknown): string[] {
   return (profile.safeParse(value).error?.issues ?? []).map((issue) => `${issue.path.join('.')}: ${issue.message}`);
@@ -107,10 +90,9 @@ describe('the owner type of profiles applied together', () => {
     const base = await write('org-base.yaml', 'owner_type: organization\n');
     const child = await write('mixed.yaml', 'owner_type: user\n');
 
-    const error = await rejection(resolveProfilesTogether([base, child]));
-
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(String(error)).toContain(
+    const resolving = resolveProfilesTogether([base, child]);
+    await expect(resolving).rejects.toBeInstanceOf(ProfileError);
+    await expect(resolving).rejects.toThrow(
       `${child} is for personal accounts, but ${base}, applied with it, is for organizations`,
     );
   });
@@ -118,17 +100,16 @@ describe('the owner type of profiles applied together', () => {
   test('checks draft settings against the type', async () => {
     const file = await write('draft-user.yaml', 'owner_type: user\ndrafts: { pages: { public: false } }\n');
 
-    const error = await rejection(resolveProfile(file));
-
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(String(error)).toContain('at drafts.pages.public');
+    const resolving = resolveProfile(file);
+    await expect(resolving).rejects.toBeInstanceOf(ProfileError);
+    await expect(resolving).rejects.toThrow('at drafts.pages.public');
   });
 
   test('checks what they set together against the type', async () => {
     const base = await write('forks.yaml', 'repository: { allow_forking: true }\n');
     const child = await write('forks-user.yaml', 'owner_type: user\n');
 
-    expect(String(await rejection(resolveProfilesTogether([base, child])))).toContain('allow_forking');
+    await expect(resolveProfilesTogether([base, child])).rejects.toThrow('allow_forking');
   });
 });
 
@@ -268,10 +249,9 @@ environments:
     const text = 'references: { rulesets: [base-pushes.yaml] }\nrepository: { has_wiki: false }\n';
     const file = await write('child-pushes.yaml', text);
 
-    const error = await rejection(changeOwnerType(file, 'user'));
-
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(String(error)).toContain(`because ${base}, which it builds on, sets rulesets/Pushes`);
+    const changing = changeOwnerType(file, 'user');
+    await expect(changing).rejects.toBeInstanceOf(ProfileError);
+    await expect(changing).rejects.toThrow(`because ${base}, which it builds on, sets rulesets/Pushes`);
     expect(await readFile(file, 'utf8')).toBe(text);
   });
 
@@ -294,7 +274,7 @@ environments:
       'references: { rulesets: [base-same.yaml] }\nrulesets: [{ name: Pushes, target: push, enforcement: evaluate }]\n',
     );
 
-    expect(String(await rejection(changeOwnerType(file, 'user')))).toContain(`because ${base}, which it builds on`);
+    await expect(changeOwnerType(file, 'user')).rejects.toThrow(`because ${base}, which it builds on`);
   });
 
   test('fixes a profile that a definition it references made invalid by changing it to any owner', async () => {
@@ -303,7 +283,7 @@ environments:
       'child-invalid.yaml',
       'owner_type: user\nreferences: { rulesets: [base-pushing.yaml] }\nrepository: { has_wiki: false }\n',
     );
-    expect(String(await rejection(resolveProfile(file)))).toContain('push ruleset');
+    await expect(resolveProfile(file)).rejects.toThrow('push ruleset');
 
     const resolved = await changeOwnerType(file, undefined);
 
@@ -382,12 +362,11 @@ describe('planning a typed profile', () => {
   test('refuses a repository of the other kind before it reads anything else', async () => {
     const github = new FakeGitHub({ ownerType: 'User' });
 
-    const error = await rejection(
-      createPlan(github, repo, { owner_type: 'organization', repository: { has_wiki: false } }),
+    const planning = createPlan(github, repo, { owner_type: 'organization', repository: { has_wiki: false } });
+    await expect(planning).rejects.toBeInstanceOf(OwnerMismatchError);
+    await expect(planning).rejects.toThrow(
+      "make a copy of the profile and change the copy's type to personal accounts",
     );
-
-    expect(error).toBeInstanceOf(OwnerMismatchError);
-    expect(String(error)).toContain("make a copy of the profile and change the copy's type to personal accounts");
     expect(github.calls).toEqual([{ method: 'GET', path: '/repos/lunch/app' }]);
   });
 
@@ -404,7 +383,7 @@ describe('planning a typed profile', () => {
     const plan = await createPlan(github, repo, { owner_type: 'organization', repository: { has_wiki: false } });
     github.state.ownerType = 'User';
 
-    expect(await rejection(applyPlan(github, plan))).toBeInstanceOf(OwnerMismatchError);
+    await expect(applyPlan(github, plan)).rejects.toBeInstanceOf(OwnerMismatchError);
     expect(github.writes).toEqual([]);
   });
 
@@ -414,7 +393,7 @@ describe('planning a typed profile', () => {
     const github = new FakeGitHub({ ownerType: 'User' });
 
     expect(staged.profile.owner_type).toBe('organization');
-    expect(await rejection(createPlan(github, repo, staged.profile))).toBeInstanceOf(OwnerMismatchError);
+    await expect(createPlan(github, repo, staged.profile)).rejects.toBeInstanceOf(OwnerMismatchError);
   });
 
   test('captures a personal repository without what personal accounts lack', async () => {

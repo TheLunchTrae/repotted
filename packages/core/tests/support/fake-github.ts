@@ -21,6 +21,19 @@ interface StoredEnvironment {
   branch_policies: { id: number; name: string; type: string }[];
 }
 
+/** GitHub's defaults for a new environment, apart from `changes`. */
+export function liveEnvironment(name: string, changes: Partial<StoredEnvironment> = {}): StoredEnvironment {
+  return {
+    name,
+    wait_timer: 0,
+    prevent_self_review: false,
+    reviewers: [],
+    deployment_branch_policy: null,
+    branch_policies: [],
+    ...changes,
+  };
+}
+
 interface StoredLabel {
   id: number;
   name: string;
@@ -83,6 +96,18 @@ export interface FakeInstallation {
   repositories: FakeRepository[];
 }
 
+/** The permissions of an installation that accepted all the Repotted App asks for. */
+export const everyPermission = {
+  administration: 'write',
+  contents: 'write',
+  actions: 'write',
+  pages: 'write',
+  repository_custom_properties: 'write',
+  issues: 'write',
+  security_events: 'read',
+  metadata: 'read',
+};
+
 export interface Call {
   readonly method: Method;
   readonly path: string;
@@ -98,7 +123,7 @@ const requiredPullRequestParameters = [
   'required_review_thread_resolution',
 ];
 
-function record(value: unknown): Record<string, unknown> {
+export function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new GitHubError(422, 'Body must be an object');
   }
@@ -132,6 +157,23 @@ export function answered(status: number, message: string): GitHubError {
   return responseError(status, { message, documentation_url: 'https://docs.github.com/rest', status: String(status) });
 }
 
+/** What `answers` holds that is an error is thrown, and a path it leaves out is a 404. */
+export function gitHubAnswering(
+  answers: Readonly<Record<string, unknown>>,
+): GitHub & { readonly paths: readonly string[] } {
+  const paths: string[] = [];
+  return {
+    paths,
+    request(_method, path) {
+      paths.push(path);
+      const answer = answers[path];
+      return answer === undefined || answer instanceof Error
+        ? Promise.reject(answer ?? new GitHubError(404, 'Not Found'))
+        : Promise.resolve(answer);
+    },
+  };
+}
+
 const unhandled = Symbol('unhandled');
 
 interface Failure {
@@ -140,7 +182,7 @@ interface Failure {
   remaining: number;
 }
 
-function paging(query: URLSearchParams): { perPage: number; page: number } {
+export function paging(query: URLSearchParams): { perPage: number; page: number } {
   return { perPage: Number(query.get('per_page') ?? '30'), page: Number(query.get('page') ?? '1') };
 }
 

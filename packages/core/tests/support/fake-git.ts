@@ -1,5 +1,6 @@
 import { type GitHub, GitHubError, type Method } from '../../src/github/client.js';
 import { fromBase64, toBase64 } from '../../src/shared/bytes.js';
+import { paging, record } from './fake-github.js';
 
 type Tree = Map<string, { id: string; mode: string }>;
 
@@ -69,13 +70,6 @@ interface Commit {
   readonly message: string;
 }
 
-function object(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new GitHubError(422, 'Body must be an object');
-  }
-  return Object.fromEntries(Object.entries(value));
-}
-
 function hash(value: string): string {
   return sha1(new TextEncoder().encode(value));
 }
@@ -96,11 +90,10 @@ export class FakeGitRepository implements GitHub {
 
   readonly fullName: string;
   readonly id: number;
-  defaultBranch: string;
+  defaultBranch = 'main';
 
-  constructor(fullName = 'lunch/config', defaultBranch = 'main') {
+  constructor(fullName = 'lunch/config') {
     this.fullName = fullName;
-    this.defaultBranch = defaultBranch;
     FakeGitRepository.fakesMade += 1;
     this.id = FakeGitRepository.fakesMade;
   }
@@ -236,8 +229,8 @@ export class FakeGitRepository implements GitHub {
   }
 
   private queriedBlobs(body: unknown): unknown {
-    const { query, variables } = object(body);
-    const values = object(variables);
+    const { query, variables } = record(body);
+    const values = record(variables);
     if (`${String(values['owner'])}/${String(values['name'])}` !== this.fullName) {
       const message = 'Could not resolve to a Repository.';
       return { data: { repository: null }, errors: [{ type: 'NOT_FOUND', path: ['repository'], message }] };
@@ -273,7 +266,7 @@ export class FakeGitRepository implements GitHub {
     }
     if (route === `${base}/topics` && (method === 'GET' || method === 'PUT')) {
       if (method === 'PUT') {
-        const { names } = object(body);
+        const { names } = record(body);
         if (!Array.isArray(names) || names.length > 20) {
           throw new GitHubError(422, 'Invalid topics');
         }
@@ -303,7 +296,7 @@ export class FakeGitRepository implements GitHub {
       return { ref: `refs/heads/${ref}`, object: { sha: head, type: 'commit' } };
     }
     if (ref !== undefined && method === 'PATCH') {
-      const { sha, force } = object(body);
+      const { sha, force } = record(body);
       const commit = this.commits.get(String(sha));
       this.beforeRefUpdate?.();
       this.beforeRefUpdate = undefined;
@@ -344,12 +337,10 @@ export class FakeGitRepository implements GitHub {
       };
     }
     if (method === 'GET' && route === `${base}/branches`) {
-      const params = new URLSearchParams(query);
-      const size = Number(params.get('per_page') ?? '30');
-      const page = Number(params.get('page') ?? '1');
+      const { perPage, page } = paging(new URLSearchParams(query));
       return [...this.refs]
         .sort(([a], [b]) => a.localeCompare(b))
-        .slice((page - 1) * size, page * size)
+        .slice((page - 1) * perPage, page * perPage)
         .map(([name, sha]) => ({ name, commit: { sha }, protected: false }));
     }
     const id = route.split('/').at(-1) ?? '';
@@ -398,7 +389,7 @@ export class FakeGitRepository implements GitHub {
       return { sha: id, content: toBase64(content), encoding: 'base64' };
     }
     if (method === 'POST' && route === `${base}/git/blobs`) {
-      const { content, encoding } = object(body);
+      const { content, encoding } = record(body);
       if (encoding !== 'base64' || typeof content !== 'string') {
         throw new GitHubError(422, 'Invalid blob');
       }
@@ -408,14 +399,14 @@ export class FakeGitRepository implements GitHub {
       return { sha: blob };
     }
     if (method === 'POST' && route === `${base}/git/trees`) {
-      const { base_tree: baseTree, tree: entries } = object(body);
+      const { base_tree: baseTree, tree: entries } = record(body);
       const base = this.trees.get(String(baseTree));
       if (base === undefined) {
         throw new GitHubError(422, 'base_tree is not a valid tree oid');
       }
       const tree: Tree = new Map(base);
       for (const entry of Array.isArray(entries) ? entries : []) {
-        const { path: file, mode, sha, content } = object(entry);
+        const { path: file, mode, sha, content } = record(entry);
         if (typeof content === 'string' && content !== '' && sha === undefined) {
           const bytes = new TextEncoder().encode(content);
           const blob = blobId(bytes);
@@ -435,7 +426,7 @@ export class FakeGitRepository implements GitHub {
       return { sha: this.storeTree(tree) };
     }
     if (method === 'POST' && route === `${base}/git/commits`) {
-      const { tree, parents, message } = object(body);
+      const { tree, parents, message } = record(body);
       if (!this.trees.has(String(tree)) || !Array.isArray(parents)) {
         throw new GitHubError(422, 'Invalid commit');
       }
@@ -455,7 +446,7 @@ export class FakeGitRepository implements GitHub {
     }
     if (method === 'PUT' && contents !== undefined) {
       const file = contents;
-      const { content, message, branch = this.defaultBranch, sha } = object(body);
+      const { content, message, branch = this.defaultBranch, sha } = record(body);
       this.beforeContentsWrite?.();
       this.beforeContentsWrite = undefined;
       const current = this.files()[file];

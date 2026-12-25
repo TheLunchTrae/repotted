@@ -1,7 +1,5 @@
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterAll, describe, expect, test } from 'vitest';
+import { readFile, writeFile } from 'node:fs/promises';
+import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 
 import { parseRepo } from '../../src/github/client.js';
@@ -9,19 +7,10 @@ import { applyPlan } from '../../src/plan/apply.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { editProfile, resolveProfile, resolveProfilesTogether } from '../../src/profiles/profile.js';
 import { FakeGitHub } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-ruleset-')));
+const { write } = await temporaryFolder();
 const repo = parseRepo('lunch/app');
-
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
-async function write(name: string, text: string): Promise<string> {
-  const file = path.join(directory, name);
-  await writeFile(file, text);
-  return file;
-}
 
 describe('reusable rulesets', () => {
   test('direct and referenced application update the same target and preserve unrelated configuration', async () => {

@@ -1,13 +1,13 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 import { type GitHub, GitHubError } from '../../../core/src/github/client.js';
 import { FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { temporaryFolder } from '../../../core/tests/support/temporary-folder.js';
 import { createServer } from '../../src/mcp/server.js';
 
 const examples = path.join(import.meta.dirname, '../../../../examples');
@@ -258,29 +258,27 @@ describe('MCP server', () => {
 });
 
 test('MCP re-resolves a shared policy supplied through inline YAML before applying', async () => {
-  const folder = await mkdtemp(path.join(tmpdir(), 'repotted-mcp-policy-'));
-  try {
-    const policy = path.join(folder, 'trusted.yaml');
-    await writeFile(policy, 'kind: actions-policy\nactions_policies: [{ name: Release, enforcement: active }]');
-    const github = new FakeGitHub();
-    const client = await connect(github);
-    const planned = await call(client, 'plan', {
-      repository: 'lunch/app',
-      profile: `references:\n  actions_policies: [${JSON.stringify(policy)}]\n`,
-    });
-    expect(planned.isError).toBe(false);
-    const id = /plan_id: (\S+)/u.exec(planned.text)?.[1];
-    expect(id).toBeDefined();
-    await writeFile(policy, 'kind: actions-policy\nactions_policies: [{ name: Release, enforcement: disabled }]');
-    const result = await call(client, 'apply', { plan_id: id });
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain('changed since this plan');
-    expect(github.writes).toEqual([]);
-    expect((await call(client, 'apply', { plan_id: id })).text).toContain('No plan has that plan_id');
-    await client.close();
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
+  const { write } = await temporaryFolder(onTestFinished);
+  const policy = await write(
+    'trusted.yaml',
+    'kind: actions-policy\nactions_policies: [{ name: Release, enforcement: active }]',
+  );
+  const github = new FakeGitHub();
+  const client = await connect(github);
+  const planned = await call(client, 'plan', {
+    repository: 'lunch/app',
+    profile: `references:\n  actions_policies: [${JSON.stringify(policy)}]\n`,
+  });
+  expect(planned.isError).toBe(false);
+  const id = /plan_id: (\S+)/u.exec(planned.text)?.[1];
+  expect(id).toBeDefined();
+  await writeFile(policy, 'kind: actions-policy\nactions_policies: [{ name: Release, enforcement: disabled }]');
+  const result = await call(client, 'apply', { plan_id: id });
+  expect(result.isError).toBe(true);
+  expect(result.text).toContain('changed since this plan');
+  expect(github.writes).toEqual([]);
+  expect((await call(client, 'apply', { plan_id: id })).text).toContain('No plan has that plan_id');
+  await client.close();
 });
 
 test('MCP ownership explicitly reviews pruning and refuses new live drift', async () => {

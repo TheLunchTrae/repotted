@@ -1,34 +1,28 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { afterAll, beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import type * as Yaml from 'yaml';
 import { parse } from 'yaml';
 
 import { layerSettings } from '../../src/profiles/layered-settings.js';
 import { listProfiles, parseProfile, resolveProfile } from '../../src/profiles/profile.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
 vi.mock('yaml', async (original) => {
   const yaml = await original<typeof Yaml>();
   return { ...yaml, parse: vi.fn(yaml.parse) };
 });
 
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-remembered-')));
+const { directory, write } = await temporaryFolder();
 
 beforeEach(() => {
   vi.mocked(parse).mockClear();
 });
 
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
 async function folderWith(name: string, texts: Readonly<Record<string, string>>): Promise<string> {
-  const folder = path.join(directory, name);
-  await mkdir(folder, { recursive: true });
-  await Promise.all(Object.entries(texts).map(([file, text]) => writeFile(path.join(folder, file), text)));
-  return folder;
+  await Promise.all(Object.entries(texts).map(([file, text]) => write(path.join(name, file), text)));
+  return path.join(directory, name);
 }
 
 const ruleset = (name: string): string => `kind: ruleset\nrulesets: [{ name: ${name}, rules: [{ type: deletion }] }]\n`;

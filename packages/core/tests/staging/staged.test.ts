@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type * as FileSystem from 'node:fs/promises';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { afterAll, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
@@ -19,6 +18,7 @@ import {
   saveStagedEdits,
 } from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
 // By name rather than by import, since a typed mock takes only one signature of the overloaded readFile.
 vi.mock('node:fs/promises', async (original) => {
@@ -26,17 +26,11 @@ vi.mock('node:fs/promises', async (original) => {
   return { ...actual, readFile: vi.fn(actual.readFile) };
 });
 
-// The real path, because staged applies report real paths and macOS links its temporary folder.
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-staged-')));
-
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
+const { directory, write } = await temporaryFolder();
 
 async function freshFolderWithProfile(profileText: string): Promise<{ profile: string; staged: string }> {
   const name = randomUUID();
-  const profile = path.join(directory, `profile-${name}.yaml`);
-  await writeFile(profile, profileText);
+  const profile = await write(`profile-${name}.yaml`, profileText);
   return { profile, staged: path.join(directory, `staged-${name}.yaml`) };
 }
 
@@ -99,13 +93,6 @@ const profileChangingEverySection = {
   ],
 };
 
-function rejection(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (error: unknown) => error,
-  );
-}
-
 function targets(changes: readonly { action: string; target: string }[]): string[] {
   return changes.map((change) => `${change.action} ${change.target}`);
 }
@@ -136,15 +123,15 @@ describe('staged apply', () => {
     await createStagedApply(files.staged, 'lunch/app', [files.profile]);
     await editStagedApply(files.staged, [{ path: ['repository', 'has_wiki'], value: true }]);
 
-    expect(await rejection(createStagedApply(files.staged, 'lunch/app', []))).toBeInstanceOf(ProfileError);
+    await expect(createStagedApply(files.staged, 'lunch/app', [])).rejects.toBeInstanceOf(ProfileError);
     expect((await resolveStagedApply(files.staged)).profile.repository?.has_wiki).toBe(true);
   });
 
   test('writes nothing when the profile it would start from does not resolve', async () => {
     const files = await freshFolderWithProfile('repository: { has_wiki: broken }\n');
 
-    expect(await rejection(createStagedApply(files.staged, 'lunch/app', [files.profile]))).toBeInstanceOf(ProfileError);
-    expect(await rejection(readFile(files.staged))).toBeInstanceOf(Error);
+    await expect(createStagedApply(files.staged, 'lunch/app', [files.profile])).rejects.toBeInstanceOf(ProfileError);
+    await expect(readFile(files.staged)).rejects.toBeInstanceOf(Error);
   });
 
   test('starts from the repository as it is when it names no profile', async () => {
@@ -167,10 +154,10 @@ describe('staged apply', () => {
     expect(plan.changes.flatMap((change) => change.fields)).toEqual([{ field: 'has_issues', from: true, to: false }]);
 
     const other = await freshFolderWithProfile(base);
-    expect(
-      await rejection(createStagedApply(other.staged, 'lunch/app', [], [], { extends: other.profile })),
-    ).toBeInstanceOf(ProfileError);
-    expect(await rejection(readFile(other.staged))).toBeInstanceOf(Error);
+    await expect(
+      createStagedApply(other.staged, 'lunch/app', [], [], { extends: other.profile }),
+    ).rejects.toBeInstanceOf(ProfileError);
+    await expect(readFile(other.staged)).rejects.toBeInstanceOf(Error);
   });
 
   test('lays one-off edits over the profile and leaves the profile file as it is', async () => {
@@ -263,10 +250,12 @@ merge: { allow_rebase_merge: false }
     await editStagedApply(files.staged, [{ path: ['repository', 'has_wiki'], value: true }]);
     const before = await readFile(files.staged, 'utf8');
 
-    const unknown = await rejection(editStagedApply(files.staged, [{ exclude: 'repository.no_such', excluded: true }]));
-    expect(unknown).toBeInstanceOf(ProfileError);
-    const clash = await rejection(editStagedApply(files.staged, [{ exclude: 'repository.has_wiki', excluded: true }]));
-    expect(clash instanceof ProfileError ? clash.message : '').toContain('both excluded and edited');
+    await expect(
+      editStagedApply(files.staged, [{ exclude: 'repository.no_such', excluded: true }]),
+    ).rejects.toBeInstanceOf(ProfileError);
+    const excluding = editStagedApply(files.staged, [{ exclude: 'repository.has_wiki', excluded: true }]);
+    await expect(excluding).rejects.toBeInstanceOf(ProfileError);
+    await expect(excluding).rejects.toThrow('both excluded and edited');
     expect(await readFile(files.staged, 'utf8')).toBe(before);
   });
 
@@ -278,10 +267,11 @@ merge: { allow_rebase_merge: false }
     const before = await readFile(files.staged, 'utf8');
 
     // COMMIT_OR_PR_TITLE goes only with COMMIT_MESSAGES, which the profile does not set.
-    const failure = await rejection(
-      editStagedApply(files.staged, [{ path: ['merge', 'squash_merge_commit_title'], value: 'COMMIT_OR_PR_TITLE' }]),
-    );
-    expect(failure instanceof ProfileError ? failure.message : '').toContain('GitHub does not allow');
+    const editing = editStagedApply(files.staged, [
+      { path: ['merge', 'squash_merge_commit_title'], value: 'COMMIT_OR_PR_TITLE' },
+    ]);
+    await expect(editing).rejects.toBeInstanceOf(ProfileError);
+    await expect(editing).rejects.toThrow('GitHub does not allow');
     expect(await readFile(files.staged, 'utf8')).toBe(before);
   });
 
@@ -320,10 +310,9 @@ merge: { allow_rebase_merge: false }
     const changed = `apply_to: lunch/app\nextends: ${path.basename(files.profile)}\nrepository: { has_wiki: false }\n`;
     await replacedAfterNextRead(files.staged, changed);
 
-    const error = await rejection(saveStagedEdits(files.staged));
-
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(String(error)).toContain('not cleared');
+    const saving = saveStagedEdits(files.staged);
+    await expect(saving).rejects.toBeInstanceOf(ProfileError);
+    await expect(saving).rejects.toThrow('not cleared');
     expect(await readFile(files.profile, 'utf8')).toContain('has_wiki: true');
     expect(await readFile(files.staged, 'utf8')).toBe(changed);
   });
@@ -335,7 +324,7 @@ merge: { allow_rebase_merge: false }
 
     const before = await readFile(files.staged, 'utf8');
 
-    expect(await rejection(saveStagedEdits(files.staged))).toBeInstanceOf(ProfileError);
+    await expect(saveStagedEdits(files.staged)).rejects.toBeInstanceOf(ProfileError);
     expect(await readFile(files.staged, 'utf8')).toBe(before);
     expect(await readFile(files.profile, 'utf8')).toBe(base);
   });
@@ -366,8 +355,9 @@ merge: { allow_rebase_merge: false }
     await editStagedApply(files.staged, [{ path: ['pages', 'absent'], value: true }]);
     const withoutPages = await readFile(files.staged, 'utf8');
 
-    const pages = await rejection(saveStagedEdits(files.staged));
-    expect(pages instanceof ProfileError ? pages.message : '').toContain('Pages site');
+    const saving = saveStagedEdits(files.staged);
+    await expect(saving).rejects.toBeInstanceOf(ProfileError);
+    await expect(saving).rejects.toThrow('Pages site');
     expect(await readFile(files.staged, 'utf8')).toBe(withoutPages);
 
     await writeFile(
@@ -379,7 +369,7 @@ merge: { allow_rebase_merge: false }
       }),
     );
     const withAutolinks = await readFile(files.staged, 'utf8');
-    expect(await rejection(saveStagedEdits(files.staged))).toBeInstanceOf(ProfileError);
+    await expect(saveStagedEdits(files.staged)).rejects.toBeInstanceOf(ProfileError);
     expect(await readFile(files.staged, 'utf8')).toBe(withAutolinks);
     expect(await readFile(files.profile, 'utf8')).toBe(profileText);
   });
@@ -405,8 +395,9 @@ merge: { allow_rebase_merge: false }
     const before = await readFile(files.staged, 'utf8');
 
     // Ruleset names keep their case, so this names no ruleset of the profile.
-    const typo = await rejection(editStagedApply(files.staged, [{ exclude: 'rulesets/main', excluded: true }]));
-    expect(typo instanceof ProfileError ? typo.message : '').toContain('sets nothing it names');
+    const excluding = editStagedApply(files.staged, [{ exclude: 'rulesets/main', excluded: true }]);
+    await expect(excluding).rejects.toBeInstanceOf(ProfileError);
+    await expect(excluding).rejects.toThrow('sets nothing it names');
     expect(await readFile(files.staged, 'utf8')).toBe(before);
 
     await editStagedApply(files.staged, [{ exclude: 'environments/Prod', excluded: true }]);
@@ -537,10 +528,10 @@ merge: { allow_rebase_merge: false }
     const files = await freshFolderWithProfile(base);
     await createStagedApply(files.staged, 'lunch/app', [files.profile]);
 
-    expect(await rejection(discardStagedApply(files.profile))).toBeInstanceOf(ProfileError);
+    await expect(discardStagedApply(files.profile)).rejects.toBeInstanceOf(ProfileError);
     expect(await readFile(files.profile, 'utf8')).toBe(base);
     await discardStagedApply(files.staged);
-    expect(await rejection(readFile(files.staged))).toBeInstanceOf(Error);
+    await expect(readFile(files.staged)).rejects.toBeInstanceOf(Error);
   });
 
   test('leaves the drafts of the profile it starts from out of its plan, and lists them', async () => {
@@ -570,17 +561,17 @@ drafts:
     await createStagedApply(files.staged, 'lunch/app', [files.profile]);
     const before = await readFile(files.staged, 'utf8');
 
-    const setting = await rejection(
-      editStagedApply(files.staged, [{ path: ['drafts', 'repository', 'has_wiki'], value: true }]),
-    );
-    expect(setting instanceof ProfileError ? setting.message : '').toContain('cannot hold drafts');
-    const entry = await rejection(
-      editStagedApply(files.staged, [
-        { list: 'rulesets', name: 'Release', entry: { name: 'Release', target: 'tag', draft: true } },
-      ]),
-    );
-    expect(entry instanceof ProfileError ? entry.message : '').toContain('cannot hold drafts');
-    expect(await rejection(editStagedApply(files.staged, [{ exclude: 'drafts', excluded: true }]))).toBeInstanceOf(
+    const draftingSetting = editStagedApply(files.staged, [
+      { path: ['drafts', 'repository', 'has_wiki'], value: true },
+    ]);
+    await expect(draftingSetting).rejects.toBeInstanceOf(ProfileError);
+    await expect(draftingSetting).rejects.toThrow('cannot hold drafts');
+    const draftingEntry = editStagedApply(files.staged, [
+      { list: 'rulesets', name: 'Release', entry: { name: 'Release', target: 'tag', draft: true } },
+    ]);
+    await expect(draftingEntry).rejects.toBeInstanceOf(ProfileError);
+    await expect(draftingEntry).rejects.toThrow('cannot hold drafts');
+    await expect(editStagedApply(files.staged, [{ exclude: 'drafts', excluded: true }])).rejects.toBeInstanceOf(
       ProfileError,
     );
     expect(await readFile(files.staged, 'utf8')).toBe(before);
@@ -589,42 +580,24 @@ drafts:
 
 async function freshFolderWithProfiles(
   profiles: Readonly<Record<string, string>>,
-): Promise<{ folder: string; profiles: Record<string, string>; staged: string }> {
+): Promise<{ folder: string; profileFile: (name: string) => string; staged: string }> {
   const folder = path.join(directory, randomUUID());
+  const profileFile = (name: string): string => path.join(folder, `${name}.yaml`);
   await mkdir(folder);
-  const written: Record<string, string> = {};
   for (const [name, text] of Object.entries(profiles)) {
-    written[name] = path.join(folder, `${name}.yaml`);
-    await writeFile(written[name], text);
+    await writeFile(profileFile(name), text);
   }
-  return { folder, profiles: written, staged: path.join(folder, 'staged.yaml') };
+  return { folder, profileFile, staged: path.join(folder, 'staged.yaml') };
 }
-
-function only(profiles: Record<string, string>, name: string): string {
-  const file = profiles[name];
-  if (file === undefined) {
-    throw new Error(`No profile named ${name}`);
-  }
-  return file;
-}
-
-const mainRuleset = `
-rulesets:
-  - name: Main
-    target: branch
-    enforcement: active
-    bypass_actors: []
-    rules: [{ type: deletion }]
-`;
 
 describe('staged apply from several profiles', () => {
   test('applies them in order, later ones overriding earlier ones, and lists them in extends', async () => {
-    const { profiles, staged: file } = await freshFolderWithProfiles({
+    const { profileFile, staged: file } = await freshFolderWithProfiles({
       node: 'repository: { has_wiki: false, has_issues: true }\n',
       'npm-package': 'repository: { has_issues: false, delete_branch_on_merge: true }\n',
     });
-    const node = only(profiles, 'node');
-    const npmPackage = only(profiles, 'npm-package');
+    const node = profileFile('node');
+    const npmPackage = profileFile('npm-package');
 
     const staged = await createStagedApply(file, 'lunch/app', [node, npmPackage]);
 
@@ -646,20 +619,20 @@ describe('staged apply from several profiles', () => {
   test('refuses a profile given twice, under any spelling or through a link, and writes no file', async () => {
     const {
       folder,
-      profiles,
+      profileFile,
       staged: file,
     } = await freshFolderWithProfiles({
       node: 'repository: { has_wiki: false }\n',
     });
-    const node = only(profiles, 'node');
+    const node = profileFile('node');
     const linked = path.join(folder, 'linked.yaml');
     await symlink(node, linked);
 
     for (const again of [node, path.join(folder, 'sub', '..', 'node.yaml'), linked]) {
-      const error = await rejection(createStagedApply(file, 'lunch/app', [node, again]));
-      expect(error).toBeInstanceOf(ProfileError);
-      expect(String(error)).toContain(`${await realpath(node)} is given more than once`);
-      expect(await rejection(readFile(file))).toBeInstanceOf(Error);
+      const starting = createStagedApply(file, 'lunch/app', [node, again]);
+      await expect(starting).rejects.toBeInstanceOf(ProfileError);
+      await expect(starting).rejects.toThrow(`${await realpath(node)} is given more than once`);
+      await expect(readFile(file)).rejects.toBeInstanceOf(Error);
     }
   });
 
@@ -667,32 +640,28 @@ describe('staged apply from several profiles', () => {
     const { staged: file } = await freshFolderWithProfiles({ node: 'repository: { has_wiki: false }\n' });
     await writeFile(file, 'apply_to: lunch/app\nextends: [node.yaml, ./node.yaml]\n');
 
-    const error = await rejection(resolveStagedApply(file));
-
-    expect(String(error)).toContain('more than once in extends');
+    await expect(resolveStagedApply(file)).rejects.toThrow('more than once in extends');
   });
 
   test('says a listed profile builds on a definition for another owner type, rather than that it is applied with it', async () => {
-    const { profiles, staged: file } = await freshFolderWithProfiles({
+    const { profileFile, staged: file } = await freshFolderWithProfiles({
       plain: 'repository: { has_wiki: false }\n',
       team: 'kind: ruleset\nowner_type: organization\nrulesets: [{ name: Main }]\n',
       personal: 'owner_type: user\nreferences: { rulesets: [team.yaml] }\nrepository: { has_projects: false }\n',
     });
 
-    const error = await rejection(
-      createStagedApply(file, 'lunch/app', [only(profiles, 'plain'), only(profiles, 'personal')]),
+    await expect(createStagedApply(file, 'lunch/app', [profileFile('plain'), profileFile('personal')])).rejects.toThrow(
+      `but it builds on ${profileFile('team')}`,
     );
-
-    expect(String(error)).toContain(`but it builds on ${only(profiles, 'team')}`);
   });
 
   test('warns when a later profile removes what an earlier one adds', async () => {
-    const { profiles, staged: file } = await freshFolderWithProfiles({
-      protected: `${mainRuleset}pages: { build_type: workflow }\n`,
+    const { profileFile, staged: file } = await freshFolderWithProfiles({
+      protected: 'rulesets: [{ name: Main }]\npages: { build_type: workflow }\n',
       loose: 'rulesets: [{ name: Main, absent: true }]\npages: { absent: true }\n',
     });
 
-    const layered = await createStagedApply(file, 'lunch/app', [only(profiles, 'protected'), only(profiles, 'loose')]);
+    const layered = await createStagedApply(file, 'lunch/app', [profileFile('protected'), profileFile('loose')]);
     const warning =
       'loose.yaml removes the ruleset "Main" that protected.yaml adds, since later profiles override earlier ones';
     const pagesWarning =
@@ -704,19 +673,18 @@ describe('staged apply from several profiles', () => {
   });
 
   test('has no one profile to save edits to', async () => {
-    const { profiles, staged: file } = await freshFolderWithProfiles({
+    const { profileFile, staged: file } = await freshFolderWithProfiles({
       node: 'repository: { has_wiki: false }\n',
       docs: 'repository: { has_issues: true }\n',
     });
-    await createStagedApply(file, 'lunch/app', [only(profiles, 'node'), only(profiles, 'docs')]);
+    await createStagedApply(file, 'lunch/app', [profileFile('node'), profileFile('docs')]);
     await editStagedApply(file, [{ path: ['repository', 'has_projects'], value: false }]);
     const before = await readFile(file, 'utf8');
 
-    const error = await rejection(saveStagedEdits(file));
-
-    expect(error).toBeInstanceOf(ProfileError);
-    expect(String(error)).toContain('starts from 2 profiles');
+    const saving = saveStagedEdits(file);
+    await expect(saving).rejects.toBeInstanceOf(ProfileError);
+    await expect(saving).rejects.toThrow('starts from 2 profiles');
     expect(await readFile(file, 'utf8')).toBe(before);
-    expect(await readFile(only(profiles, 'node'), 'utf8')).toBe('repository: { has_wiki: false }\n');
+    expect(await readFile(profileFile('node'), 'utf8')).toBe('repository: { has_wiki: false }\n');
   });
 });

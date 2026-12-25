@@ -7,7 +7,7 @@ import {
   readAccess,
   readInstallationSettingsUrl,
 } from '../../src/github/repositories.js';
-import { FakeGitHub, type FakeRepository } from '../support/fake-github.js';
+import { everyPermission, FakeGitHub, type FakeRepository } from '../support/fake-github.js';
 
 function repositories(prefix: string, count: number, extra: Partial<FakeRepository> = {}): FakeRepository[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -226,17 +226,6 @@ describe('a repository list of many pages', () => {
 });
 
 describe('the permissions an installation has not accepted', () => {
-  const everyPermission = {
-    administration: 'write',
-    contents: 'write',
-    actions: 'write',
-    pages: 'write',
-    repository_custom_properties: 'write',
-    issues: 'write',
-    security_events: 'read',
-    metadata: 'read',
-  };
-
   test('are named for each owner whose listed repositories they hold back', async () => {
     const { pages: _pages, ...withoutPages } = everyPermission;
     const github = new FakeGitHub({

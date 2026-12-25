@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { afterAll, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { applyPlan } from '../../src/plan/apply.js';
 import { createPlan } from '../../src/plan/plan.js';
@@ -22,17 +21,12 @@ import {
 } from '../../src/profiles/profile.js';
 import { createStagedApply, editStagedApply, planStagedApply, saveStagedEdits } from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-own-')));
+const { directory, write: writeNamed } = await temporaryFolder();
 
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
-async function write(text: string): Promise<string> {
-  const file = path.join(directory, `${randomUUID()}.yaml`);
-  await writeFile(file, text);
-  return file;
+function write(text: string): Promise<string> {
+  return writeNamed(`${randomUUID()}.yaml`, text);
 }
 
 const lockdown = `

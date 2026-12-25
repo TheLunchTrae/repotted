@@ -1,7 +1,5 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { type GitHub, parseRepo, repoPath, responseError } from '../../src/github/client.js';
 import { ApplyError, applyPlan, resumeApply, StalePlanError } from '../../src/plan/apply.js';
@@ -15,7 +13,8 @@ import { EnvironmentSettingsError } from '../../src/plan/sections/environments.j
 import { MergeSettingsError } from '../../src/plan/sections/repository.js';
 import { resolveProfile, resolveProfilesTogether } from '../../src/profiles/profile.js';
 import type { Profile } from '../../src/profiles/schema.js';
-import { answered, FakeGitHub } from '../support/fake-github.js';
+import { answered, FakeGitHub, liveEnvironment } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
 const examples = path.join(import.meta.dirname, '../../../../examples');
 const loadProfile = async (file: string): Promise<Profile> => (await resolveProfile(file)).profile;
@@ -24,13 +23,6 @@ const loadTraesProfile = async (): Promise<Profile> =>
 
 const repo = parseRepo('lunch/app');
 const mainBranch = { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } };
-
-function rejection(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (error: unknown) => error,
-  );
-}
 
 function rateLimited(): Error {
   return responseError(403, { message: 'API rate limit exceeded for user ID 7.' }, { 'x-ratelimit-remaining': '0' });
@@ -59,10 +51,9 @@ describe('parseRepo', () => {
 
 describe('plan and apply', () => {
   test('leaves drafts out, lists them as skipped, and applies only what applies', async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), 'repotted-plan-'));
-    const file = path.join(directory, 'drafts.yaml');
-    await writeFile(
-      file,
+    const { write } = await temporaryFolder(onTestFinished);
+    const file = await write(
+      'drafts.yaml',
       `
 repository: { delete_branch_on_merge: true }
 autolinks: [{ key_prefix: TICKET-, draft: true }]
@@ -76,7 +67,6 @@ drafts:
 `,
     );
     const resolved = await resolveProfile(file);
-    await rm(directory, { recursive: true, force: true });
     const github = new FakeGitHub();
 
     const plan = await createPlan(github, repo, resolved.profile, skippedDrafts(resolved.drafts));
@@ -501,10 +491,9 @@ drafts:
 
   test('refuses a commit message that the live title does not allow, at plan time', async () => {
     const github = new FakeGitHub();
-    const error = await rejection(createPlan(github, repo, { merge: { squash_merge_commit_message: 'PR_BODY' } }));
-
-    expect(error).toBeInstanceOf(MergeSettingsError);
-    expect(String(error)).toContain(
+    const planning = createPlan(github, repo, { merge: { squash_merge_commit_message: 'PR_BODY' } });
+    await expect(planning).rejects.toBeInstanceOf(MergeSettingsError);
+    await expect(planning).rejects.toThrow(
       'squash_merge_commit_title: COMMIT_OR_PR_TITLE with squash_merge_commit_message: PR_BODY',
     );
   });
@@ -513,10 +502,9 @@ drafts:
     const github = new FakeGitHub();
     github.state.repository['allow_merge_commit'] = false;
     github.state.repository['allow_rebase_merge'] = false;
-    const error = await rejection(createPlan(github, repo, { merge: { allow_squash_merge: false } }));
-
-    expect(error).toBeInstanceOf(MergeSettingsError);
-    expect(String(error)).toContain('Every merge method is off');
+    const planning = createPlan(github, repo, { merge: { allow_squash_merge: false } });
+    await expect(planning).rejects.toBeInstanceOf(MergeSettingsError);
+    await expect(planning).rejects.toThrow('Every merge method is off');
   });
 
   test('keeps SHA pinning when it changes the Actions policy', async () => {
@@ -531,7 +519,7 @@ drafts:
     const plan = await createPlan(github, repo, { repository: { has_wiki: false, has_issues: true } });
     github.state.repository['has_wiki'] = false;
 
-    expect(await rejection(applyPlan(github, plan))).toBeInstanceOf(StalePlanError);
+    await expect(applyPlan(github, plan)).rejects.toBeInstanceOf(StalePlanError);
     expect(github.writes).toEqual([]);
   });
 
@@ -574,9 +562,9 @@ drafts:
       changes: plan.changes.map(({ entry: _entry, ...change }) => change),
     };
 
-    const failure = await rejection(applyPlan(github, parsePlan(JSON.parse(JSON.stringify(old)))));
-    expect(failure).toBeInstanceOf(StalePlanError);
-    expect(failure instanceof StalePlanError ? failure.current.changes : []).toEqual(plan.changes);
+    const applying = applyPlan(github, parsePlan(JSON.parse(JSON.stringify(old))));
+    await expect(applying).rejects.toBeInstanceOf(StalePlanError);
+    await expect(applying).rejects.toHaveProperty('current.changes', plan.changes);
     expect(github.writes).toEqual([]);
   });
 
@@ -617,7 +605,7 @@ drafts:
     };
     const saved = parsePlan(JSON.parse(JSON.stringify(tampered)));
 
-    expect(await rejection(applyPlan(github, saved))).toBeInstanceOf(StalePlanError);
+    await expect(applyPlan(github, saved)).rejects.toBeInstanceOf(StalePlanError);
     expect(github.writes).toEqual([]);
   });
 
@@ -629,11 +617,9 @@ drafts:
     });
     github.fail(/^POST /u, new Error('boom'));
 
-    const failure = await rejection(applyPlan(github, plan));
-    expect(failure).toBeInstanceOf(ApplyError);
-    expect(failure instanceof ApplyError ? failure.applied.map((change) => change.target) : []).toEqual([
-      'repository settings',
-    ]);
+    const applying = applyPlan(github, plan);
+    await expect(applying).rejects.toBeInstanceOf(ApplyError);
+    await expect(applying).rejects.toMatchObject({ applied: [{ target: 'repository settings' }] });
   });
 
   test('finishes a saved plan that stopped partway, writing only what is left', async () => {
@@ -644,7 +630,7 @@ drafts:
     });
     const saved = parsePlan(JSON.parse(JSON.stringify(plan)));
     github.fail(/^POST /u, new Error('boom'), 1);
-    await rejection(applyPlan(github, saved));
+    await expect(applyPlan(github, saved)).rejects.toBeInstanceOf(ApplyError);
     const writtenBefore = github.writes.length;
 
     const finished = await resumeApply(github, saved);
@@ -659,7 +645,7 @@ drafts:
     const plan = await createPlan(github, repo, { labels: [{ name: 'triage', color: 'ededed' }] });
     github.fail(/labels/u, rateLimited());
 
-    expect(await rejection(resumeApply(github, plan))).toMatchObject({ rateLimited: true });
+    await expect(resumeApply(github, plan)).rejects.toMatchObject({ rateLimited: true });
   });
 
   test('refuses to finish a plan when the repository needs a change the review did not list', async () => {
@@ -670,7 +656,7 @@ drafts:
     });
     github.state.repository['has_issues'] = false;
 
-    expect(await rejection(resumeApply(github, plan))).toBeInstanceOf(StalePlanError);
+    await expect(resumeApply(github, plan)).rejects.toBeInstanceOf(StalePlanError);
     expect(github.writes).toEqual([]);
   });
 
@@ -776,17 +762,7 @@ drafts:
 
   test('keeps admins from bypassing an environment when a profile changes its other settings', async () => {
     const github = new FakeGitHub({
-      environments: [
-        {
-          name: 'npm',
-          wait_timer: 0,
-          prevent_self_review: false,
-          can_admins_bypass: false,
-          reviewers: [],
-          deployment_branch_policy: null,
-          branch_policies: [],
-        },
-      ],
+      environments: [liveEnvironment('npm', { can_admins_bypass: false })],
     });
     const desired: Profile = { environments: [{ name: 'npm', wait_timer: 5 }] };
 
@@ -797,16 +773,7 @@ drafts:
 
   test('sets whether admins can bypass an environment', async () => {
     const github = new FakeGitHub({
-      environments: [
-        {
-          name: 'npm',
-          wait_timer: 0,
-          prevent_self_review: false,
-          reviewers: [],
-          deployment_branch_policy: null,
-          branch_policies: [],
-        },
-      ],
+      environments: [liveEnvironment('npm')],
     });
     const desired: Profile = { environments: [{ name: 'npm', can_admins_bypass: false }] };
 
@@ -822,33 +789,15 @@ drafts:
     const custom = { protected_branches: false, custom_branch_policies: true };
     const github = new FakeGitHub({
       environments: [
-        {
-          name: 'npm',
-          wait_timer: 0,
-          prevent_self_review: false,
-          reviewers: [],
+        liveEnvironment('npm', {
           deployment_branch_policy: custom,
           branch_policies: [
             { id: 1, name: 'main', type: 'branch' },
             { id: 2, name: 'v*', type: 'tag' },
           ],
-        },
-        {
-          name: 'github-pages',
-          wait_timer: 0,
-          prevent_self_review: false,
-          reviewers: [],
-          deployment_branch_policy: null,
-          branch_policies: [],
-        },
-        {
-          name: 'old',
-          wait_timer: 0,
-          prevent_self_review: false,
-          reviewers: [],
-          deployment_branch_policy: null,
-          branch_policies: [],
-        },
+        }),
+        liveEnvironment('github-pages'),
+        liveEnvironment('old'),
       ],
     });
     const desired: Profile = {
@@ -902,7 +851,7 @@ drafts:
   ])('stops a plan whose read of $path hits the rate limit', async ({ path: limitedPath, desired }) => {
     const github = new FakeGitHub().fail(limitedPath, rateLimited());
 
-    expect(await rejection(createPlan(github, repo, desired))).toMatchObject({ rateLimited: true });
+    await expect(createPlan(github, repo, desired)).rejects.toMatchObject({ rateLimited: true });
   });
 
   test('skips a setting the account needs a payment method for, says why, and still captures and plans the rest', async () => {
@@ -935,14 +884,9 @@ drafts:
   test('skips environments when it cannot read their deployment patterns', async () => {
     const github = new FakeGitHub({
       environments: [
-        {
-          name: 'npm',
-          wait_timer: 0,
-          prevent_self_review: false,
-          reviewers: [],
+        liveEnvironment('npm', {
           deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
-          branch_policies: [],
-        },
+        }),
       ],
     }).fail(
       'GET /repos/lunch/app/environments/npm/deployment-branch-policies',
@@ -963,14 +907,11 @@ drafts:
   test('updates an environment named in another case, keeping what the profile leaves out', async () => {
     const github = new FakeGitHub({
       environments: [
-        {
-          name: 'npm',
-          wait_timer: 0,
+        liveEnvironment('npm', {
           prevent_self_review: true,
           reviewers: [{ type: 'User', id: 42 }],
           deployment_branch_policy: { protected_branches: true, custom_branch_policies: false },
-          branch_policies: [],
-        },
+        }),
       ],
     });
     const desired: Profile = { environments: [{ name: 'NPM', wait_timer: 5 }] };
@@ -993,14 +934,11 @@ drafts:
   test('turns off prevent_self_review when the profile removes every reviewer', async () => {
     const github = new FakeGitHub({
       environments: [
-        {
-          name: 'npm',
-          wait_timer: 0,
+        liveEnvironment('npm', {
           prevent_self_review: true,
           reviewers: [{ type: 'User', id: 42 }],
           deployment_branch_policy: { protected_branches: true, custom_branch_policies: false },
-          branch_policies: [],
-        },
+        }),
       ],
     });
     const plan = await createPlan(github, repo, { environments: [{ name: 'npm', reviewers: [] }] });
@@ -1010,25 +948,15 @@ drafts:
 
   test('refuses prevent_self_review on an environment that would have no reviewers, at plan time', async () => {
     const github = new FakeGitHub({});
-    const error = await rejection(
+    await expect(
       createPlan(github, repo, { environments: [{ name: 'npm', prevent_self_review: true }] }),
-    );
-
-    expect(error).toBeInstanceOf(EnvironmentSettingsError);
+    ).rejects.toBeInstanceOf(EnvironmentSettingsError);
   });
 
   test('reads environments past the first page, so it never recreates one', async () => {
-    const environments = Array.from({ length: 101 }, (_, index) => ({
-      ...{
-        name: 'npm',
-        wait_timer: 0,
-        prevent_self_review: true,
-        reviewers: [{ type: 'User', id: 42 }],
-        deployment_branch_policy: { protected_branches: true, custom_branch_policies: false },
-        branch_policies: [],
-      },
-      name: `env-${String(index).padStart(3, '0')}`,
-    }));
+    const environments = Array.from({ length: 101 }, (_, index) =>
+      liveEnvironment(`env-${String(index).padStart(3, '0')}`),
+    );
     const github = new FakeGitHub({ environments });
 
     expect((await createPlan(github, repo, { environments: [{ name: 'env-100', wait_timer: 0 }] })).changes).toEqual(

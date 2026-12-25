@@ -1,20 +1,16 @@
-import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, readdir, readFile, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { afterAll, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { replaceFile } from '../../src/shared/files.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
 vi.mock(import('node:fs/promises'), async (original) => {
   const actual = await original();
   return { ...actual, rename: vi.fn(actual.rename) };
 });
 
-const directory = await mkdtemp(path.join(tmpdir(), 'repotted-files-'));
-
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
+const { directory, write } = await temporaryFolder();
 
 function busy(): Error {
   return Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' });
@@ -22,8 +18,7 @@ function busy(): Error {
 
 describe('replaceFile', () => {
   test('keeps the mode of the file it replaces and waits out a move Windows holds up', async () => {
-    const file = path.join(directory, 'held.yaml');
-    await writeFile(file, 'old\n');
+    const file = await write('held.yaml', 'old\n');
     await chmod(file, 0o664);
     vi.mocked(rename).mockRejectedValueOnce(busy()).mockRejectedValueOnce(busy());
 
@@ -35,17 +30,12 @@ describe('replaceFile', () => {
   });
 
   test('keeps the old file and no temporary one when the move keeps failing', async () => {
-    const file = path.join(directory, 'stuck.yaml');
-    await writeFile(file, 'old\n');
+    const file = await write('stuck.yaml', 'old\n');
     vi.mocked(rename).mockRejectedValue(busy());
 
-    const failure = await replaceFile(file, 'new\n').then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    await expect(replaceFile(file, 'new\n')).rejects.toMatchObject({ code: 'EBUSY' });
     vi.mocked(rename).mockReset();
 
-    expect(failure).toMatchObject({ code: 'EBUSY' });
     expect(await readFile(file, 'utf8')).toBe('old\n');
     expect((await readdir(directory)).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
@@ -61,12 +51,7 @@ describe('replaceFile', () => {
   test('refuses to bring back a file deleted meanwhile when asked to replace only', async () => {
     const file = path.join(directory, 'gone.yaml');
 
-    const failure = await replaceFile(file, 'new\n', { create: false }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-
-    expect(failure).toMatchObject({ code: 'ENOENT' });
+    await expect(replaceFile(file, 'new\n', { create: false })).rejects.toMatchObject({ code: 'ENOENT' });
     expect((await readdir(directory)).filter((name) => name.startsWith('.gone.yaml'))).toEqual([]);
   });
 });

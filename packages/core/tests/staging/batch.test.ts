@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 
 import { type GitHub, GitHubError, responseError } from '../../src/github/client.js';
@@ -26,21 +25,30 @@ import {
 } from '../../src/staging/batch.js';
 import { createStagedApply, editStagedApply, resolveStagedApply } from '../../src/staging/staged.js';
 import { answered, FakeFleet, FakeGitHub } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-// The real path, because batches report real paths and macOS links its temporary folder.
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-batch-')));
+// Runs once a staged apply is made, so a test can act as another program between a batch's read and its write.
+const hook: { afterCreate: (() => Promise<void>) | undefined } = { afterCreate: undefined };
 
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
+vi.mock(import('../../src/staging/staged.js'), async (original) => {
+  const staged = await original();
+  return {
+    ...staged,
+    createStagedApply: async (...args: Parameters<typeof staged.createStagedApply>) => {
+      const result = await staged.createStagedApply(...args);
+      await hook.afterCreate?.();
+      return result;
+    },
+  };
 });
+
+const { write } = await temporaryFolder();
 
 const profileText = 'repository: { has_wiki: false, has_issues: false }\n';
 
 async function freshFolderWithProfile(text = profileText): Promise<{ root: string; profile: string; folder: string }> {
-  const root = path.join(directory, randomUUID());
-  await mkdir(root);
-  const profile = path.join(root, 'profile.yaml');
-  await writeFile(profile, text);
+  const profile = await write(path.join(randomUUID(), 'profile.yaml'), text);
+  const root = path.dirname(profile);
   return { root, profile, folder: path.join(root, 'batch') };
 }
 
@@ -659,25 +667,23 @@ test('plans at most four members at once', async () => {
   const names = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => `lunch/${name}`);
   await createBatch(folder, { repositories: names, profiles: [profile] });
   const { github } = fleet(...names);
-  const inFlight = new Map<string, number>();
+  const reading = new Set<string>();
+  const fourWereReading = Promise.withResolvers<undefined>();
   let most = 0;
-  // Holds each request open a moment, so members planned together overlap.
+  // Holds every request until four members have one open, and a moment longer so that a fifth could join them.
   const held: GitHub = {
     async request(method, requestPath, body) {
       const repository = /^\/repos\/([^/]+\/[^/?]+)/u.exec(requestPath)?.[1] ?? '';
-      inFlight.set(repository, (inFlight.get(repository) ?? 0) + 1);
-      most = Math.max(most, inFlight.size);
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        return await github.request(method, requestPath, body);
-      } finally {
-        const count = (inFlight.get(repository) ?? 1) - 1;
-        if (count === 0) {
-          inFlight.delete(repository);
-        } else {
-          inFlight.set(repository, count);
-        }
+      reading.add(repository);
+      most = Math.max(most, reading.size);
+      if (reading.size === 4) {
+        setTimeout(() => {
+          fourWereReading.resolve(undefined);
+        }, 20);
       }
+      await fourWereReading.promise;
+      reading.delete(repository);
+      return github.request(method, requestPath, body);
     },
   };
   const planned = await planBatch(held, folder);
@@ -844,5 +850,48 @@ describe('applying a batch', () => {
       { repository: 'lunch/web', status: 'failed', error: { kind: 'error' } },
     ]);
     expect(fakes[1]?.writes).toEqual([]);
+  });
+});
+
+describe('a batch changed by another program', () => {
+  afterEach(() => {
+    hook.afterCreate = undefined;
+  });
+
+  test('a start whose manifest cannot be written removes the staged applies it made', async () => {
+    const { profile, folder } = await freshFolderWithProfile();
+    const manifest = path.join(folder, batchManifest);
+    hook.afterCreate = async () => {
+      await writeFile(manifest, 'made elsewhere\n', { flag: 'w' });
+    };
+
+    await expect(
+      createBatch(folder, { repositories: ['lunch/app', 'lunch/web'], profiles: [profile] }),
+    ).rejects.toThrow(`Cannot start a batch in ${folder}`);
+    expect(await exists(path.join(folder, 'lunch', 'app.yaml'))).toBe(false);
+    expect(await exists(path.join(folder, 'lunch', 'web.yaml'))).toBe(false);
+    // The other program's manifest stays.
+    expect(await readFile(manifest, 'utf8')).toBe('made elsewhere\n');
+  });
+
+  test('an addition that another program made first removes the staged apply it made', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    await createBatch(folder, { repositories: ['lunch/app'], profiles: [profile] });
+    const elsewhere = path.join(root, 'web.yaml');
+    await createStagedApply(elsewhere, 'lunch/web', [profile]);
+    hook.afterCreate = async () => {
+      hook.afterCreate = undefined;
+      await addToBatch(folder, { join: [elsewhere] });
+    };
+
+    await expect(addToBatch(folder, { repositories: ['lunch/web'] })).rejects.toThrow(
+      'lunch/web is already in the batch',
+    );
+    expect(await exists(path.join(folder, 'lunch', 'web.yaml'))).toBe(false);
+    expect((await readBatch(folder)).members).toMatchObject([
+      { repository: 'lunch/app', joined: false },
+      { repository: 'lunch/web', file: elsewhere, joined: true },
+    ]);
+    expect(await exists(elsewhere)).toBe(true);
   });
 });

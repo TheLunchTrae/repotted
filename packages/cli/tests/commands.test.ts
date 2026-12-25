@@ -1,26 +1,28 @@
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { copyFile, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
-import { afterAll, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 
 import { parsePlan, profileFileJsonSchema } from '@repotted/core';
 
 import { type GitHub, GitHubError, responseError } from '../../core/src/github/client.js';
 import { FakeGitRepository } from '../../core/tests/support/fake-git.js';
-import { answered, FakeFleet, FakeGitHub } from '../../core/tests/support/fake-github.js';
+import {
+  answered,
+  everyPermission,
+  FakeFleet,
+  FakeGitHub,
+  gitHubAnswering,
+  liveEnvironment,
+} from '../../core/tests/support/fake-github.js';
+import { temporaryFolder } from '../../core/tests/support/temporary-folder.js';
 import { installUrl, NotSignedInError } from '../src/auth/sign-in.js';
 import { type Io, run } from '../src/commands.js';
 
 const examples = path.join(import.meta.dirname, '../../../examples');
-// A real path: the CLI prints the real path of each file it reads, and macOS's temp folder is a symlink.
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-cli-')));
+const { directory } = await temporaryFolder();
 const fixtures = path.join(import.meta.dirname, 'fixtures');
-
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
 
 interface Result {
   readonly code: number;
@@ -51,7 +53,7 @@ async function cliWith(github: GitHub, overrides: Partial<Io>, ...argv: string[]
   return { code, out, err };
 }
 
-function cli(github: FakeGitHub, ...argv: string[]): Promise<Result> {
+function cli(github: GitHub, ...argv: string[]): Promise<Result> {
   return cliWith(github, {}, ...argv);
 }
 
@@ -141,16 +143,7 @@ describe('apply', () => {
 describe('--json', () => {
   test('captures an environment definition by its target name without writing GitHub', async () => {
     const github = new FakeGitHub({
-      environments: [
-        {
-          name: 'Production',
-          wait_timer: 15,
-          prevent_self_review: false,
-          reviewers: [],
-          deployment_branch_policy: null,
-          branch_policies: [],
-        },
-      ],
+      environments: [liveEnvironment('Production', { wait_timer: 15 })],
     });
     const result = await cli(github, 'capture', 'lunch/app', '--kind', 'environment', '--name', 'production', '--json');
     expect(result.code).toBe(0);
@@ -342,34 +335,30 @@ describe('batch', () => {
     return { profile, folder: path.join(root, 'batch') };
   }
 
+  function startBatch(
+    github: GitHub,
+    { profile, folder }: { profile: string; folder: string },
+    repositories: readonly string[],
+    ...options: string[]
+  ): Promise<Result> {
+    const members = repositories.flatMap((repository) => ['--new', repository]);
+    return cli(github, 'stage', folder, '--batch', ...members, '--profile', profile, ...options);
+  }
+
   test('starts a batch, leaves a value out everywhere, plans each repository and applies them one at a time', async () => {
     const { profile, folder } = await batchPlace();
     const fakes = [new FakeGitHub({}, 'lunch/app'), new FakeGitHub({}, 'lunch/web')];
     const github = new FakeFleet(fakes);
 
-    const started = await cliWith(
-      github,
-      {},
-      'stage',
-      folder,
-      '--batch',
-      '--new',
-      'lunch/app',
-      '--new',
-      'lunch/web',
-      '--profile',
-      profile,
-      '--json',
-    );
+    const started = await startBatch(github, { profile, folder }, ['lunch/app', 'lunch/web'], '--json');
     expect(started).toMatchObject({ code: 0, err: '' });
     const id = /"id":"([^"]+)"/u.exec(started.out)?.[1];
     expect(id).toBeDefined();
     const names = { [path.dirname(folder)]: '<batch>', [id ?? '']: '<id>' };
     await fixture('batch', started, names);
 
-    const edited = await cliWith(
+    const edited = await cli(
       github,
-      {},
       'stage',
       folder,
       '--repo',
@@ -382,24 +371,15 @@ describe('batch', () => {
       repository: 'lunch/web',
       profile: { repository: { has_projects: false } },
     });
-    const everywhere = await cliWith(
-      github,
-      {},
-      'stage',
-      folder,
-      '--exclude',
-      'repository.has_wiki',
-      '--everywhere',
-      '--json',
-    );
+    const everywhere = await cli(github, 'stage', folder, '--exclude', 'repository.has_wiki', '--everywhere', '--json');
     await fixture('batch-everywhere', everywhere, names);
 
     const plans = path.join(folder, '..', 'plans.json');
-    const planned = await cliWith(github, {}, 'plan', '--staged', folder, '--out', plans, '--json');
+    const planned = await cli(github, 'plan', '--staged', folder, '--out', plans, '--json');
     expect(planned.code).toBe(0);
     await fixture('batch-plan', planned, names);
 
-    const applied = await cliWith(github, {}, 'apply', plans, '--yes', '--json');
+    const applied = await cli(github, 'apply', plans, '--yes', '--json');
     expect(applied.code).toBe(0);
     await fixture('batch-apply', applied, names);
     expect(fakes.map((fake) => fake.writes)).toEqual([
@@ -407,12 +387,7 @@ describe('batch', () => {
       [{ method: 'PATCH', path: '/repos/lunch/web', body: { has_projects: false } }],
     ]);
     // The batch ended with its last repository.
-    expect(
-      await stat(folder).then(
-        () => 'there',
-        () => 'gone',
-      ),
-    ).toBe('gone');
+    await expect(stat(folder)).rejects.toHaveProperty('code', 'ENOENT');
   });
 
   test('says in text how each repository went, and exits 1 when one did not finish', async () => {
@@ -421,30 +396,22 @@ describe('batch', () => {
     await writeFile(laterProfile, 'repository: { has_issues: false }\n');
     const app = new FakeGitHub({}, 'lunch/app');
     const github = new FakeFleet([app]);
-    const started = await cliWith(
+    const started = await startBatch(
       github,
-      {},
-      'stage',
-      folder,
-      '--batch',
-      '--new',
-      'lunch/app',
-      '--new',
-      'lunch/gone',
-      '--profile',
-      profile,
+      { profile, folder },
+      ['lunch/app', 'lunch/gone'],
       '--profile',
       laterProfile,
     );
     expect(started.err).toContain(`from ${profile}, then ${laterProfile}`);
     const plans = path.join(folder, 'plans.json');
 
-    const planned = await cliWith(github, {}, 'plan', '--staged', folder, '--out', plans);
+    const planned = await cli(github, 'plan', '--staged', folder, '--out', plans);
     expect(planned.code).toBe(1);
     expect(planned.out).toContain('lunch/app: 1 change');
     expect(planned.err).toContain('lunch/gone could not be planned: Not Found');
 
-    const left = await cliWith(github, {}, 'stage', folder, '--leave-out', 'lunch/gone');
+    const left = await cli(github, 'stage', folder, '--leave-out', 'lunch/gone');
     expect(left.out).toBe('lunch/app\nlunch/gone (left out)\n');
 
     app.fail('PATCH /repos/lunch/app', answered(422, 'Validation failed'));
@@ -468,25 +435,14 @@ describe('batch', () => {
       `1 repository did not finish. Review what is left with: repotted plan --staged ${folder}`,
     );
 
-    const discarded = await cliWith(github, {}, 'stage', folder, '--discard', '--json');
+    const discarded = await cli(github, 'stage', folder, '--discard', '--json');
     expect(document(discarded)).toEqual({ discarded: folder, warnings: [] });
   });
 
   test.each([false, true])('discards a damaged batch and reports the file kept (json: %s)', async (json) => {
     const { profile, folder } = await batchPlace();
     const github = new FakeGitHub();
-    const started = await cli(
-      github,
-      'stage',
-      folder,
-      '--batch',
-      '--new',
-      'lunch/app',
-      '--new',
-      'lunch/web',
-      '--profile',
-      profile,
-    );
+    const started = await startBatch(github, { profile, folder }, ['lunch/app', 'lunch/web']);
     expect(started.code).toBe(0);
     const file = path.join(folder, 'lunch', 'web.yaml');
     const damaged = 'apply_to: lunch/other\n';
@@ -516,32 +472,17 @@ describe('batch', () => {
     const { profile, folder } = await batchPlace();
     const fakes = ['app', 'web', 'api'].map((name) => new FakeGitHub({}, `lunch/${name}`));
     const github = new FakeFleet(fakes);
-    await cliWith(
-      github,
-      {},
-      'stage',
-      folder,
-      '--batch',
-      '--new',
-      'lunch/app',
-      '--new',
-      'lunch/web',
-      '--new',
-      'lunch/api',
-      '--profile',
-      profile,
-    );
+    await startBatch(github, { profile, folder }, ['lunch/app', 'lunch/web', 'lunch/api']);
     const plans = path.join(folder, '..', 'plans.json');
-    await cliWith(github, {}, 'plan', '--staged', folder, '--out', plans);
+    await cli(github, 'plan', '--staged', folder, '--out', plans);
 
-    const missing = await cliWith(github, {}, 'apply', plans, '--yes', '--only', 'lunch/none');
+    const missing = await cli(github, 'apply', plans, '--yes', '--only', 'lunch/none');
     expect(missing).toMatchObject({ code: 1, out: '' });
     expect(missing.err).toContain('no plan for lunch/none');
 
     fakes[0]?.fail('PATCH /repos/lunch/app', answered(422, 'Validation failed'));
-    const stopped = await cliWith(
+    const stopped = await cli(
       github,
-      {},
       'apply',
       plans,
       '--yes',
@@ -556,18 +497,17 @@ describe('batch', () => {
     await fixture('batch-apply-stopped', stopped, { [path.dirname(folder)]: '<batch>' });
     expect(fakes.map((fake) => fake.writes.length)).toEqual([1, 0, 0]);
 
-    const taken = await cliWith(github, {}, 'stage', folder, '--repo', 'lunch/api', '--discard', '--json');
+    const taken = await cli(github, 'stage', folder, '--repo', 'lunch/api', '--discard', '--json');
     expect(document(taken)).toMatchObject({
       repository: 'lunch/api',
       file: path.join(folder, 'lunch', 'api.yaml'),
       kept: false,
       batch: { members: [{ repository: 'lunch/app' }, { repository: 'lunch/web' }] },
     });
-    const profiled = await cliWith(github, {}, 'stage', folder, '--discard', '--profile', profile);
+    const profiled = await cli(github, 'stage', folder, '--discard', '--profile', profile);
     expect(profiled.code).toBe(2);
-    const everywhere = await cliWith(
+    const everywhere = await cli(
       github,
-      {},
       'stage',
       folder,
       '--exclude',
@@ -592,7 +532,7 @@ describe('batch', () => {
 
     await mkdir(folder);
     expect((await cli(github, 'stage', folder)).err).toContain('holds no batch');
-    await cli(github, 'stage', folder, '--batch', '--new', 'lunch/app', '--profile', profile);
+    await startBatch(github, { profile, folder }, ['lunch/app']);
     const unnamed = await cli(github, 'stage', folder, '--set', 'repository.has_wiki=true');
     expect(unnamed.code).toBe(2);
     expect(unnamed.err).toContain('--repo');
@@ -607,20 +547,9 @@ describe('batch', () => {
   });
 });
 
-function answering(answers: Readonly<Record<string, unknown>>): GitHub {
-  return {
-    request(_method, requested) {
-      const answer = answers[requested];
-      return answer === undefined || answer instanceof Error
-        ? Promise.reject(answer ?? new GitHubError(404, 'Not Found'))
-        : Promise.resolve(answer);
-    },
-  };
-}
-
 describe('action commands', () => {
   const limited = responseError(403, { message: 'API rate limit exceeded' }, { 'x-ratelimit-remaining': '0' });
-  const github = answering({
+  const github = gitHubAnswering({
     '/users/actions': { login: 'actions', type: 'Organization' },
     '/repos/Github/CodeQL-Action': { full_name: 'github/codeql-action', archived: false },
     '/repos/Github/CodeQL-Action/git/ref/tags/v3': { ref: 'refs/tags/v3' },
@@ -650,11 +579,11 @@ describe('action commands', () => {
       'octo-org/limited',
     ];
 
-    const checked = await cliWith(github, {}, 'check-actions', ...patterns, '--json');
+    const checked = await cli(github, 'check-actions', ...patterns, '--json');
     expect(checked).toMatchObject({ code: 1, err: '' });
     await fixture('check-actions', checked);
 
-    const lines = await cliWith(github, {}, 'check-actions', 'actions/*', '!octo-org/old-deploy@*', '*');
+    const lines = await cli(github, 'check-actions', 'actions/*', '!octo-org/old-deploy@*', '*');
     expect(lines).toEqual({
       code: 0,
       out: [
@@ -665,30 +594,30 @@ describe('action commands', () => {
       ].join('\n'),
       err: '',
     });
-    expect(await cliWith(github, {}, 'check-actions')).toMatchObject({ code: 2 });
+    expect(await cli(github, 'check-actions')).toMatchObject({ code: 2 });
   });
 
   test('find-actions lists repositories and their action files, as JSON or as lines', async () => {
-    const found = await cliWith(github, {}, 'find-actions', 'setup', 'dotnet', '--json');
+    const found = await cli(github, 'find-actions', 'setup', 'dotnet', '--json');
     expect(found).toMatchObject({ code: 0, err: '' });
     await fixture('find-actions', found);
 
-    expect(await cliWith(github, {}, 'find-actions', 'setup dotnet')).toMatchObject({
+    expect(await cli(github, 'find-actions', 'setup dotnet')).toMatchObject({
       code: 0,
       out: 'actions/setup-dotnet (1.1k stars, action.yml): Set up .NET\ndotnet/sdk (320 stars, no action.yml at the top)\n',
     });
-    expect(await cliWith(github, {}, 'find-actions')).toMatchObject({ code: 2 });
+    expect(await cli(github, 'find-actions')).toMatchObject({ code: 2 });
   });
 
   test('a rate limit fails with its message, and says in JSON that it is one', async () => {
-    const search = answering({
+    const search = gitHubAnswering({
       '/search/repositories?q=setup%20archived%3Afalse&sort=stars&order=desc&per_page=10': limited,
     });
 
-    const failed = await cliWith(search, {}, 'find-actions', 'setup', '--json');
+    const failed = await cli(search, 'find-actions', 'setup', '--json');
     expect(failed.code).toBe(1);
     await fixture('find-actions-limited', failed);
-    expect(await cliWith(search, {}, 'find-actions', 'setup')).toMatchObject({
+    expect(await cli(search, 'find-actions', 'setup')).toMatchObject({
       code: 1,
       err: 'repotted: API rate limit exceeded\n',
     });
@@ -696,15 +625,7 @@ describe('action commands', () => {
 });
 
 describe('account commands', () => {
-  const everyPermissionButPages = {
-    administration: 'write',
-    contents: 'write',
-    actions: 'write',
-    repository_custom_properties: 'write',
-    issues: 'write',
-    security_events: 'read',
-    metadata: 'read',
-  };
+  const { pages: _pages, ...everyPermissionButPages } = everyPermission;
   const account = {
     login: 'lunch',
     name: 'Lunch',
@@ -848,41 +769,6 @@ describe('account commands', () => {
     expect(document(result)).toMatchObject({ signed_in: false, reason: 'not_signed_in', problems: [problem] });
   });
 
-  test('login --json prints the code, then the outcome, one JSON document per line', async () => {
-    let enter = (): void => undefined;
-    const finished = new Promise<void>((resolve) => {
-      enter = resolve;
-    });
-    const code = {
-      deviceCode: 'device',
-      userCode: 'ABCD-1234',
-      verificationUri: 'https://github.com/login/device',
-      pollIntervalSeconds: 5,
-      expiresAtEpochMilliseconds: Date.UTC(2026, 0, 1),
-    };
-    let printed = '';
-    const running = run(['login', '--json'], {
-      version: '0.0.0',
-      env: {},
-      github: () => Promise.reject(new Error('not used')),
-      out: (text) => {
-        printed += text;
-        // The code is out before the user has entered it.
-        enter();
-      },
-      err: (text) => {
-        throw new Error(`stderr: ${text}`);
-      },
-      interactive: false,
-      confirm: () => Promise.resolve(false),
-      signIn: () => Promise.resolve({ code, finished }),
-      signOut: () => Promise.reject(new Error('not used')),
-    });
-
-    expect(await running).toBe(0);
-    await expect(printed).toMatchFileSnapshot(path.join(fixtures, 'login.jsonl'));
-  });
-
   const code = {
     deviceCode: 'device',
     userCode: 'ABCD-1234',
@@ -890,6 +776,28 @@ describe('account commands', () => {
     pollIntervalSeconds: 5,
     expiresAtEpochMilliseconds: Date.UTC(2026, 0, 1),
   };
+
+  test('login --json prints the code, then the outcome, one JSON document per line', async () => {
+    const entered = Promise.withResolvers<undefined>();
+    let printed = '';
+
+    const result = await cliWith(
+      new FakeGitHub(),
+      {
+        signIn: () => Promise.resolve({ code, finished: entered.promise }),
+        out: (text) => {
+          printed += text;
+          // The code is out before the user has entered it.
+          entered.resolve(undefined);
+        },
+      },
+      'login',
+      '--json',
+    );
+
+    expect(result).toMatchObject({ code: 0, err: '' });
+    await expect(printed).toMatchFileSnapshot(path.join(fixtures, 'login.jsonl'));
+  });
 
   test('login --json ends with an error line when the sign-in fails after the code', async () => {
     const result = await cliWith(
@@ -1249,8 +1157,8 @@ describe('sync', () => {
     const folder = await mkdtemp(path.join(directory, 'sync-'));
     await writeFile(path.join(folder, 'base.yaml'), '# mine\n');
 
-    const conflicted = await cliWith(github, {}, 'sync', folder, '--repository', 'lunch/config', '--json');
-    const settled = await cliWith(github, {}, 'sync', folder, '--prefer', 'local', '--only', 'base.yaml', '--json');
+    const conflicted = await cli(github, 'sync', folder, '--repository', 'lunch/config', '--json');
+    const settled = await cli(github, 'sync', folder, '--prefer', 'local', '--only', 'base.yaml', '--json');
 
     expect(conflicted).toMatchObject({ code: 1, err: '' });
     expect(settled.code).toBe(0);
@@ -1263,14 +1171,14 @@ describe('sync', () => {
     const github = new FakeGitRepository();
     github.write({ 'base.yaml': '# base\n' });
     const folder = await mkdtemp(path.join(directory, 'sync-'));
-    await cliWith(github, {}, 'sync', folder, '--repository', 'lunch/config', '--json');
+    await cli(github, 'sync', folder, '--repository', 'lunch/config', '--json');
     await writeFile(path.join(folder, 'base.yaml'), '# mine\n');
     github.refuseWrites = responseError(403, {
       message: 'Resource not accessible by integration',
       documentation_url: 'https://docs.github.com/rest/git/refs',
     });
 
-    const result = await cliWith(github, {}, 'sync', folder);
+    const result = await cli(github, 'sync', folder);
 
     expect(result.code).toBe(1);
     expect(result.err).toMatch(/^repotted: Repotted cannot reach the profiles in lunch\/config: .*\n/u);
@@ -1278,11 +1186,11 @@ describe('sync', () => {
   });
 
   test('refuses a side other than local or remote, as misuse', async () => {
-    const result = await cliWith(new FakeGitRepository(), {}, 'sync', directory, '--prefer', 'mine', '--json');
+    const result = await cli(new FakeGitRepository(), 'sync', directory, '--prefer', 'mine', '--json');
 
     expect(result.code).toBe(2);
     expect(document(result)).toMatchObject({ error: { kind: 'usage' } });
-    const alone = await cliWith(new FakeGitRepository(), {}, 'sync', directory, '--only', 'a.yaml', '--json');
+    const alone = await cli(new FakeGitRepository(), 'sync', directory, '--only', 'a.yaml', '--json');
     expect(alone.code).toBe(2);
   });
 });
@@ -1356,12 +1264,7 @@ describe('stage', () => {
 
     const failed = await cli(new FakeGitHub(), 'stage', file, '--new', 'lunch/app', '--set', 'repository.no_such=1');
     expect(failed.code).not.toBe(0);
-    expect(
-      await readFile(file).then(
-        () => true,
-        () => false,
-      ),
-    ).toBe(false);
+    await expect(stat(file)).rejects.toHaveProperty('code', 'ENOENT');
     const started = await cli(new FakeGitHub(), 'stage', file, '--new', 'lunch/app');
     expect(started.code).toBe(0);
   });

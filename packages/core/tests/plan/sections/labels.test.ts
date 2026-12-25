@@ -1,9 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 
-import { afterAll, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { parseRepo } from '../../../src/github/client.js';
 import { lockChanges } from '../../../src/github/permissions.js';
@@ -14,27 +11,13 @@ import { createPlan, skippedDrafts } from '../../../src/plan/plan.js';
 import { resolveProfile, resolveProfilesTogether } from '../../../src/profiles/profile.js';
 import { type LabelEntry, profileFileJsonSchema } from '../../../src/profiles/schema.js';
 import { answered, FakeGitHub } from '../../support/fake-github.js';
+import { temporaryFolder } from '../../support/temporary-folder.js';
 
 const repo = parseRepo('lunch/app');
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-labels-')));
+const folder = await temporaryFolder();
 
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
-async function write(text: string): Promise<string> {
-  const file = path.join(directory, `${randomUUID()}.yaml`);
-  await writeFile(file, text);
-  return file;
-}
-
-async function rejection(promise: Promise<unknown>): Promise<string> {
-  try {
-    await promise;
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-  throw new Error('Expected a rejection');
+function write(text: string): Promise<string> {
+  return folder.write(`${randomUUID()}.yaml`, text);
 }
 
 function stored(name: string, color = 'ededed', description: string | null = null) {
@@ -249,7 +232,7 @@ describe('labels in profile files', () => {
   test('refuse a color YAML reads as a number, and say to quote it', async () => {
     const file = await write('labels: [{ name: bug, color: 000000 }]\n');
 
-    expect(await rejection(resolveProfile(file))).toContain("in quotes, as '000000'");
+    await expect(resolveProfile(file)).rejects.toThrow("in quotes, as '000000'");
   });
 
   test('refuse names that differ only in case, and old names that clash', async () => {
@@ -261,10 +244,10 @@ describe('labels in profile files', () => {
     const taken = await write('labels: [{ name: defect, renamed_from: [bug] }, { name: Bug }]\n');
     const absentRename = await write('labels: [{ name: a, absent: true, renamed_from: [b] }]\n');
 
-    expect(await rejection(resolveProfile(twice))).toContain('Label');
-    expect(await rejection(resolveProfile(claimed))).toContain('"OLD" is renamed to both "a" and "b"');
+    await expect(resolveProfile(twice)).rejects.toThrow('Label');
+    await expect(resolveProfile(claimed)).rejects.toThrow('"OLD" is renamed to both "a" and "b"');
     for (const file of [named, removed, own, taken]) {
-      expect(await rejection(resolveProfile(file))).toContain('renamed_from');
+      await expect(resolveProfile(file)).rejects.toThrow('renamed_from');
     }
     expect((await resolveProfile(absentRename)).profile.labels).toEqual([{ name: 'a', absent: true }]);
   });
@@ -272,7 +255,7 @@ describe('labels in profile files', () => {
   test('say when one label lists an old name twice', async () => {
     const file = await write('labels: [{ name: x, renamed_from: [a, A] }]\n');
 
-    expect(await rejection(resolveProfile(file))).toContain('Label "x" lists "A" in renamed_from twice');
+    await expect(resolveProfile(file)).rejects.toThrow('Label "x" lists "A" in renamed_from twice');
   });
 
   test('take a color in any case in the JSON Schema too', () => {

@@ -1,8 +1,7 @@
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { afterAll, afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
 import {
@@ -13,8 +12,9 @@ import {
   saveStagedEdits,
 } from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
+import { temporaryFolder } from '../support/temporary-folder.js';
 
-const directory = await realpath(await mkdtemp(path.join(tmpdir(), 'repotted-assigned-')));
+const { directory, write } = await temporaryFolder();
 
 function at(name: string): string {
   return path.join(directory, name);
@@ -24,15 +24,11 @@ afterEach(async () => {
   await Promise.all((await readdir(directory)).map((name) => rm(at(name), { recursive: true })));
 });
 
-afterAll(async () => {
-  await rm(directory, { recursive: true, force: true });
-});
-
 /** A staged apply of the first profile alone, to a repository that uses all of them in the order given. */
 async function applyOfFirst(texts: Readonly<Record<string, string>>): Promise<string> {
   const files = Object.keys(texts).map(at);
   for (const [name, text] of Object.entries(texts)) {
-    await writeFile(at(name), text);
+    await write(name, text);
   }
   await createStagedApply(at('staged.yaml'), 'lunch/app', files.slice(0, 1));
   await editStagedApply(at('staged.yaml'), [{ assignedProfiles: files }]);

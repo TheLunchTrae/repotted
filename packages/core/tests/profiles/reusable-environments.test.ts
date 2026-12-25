@@ -10,7 +10,7 @@ import { applyPlan } from '../../src/plan/apply.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { captureDefinition } from '../../src/profiles/definitions.js';
 import { editProfile, resolveProfile } from '../../src/profiles/profile.js';
-import { FakeGitHub } from '../support/fake-github.js';
+import { FakeGitHub, liveEnvironment } from '../support/fake-github.js';
 
 const folders: string[] = [];
 const repo = parseRepo('lunch/app');
@@ -108,14 +108,7 @@ test('inline environment overrides replace a referenced target without changing 
 test('captures one environment by case-insensitive name without reading unrelated sections', async () => {
   const github = new FakeGitHub({
     environments: [
-      {
-        name: 'Preview',
-        wait_timer: 0,
-        prevent_self_review: false,
-        reviewers: [],
-        deployment_branch_policy: null,
-        branch_policies: [],
-      },
+      liveEnvironment('Preview'),
       {
         name: 'Production',
         wait_timer: 15,
