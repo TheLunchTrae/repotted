@@ -1,4 +1,4 @@
-import { getIn, isRecord } from '../shared/records.js';
+import { getIn, isRecord, removeAtPathAndPruneEmptyParents } from '../shared/records.js';
 
 export const ownerTypes = ['user', 'organization'] as const;
 
@@ -274,24 +274,6 @@ export function ownerConflicts(
 
 export function draftOwnerConflicts(drafts: object | undefined, type: OwnerType | undefined): OwnerConflict[] {
   return type === undefined || drafts === undefined ? [] : settingConflicts(drafts, type, ['drafts']);
-}
-
-function removeAtPathAndPruneEmptyParents(root: object, path: readonly string[]): void {
-  const [key, ...rest] = path;
-  if (key === undefined) {
-    return;
-  }
-  const child: unknown = Reflect.get(root, key);
-  if (rest.length > 0) {
-    if (!isRecord(child)) {
-      return;
-    }
-    removeAtPathAndPruneEmptyParents(child, rest);
-    if (Object.keys(child).length > 0) {
-      return;
-    }
-  }
-  Reflect.deleteProperty(root, key);
 }
 
 export function withoutOwnerConflicts<Value extends object>(

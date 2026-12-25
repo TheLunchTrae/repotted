@@ -21,6 +21,7 @@ import {
   editProfile,
   flattenSettings,
   type Layer,
+  parseUnset,
   previewLayer,
   type ProfileEdit,
   ProfileError,
@@ -31,9 +32,11 @@ import {
   resolveProfilesTogether,
   settingPath,
   settingsSections,
+  setsWhatUnsetNames,
+  type Unset,
+  unsetKey,
 } from '../profiles/profile.js';
 import {
-  type ListSection,
   listSections,
   listSectionEntries,
   entryName,
@@ -44,24 +47,18 @@ import {
   type ProfileFile,
 } from '../profiles/schema.js';
 import { isDeepEqual } from '../shared/equal.js';
-import { getIn, isRecord } from '../shared/records.js';
+import { getIn, isRecord, removeAtPathAndPruneEmptyParents } from '../shared/records.js';
 
 /**
  * An exclusion key names a whole section, as `pages`; a setting or a group of
  * settings, as `repository.has_wiki` or `actions.selected_actions`; or one
  * entry of a list, as `rulesets/Main`.
  */
-type Exclusion =
-  | { readonly kind: 'section'; readonly section: string }
-  | { readonly kind: 'setting'; readonly path: readonly string[] }
-  | { readonly kind: 'entry'; readonly list: ListSection; readonly name: string };
+type Exclusion = { readonly kind: 'section'; readonly section: string } | Unset;
 
 function parseExclusion(key: string): Exclusion | undefined {
-  const slash = key.indexOf('/');
-  if (slash !== -1) {
-    const list = key.slice(0, slash);
-    const name = key.slice(slash + 1);
-    return isListSection(list) && name !== '' ? { kind: 'entry', list, name } : undefined;
+  if (key.includes('/')) {
+    return parseUnset(key);
   }
   if (
     Object.hasOwn(profileFile.shape, key) &&
@@ -73,12 +70,18 @@ function parseExclusion(key: string): Exclusion | undefined {
   return settingPath(parts) === undefined ? undefined : { kind: 'setting', path: parts };
 }
 
+export function assertExclusionKey(key: string, excluded: boolean): void {
+  if (parseExclusion(key) === undefined) {
+    throw new ProfileError(
+      `Cannot ${excluded ? 'exclude' : 'include'} ${key}: it names no section, setting, or list entry, as in repository.has_wiki or rulesets/Main`,
+    );
+  }
+}
+
 /** Two spellings of one environment's or label's name are one exclusion. */
 function exclusionKey(key: string): string {
   const exclusion = parseExclusion(key);
-  return exclusion?.kind === 'entry'
-    ? `${exclusion.list}/${listSectionEntries[exclusion.list].key(exclusion.name)}`
-    : key;
+  return exclusion?.kind === 'entry' ? unsetKey(exclusion) : key;
 }
 
 function namesEntry(exclusion: Exclusion, list: string, name: string): boolean {
@@ -90,17 +93,7 @@ function namesEntry(exclusion: Exclusion, list: string, name: string): boolean {
 }
 
 function sets(layer: Readonly<Record<string, unknown>>, exclusion: Exclusion): boolean {
-  if (exclusion.kind === 'section') {
-    return getIn(layer, [exclusion.section]) !== undefined;
-  }
-  if (exclusion.kind === 'setting') {
-    return getIn(layer, exclusion.path) !== undefined;
-  }
-  const entries: unknown = layer[exclusion.list];
-  return (
-    Array.isArray(entries) &&
-    entries.some((entry) => isRecord(entry) && namesEntry(exclusion, exclusion.list, entryName(exclusion.list, entry)))
-  );
+  return exclusion.kind === 'section' ? layer[exclusion.section] !== undefined : setsWhatUnsetNames(layer, exclusion);
 }
 
 const stagedFields = {
@@ -158,34 +151,14 @@ const stagedFile = profileFile
 
 type StagedFile = z.infer<typeof stagedFile>;
 
-function withoutKeyPruningEmptyRecords(value: unknown, keys: readonly string[]): unknown {
-  const [first, ...rest] = keys;
-  if (!isRecord(value) || first === undefined) {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([key, inner]): [string, unknown][] => {
-      if (key !== first) {
-        return [[key, inner]];
-      }
-      if (rest.length === 0) {
-        return [];
-      }
-      const kept = withoutKeyPruningEmptyRecords(inner, rest);
-      return isRecord(kept) && Object.keys(kept).length === 0 ? [] : [[key, kept]];
-    }),
-  );
-}
-
 function withoutExclusion(data: unknown, exclusion: Exclusion): unknown {
-  if (exclusion.kind === 'section') {
-    return withoutKeyPruningEmptyRecords(data, [exclusion.section]);
-  }
-  if (exclusion.kind === 'setting') {
-    return withoutKeyPruningEmptyRecords(data, exclusion.path);
-  }
   if (!isRecord(data)) {
     return data;
+  }
+  if (exclusion.kind !== 'entry') {
+    const kept = structuredClone(data);
+    removeAtPathAndPruneEmptyParents(kept, exclusion.kind === 'section' ? [exclusion.section] : exclusion.path);
+    return kept;
   }
   const entries = data[exclusion.list];
   return Array.isArray(entries)
@@ -421,7 +394,6 @@ export async function createStagedApply(
   /** One-off edits it starts with, as a profile writes them. */
   edits: Readonly<Record<string, unknown>> = {},
 ): Promise<StagedApply> {
-  authoritativeSchema.parse(authoritative);
   const repo = parseRepo(repository);
   const lines = [
     '# A staged apply: one-off edits for one apply to one repository.',
@@ -457,10 +429,6 @@ export async function createStagedApply(
   }
 }
 
-function isSameList(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((item, index) => item === right[index]);
-}
-
 export type StagedEdit =
   | ProfileEdit
   | { readonly exclude: string; readonly excluded: boolean }
@@ -493,11 +461,7 @@ export async function editStagedApply(file: string, edits: readonly StagedEdit[]
         profileEdits.push(edit);
         continue;
       }
-      if (parseExclusion(edit.exclude) === undefined) {
-        throw new ProfileError(
-          `Cannot exclude ${edit.exclude}: it names no section, setting, or list entry, as in repository.has_wiki or rulesets/Main`,
-        );
-      }
+      assertExclusionKey(edit.exclude, edit.excluded);
       const index = exclude.findIndex((key) => exclusionKey(key) === exclusionKey(edit.exclude));
       if (edit.excluded && index === -1) {
         exclude.push(edit.exclude);
@@ -505,7 +469,7 @@ export async function editStagedApply(file: string, edits: readonly StagedEdit[]
         exclude.splice(index, 1);
       }
     }
-    if (!isSameList(exclude, own.exclude ?? [])) {
+    if (!isDeepEqual(exclude, own.exclude ?? [])) {
       profileEdits.push({ path: ['exclude'], value: exclude.length === 0 ? undefined : exclude });
     }
     return profileEdits;
@@ -521,9 +485,7 @@ export async function editStagedApply(file: string, edits: readonly StagedEdit[]
         const missed = unmatched.find(
           (key) =>
             added.has(exclusionKey(key)) &&
-            head.own.authoritative?.some(
-              (section) => key === section || key.startsWith(`${section}/`) || key.startsWith(`${section}.`),
-            ) !== true,
+            head.own.authoritative?.some((section) => key === section || key.startsWith(`${section}/`)) !== true,
         );
         if (missed !== undefined) {
           throw new ProfileError(`Cannot exclude ${missed}: the profile it starts from sets nothing it names`);
@@ -542,9 +504,7 @@ const copiedEditKeys = ['owner_type', ...settingsSections, ...listSections] as c
  */
 export async function copyStagedEdits(from: string, to: string): Promise<StagedApply> {
   const { layer } = (await resolveLayer(from, stagedLayer)).head;
-  const uncopied = Object.keys(layer).filter(
-    (key) => key !== 'extends' && !(copiedEditKeys as readonly string[]).includes(key),
-  );
+  const uncopied = Object.keys(layer).filter((key) => !(copiedEditKeys as readonly string[]).includes(key));
   if (uncopied.length > 0) {
     throw new ProfileError(`Cannot copy the edits of ${from}: it sets ${uncopied.join(', ')}`);
   }
@@ -856,8 +816,4 @@ export async function discardStagedApply(file: string): Promise<void> {
 
 export async function stagedRepository(file: string): Promise<string> {
   return (await readStagedFile(file)).apply_to;
-}
-
-export function isExclusionKey(key: string): boolean {
-  return parseExclusion(key) !== undefined;
 }

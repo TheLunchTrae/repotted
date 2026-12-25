@@ -8,7 +8,6 @@ import { GitHubError, responseError } from '../../src/github/client.js';
 import { listProfiles } from '../../src/profiles/profile.js';
 import {
   commitProfileChanges,
-  commitProfileDeletes,
   type CompanionFile,
   keepOnNextSync,
   profilesChangedSinceSync,
@@ -927,7 +926,7 @@ describe('commitProfileChanges', () => {
     });
     const before = github.log().length;
 
-    await commitProfileDeletes(github, directory, ['base.yaml'], taking('base'));
+    await commitProfileChanges(github, directory, { files: new Map([['base.yaml', null]]), companion: taking('base') });
 
     expect(github.files()).toEqual({ 'profiles/app.yaml': app, 'profiles/.settings.json': 'app ' });
     expect(github.log()).toHaveLength(before + 1);
@@ -943,7 +942,7 @@ describe('commitProfileChanges', () => {
       github.write({ 'profiles/.settings.json': 'base web' });
     };
 
-    await commitProfileDeletes(github, directory, ['base.yaml'], taking('base'));
+    await commitProfileChanges(github, directory, { files: new Map([['base.yaml', null]]), companion: taking('base') });
 
     expect(github.files()).toEqual({ 'profiles/.settings.json': ' web' });
   });
@@ -953,7 +952,7 @@ describe('commitProfileChanges', () => {
     github.write({ 'profiles/base.yaml': app });
     await writeFile(path.join(directory, 'base.yaml'), app);
 
-    await commitProfileDeletes(github, directory, ['base.yaml'], taking('base'));
+    await commitProfileChanges(github, directory, { files: new Map([['base.yaml', null]]), companion: taking('base') });
 
     expect(github.files()).toEqual({ 'profiles/.settings.json': '' });
   });
@@ -966,16 +965,20 @@ describe('commitProfileChanges', () => {
         throw new Error('Not agreed to');
       },
     };
-    await expect(commitProfileDeletes(github, directory, ['base.yaml'], refusing)).rejects.toThrow('Not agreed to');
+    await expect(
+      commitProfileChanges(github, directory, { files: new Map([['base.yaml', null]]), companion: refusing }),
+    ).rejects.toThrow('Not agreed to');
 
     github.refuseWrites = responseError(422, { message: 'Repository rule violations found' });
-    await expect(commitProfileDeletes(github, directory, ['base.yaml'], taking('base'))).rejects.toThrow(/ruleset/u);
+    await expect(
+      commitProfileChanges(github, directory, { files: new Map([['base.yaml', null]]), companion: taking('base') }),
+    ).rejects.toThrow(/ruleset/u);
     github.refuseWrites = undefined;
 
     github.write({ 'profiles/base.yaml': app });
-    await expect(commitProfileDeletes(github, directory, ['base.yaml'], taking('base'))).rejects.toThrow(
-      'base.yaml changed on GitHub since the last sync',
-    );
+    await expect(
+      commitProfileChanges(github, directory, { files: new Map([['base.yaml', null]]), companion: taking('base') }),
+    ).rejects.toThrow('base.yaml changed on GitHub since the last sync');
     expect(github.files()).toEqual({ 'profiles/base.yaml': app, 'profiles/.settings.json': 'base' });
   });
 
@@ -1014,7 +1017,7 @@ describe('commitProfileChanges', () => {
         ['shared/Base.yaml', base],
       ]),
     });
-    await commitProfileDeletes(github, directory, ['App.yaml']);
+    await commitProfileChanges(github, directory, { files: new Map([['App.yaml', null]]) });
 
     expect(github.files()).toEqual({
       'profiles/app.yaml': app,

@@ -24,7 +24,6 @@ import {
   readBatch,
   captureProfile,
   captureDefinition,
-  stringifyDefinition,
   definitionKind,
   checkActionPatterns,
   createGitHub,
@@ -32,6 +31,7 @@ import {
   currentUser,
   describeActionCheck,
   describeFailure,
+  errorInCauseChain,
   describeFoundAction,
   describeSkipped,
   describeWarning,
@@ -167,12 +167,8 @@ function json(io: Io, value: unknown): void {
 }
 
 function docsLink(error: unknown): string {
-  for (let current = error; current instanceof Error; current = current.cause) {
-    if (current instanceof GitHubError) {
-      return current.documentationUrl === undefined ? '' : `See ${current.documentationUrl}\n`;
-    }
-  }
-  return '';
+  const documentationUrl = errorInCauseChain(error, GitHubError)?.documentationUrl;
+  return documentationUrl === undefined ? '' : `See ${documentationUrl}\n`;
 }
 
 function warn(io: Io, lines: readonly string[]): void {
@@ -201,13 +197,12 @@ async function capture(io: Io, args: string[]): Promise<number> {
     kind === undefined
       ? await captureProfile(await io.github(), repo)
       : await captureDefinition(await io.github(), repo, kind, values.name);
-  const result = 'definition' in captured ? { profile: captured.definition, warnings: captured.warnings } : captured;
-  const yaml = 'definition' in captured ? stringifyDefinition(captured.definition) : stringifyProfile(captured.profile);
+  const yaml = stringifyProfile(captured.profile);
   if (values.output !== undefined) {
     await writeFile(values.output, yaml);
   }
   if (values.json === true) {
-    json(io, { repository: `${repo.owner}/${repo.name}`, profile: result.profile, warnings: result.warnings });
+    json(io, { repository: `${repo.owner}/${repo.name}`, profile: captured.profile, warnings: captured.warnings });
     return 0;
   }
   if (values.output === undefined) {
@@ -215,7 +210,7 @@ async function capture(io: Io, args: string[]): Promise<number> {
   } else {
     io.err(`Wrote ${values.output}\n`);
   }
-  warn(io, result.warnings.map(describeWarning));
+  warn(io, captured.warnings.map(describeWarning));
   return 0;
 }
 
@@ -708,15 +703,12 @@ async function profile(io: Io, args: string[]): Promise<number> {
       : edits.length === 0
         ? await resolveProfile(file)
         : await editProfile(file, edits);
-  if (owner !== undefined) {
-    edits.push({ path: ['owner_type'], value: owner });
-  }
   if (values.json === true) {
     json(io, resolved);
     return 0;
   }
   io.out(stringifyProfile(resolved.profile));
-  if (edits.length > 0) {
+  if (owner !== undefined || edits.length > 0) {
     io.err(`Saved ${file}\n`);
   }
   const drafts = skippedDrafts(resolved.drafts);
@@ -1027,11 +1019,7 @@ async function stage(io: Io, args: string[]): Promise<number> {
 
 function schema(io: Io, args: string[]): Promise<number> {
   const { values } = parseArgs({ args, options: { json: { type: 'boolean' } } });
-  if (values.json === true) {
-    json(io, profileFileJsonSchema());
-  } else {
-    io.out(`${JSON.stringify(profileFileJsonSchema(), null, 2)}\n`);
-  }
+  io.out(`${JSON.stringify(profileFileJsonSchema(), null, values.json === true ? 0 : 2)}\n`);
   return Promise.resolve(0);
 }
 
@@ -1272,15 +1260,6 @@ async function dispatch(io: Io, argv: string[]): Promise<number> {
   return handler(io, rest);
 }
 
-function rateLimited(error: unknown): boolean {
-  for (let current = error; current instanceof Error; current = current.cause) {
-    if (current instanceof GitHubError) {
-      return current.rateLimited;
-    }
-  }
-  return false;
-}
-
 function failureKind(error: unknown, misused: boolean): 'usage' | 'signed_out' | 'owner_mismatch' | 'error' {
   if (misused) {
     return 'usage';
@@ -1304,8 +1283,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const message = error instanceof Error ? error.message : String(error);
     // Also --json=true, which parseArgs rejects, so the rejection is JSON too.
     if (argv.some((arg) => /^--json(?:=|$)/.test(arg))) {
+      const rateLimited = errorInCauseChain(error, GitHubError)?.rateLimited === true;
       json(io, {
-        error: { kind: failureKind(error, misused), message, ...(rateLimited(error) ? { rate_limited: true } : {}) },
+        error: { kind: failureKind(error, misused), message, ...(rateLimited ? { rate_limited: true } : {}) },
       });
     } else {
       io.err(`repotted: ${message}\n${docsLink(error)}`);

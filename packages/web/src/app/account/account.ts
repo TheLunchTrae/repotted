@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { currentUser, type GitHub, GitHubError } from '@repotted/core';
+import { currentUser, errorInCauseChain, type GitHub, GitHubError } from '@repotted/core';
 
 import * as z from 'zod/mini';
 
@@ -29,34 +29,12 @@ export type SignInCheckFailure =
   | { readonly kind: 'github-account-answer-unreadable' }
   | { readonly kind: 'unexpected'; readonly detail: string };
 
-const maximumCauseDepth = 10;
-
-function findInCauseChain<Found>(
-  error: unknown,
-  matches: (candidate: unknown) => candidate is Found,
-): Found | undefined {
-  let candidate = error;
-  for (let depth = 0; depth < maximumCauseDepth && candidate !== undefined; depth += 1) {
-    if (matches(candidate)) {
-      return candidate;
-    }
-    candidate = candidate instanceof Error ? candidate.cause : undefined;
-  }
-  return undefined;
-}
-
-const isSessionUnavailableError = (candidate: unknown): candidate is SessionUnavailableError =>
-  candidate instanceof SessionUnavailableError;
-
-const isGitHubApiUnreachableError = (candidate: unknown): candidate is GitHubApiUnreachableError =>
-  candidate instanceof GitHubApiUnreachableError;
-
 export function signInCheckFailure(error: unknown): SignInCheckFailure {
-  const sessionUnavailable = findInCauseChain(error, isSessionUnavailableError);
+  const sessionUnavailable = errorInCauseChain(error, SessionUnavailableError);
   if (sessionUnavailable !== undefined) {
     return sessionUnavailable.reason;
   }
-  if (findInCauseChain(error, isGitHubApiUnreachableError) !== undefined) {
+  if (errorInCauseChain(error, GitHubApiUnreachableError) !== undefined) {
     return { kind: 'github-unreachable' };
   }
   if (error instanceof GitHubError) {

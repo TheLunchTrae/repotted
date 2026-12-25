@@ -369,9 +369,9 @@ parse go unmentioned there.
 `Profiles` which repositories and folders use a profile, takes it off
 them when it is deleted, and points them, the profile's tag and the saved
 folders at its new path when it moves. In a config repository, core's
-`commitProfileDeletes` and `commitProfileChanges`
-put the files and the changed `.repotted-preferences.json` in one commit
-through the git data API, since the contents API writes one file a commit.
+`commitProfileChanges` puts the files and the changed
+`.repotted-preferences.json` in one commit through the git data API, since the
+contents API writes one file a commit.
 
 A profile folder is a real subfolder of the profiles folder, and a reference
 is a path from the profile's own folder. A library's folders are those in

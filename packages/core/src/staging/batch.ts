@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 
-import { type GitHub, GitHubError, parseRepo, repoPattern } from '../github/client.js';
+import { errorInCauseChain, type GitHub, GitHubError, parseRepo, repoPattern, sameName } from '../github/client.js';
 import { type Access, type Lock, lockChanges } from '../github/permissions.js';
 import { withReadLimit } from '../github/reads.js';
 import { readAccess } from '../github/repositories.js';
@@ -19,10 +19,10 @@ import { hexDigest } from '../shared/bytes.js';
 import { mapConcurrently } from '../shared/concurrency.js';
 import { errorCode, replaceFile } from '../shared/files.js';
 import {
+  assertExclusionKey,
   copyStagedEdits,
   createStagedApply,
   editStagedApply,
-  isExclusionKey,
   type PlanExclusion,
   planInputsBesidesGitHub,
   planStagedApply,
@@ -140,10 +140,6 @@ async function removeFiles(folder: string, files: readonly string[]): Promise<vo
   }
 }
 
-function sameRepository(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
-}
-
 /**
  * Checked before a discard removes the file, so a manifest edited by hand
  * never has Repotted remove another file. False when the file is already gone.
@@ -158,7 +154,7 @@ async function isMemberFile(member: BatchMember): Promise<boolean> {
     }
     throw new ProfileError(`${member.file} is not a staged apply, so Repotted leaves it as it is`, { cause: error });
   }
-  if (!sameRepository(repository, member.repository)) {
+  if (!sameName(repository, member.repository)) {
     throw new ProfileError(
       `${member.file} applies to ${repository}, not ${member.repository}, so Repotted leaves it as it is`,
     );
@@ -299,7 +295,7 @@ async function addMembers(batch: Batch, additions: BatchAdditions): Promise<Batc
   const added: BatchMember[] = [];
   const started: string[] = [];
   const claim = (repository: string): void => {
-    const taken = [...batch.members, ...added].find((member) => sameRepository(member.repository, repository));
+    const taken = [...batch.members, ...added].find((member) => sameName(member.repository, repository));
     if (taken !== undefined) {
       throw new ProfileError(`${repository} is already in the batch, through ${taken.file}`);
     }
@@ -398,7 +394,7 @@ export async function addToBatch(folder: string, additions: BatchAdditions): Pro
     return await changeBatch(folder, (current) => {
       // Another program may have added one of them since the batch was read.
       for (const member of added) {
-        if (current.members.some((item) => sameRepository(item.repository, member.repository))) {
+        if (current.members.some((item) => sameName(item.repository, member.repository))) {
           throw new ProfileError(`${member.repository} is already in the batch`);
         }
       }
@@ -414,7 +410,7 @@ export async function addToBatch(folder: string, additions: BatchAdditions): Pro
 }
 
 function findMember(batch: Batch, repository: string): BatchMember {
-  const member = batch.members.find((item) => sameRepository(item.repository, repository));
+  const member = batch.members.find((item) => sameName(item.repository, repository));
   if (member === undefined) {
     throw new ProfileError(`${repository} is not in the batch in ${batch.folder}`);
   }
@@ -433,7 +429,7 @@ export async function leaveOut(folder: string, repositories: readonly string[], 
     return {
       ...batch,
       members: batch.members.map((member) =>
-        repositories.some((repository) => sameRepository(repository, member.repository))
+        repositories.some((repository) => sameName(repository, member.repository))
           ? { ...member, left_out: leftOut }
           : member,
       ),
@@ -450,11 +446,7 @@ export interface EverywhereResult {
 
 /** Members left out of the batch change too, so putting one back finds it as the rest. */
 export async function editEverywhere(folder: string, key: string, excluded: boolean): Promise<EverywhereResult> {
-  if (!isExclusionKey(key)) {
-    throw new ProfileError(
-      `Cannot ${excluded ? 'exclude' : 'include'} ${key}: it names no section, setting, or list entry, as in repository.has_wiki or rulesets/Main`,
-    );
-  }
+  assertExclusionKey(key, excluded);
   const batch = await readBatch(folder);
   const changed: string[] = [];
   const refused: { repository: string; message: string }[] = [];
@@ -520,7 +512,7 @@ export async function discardBatchMember(folder: string, repository: string): Pr
   const remove = !member.joined && (await isMemberFile(member));
   const left = await changeBatch(folder, (current) => ({
     ...current,
-    members: current.members.filter((item) => !sameRepository(item.repository, member.repository)),
+    members: current.members.filter((item) => !sameName(item.repository, member.repository)),
   }));
   if (remove) {
     await removeFiles(left.folder, [member.file]);
@@ -581,12 +573,8 @@ function memberError(error: unknown): MemberError {
   if (error instanceof OwnerMismatchError) {
     return { kind: 'owner_mismatch', message, status: null };
   }
-  for (let current = error; current instanceof Error; current = current.cause) {
-    if (current instanceof GitHubError) {
-      return { kind: current.status === 401 ? 'signed_out' : 'error', message, status: current.status };
-    }
-  }
-  return { kind: 'error', message, status: null };
+  const status = errorInCauseChain(error, GitHubError)?.status ?? null;
+  return { kind: status === 401 ? 'signed_out' : 'error', message, status };
 }
 
 export interface MemberPlan extends Plan {
@@ -623,7 +611,7 @@ async function planMember(github: GitHub, batch: Batch, member: BatchMember): Pr
   // the file no longer has, so the plan is refused rather than applied.
   const digest = await hexDigest('SHA-256', await readFile(member.file));
   const planned = await planStagedApply(github, member.file, ({ repository }) => {
-    if (!sameRepository(repository, member.repository)) {
+    if (!sameName(repository, member.repository)) {
       throw new ProfileError(`${member.file} applies to ${repository}, not ${member.repository}`);
     }
   });
@@ -771,8 +759,6 @@ export interface BatchApplyOptions {
   /** The members after the first failure are `stopped`. */
   readonly stopOnFailure?: boolean;
   readonly onResult?: (result: MemberResult) => void;
-  /** Checks assignment state after revalidation and before the member writes. */
-  readonly beforeApply?: (repository: string) => void;
 }
 
 function listsMember(batch: Batch, reviewed: ReviewedBatch, member: ReviewedMember): boolean {
@@ -780,7 +766,7 @@ function listsMember(batch: Batch, reviewed: ReviewedBatch, member: ReviewedMemb
     batch.id === reviewed.id &&
     batch.members.some(
       (item) =>
-        sameRepository(item.repository, member.repository) && item.file === path.resolve(member.file) && !item.left_out,
+        sameName(item.repository, member.repository) && item.file === path.resolve(member.file) && !item.left_out,
     )
   );
 }
@@ -799,7 +785,7 @@ async function endMember(reviewed: ReviewedBatch, member: ReviewedMember): Promi
   const left = await changeBatch(reviewed.batch, (batch) => {
     outcome.ended = listsMember(batch, reviewed, member);
     return outcome.ended
-      ? { ...batch, members: batch.members.filter((item) => !sameRepository(item.repository, member.repository)) }
+      ? { ...batch, members: batch.members.filter((item) => !sameName(item.repository, member.repository)) }
       : batch;
   });
   if (outcome.ended) {
@@ -827,12 +813,7 @@ async function resultIfNotTried(reviewed: ReviewedBatch, member: ReviewedMember)
   return undefined;
 }
 
-async function applyMember(
-  github: GitHub,
-  reviewed: ReviewedBatch,
-  member: ReviewedMember,
-  beforeApply: BatchApplyOptions['beforeApply'],
-): Promise<MemberResult> {
+async function applyMember(github: GitHub, reviewed: ReviewedBatch, member: ReviewedMember): Promise<MemberResult> {
   const { repository } = member;
   let applied: readonly Change[];
   try {
@@ -841,9 +822,7 @@ async function applyMember(
       return resultWithoutTrying;
     }
     // Even a plan with no changes is planned again, so a member is never called in line on an old read.
-    applied = await withReadLimit(github, 1, (limited) =>
-      applyPlan(limited, member.plan, () => beforeApply?.(repository)),
-    );
+    applied = await withReadLimit(github, 1, (limited) => applyPlan(limited, member.plan));
   } catch (error) {
     if (error instanceof StalePlanError) {
       return { repository, ended: false, status: 'stale', message: error.message, current: error.current };
@@ -874,11 +853,11 @@ export function chosenMembers(reviewed: ReviewedBatch, only: readonly string[] |
     return reviewed.plans;
   }
   for (const repository of only) {
-    if (!reviewed.plans.some((member) => sameRepository(member.repository, repository))) {
+    if (!reviewed.plans.some((member) => sameName(member.repository, repository))) {
       throw new ProfileError(`The batch plan has no plan for ${repository}`);
     }
   }
-  return reviewed.plans.filter((member) => only.some((repository) => sameRepository(repository, member.repository)));
+  return reviewed.plans.filter((member) => only.some((repository) => sameName(repository, member.repository)));
 }
 
 /**
@@ -898,7 +877,7 @@ export async function applyBatch(
   for (const member of chosenMembers(reviewed, only)) {
     const result: MemberResult = stopped
       ? { repository: member.repository, ended: false, status: 'stopped' }
-      : await applyMember(github, reviewed, member, options.beforeApply);
+      : await applyMember(github, reviewed, member);
     stopped ||= stopOnFailure && isFailure(result);
     results.push(result);
     onResult?.(result);

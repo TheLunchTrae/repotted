@@ -1,11 +1,9 @@
+import { sameName } from '@repotted/core';
+
 import type { Repositories } from '../repositories/repositories.js';
 import type { Router } from './router.js';
 
 const key = 'repository';
-
-function isSameRepositoryIgnoringCase(left: string | undefined, right: string | undefined): boolean {
-  return left === right || (left !== undefined && right !== undefined && left.toLowerCase() === right.toLowerCase());
-}
 
 /** The slash stays as it is, so the address reads as GitHub's. */
 function queryFor(name: string | undefined): string {
@@ -124,7 +122,7 @@ export class AddressedRepository {
       const opened =
         screen &&
         !this.#openedRepositoryAsAddressLastShowed.hadOwnScreen &&
-        !isSameRepositoryIgnoringCase(repositories.openedName, this.#openedRepositoryAsAddressLastShowed.name);
+        !sameName(repositories.openedName ?? '', this.#openedRepositoryAsAddressLastShowed.name ?? '');
       this.#write(queryFor(repositories.openedName), opened ? 'push' : 'replace');
     }
     this.#openedRepositoryAsAddressLastShowed = { name: repositories.openedName, hadOwnScreen: screen };

@@ -4,7 +4,7 @@ export {
   describeFoundAction,
   findActions,
 } from './profiles/action-patterns.js';
-export { createGitHub, GitHubError, parseRepo } from './github/client.js';
+export { createGitHub, errorInCauseChain, GitHubError, parseRepo, sameName } from './github/client.js';
 export type { GitHub } from './github/client.js';
 export { findGitHubApp, gitHubAppSlug } from './github/apps.js';
 export type { FoundGitHubApp } from './github/apps.js';
@@ -36,7 +36,7 @@ export {
   settingValueProblems,
   stringifyProfile,
 } from './profiles/profile.js';
-export { layerSettings, settingsByKey } from './profiles/layered-settings.js';
+export { layerSettings } from './profiles/layered-settings.js';
 export type { LayeredSettings, OverriddenSetting, SettingsByKey } from './profiles/layered-settings.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
@@ -48,29 +48,17 @@ export type { EntryEdit, OwnSettings, ProfileEdit } from './profiles/profile.js'
 export { lockChanges, permissionsInProse } from './github/permissions.js';
 export type { AppAccess } from './github/permissions.js';
 export { permissionsMissingForProfilePart } from './plan/part-permissions.js';
-export {
-  definitionKind,
-  definitionSectionOf,
-  definitionSections,
-  profileFileJsonSchema,
-  profileReferences,
-} from './profiles/schema.js';
-export type { DefinitionKind, ProfileFileKind, ProfileReferences, ValueProblem } from './profiles/schema.js';
+export { definitionKind, definitionSectionOf, profileFileJsonSchema, profileReferences } from './profiles/schema.js';
+export type { DefinitionKind, ProfileReferences } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';
 export type { InstallationMissingPermissions } from './github/repositories.js';
 export { listBranches, readBranchChanges } from './profiles/branch-changes.js';
-export type { BranchChanges, BranchProfileChange } from './profiles/branch-changes.js';
+export type { BranchChanges } from './profiles/branch-changes.js';
 export { ownSettingsPath, repositoryOfOwnSettingsPath } from './profiles/own-settings-path.js';
 export { configCommitMessage, profileDisplayName } from './profiles/commit-messages.js';
 export type { ConfigChange } from './profiles/commit-messages.js';
-export {
-  commitProfileChanges,
-  commitProfileDeletes,
-  keepOnNextSync,
-  profilesChangedSinceSync,
-  syncFolder,
-} from './profiles/sync.js';
-export type { CompanionFile, ProfileCommit, SyncOptions, UnsyncedProfile } from './profiles/sync.js';
+export { commitProfileChanges, keepOnNextSync, profilesChangedSinceSync, syncFolder } from './profiles/sync.js';
+export type { CompanionFile, SyncOptions, UnsyncedProfile } from './profiles/sync.js';
 export {
   createStagedApply,
   discardStagedApply,
@@ -104,8 +92,8 @@ export type { Batch, BatchPlan, MemberResult } from './staging/batch.js';
 export { settingCondition } from './profiles/setting-dependencies.js';
 export type { SettingCondition } from './profiles/setting-dependencies.js';
 
-export { captureDefinition, stringifyDefinition } from './profiles/definitions.js';
+export { captureDefinition } from './profiles/definitions.js';
 
-export { authoritativeSchema, type AuthoritativeSection, type Ownership } from './plan/ownership.js';
+export { authoritativeSchema, type AuthoritativeSection } from './plan/ownership.js';
 export { exportProfile, oneTimeSettings, readProfileImport, withBundledInside } from './profiles/profile-export.js';
 export type { BundledChoice, BundledDefinition, OneTimeSettings, ProfileImport } from './profiles/profile-export.js';

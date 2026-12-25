@@ -1,5 +1,5 @@
 import { computed, signal } from '@preact/signals';
-import { type GitHub, GitHubError, listRepositories } from '@repotted/core';
+import { type GitHub, GitHubError, listRepositories, sameName } from '@repotted/core';
 
 import { isSignedOut, type User } from '../account/account.js';
 import { inChosenOrder, reorderedAround } from '../chosen-order.js';
@@ -13,7 +13,6 @@ import {
   hiddenRepositoriesKey,
   namesIn,
   repositoryFoldersKey,
-  sameName,
 } from '../preferences/preference-changes.js';
 import type { Preferences } from '../preferences/preferences.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';

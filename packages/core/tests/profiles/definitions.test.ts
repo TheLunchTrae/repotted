@@ -150,7 +150,7 @@ test('capture selects exactly one repository policy and reads only policy endpoi
       { id: 2, name: 'Release', enforcement: 'active', target: 'actions', source_type: 'Organization', rules: [] },
     ],
   });
-  const { definition } = await captureDefinition(github, repo, 'actions-policy', 'Release');
+  const { profile: definition } = await captureDefinition(github, repo, 'actions-policy', 'Release');
   expect(definition).toEqual({
     kind: 'actions-policy',
     owner_type: 'organization',

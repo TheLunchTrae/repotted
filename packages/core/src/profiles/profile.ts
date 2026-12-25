@@ -35,6 +35,7 @@ import {
 import {
   actionsSettings,
   type ActionPolicyEntry,
+  type DefinitionKind,
   definitionSectionOf,
   definitionSections,
   profileReferences,
@@ -291,11 +292,11 @@ export function settingPath(path: readonly string[]): 'setting' | 'group' | unde
   return group?.shape[inner] === undefined ? undefined : 'setting';
 }
 
-type Unset =
+export type Unset =
   | { readonly kind: 'setting'; readonly path: readonly string[] }
   | { readonly kind: 'entry'; readonly list: ListSection; readonly name: string };
 
-function parseUnset(key: string): Unset | undefined {
+export function parseUnset(key: string): Unset | undefined {
   const slash = key.indexOf('/');
   if (slash !== -1) {
     const list = key.slice(0, slash);
@@ -307,13 +308,13 @@ function parseUnset(key: string): Unset | undefined {
 }
 
 /** Two spellings of one environment's or label's name are one unset. */
-function unsetKey(unset: Unset): string {
+export function unsetKey(unset: Unset): string {
   return unset.kind === 'setting'
     ? unset.path.join('.')
     : `${unset.list}/${listSectionEntries[unset.list].key(unset.name)}`;
 }
 
-function names(layer: Readonly<Record<string, unknown>>, unset: Unset): boolean {
+export function setsWhatUnsetNames(layer: Readonly<Record<string, unknown>>, unset: Unset): boolean {
   if (unset.kind === 'setting') {
     return getIn(layer, unset.path) !== undefined;
   }
@@ -343,7 +344,7 @@ function unsetProblems(keys: readonly string[] | undefined, drafts: Readonly<Rec
       problems.push(`${key} is in drafts.unset more than once`);
     }
     seen.add(unsetKey(unset));
-    if (names(drafts, unset)) {
+    if (setsWhatUnsetNames(drafts, unset)) {
       problems.push(`${key} is both in drafts.unset and changed by a draft; keep one`);
     }
   }
@@ -354,7 +355,7 @@ function unsetProblems(keys: readonly string[] | undefined, drafts: Readonly<Rec
 function unsetWarnings(link: Link): string[] {
   return (link.drafts.unset ?? []).flatMap((key) => {
     const unset = parseUnset(key);
-    return unset === undefined || names(link.parsed, unset)
+    return unset === undefined || setsWhatUnsetNames(link.parsed, unset)
       ? []
       : [
           `Draft unset ${key} in ${path.basename(link.file)}: the file does not set it, so finishing the draft changes nothing`,
@@ -1256,11 +1257,7 @@ export function declaredReferences(text: string): string[] {
     return [];
   }
   return Object.values(value['references']).flatMap((item) =>
-    typeof item === 'string'
-      ? [item]
-      : Array.isArray(item)
-        ? item.filter((part): part is string => typeof part === 'string')
-        : [],
+    Array.isArray(item) ? item.filter((part): part is string => typeof part === 'string') : [],
   );
 }
 
@@ -1780,7 +1777,7 @@ export async function changeOwnerType(file: string, type: OwnerType | undefined)
   }
 }
 
-export function stringifyProfile(value: Profile): string {
+export function stringifyProfile(value: Profile & { readonly kind?: DefinitionKind }): string {
   const settings = activeProfileSettings(value);
   // Only a repository's own settings name a repository, so the text reads back as those.
   return stringify(settings.apply_to === undefined ? settings : { kind: 'repository', ...settings }, { lineWidth: 0 });
@@ -1875,9 +1872,7 @@ export function withRewrittenReferences(text: string, rewrite: (reference: strin
     return text;
   }
   for (const pair of references.items) {
-    if (isScalar(pair.value) && typeof pair.value.value === 'string') {
-      pair.value.value = rewrite(pair.value.value);
-    } else if (isSeq(pair.value)) {
+    if (isSeq(pair.value)) {
       for (const item of pair.value.items) {
         if (isScalar(item) && typeof item.value === 'string') {
           item.value = rewrite(item.value);

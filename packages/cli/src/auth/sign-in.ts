@@ -28,11 +28,11 @@ function clientIdOverride(env: NodeJS.ProcessEnv): string {
   return env['REPOTTED_GITHUB_CLIENT_ID']?.trim() ?? '';
 }
 
-export function usesRepottedApp(env: NodeJS.ProcessEnv = process.env): boolean {
+export function usesRepottedApp(env: NodeJS.ProcessEnv): boolean {
   return clientIdOverride(env) === '';
 }
 
-export function definedTokenVariables(env: NodeJS.ProcessEnv = process.env): string[] {
+export function definedTokenVariables(env: NodeJS.ProcessEnv): string[] {
   return ['GITHUB_TOKEN', 'GH_TOKEN'].filter((name) => (env[name]?.trim() ?? '') !== '');
 }
 
@@ -235,8 +235,10 @@ export async function resolveToken(sources: TokenSources = {}): Promise<string> 
 }
 
 export class KeychainError extends AuthError {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
+  constructor(problem: string, cause: unknown) {
+    super(`${endWithFullStop(`${problem}: ${describe(cause)}`)} Set GITHUB_TOKEN, or sign in to the GitHub CLI.`, {
+      cause,
+    });
     this.name = 'KeychainError';
   }
 }
@@ -255,11 +257,7 @@ export async function startSignIn(sources: Pick<TokenSources, 'env' | 'store' | 
   try {
     await store.read();
   } catch (error) {
-    throw new KeychainError(
-      endWithFullStop(`The OS keychain is not available, so a sign-in could not be kept: ${describe(error)}`) +
-        ' Set GITHUB_TOKEN, or sign in to the GitHub CLI.',
-      { cause: error },
-    );
+    throw new KeychainError('The OS keychain is not available, so a sign-in could not be kept', error);
   }
   const code = await requestDeviceCode(clientId, environment);
   const finished = (async () => {
@@ -267,11 +265,7 @@ export async function startSignIn(sources: Pick<TokenSources, 'env' | 'store' | 
     try {
       await store.write(token);
     } catch (error) {
-      throw new KeychainError(
-        endWithFullStop(`Signed in, but the OS keychain could not store the token: ${describe(error)}`) +
-          ' Set GITHUB_TOKEN, or sign in to the GitHub CLI.',
-        { cause: error },
-      );
+      throw new KeychainError('Signed in, but the OS keychain could not store the token', error);
     }
   })();
   return { code, finished };

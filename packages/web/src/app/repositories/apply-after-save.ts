@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals';
-import { type LayeredSettings, layerSettings, type SettingsByKey } from '@repotted/core';
+import { type LayeredSettings, layerSettings, sameName, type SettingsByKey } from '@repotted/core';
 
 import { exclusionLabel } from '../apply/comparison.js';
 import type { Confirmation } from '../notifications.js';
-import { type Folder, foldersIn, repositoryFoldersKey, sameName } from '../preferences/preference-changes.js';
+import { type Folder, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
 import { sameValue } from '../profile-editor/same-value.js';
 import { ownSettingsFilesOf } from './assignment-review.js';
 import type { Repository } from './repositories.js';
