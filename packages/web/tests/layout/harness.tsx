@@ -14,7 +14,7 @@ import { render } from 'preact';
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { answered, type FakeAccount, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { Account } from '../../src/app/account/account.js';
-import type { Session } from '../../src/app/account/session.js';
+import { Session } from '../../src/app/account/session.js';
 import { Router } from '../../src/app/navigation/router.js';
 import { browserPreferences } from '../../src/app/preferences/preferences.js';
 import { browserFiles, keepFiles } from '../../src/app/storage/kept-files.js';
@@ -45,23 +45,16 @@ const topicsByName: Readonly<Record<string, readonly string[]>> = {
   'trae/claude-plugins': ['typescript'],
 };
 const day = 86_400_000;
-// The longest push label, on the archived row, is what sorting by last push adds to a row.
-const daysSinceLastPushByName: Readonly<Record<string, number | null>> = {
-  'trae/claude-plugins': 330,
-  'lunch/mobile': null,
-};
 const repositories = names.map((name, index) => {
-  const daysSinceLastPush = name in daysSinceLastPushByName ? daysSinceLastPushByName[name] : index + 1;
+  // The longest push label, on the archived row, is what sorting by last push adds to a row.
+  const daysSinceLastPush = name === 'trae/claude-plugins' ? 330 : index + 1;
   return {
     full_name: name,
     private: index % 2 === 0,
     archived: name === 'trae/claude-plugins',
     permissions: { admin: true },
     topics: [...(markedConfigNames.has(name) ? ['repotted-config'] : []), ...(topicsByName[name] ?? [])],
-    pushed_at:
-      daysSinceLastPush === null || daysSinceLastPush === undefined
-        ? null
-        : new Date(Date.now() - daysSinceLastPush * day).toISOString(),
+    pushed_at: name === 'lunch/mobile' ? null : new Date(Date.now() - daysSinceLastPush * day).toISOString(),
   };
 });
 const account: FakeAccount = {
@@ -108,12 +101,7 @@ const config: GitHub = {
   request: async (method, path, body) => {
     const route = path.split('?')[0] ?? '';
     if (method === 'GET' && route === `/repos/${configName}`) {
-      const answers = [await configSettings.request(method, path), await configFiles.request(method, path)];
-      const merged: Record<string, unknown> = {};
-      for (const answer of answers) {
-        Object.assign(merged, answer);
-      }
-      return merged;
+      return Object.assign({}, await configSettings.request(method, path), await configFiles.request(method, path));
     }
     return /^\/repos\/[^/]+\/[^/]+\/(?:git|contents|compare)\//u.test(route)
       ? configFiles.request(method, path, body)
@@ -185,9 +173,7 @@ const github: GitHub = signedOut
         return (path.startsWith(`/repos/${configName}`) ? config : fleet).request(method, path, body);
       },
     };
-// eslint-disable-next-line typescript/no-unsafe-type-assertion -- a Session can't be built without the Worker, and Account only calls signOut on it
-const session = { signOut: () => Promise.resolve() } as unknown as Session;
-const signIn = new Account(session, github);
+const signIn = new Account(new Session(), github);
 run(signIn.load());
 
 const { keeping, settled } = await keepFiles(

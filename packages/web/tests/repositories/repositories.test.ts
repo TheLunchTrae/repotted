@@ -10,26 +10,37 @@ import { refreshPause, Repositories, type Repository } from '../../src/app/repos
 import { memory } from '../support/preferences.js';
 
 const user = { login: 'Trae', name: null };
+const source = { kind: 'repository', repository: 'trae/config', path: 'profiles' } as const;
+const file = `profiles/${preferencesFile}`;
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-function account(names: readonly string[]): FakeAccount {
+function detailed(repositories: readonly FakeAccount['repositories'][number][]): FakeAccount {
   return {
     login: 'trae',
     name: null,
     repositories: [],
     installations: [
-      {
-        id: 1,
-        repositories: names.map((full_name) => ({ full_name, private: false, permissions: { admin: true } })),
-      },
+      { id: 1, repositories: repositories.map((repository) => ({ ...repository, permissions: { admin: true } })) },
     ],
   };
 }
 
+function account(names: readonly string[]): FakeAccount {
+  return detailed(names.map((full_name) => ({ full_name, private: false })));
+}
+
 const everyone = ['zeta/site', 'trae/dotfiles', 'Acme/api', 'acme/web'];
+
+function listed(repositories: Repositories, name: string): Repository {
+  const found = repositories.list.value?.repositories.find((repository) => repository.full_name === name);
+  if (found === undefined) {
+    throw new Error(`The list has no ${name}.`);
+  }
+  return found;
+}
 
 function names(repositories: Repositories): string[] {
   return repositories.groups.value.flatMap((group) => [
@@ -291,24 +302,16 @@ test('selected repositories stay selected through a search, and one the account 
   const github = new FakeGitHub({ account: account(everyone) });
   const repositories = new Repositories(github, user, inBrowser(github), memory(), () => undefined);
   await repositories.load();
-  const all = repositories.list.value?.repositories ?? [];
-  const named = (name: string): (typeof all)[number] => {
-    const found = all.find((repository) => repository.full_name === name);
-    if (found === undefined) {
-      throw new Error(`The list has no ${name}.`);
-    }
-    return found;
-  };
 
-  repositories.select(named('zeta/site'), true);
-  repositories.select(named('Acme/api'), true);
+  repositories.select(listed(repositories, 'zeta/site'), true);
+  repositories.select(listed(repositories, 'Acme/api'), true);
   repositories.search.value = 'dotfiles';
   expect(repositories.selected.value.map((repository) => repository.full_name).toSorted()).toEqual([
     'Acme/api',
     'zeta/site',
   ]);
 
-  repositories.select(named('zeta/site'), false);
+  repositories.select(listed(repositories, 'zeta/site'), false);
   expect(repositories.selected.value.map((repository) => repository.full_name)).toEqual(['Acme/api']);
 
   repositories.pickMoveTarget({ kind: 'none' });
@@ -317,20 +320,12 @@ test('selected repositories stay selected through a search, and one the account 
   expect(repositories.selected.value).toEqual([]);
   // Nothing is selected any more, so the panel's Move choice goes too.
   expect(repositories.moveTarget.value).toBeUndefined();
-  repositories.select(named('trae/dotfiles'), true);
+  repositories.select(listed(repositories, 'trae/dotfiles'), true);
   expect(repositories.moveTarget.value).toBeUndefined();
 
   repositories.deselectAll();
   expect(repositories.selected.value).toEqual([]);
 });
-
-function listed(repositories: Repositories, name: string): Repository {
-  const found = repositories.list.value?.repositories.find((repository) => repository.full_name === name);
-  if (found === undefined) {
-    throw new Error(`The list has no ${name}.`);
-  }
-  return found;
-}
 
 test('a hidden repository is saved by its name as GitHub gives it, and matched in any case', async () => {
   const preferences = memory();
@@ -432,7 +427,6 @@ test('Undo shows only what the hide took out of the list, and selects again what
 
 test('with profiles in a repository, the list hides what its file holds and a hide is committed there', async () => {
   const config = new FakeGitRepository();
-  const file = `profiles/${preferencesFile}`;
   config.write({ [file]: '{ "hidden-repositories": ["acme/web"], "hidden-repository-owners": ["zeta"] }' });
   const list = new FakeGitHub({ account: account(everyone) });
   const github = new FakeFleet([list, config]);
@@ -468,17 +462,8 @@ function folders(repositories: Repositories): string[] {
   ]);
 }
 
-function several(
-  repositories: Repositories,
-  ...wanted: readonly string[]
-): ReturnType<Repositories['selected']['peek']> {
-  return wanted.map((name) => {
-    const found = repositories.list.value?.repositories.find((repository) => repository.full_name === name);
-    if (found === undefined) {
-      throw new Error(`The list has no ${name}.`);
-    }
-    return found;
-  });
+function several(repositories: Repositories, ...wanted: readonly string[]): Repository[] {
+  return wanted.map((name) => listed(repositories, name));
 }
 
 test('folder profiles survive moves and renames, and only newly moved repositories request a review', async () => {
@@ -508,8 +493,6 @@ test('folder profiles survive moves and renames, and only newly moved repositori
 });
 
 test('a remote move loads folder profiles without opening a review and saves local settings beside them', async () => {
-  const source = { kind: 'repository', repository: 'trae/config', path: 'profiles' } as const;
-  const file = `profiles/${preferencesFile}`;
   const config = new FakeGitRepository('trae/config');
   const saved = { name: 'Work', repositories: ['zeta/site'], profiles: ['base.yaml'], applyProfilesOnMove: true };
   config.write({ [file]: JSON.stringify({ 'repository-folders': [saved] }) });
@@ -566,7 +549,6 @@ test('a refused move review keeps the move and explains how to review after the 
 
 test('quickly adding a folder profile keeps profiles and the move choice saved in another browser', async () => {
   const config = new FakeGitRepository('trae/config');
-  const file = `profiles/${preferencesFile}`;
   const folder = { name: 'Work', repositories: ['zeta/site'], profiles: ['base.yaml'] };
   config.write({ [file]: JSON.stringify({ 'repository-folders': [folder] }) });
   const browser = memory();
@@ -652,10 +634,7 @@ test('a repository is in one folder at most, and moving it to no folder returns 
     ],
   });
   const repositories = await opened(new FakeGitHub({ account: account(everyone) }), preferences);
-  const [api] = several(repositories, 'Acme/api');
-  if (api === undefined) {
-    throw new Error('No Acme/api.');
-  }
+  const api = listed(repositories, 'Acme/api');
   expect(repositories.folderOf(api)).toBe('Apps');
 
   repositories.moveToFolder([api], 'sites');
@@ -725,10 +704,7 @@ test("a folder's Select all selects only its repositories, keeps the rest, and D
   const repositories = await opened(new FakeGitHub({ account: account(everyone) }));
   const selected = (): string[] => repositories.selected.value.map((repository) => repository.full_name).sort();
   repositories.createFolder('Sites', several(repositories, 'zeta/site', 'acme/web'));
-  const [dotfiles] = several(repositories, 'trae/dotfiles');
-  if (dotfiles === undefined) {
-    throw new Error('No trae/dotfiles.');
-  }
+  const dotfiles = listed(repositories, 'trae/dotfiles');
   repositories.select(dotfiles, true);
 
   const sites = several(repositories, 'zeta/site', 'acme/web');
@@ -794,7 +770,7 @@ test('a hidden owner hides its repositories in folders too, and a repository ope
   const repositories = await opened(new FakeGitHub({ account: account(everyone) }));
   repositories.createFolder('Acme', several(repositories, 'Acme/api', 'acme/web'));
   repositories.createFolder('Mixed', several(repositories, 'zeta/site', 'trae/dotfiles'));
-  repositories.open(several(repositories, 'zeta/site')[0]);
+  repositories.open(listed(repositories, 'zeta/site'));
   expect(repositories.opened.value?.full_name).toBe('zeta/site');
 
   repositories.setOwnerShown('acme', false);
@@ -835,8 +811,6 @@ test('a hidden repository leaves its folder until hidden ones show, and stays fi
 });
 
 test('folders are kept in the preferences file beside the profiles when they are in a repository', async () => {
-  const source = { kind: 'repository', repository: 'trae/config', path: 'profiles' } as const;
-  const file = `profiles/${preferencesFile}`;
   const config = new FakeGitRepository('trae/config');
   config.write({ [file]: '{ "repository-folders": [{ "name": "Sites", "repositories": ["zeta/site"] }] }' });
   const browser = memory();
@@ -868,18 +842,13 @@ test('folders are kept in the preferences file beside the profiles when they are
   expect(request.mock.calls.filter(([method]) => method !== 'GET')).toEqual([]);
 });
 
-test('a folder change made before the preferences file is read keeps the folders it holds', async () => {
-  const source = { kind: 'repository', repository: 'trae/config', path: 'profiles' } as const;
-  const file = `profiles/${preferencesFile}`;
+async function openedWhileFileIsRead() {
   const config = new FakeGitRepository('trae/config');
   config.write({ [file]: '{ "repository-folders": [{ "name": "Sites", "repositories": ["zeta/site"] }] }' });
   const read = config.request.bind(config);
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const held = Promise.withResolvers<undefined>();
   vi.spyOn(config, 'request').mockImplementationOnce(async (...args) => {
-    await held;
+    await held.promise;
     return read(...args);
   });
   const browser = memory();
@@ -893,6 +862,14 @@ test('a folder change made before the preferences file is read keeps the folders
   );
   await repositories.load();
   const reading = preferences.use(source);
+  const release = (): void => {
+    held.resolve(undefined);
+  };
+  return { config, browser, repositories, reading, release };
+}
+
+test('a folder change made before the preferences file is read keeps the folders it holds', async () => {
+  const { config, browser, repositories, reading, release } = await openedWhileFileIsRead();
 
   repositories.createFolder('Tools', several(repositories, 'trae/dotfiles'));
   repositories.setFolderOpen('Tools', false);
@@ -913,30 +890,7 @@ test('a folder change made before the preferences file is read keeps the folders
 });
 
 test('a folder renamed to, or moved into, a name changed elsewhere meanwhile keeps every repository filed', async () => {
-  const source = { kind: 'repository', repository: 'trae/config', path: 'profiles' } as const;
-  const file = `profiles/${preferencesFile}`;
-  const config = new FakeGitRepository('trae/config');
-  config.write({ [file]: '{ "repository-folders": [{ "name": "Sites", "repositories": ["zeta/site"] }] }' });
-  const read = config.request.bind(config);
-  let release: () => void = () => undefined;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  vi.spyOn(config, 'request').mockImplementationOnce(async (...args) => {
-    await held;
-    return read(...args);
-  });
-  const browser = memory();
-  const preferences = new SharedPreferences(config, browser, () => undefined);
-  const repositories = new Repositories(
-    new FakeGitHub({ account: account(everyone) }),
-    user,
-    preferences,
-    browser,
-    () => undefined,
-  );
-  await repositories.load();
-  const reading = preferences.use(source);
+  const { config, repositories, reading, release } = await openedWhileFileIsRead();
 
   repositories.createFolder('Web', several(repositories, 'acme/web'));
   repositories.renameFolder('Web', 'sites');
@@ -962,10 +916,7 @@ test('the selected panel moves nowhere until a folder is chosen, then to it unde
   // A folder made with nothing selected isn't chosen for a later selection.
   expect(repositories.moveTarget.value).toBeUndefined();
 
-  const [site] = several(repositories, 'zeta/site');
-  if (site === undefined) {
-    throw new Error('No zeta/site.');
-  }
+  const site = listed(repositories, 'zeta/site');
   repositories.select(site, true);
   expect(repositories.moveTarget.value).toBeUndefined();
 
@@ -997,7 +948,7 @@ test('the selected panel moves nowhere until a folder is chosen, then to it unde
 test('closing the folder of the opened repository closes it until the folder opens again', async () => {
   const repositories = await opened(new FakeGitHub({ account: account(everyone) }));
   repositories.createFolder('Sites', several(repositories, 'zeta/site'));
-  repositories.open(several(repositories, 'zeta/site')[0]);
+  repositories.open(listed(repositories, 'zeta/site'));
 
   repositories.setFolderOpen('Sites', false);
   expect(repositories.opened.value).toBeUndefined();
@@ -1031,17 +982,6 @@ test('a hand-edited file with a folder named twice or a repository in two folder
   expect(folders(repositories)).toEqual(['Apps:', 'Acme/api', 'Web:', 'acme/web', 'zeta/site']);
   expect(names(repositories)).toEqual(['trae:', 'trae/dotfiles']);
 });
-
-function detailed(repositories: readonly FakeAccount['repositories'][number][]): FakeAccount {
-  return {
-    login: 'trae',
-    name: null,
-    repositories: [],
-    installations: [
-      { id: 1, repositories: repositories.map((repository) => ({ ...repository, permissions: { admin: true } })) },
-    ],
-  };
-}
 
 const varied = detailed([
   { full_name: 'trae/app', private: true, topics: ['npm', 'web'], pushed_at: '2026-11-10T00:00:00Z' },
@@ -1177,7 +1117,6 @@ test('a filter that matches only hidden repositories counts the hidden ones it m
 });
 
 test('the sort order and filters stay in this browser while the other choices are in the config repository', async () => {
-  const source = { kind: 'repository', repository: 'trae/config', path: 'profiles' } as const;
   const config = new FakeGitRepository('trae/config');
   const browser = memory();
   const preferences = new SharedPreferences(config, browser, () => undefined);
@@ -1247,10 +1186,9 @@ test('a folder lists its repositories in the order chosen, under the default sor
   const repositories = await opened(new FakeGitHub({ account: varied }), browser);
   const inWork = (): string[] | undefined =>
     repositories.folders.value[0]?.repositories.map((repository) => repository.full_name);
-  const [app, blog, api] = ['trae/app', 'trae/blog', 'acme/api'].map((name) => listed(repositories, name));
-  if (app === undefined || blog === undefined || api === undefined) {
-    throw new Error('All three should be listed.');
-  }
+  const app = listed(repositories, 'trae/app');
+  const blog = listed(repositories, 'trae/blog');
+  const api = listed(repositories, 'acme/api');
 
   await repositories.reorderFolder('work', [blog, app]);
   expect(inWork()).toEqual(['trae/blog', 'trae/app']);
@@ -1286,10 +1224,9 @@ test('repositories already in a folder keep their places when more are moved in,
     'repository-folders': [{ name: 'Work', repositories: ['trae/blog', 'acme/api'], ordered: true }],
   });
   const repositories = await opened(new FakeGitHub({ account: varied }), browser);
-  const [app, blog, api] = ['trae/app', 'trae/blog', 'acme/api'].map((name) => listed(repositories, name));
-  if (app === undefined || blog === undefined || api === undefined) {
-    throw new Error('All three should be listed.');
-  }
+  const app = listed(repositories, 'trae/app');
+  const blog = listed(repositories, 'trae/blog');
+  const api = listed(repositories, 'acme/api');
 
   repositories.moveToFolder([app, blog], 'Work');
   expect(browser.kept['repository-folders']).toEqual([

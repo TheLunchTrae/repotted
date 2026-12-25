@@ -4,7 +4,8 @@ import { answered, FakeFleet, FakeGitHub, installedAccount } from '../../../core
 import { ApplyQueue } from '../../src/app/apply/apply-queue.js';
 import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { noAssignments } from '../../src/app/repositories/assignment-review.js';
-import { mkdir, readFile, readdir, rm, writeFile } from '../../src/engine/files.js';
+import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
+import { namesIn, writes } from '../support/applies.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
 import { field } from '../support/profile-editor.js';
 
@@ -24,22 +25,11 @@ function fleet(...names: string[]): { github: FakeFleet; of: (name: string) => F
   };
 }
 
-function writes(fake: FakeGitHub): string[] {
-  return fake.calls.filter((call) => call.method !== 'GET').map((call) => `${call.method} ${call.path}`);
-}
-
 function statuses(batch: BatchApply): string[] {
   const state = batch.state.value;
   return state.kind === 'reviewed'
     ? state.members.map((member) => `${member.repository} ${member.status} ${member.changes}`)
     : [`not reviewed: ${state.kind}`];
-}
-
-async function pending(): Promise<string[]> {
-  return readdir('/apply', { withFileTypes: true }).then(
-    (entries) => entries.map((entry) => entry.name),
-    () => [],
-  );
 }
 
 function memberFile(batch: BatchApply, repository: string): string {
@@ -68,7 +58,7 @@ test('a batch reviews each repository, writes nothing until asked, and then writ
     { key: 'repository.has_wiki', label: 'Wiki', repositories: ['lunch/app'] },
   ]);
   expect(writes(of('lunch/app'))).toEqual([]);
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
 
   await batch.apply();
 
@@ -83,7 +73,7 @@ test('a batch reviews each repository, writes nothing until asked, and then writ
   expect(writes(of('lunch/app'))).toEqual(['PATCH /repos/lunch/app']);
   expect(writes(of('lunch/api'))).toEqual([]);
   expect(of('lunch/app').state.repository).toMatchObject({ has_wiki: false, has_projects: false });
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
   expect(confirm).toHaveBeenCalledExactlyOnceWith(2);
 });
 
@@ -231,7 +221,7 @@ test('a batch that cannot start says why and leaves nothing behind', async () =>
 
   const state = batch.state.value;
   expect(state.kind === 'failed' ? state.message : '').toContain('web.yaml is not a valid profile');
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test('a repository GitHub would refuse a change in needs access, and is not written', async () => {
@@ -320,9 +310,7 @@ test('a late review changes nothing, and a batch started while one writes takes 
   // A review held open, then left behind by leaving a change out, never replaces what is shown.
   app.hold();
   const late = batch.reviewAgain();
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
   await batch.close();
   const restarted = batch.start(['lunch/app', 'lunch/api'], profile);
   await app.release();
@@ -388,7 +376,7 @@ test('a batch that moves on leaves the queue to say which repositories failed an
   expect(queued()).toEqual(['lunch/api failed']);
   expect(confirmed).toEqual([1]);
   expect(statuses(batch)).toEqual(['lunch/web changes 1']);
-  expect(await pending()).toHaveLength(1);
+  expect(await namesIn('/apply')).toHaveLength(1);
 });
 
 test('leaving discards the batch and its exclusions, so another batch starts fresh', async () => {
@@ -402,7 +390,7 @@ test('leaving discards the batch and its exclusions, so another batch starts fre
   await batch.close();
 
   expect(batch.state.value).toEqual({ kind: 'idle' });
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
   expect(writes(of('lunch/app'))).toEqual([]);
   expect(writes(of('lunch/api'))).toEqual([]);
   await batch.start(['lunch/app', 'lunch/api'], profile);
@@ -419,7 +407,7 @@ test('leaving while a batch starts cleans up even when its files are created lat
   await starting;
 
   expect(batch.state.value).toEqual({ kind: 'idle' });
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
   expect(writes(of('lunch/app'))).toEqual([]);
 });
 
@@ -456,7 +444,7 @@ test('a batch that changes settings once gives every repository the same edits a
   expect(batch.editor.value).toBeUndefined();
   expect(of('lunch/app').state.repository).toMatchObject({ has_wiki: false, has_projects: false });
   expect(of('lunch/api').state.repository).toMatchObject({ has_wiki: false, has_projects: false });
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test('going back to the edits and changing them replaces what every repository gets', async () => {
@@ -495,7 +483,7 @@ test('an edit that is not valid keeps the batch on its edits, and leaving discar
   await batch.close();
   expect(batch.state.value).toEqual({ kind: 'idle' });
   expect(batch.editor.value).toBeUndefined();
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test('a batch of a profile has no edits to go back to', async () => {
@@ -540,7 +528,7 @@ test('removing the last repository ends the batch and its edits', async () => {
 
   expect(batch.state.value).toEqual({ kind: 'idle' });
   expect(batch.editor.value).toBeUndefined();
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test('leaving while a batch that changes settings once starts leaves no editor or files behind', async () => {
@@ -552,7 +540,7 @@ test('leaving while a batch that changes settings once starts leaves no editor o
 
   expect(batch.state.value).toEqual({ kind: 'idle' });
   expect(batch.editor.value).toBeUndefined();
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test("a batch holds its one-off edits through the review, and lets go of them once they're written or left", async () => {
@@ -591,7 +579,7 @@ test('an imported file is the edits every repository of a one-time batch gets', 
   expect(of('lunch/app').state.environments.map((environment) => environment.name)).toEqual(['production']);
   expect(of('lunch/api').state.environments.map((environment) => environment.name)).toEqual(['production']);
   expect(batch.imported.value).toBeUndefined();
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test('an imported file a one-time batch cannot apply says why and starts no batch', async () => {
@@ -605,7 +593,7 @@ test('an imported file a one-time batch cannot apply says why and starts no batc
   );
   expect(start.kind === 'refused' ? start.problem : `not refused: ${start.kind}`).toMatch(/wait_timer/u);
   expect(batch.state.value).toEqual({ kind: 'idle' });
-  expect(await pending()).toEqual([]);
+  expect(await namesIn('/apply')).toEqual([]);
 });
 
 test('an import into a batch that another start overtakes says so, and leaves the later batch open', async () => {

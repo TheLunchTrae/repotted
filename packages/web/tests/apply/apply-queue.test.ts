@@ -6,23 +6,13 @@ import { answered, FakeFleet, FakeGitHub } from '../../../core/tests/support/fak
 import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { ApplyQueue, type ApplyQueueOptions, type ApplyRequest } from '../../src/app/apply/apply-queue.js';
 import { assignmentKey, noAssignments, type ProfileAssignments } from '../../src/app/repositories/assignment-review.js';
-import { mkdir, readdir, readFile, writeFile } from '../../src/engine/files.js';
+import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
+import { namesIn, writes } from '../support/applies.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
 
 const minute = 60_000;
 const queuedAt = Date.UTC(2026, 0, 1, 12);
 const desired = { repository: { has_wiki: false }, labels: [{ name: 'triage', color: 'ededed' }] };
-
-function writes(fake: FakeGitHub): string[] {
-  return fake.writes.map((call) => `${call.method} ${call.path}`);
-}
-
-async function keptFiles(): Promise<string[]> {
-  return readdir('/queue', { withFileTypes: true }).then(
-    (entries) => entries.map((entry) => entry.name),
-    () => [],
-  );
-}
 
 async function requestFor(fake: FakeGitHub, extra: Partial<ApplyRequest> = {}): Promise<ApplyRequest> {
   return {
@@ -85,7 +75,7 @@ async function closedTab(
   }
   await vi.waitFor(async () => {
     expect(fakes.flatMap(writes)).toHaveLength(writesBeforeClosing);
-    expect(await keptFiles()).toHaveLength(fakes.length);
+    expect(await namesIn('/queue')).toHaveLength(fakes.length);
     expect(statuses(queue)[0]).toContain('writing');
   });
   return fleet;
@@ -137,7 +127,7 @@ test('queued plans are kept as files, written one repository at a time in order,
   app.hold();
   const outcomes = [queue.add(first), queue.add(second)];
   await vi.waitFor(async () => {
-    expect(await keptFiles()).toHaveLength(2);
+    expect(await namesIn('/queue')).toHaveLength(2);
     expect(statuses(queue)).toEqual(['lunch/app writing', 'lunch/api waiting']);
   });
   expect(queue.progress.value).toEqual({ finished: 0, total: 2, repository: 'lunch/app' });
@@ -148,7 +138,7 @@ test('queued plans are kept as files, written one repository at a time in order,
   expect(writes(app)).toEqual(['PATCH /repos/lunch/app', 'POST /repos/lunch/app/labels']);
   expect(writes(api)).toEqual(['PATCH /repos/lunch/api', 'POST /repos/lunch/api/labels']);
   await vi.waitFor(async () => {
-    expect(await keptFiles()).toEqual([]);
+    expect(await namesIn('/queue')).toEqual([]);
     expect(queue.running.value).toBe(false);
   });
   expect(queue.progress.value).toBeUndefined();
@@ -165,7 +155,7 @@ test('an entry is kept as begun before GitHub is asked for anything', async () =
 
   const outcome = queue.add(request);
   await vi.waitFor(async () => {
-    const [file = ''] = await keptFiles();
+    const [file = ''] = await namesIn('/queue');
     expect(JSON.parse(await readFile(`/queue/${file}`, 'utf8'))).toMatchObject({ hasBegun: true });
   });
   expect(app.calls).toHaveLength(readsToPlan);
@@ -190,7 +180,7 @@ test('a reload within the hour carries on by itself: a cut-off apply writes only
   expect(writes(api)).toEqual(['PATCH /repos/lunch/api', 'POST /repos/lunch/api/labels']);
   expect(queue.applies.value).toEqual([]);
   await vi.waitFor(async () => {
-    expect(await keptFiles()).toEqual([]);
+    expect(await namesIn('/queue')).toEqual([]);
   });
 });
 
@@ -201,9 +191,7 @@ test('after an hour nothing is written until it is continued', async () => {
 
   const { queue, applied } = queueFor(fleet, { now: () => queuedAt + 61 * minute });
   await queue.load();
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
 
   expect(statuses(queue)).toEqual(['lunch/app held', 'lunch/api held']);
   expect(queue.held.value).toEqual({ repositories: 2, changes: 4, since: queuedAt, signInLost: false });
@@ -229,7 +217,7 @@ test('what waits to be continued can be discarded, and a clock set back since as
   await queue.discardHeld();
 
   expect(queue.applies.value).toEqual([]);
-  expect(await keptFiles()).toEqual([]);
+  expect(await namesIn('/queue')).toEqual([]);
   expect(writes(app)).toEqual([]);
 });
 
@@ -249,13 +237,13 @@ test('a repository that changed while the tab was closed gets nothing written, a
   expect(queue.applies.value[0]?.message).toContain('lunch/api changed since you reviewed this apply');
   expect(writes(api)).toEqual([]);
   expect(applied).toEqual([1]);
-  expect(await keptFiles()).toHaveLength(1);
+  expect(await namesIn('/queue')).toHaveLength(1);
 
   const fresh = queue.add(await requestFor(api));
   expect(statuses(queue)).toEqual(['lunch/api waiting']);
   expect((await fresh).applied).toHaveLength(1);
   await vi.waitFor(async () => {
-    expect(await keptFiles()).toEqual([]);
+    expect(await namesIn('/queue')).toEqual([]);
   });
 });
 
@@ -316,7 +304,7 @@ test("another account's entries and unreadable ones are removed without being ru
   await queue.load();
 
   expect(queue.applies.value).toEqual([]);
-  expect(await keptFiles()).toEqual([]);
+  expect(await namesIn('/queue')).toEqual([]);
   expect(writes(app)).toEqual([]);
 });
 
@@ -333,7 +321,7 @@ test('a lost sign-in stops the queue once, and what is left stays kept and waits
   });
 
   expect(statuses(queue)).toEqual(['lunch/app held', 'lunch/api held']);
-  expect(await keptFiles()).toHaveLength(2);
+  expect(await namesIn('/queue')).toHaveLength(2);
   expect(writes(api)).toEqual([]);
 
   // The next sign-in, minutes later, opens the app afresh, and still writes nothing unasked.
@@ -344,9 +332,7 @@ test('a lost sign-in stops the queue once, and what is left stays kept and waits
     expect(statuses(next.queue)).toEqual(['lunch/app held', 'lunch/api held']);
   });
   expect(next.queue.held.value?.signInLost).toBe(true);
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect([...writes(app), ...writes(api)]).toEqual(requestsBefore);
 
   // An apply of one of them reviewed since replaces the one that waits.
@@ -435,7 +421,7 @@ test('an apply finished after a reload records it, and one whose repository prof
   await queue.dismiss(queue.applies.value[0]?.id ?? '');
   expect(queue.applies.value).toEqual([]);
   await vi.waitFor(async () => {
-    expect(await keptFiles()).toEqual([]);
+    expect(await namesIn('/queue')).toEqual([]);
   });
 });
 
@@ -481,7 +467,7 @@ test('signing out discards everything the queue holds', async () => {
   await queue.discardAll();
 
   expect(queue.applies.value).toEqual([]);
-  expect(await keptFiles()).toEqual([]);
+  expect(await namesIn('/queue')).toEqual([]);
 });
 
 test("entries a page lets go stay queued and end as no page's: a failure is kept, and the rest are confirmed", async () => {
@@ -566,7 +552,7 @@ test('a failure is its page’s to say until the page moves on, and then the que
   await queue.shownBy(shows);
   queue.letGo(shows);
   expect(statuses(queue)).toEqual([]);
-  expect(await keptFiles()).toEqual([]);
+  expect(await namesIn('/queue')).toEqual([]);
 
   await expect(queue.add(await requestFor(app), movesOn)).rejects.toThrow('Failed to create triage');
   queue.letGo(movesOn);

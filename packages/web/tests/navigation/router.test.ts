@@ -3,20 +3,18 @@ import { expect, test, vi } from 'vitest';
 import { browser } from '../support/fake-browser.js';
 
 test("follows links and the browser's back button, and reads a trailing slash as the same page", () => {
-  const { router, history, listeners, show } = browser('/profiles/');
+  const { router, history } = browser('/profiles/');
   expect(router.path.value).toBe('/profiles');
 
+  router.go('/?repository=octo/app');
   router.go('/settings');
   expect(router.path.value).toBe('/settings');
-  expect(history.pushState).toHaveBeenCalledWith({ index: 1 }, '', '/settings');
+  expect(history.pushState).toHaveBeenLastCalledWith({ index: 2 }, '', '/settings');
 
   router.go('/settings');
-  expect(history.pushState).toHaveBeenCalledTimes(1);
+  expect(history.pushState).toHaveBeenCalledTimes(2);
 
-  show('/?repository=octo/app');
-  listeners.forEach((listener) => {
-    listener();
-  });
+  history.back();
   expect(router.path.value).toBe('/');
   expect(router.search.value).toBe('?repository=octo/app');
 });

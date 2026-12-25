@@ -56,11 +56,7 @@ export function browser(start: string, later = false) {
     },
   });
   const forward = (): void => {
-    at += 1;
-    show(entries[at]?.address ?? '/');
-    listeners.forEach((listener) => {
-      listener();
-    });
+    history.go(1);
   };
   return {
     router,
@@ -68,7 +64,5 @@ export function browser(start: string, later = false) {
     traversals,
     forward,
     entries: () => entries.map((entry) => entry.address),
-    listeners,
-    show,
   };
 }

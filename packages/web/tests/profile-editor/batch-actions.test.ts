@@ -63,16 +63,9 @@ test('Reset all puts back only its own group, typed text included', async () => 
   await editor.set(field('repository.has_wiki'), true);
   await editor.type(field('repository.default_branch'), '  ');
   await editor.set(field('merge.allow_squash_merge'), false);
-  const general = field('repository.default_branch');
-  const generalGroup = settingSections
-    .flatMap((section) => section.groups)
-    .find((item) => item.fields.includes(general));
-  if (generalGroup === undefined) {
-    throw new Error('The default branch has no group.');
-  }
-  expect(batchOf(editor, generalGroup.title)?.unsaved).toBe(1);
+  expect(batchOf(editor, 'About')?.unsaved).toBe(1);
 
-  await editor.resetAllIn(generalGroup);
+  await editor.resetAllIn(group('About'));
 
   expect(row(editor, 'repository.default_branch')).toMatchObject({ textBeingTyped: undefined, value: 'main' });
   expect(row(editor, 'repository.has_wiki')?.unsaved).toBe(true);
@@ -211,20 +204,13 @@ test('batch actions and Undo do nothing while a save is writing', async () => {
 });
 
 test('settings owners of the profile type lack are neither counted nor removed', async () => {
-  const forking = field('repository.allow_forking');
-  const forkingGroup = settingSections
-    .flatMap((section) => section.groups)
-    .find((item) => item.fields.includes(forking));
-  if (forkingGroup === undefined) {
-    throw new Error('Forking has no group.');
-  }
   const editor = await opened({ 'web.yaml': 'owner_type: user\n' });
   expect(editor.loadError.value).toBeUndefined();
   expect(row(editor, 'repository.allow_forking')).toBeUndefined();
-  await editor.set(forking, false);
-  expect(batchOf(editor, forkingGroup.title)).toMatchObject({ namedHere: 0, unsaved: 0 });
+  await editor.set(field('repository.allow_forking'), false);
+  expect(batchOf(editor, 'Features')).toMatchObject({ namedHere: 0, unsaved: 0 });
 
-  await editor.removeAllIn(forkingGroup);
+  await editor.removeAllIn(group('Features'));
   expect(editor.batchDone.value).toBeUndefined();
 });
 
@@ -279,13 +265,7 @@ test('a batch made while a fresh read waits loses its undo when the read finishe
   await editor.set(field('repository.has_wiki'), true);
   holdRead = true;
   const loading = editor.load();
-  const features = settingSections
-    .flatMap((section) => section.groups)
-    .find((item) => item.fields.includes(field('repository.has_wiki')));
-  if (features === undefined) {
-    throw new Error('The wiki setting has no group.');
-  }
-  await editor.removeAllIn(features);
+  await editor.removeAllIn(group('Features'));
   expect(editor.batchDone.value).toBeDefined();
 
   reading.resolve(undefined);
@@ -297,13 +277,7 @@ test('a batch made while a fresh read waits loses its undo when the read finishe
 test('resetting every save problem clears a batch undo snapshot', async () => {
   const editor = await opened({ 'web.yaml': 'repository:\n  has_wiki: false\n' });
   await editor.type(field('repository.default_branch'), 'main dev');
-  const features = settingSections
-    .flatMap((section) => section.groups)
-    .find((item) => item.fields.includes(field('repository.has_wiki')));
-  if (features === undefined) {
-    throw new Error('The wiki setting has no group.');
-  }
-  await editor.removeAllIn(features);
+  await editor.removeAllIn(group('Features'));
   expect(editor.batchDone.value).toBeDefined();
 
   await editor.resetEverythingBlockingSave();

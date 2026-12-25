@@ -1,20 +1,13 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { Session, SessionUnavailableError } from '../../src/app/account/session.js';
+import { SerialQueue } from '../../src/app/storage/serial-queue.js';
 
 function setup(): ReturnType<typeof vi.fn<typeof fetch>> {
   const worker = vi.fn<typeof fetch>();
-  const lock = { queue: Promise.resolve() };
-  const request = (_name: string, callback: () => Promise<unknown>): Promise<unknown> => {
-    const run = lock.queue.then(callback);
-    lock.queue = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  };
+  const turns = new SerialQueue();
   vi.stubGlobal('fetch', worker);
-  vi.stubGlobal('navigator', { locks: { request } });
+  vi.stubGlobal('navigator', { locks: { request: (_name: string, work: () => Promise<unknown>) => turns.run(work) } });
   return worker;
 }
 

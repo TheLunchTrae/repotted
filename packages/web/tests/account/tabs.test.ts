@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { Session } from '../../src/app/account/session.js';
+import { SerialQueue } from '../../src/app/storage/serial-queue.js';
 import type { postOverTls } from '../../src/post-over-tls.js';
 import worker from '../../src/worker.js';
 
@@ -71,16 +72,8 @@ function setup(): Browser {
     input.startsWith('/') ? callWorker(input, init) : Promise.resolve(api(new Headers(init.headers))),
   );
 
-  const lock = { queue: Promise.resolve() };
-  const request = (_name: string, callback: () => Promise<unknown>): Promise<unknown> => {
-    const run = lock.queue.then(callback);
-    lock.queue = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  };
-  vi.stubGlobal('navigator', { locks: { request } });
+  const turns = new SerialQueue();
+  vi.stubGlobal('navigator', { locks: { request: (_name: string, work: () => Promise<unknown>) => turns.run(work) } });
 
   return {
     refreshes: () => gitHub.generation,

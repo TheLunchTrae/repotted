@@ -1,3 +1,4 @@
+import type { GitHub } from '@repotted/core';
 import { expect, onTestFinished, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
@@ -13,6 +14,12 @@ import { drawn, listed, writeFiles } from '../support/profile-files.js';
 const base = 'repository:\n  has_wiki: false\n';
 const web = 'merge:\n  allow_squash_merge: true\n';
 const copy = '/profiles/github/lunch/config/@profiles';
+const siteCapture = {
+  name: 'site',
+  folder: '',
+  start: { kind: 'repository', repository: 'trae/site' },
+  ownerType: undefined,
+} as const;
 
 class RepositoryWithFailingSyncs extends FakeGitRepository {
   #failures: Error[] = [];
@@ -35,6 +42,16 @@ function repository(): RepositoryWithFailingSyncs {
   return github;
 }
 
+async function openedInBrowser(
+  files: Readonly<Record<string, string>>,
+  github: GitHub = new FakeGitRepository(),
+): Promise<Profiles> {
+  await writeFiles(files);
+  const profiles = new Profiles(github, memory(), () => undefined);
+  await profiles.refresh();
+  return profiles;
+}
+
 async function connected(github: FakeGitRepository, preferences: Preferences = memory()): Promise<Profiles> {
   const profiles = new Profiles(github, preferences, () => undefined);
   expect(await profiles.connect(' lunch/config ', '/profiles/', false)).toBeUndefined();
@@ -42,10 +59,12 @@ async function connected(github: FakeGitRepository, preferences: Preferences = m
 }
 
 test('profiles start in this browser, listed with their subfolders', async () => {
-  await writeFiles({ 'base.yaml': base, 'teams/web.yaml': web, 'teams/ios/app.yaml': base, '.hidden/x.yaml': base });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-
-  await profiles.refresh();
+  const profiles = await openedInBrowser({
+    'base.yaml': base,
+    'teams/web.yaml': web,
+    'teams/ios/app.yaml': base,
+    '.hidden/x.yaml': base,
+  });
 
   expect(profiles.source.value).toEqual({ kind: 'browser' });
   expect(profiles.sync.value).toEqual({ status: 'none' });
@@ -88,9 +107,7 @@ test('an unread profile folder becomes empty only after a successful read, and a
 });
 
 test('a search shows what it finds inside closed folders, and a closed folder hides what it holds', async () => {
-  await writeFiles({ 'base.yaml': base, 'teams/web.yaml': web, 'teams/ios/app.yaml': base });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
+  const profiles = await openedInBrowser({ 'base.yaml': base, 'teams/web.yaml': web, 'teams/ios/app.yaml': base });
 
   profiles.toggleFolder('teams');
   expect(drawn(profiles.tree.value)).toEqual(['base', 'teams/ 2 closed']);
@@ -329,9 +346,7 @@ test('a sign-in refused while connecting is reported as signed out, and the reas
 });
 
 test('a new profile starts empty, in the folder asked for, and opens', async () => {
-  await writeFiles({ 'base.yaml': `owner_type: organization\n${base}`, 'any.yaml': base });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
+  const profiles = await openedInBrowser({ 'base.yaml': `owner_type: organization\n${base}`, 'any.yaml': base });
 
   expect(
     await profiles.create({ name: ' mine ', folder: '', start: { kind: 'empty' }, ownerType: 'user' }),
@@ -353,7 +368,7 @@ test('a new profile starts empty, in the folder asked for, and opens', async () 
 
 test('a new file is offered only the folders of its own kind', async () => {
   const ruleset = 'kind: ruleset\nrulesets: [{ name: Main }]\n';
-  await writeFiles({
+  const profiles = await openedInBrowser({
     'base.yaml': base,
     'definitions/ruleset/Main.yaml': ruleset,
     'definitions/ruleset/broken.yaml': 'kind: [',
@@ -362,8 +377,6 @@ test('a new file is offered only the folders of its own kind', async () => {
     'definitions/environment/prod.yaml': 'kind: environment\nenvironments: [{ name: prod }]\n',
     'teams/Shared.yaml': ruleset,
   });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
   expect(profiles.foldersIn(undefined)).toEqual([]);
   expect(profiles.foldersIn('ruleset')).toEqual([]);
 
@@ -383,9 +396,7 @@ test('a new file is offered only the folders of its own kind', async () => {
 });
 
 test('a new profile never takes a name that is there, whatever its case, or one no file can have', async () => {
-  await writeFiles({ 'Base.yaml': base, 'teams/web.yml': base });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
+  const profiles = await openedInBrowser({ 'Base.yaml': base, 'teams/web.yml': base });
   const start = { kind: 'empty' } as const;
 
   expect(await profiles.create({ name: 'base', folder: '', start, ownerType: undefined })).toBe(
@@ -412,14 +423,8 @@ test('a capture makes a profile of the repository, holds its name while it reads
   );
   const profiles = new Profiles(github, memory(), () => undefined);
   await profiles.refresh();
-  const capture = {
-    name: 'site',
-    folder: '',
-    start: { kind: 'repository', repository: 'trae/site' },
-    ownerType: undefined,
-  } as const;
 
-  const capturing = profiles.create(capture);
+  const capturing = profiles.create(siteCapture);
   expect(profiles.nameProblem('Site', '')).toBe('Another capture is making Site.yaml.');
   expect(profiles.listings.value).toEqual([]);
   github.release();
@@ -443,12 +448,7 @@ test('a capture the installation lacks a permission for links to where an owner 
   const profiles = new Profiles(github, memory(), () => undefined);
   await profiles.refresh();
 
-  await profiles.create({
-    name: 'site',
-    folder: '',
-    start: { kind: 'repository', repository: 'trae/site' },
-    ownerType: undefined,
-  });
+  await profiles.create(siteCapture);
 
   const uncaptured = profiles.settingsCaptureCouldNotRead.value.get('/profiles/browser/site.yaml');
   expect(uncaptured?.groups).toContainEqual({
@@ -471,12 +471,7 @@ test('a capture keeps what it could not read when the installation link cannot b
   const profiles = new Profiles(failing, memory(), () => undefined);
   await profiles.refresh();
 
-  await profiles.create({
-    name: 'site',
-    folder: '',
-    start: { kind: 'repository', repository: 'trae/site' },
-    ownerType: undefined,
-  });
+  await profiles.create(siteCapture);
   expect(profiles.settingsCaptureCouldNotRead.value.get('/profiles/browser/site.yaml')).toMatchObject({
     count: 1,
     needsAppPermission: true,
@@ -487,14 +482,7 @@ test('a capture keeps what it could not read when the installation link cannot b
   const lost = withPagesRefused().fail('GET /user/installations', answered(401, 'Bad credentials'));
   const lostProfiles = new Profiles(lost, memory(), signedOut);
   await lostProfiles.refresh();
-  expect(
-    await lostProfiles.create({
-      name: 'other',
-      folder: '',
-      start: { kind: 'repository', repository: 'trae/site' },
-      ownerType: undefined,
-    }),
-  ).toContain('Bad credentials');
+  expect(await lostProfiles.create({ ...siteCapture, name: 'other' })).toContain('Bad credentials');
   expect(signedOut).toHaveBeenCalledOnce();
   expect(lostProfiles.listings.value.some((listing) => listing.name === 'other')).toBe(false);
 });
@@ -507,14 +495,7 @@ test('a capture goes on past a setting GitHub withholds without a payment method
   const profiles = new Profiles(github, memory(), () => undefined);
   await profiles.refresh();
 
-  expect(
-    await profiles.create({
-      name: 'site',
-      folder: '',
-      start: { kind: 'repository', repository: 'trae/site' },
-      ownerType: undefined,
-    }),
-  ).toBeUndefined();
+  expect(await profiles.create(siteCapture)).toBeUndefined();
   expect(profiles.selected.value).toMatchObject({ name: 'site', problem: null });
   expect(profiles.settingsCaptureCouldNotRead.value.get('/profiles/browser/site.yaml')).toEqual({
     count: 1,
@@ -523,10 +504,7 @@ test('a capture goes on past a setting GitHub withholds without a payment method
     installationSettingsUrl: null,
   });
 
-  const site = profiles.selected.value;
-  if (site !== undefined) {
-    await profiles.remove([site]);
-  }
+  await profiles.remove([listed(profiles, 'site')]);
   expect(profiles.settingsCaptureCouldNotRead.value.size).toBe(0);
 });
 
@@ -534,18 +512,12 @@ test('a capture that fails, or whose form closed, leaves no profile behind', asy
   const github = new FakeGitHub({}, 'trae/site').fail(/GET \/repos\/trae\/site$/u, answered(404, 'Not Found'), 1);
   const profiles = new Profiles(github, memory(), () => undefined);
   await profiles.refresh();
-  const capture = {
-    name: 'site',
-    folder: '',
-    start: { kind: 'repository', repository: 'trae/site' },
-    ownerType: undefined,
-  } as const;
 
-  expect(await profiles.create(capture)).toBe('Not Found');
+  expect(await profiles.create(siteCapture)).toBe('Not Found');
   expect(profiles.nameProblem('site', '')).toBeUndefined();
 
   const closed = new AbortController();
-  const capturing = profiles.create(capture, closed.signal);
+  const capturing = profiles.create(siteCapture, closed.signal);
   closed.abort();
   expect(await capturing).toBeUndefined();
 
@@ -622,9 +594,7 @@ test('a capture whose folder went meanwhile makes nothing, and says to choose an
 });
 
 test('a capture that lands leaves the Undo of the profile that is open', async () => {
-  await writeFiles({ 'web.yaml': web });
-  const profiles = new Profiles(new FakeGitHub({}, 'trae/site'), memory(), () => undefined);
-  await profiles.refresh();
+  const profiles = await openedInBrowser({ 'web.yaml': web }, new FakeGitHub({}, 'trae/site'));
   await profiles.select(listed(profiles, 'web'));
   await profiles.editor.value?.setReferences({ rulesets: ['main.yaml'] });
   await profiles.editor.value?.resetAll({ offerUndo: true });
@@ -641,20 +611,14 @@ test('a capture that lands leaves the Undo of the profile that is open', async (
 });
 
 test('the profiles that reference a definition are named before it is deleted', async () => {
-  await writeFiles({
+  const profiles = await openedInBrowser({
     'base.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n',
     'mid.yaml': 'references: { rulesets: [base.yaml] }\n',
     'teams/leaf.yaml': 'references: { rulesets: [../base.yaml] }\n',
     'other.yaml': base,
   });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
-  const root = profiles.listings.value.find((listing) => listing.name === 'base');
-  if (root === undefined) {
-    throw new Error('The folder should list base.');
-  }
 
-  expect(profiles.dependents(root).map((listing) => listing.name)).toEqual(['mid', 'leaf']);
+  expect(profiles.dependents(listed(profiles, 'base')).map((listing) => listing.name)).toEqual(['mid', 'leaf']);
 });
 
 test('a new profile asked for during a sync is checked against what the sync brings in', async () => {
@@ -694,12 +658,7 @@ test('a capture that ends after profiles moved elsewhere makes nothing there', a
   const profiles = new Profiles({ request }, memory(), () => undefined);
   await profiles.refresh();
 
-  const capturing = profiles.create({
-    name: 'site',
-    folder: '',
-    start: { kind: 'repository', repository: 'trae/site' },
-    ownerType: undefined,
-  });
+  const capturing = profiles.create(siteCapture);
   expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
   held.resolve(undefined);
 
@@ -725,11 +684,8 @@ test('a profile made while GitHub is out of reach is kept here for the next sync
   await profiles.refresh();
   expect(github.files()['profiles/mine.yaml']).toBe('');
 
-  const mine = profiles.selected.value;
+  const mine = listed(profiles, 'mine');
   github.fail(answered(500, 'GitHub is having a moment'), 1);
-  if (mine === undefined) {
-    throw new Error('The new profile should be open.');
-  }
   expect(await profiles.remove([mine])).toBe('GitHub is having a moment');
   expect(drawn(profiles.tree.value)).toEqual(['base', 'mine', 'teams/ 1', '  web']);
   expect(github.files()['profiles/mine.yaml']).toBe('');
@@ -741,13 +697,10 @@ test('a profile made while GitHub is out of reach is kept here for the next sync
 test('a delete asked of a list that has since changed deletes nothing', async () => {
   await writeFiles({ 'base.yaml': base });
   const profiles = await connected(repository());
-  const [listed] = profiles.listings.value;
-  if (listed === undefined) {
-    throw new Error('The repository should list a profile.');
-  }
+  const listing = listed(profiles, 'base');
   await profiles.keepInBrowser();
 
-  expect(await profiles.remove([listed])).toBeUndefined();
+  expect(await profiles.remove([listing])).toBeUndefined();
 
   expect(await readFile(`${copy}/base.yaml`, 'utf8')).toBe(base);
   expect(drawn(profiles.tree.value)).toEqual(['base']);
@@ -862,9 +815,7 @@ test('a repair saved while GitHub has another correction is a choice between the
 });
 
 test('closing the open profile leaves none open, and its unsaved changes wait for it to open again', async () => {
-  await writeFiles({ 'base.yaml': base });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
+  const profiles = await openedInBrowser({ 'base.yaml': base });
   const listing = listed(profiles, 'base');
   await profiles.select(listing);
   const editor = profiles.editor.value!;
@@ -882,9 +833,7 @@ test('closing the open profile leaves none open, and its unsaved changes wait fo
 });
 
 test('every unsaved profile is saved or discarded at once, and one that cannot be saved keeps its changes', async () => {
-  await writeFiles({ 'base.yaml': base, 'other.yaml': base });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
+  const profiles = await openedInBrowser({ 'base.yaml': base, 'other.yaml': base });
   const change = async (index: number, value: unknown): Promise<void> => {
     await profiles.select(profiles.listings.value[index]);
     await profiles.editor.value!.set(field('repository.has_wiki'), value);
@@ -947,9 +896,7 @@ test('saving every profile leaves one with a draft unsaved, and says when the sy
 });
 
 test('a deleted profile takes its unsaved changes with it', async () => {
-  await writeFiles({ 'base.yaml': base });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
+  const profiles = await openedInBrowser({ 'base.yaml': base });
   const listing = listed(profiles, 'base');
   await profiles.select(listing);
   await profiles.editor.value!.set(field('repository.has_issues'), false);
@@ -1085,9 +1032,12 @@ test('a move is one commit, keeps a .yml name, and opens the folder it went to',
 });
 
 test('a folder that matches another in case only, or runs through a profile, is refused', async () => {
-  await writeFiles({ 'base.yaml': base, 'Teams/web.yaml': web, 'apps/ios/app.yaml': base, 'loose.yaml': base });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
+  const profiles = await openedInBrowser({
+    'base.yaml': base,
+    'Teams/web.yaml': web,
+    'apps/ios/app.yaml': base,
+    'loose.yaml': base,
+  });
   const before = drawn(profiles.tree.value);
 
   expect(await profiles.move([listed(profiles, 'loose')], 'teams')).toBe('There is already a folder named Teams.');
@@ -1127,14 +1077,12 @@ test('a write that fails partway takes back what the move wrote, and nothing is 
 });
 
 test('a move that would replace a profile, would move one with unsaved changes, or holds one that does not load, moves nothing', async () => {
-  await writeFiles({
+  const profiles = await openedInBrowser({
     'base.yaml': base,
     'teams/base.yaml': base,
     'teams/web.yaml': web,
     'broken.yaml': 'repository: { has_wiki: broken }\n',
   });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
   const before = drawn(profiles.tree.value);
 
   expect(await profiles.move([listed(profiles, 'base')], 'teams')).toBe('base.yaml is already in teams.');
@@ -1152,14 +1100,12 @@ test('a move that would replace a profile, would move one with unsaved changes, 
 });
 
 test('renaming a folder moves the profiles in it and under it, and refuses a name another folder has', async () => {
-  await writeFiles({
+  const profiles = await openedInBrowser({
     'base.yaml': base,
     'teams/web.yaml': web,
     'teams/ios/app.yaml': base,
     'apps/site.yaml': base,
   });
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  await profiles.refresh();
 
   expect(await profiles.renameFolder('teams', 'apps')).toBe('There is already a folder named apps.');
   expect(await profiles.renameFolder('teams', 'Apps')).toBe('There is already a folder named apps.');
@@ -1202,12 +1148,10 @@ test('deleting the selected profiles together commits once', async () => {
 });
 
 test('reference saves preserve unrelated inline values', async () => {
-  await writeFiles({
+  const profiles = await openedInBrowser({
     'trusted.yaml': 'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active }]\n',
     'service.yaml': 'repository:\n  has_wiki: false\n',
   });
-  const profiles = new Profiles(new FakeGitHub(), memory(), () => undefined);
-  await profiles.refresh();
   const service = profiles.listings.value.find((item) => item.name === 'service')!;
   await profiles.select(service);
   await profiles.editor.value!.setReferences({ actions_policies: ['trusted.yaml'] });
@@ -1218,15 +1162,10 @@ test('reference saves preserve unrelated inline values', async () => {
 });
 
 test('definitions duplicate across folders without changing their source', async () => {
-  await writeFiles({
+  const profiles = await openedInBrowser({
     'trusted.yaml': 'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active }]\n',
   });
-  const profiles = new Profiles(new FakeGitHub(), memory(), () => undefined);
-  await profiles.refresh();
-  const source = profiles.listings.value[0];
-  if (source === undefined) {
-    throw new Error('Missing source');
-  }
+  const source = listed(profiles, 'trusted');
   expect(
     await profiles.create({
       name: 'copy',
@@ -1239,12 +1178,10 @@ test('definitions duplicate across folders without changing their source', async
 });
 
 test('reference controls treat equivalent paths as the same source', async () => {
-  await writeFiles({
+  const profiles = await openedInBrowser({
     'trusted.yaml': 'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active }]\n',
     'service.yaml': 'references: { actions_policies: [./shared/../trusted.yaml] }\n',
   });
-  const profiles = new Profiles(new FakeGitHub(), memory(), () => undefined);
-  await profiles.refresh();
   await profiles.select(profiles.listings.value.find((item) => item.name === 'service'));
   const editor = profiles.editor.value!;
   await editor.setReferences({ actions_policies: ['trusted.yaml'] });
@@ -1252,13 +1189,8 @@ test('reference controls treat equivalent paths as the same source', async () =>
 });
 
 test('a duplicate whose source disappeared reports an error without leaving a destination', async () => {
-  await writeFiles({ 'source.yaml': base });
-  const profiles = new Profiles(new FakeGitHub(), memory(), () => undefined);
-  await profiles.refresh();
-  const source = profiles.listings.value[0];
-  if (source === undefined) {
-    throw new Error('Missing source');
-  }
+  const profiles = await openedInBrowser({ 'source.yaml': base });
+  const source = listed(profiles, 'source');
   await rm(source.file);
   expect(
     await profiles.create({ name: 'copy', folder: '', start: { kind: 'duplicate', source }, ownerType: undefined }),

@@ -30,6 +30,13 @@ async function profiles(texts: Readonly<Record<string, string>>): Promise<Signal
   return signal(await listProfiles(folder));
 }
 
+function assignmentsWith(
+  preferences: ReturnType<typeof store>,
+  listings: Signal<readonly ProfileListing[]> = signal([]),
+): RepositoryProfiles {
+  return new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
+}
+
 test('a shared environment edit marks the definition and the profiles that reference it changed without writing GitHub', async () => {
   const listings = await profiles({
     'production.yaml': 'kind: environment\nenvironments: [{ name: production, wait_timer: 5 }]\n',
@@ -102,11 +109,7 @@ test('a saved ownership section the app does not offer is dropped without losing
       'lunch/api': { profiles: ['base.yaml'] },
     },
   });
-  const assignments = new RepositoryProfiles(preferences, {
-    listings: signal<readonly ProfileListing[]>([]),
-    listed: signal(true),
-    folder: signal(folder),
-  });
+  const assignments = assignmentsWith(preferences);
 
   expect(assignments.authoritativeOf('lunch/app')).toEqual(['rulesets']);
   assignments.setProfiles('lunch/app', ['base.yaml']);
@@ -119,11 +122,7 @@ test('a saved ownership section the app does not offer is dropped without losing
 
 test('keeps a list of profiles for each repository, by any case of its name, and forgets an empty one', () => {
   const preferences = store();
-  const assignments = new RepositoryProfiles(preferences, {
-    listings: signal<readonly ProfileListing[]>([]),
-    listed: signal(true),
-    folder: signal(folder),
-  });
+  const assignments = assignmentsWith(preferences);
 
   assignments.setProfiles('Lunch/App', ['base.yaml', 'web/node.yaml', 'base.yaml']);
 
@@ -140,11 +139,7 @@ test('keeps a list of profiles for each repository, by any case of its name, and
 
 test('reads a hand-edited list that is not one as no profiles', () => {
   const preferences = store({ [repositoryProfilesKey]: { 'lunch/app': { profiles: 'base.yaml' } } });
-  const assignments = new RepositoryProfiles(preferences, {
-    listings: signal<readonly ProfileListing[]>([]),
-    listed: signal(true),
-    folder: signal(folder),
-  });
+  const assignments = assignmentsWith(preferences);
 
   expect(assignments.profilesOf('lunch/app')).toEqual([]);
 });
@@ -194,12 +189,7 @@ test('records an apply of inherited profiles without copying them to the reposit
     [repositoryFoldersKey]: [{ name: 'Work', repositories: ['lunch/app'], profiles: ['base.yaml'] }],
   });
   const assignments = new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
-  const apply = new Apply(
-    new FakeGitHub(),
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
   await apply.startFromProfiles('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base', folder }]);
   await apply.review();
   await apply.apply();
@@ -254,11 +244,11 @@ test('a batch reviews folder then own layers and records only complete successfu
 test('an in-line batch can be marked as applied without writing settings', async () => {
   const listings = await profiles({ 'base.yaml': 'repository: { has_wiki: true }\n' });
   const names = ['lunch/app', 'lunch/api'];
-  const assignments = new RepositoryProfiles(
+  const assignments = assignmentsWith(
     store({
       [repositoryFoldersKey]: [{ name: 'Work', repositories: names, profiles: ['base.yaml'] }],
     }),
-    { listings, listed: signal(true), folder: signal(folder) },
+    listings,
   );
   await assignments.check();
   const fakes = names.map((name) => new FakeGitHub({}, name));
@@ -282,11 +272,11 @@ test('an in-line batch can be marked as applied without writing settings', async
 
 test('a move review that lands late cannot advance a newer apply from its edits', async () => {
   const listings = await profiles({ 'base.yaml': 'repository: { has_wiki: false }\n' });
-  const assignments = new RepositoryProfiles(
+  const assignments = assignmentsWith(
     store({
       [repositoryFoldersKey]: [{ name: 'Work', repositories: ['lunch/app'], profiles: ['base.yaml'] }],
     }),
-    { listings, listed: signal(true), folder: signal(folder) },
+    listings,
   );
   const held = Promise.withResolvers<undefined>();
   const entered = Promise.withResolvers<undefined>();
@@ -315,11 +305,11 @@ test.each(['single', 'batch'] as const)(
   'a move opens its review while a %s write is queued, which carries on',
   async (kind) => {
     const listings = await profiles({ 'base.yaml': 'repository: { has_wiki: false }\n' });
-    const assignments = new RepositoryProfiles(
+    const assignments = assignmentsWith(
       store({
         [repositoryFoldersKey]: [{ name: 'Work', repositories: ['lunch/app', 'lunch/api'], profiles: ['base.yaml'] }],
       }),
-      { listings, listed: signal(true), folder: signal(folder) },
+      listings,
     );
     let writing = false;
     const app = new FakeGitHub();
@@ -417,12 +407,7 @@ test("an apply of a repository's own profiles records each one's version, and on
   });
   const assignments = new RepositoryProfiles(store(), { listings, listed: signal(true), folder: signal(folder) });
   const github = new FakeGitHub();
-  const apply = new Apply(
-    github,
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
 
   await apply.start('lunch/app', { file: `${folder}/base.yaml`, name: 'base', folder });
   await apply.review();
@@ -467,17 +452,8 @@ test('an apply of a profile kept outside the profiles folder offers nothing to a
   await profiles({});
   await mkdir('/built-in', { recursive: true });
   await writeFile('/built-in/protect.yaml', 'repository: { has_wiki: false }\n');
-  const assignments = new RepositoryProfiles(store(), {
-    listings: signal<readonly ProfileListing[]>([]),
-    listed: signal(true),
-    folder: signal(folder),
-  });
-  const apply = new Apply(
-    new FakeGitHub(),
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const assignments = assignmentsWith(store());
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
 
   await apply.start('lunch/app', { file: '/built-in/protect.yaml', name: 'protect', folder: '/built-in' });
   await apply.review();
@@ -496,12 +472,7 @@ async function appliedTogether(
   github: FakeGitHub,
   profilePaths: readonly string[],
 ): Promise<Apply> {
-  const apply = new Apply(
-    github,
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
   await apply.startFromProfiles(
     'lunch/app',
     profilePaths.map((profilePath) => ({ file: assignments.fileOf(profilePath), name: profilePath, folder })),
@@ -571,12 +542,7 @@ test('an apply that leaves a change out records no versions, and a profile added
   expect(assignments.status('lunch/app')).toEqual({ kind: 'not-applied' });
 
   assignments.setProfiles('lunch/app', []);
-  const single = new Apply(
-    new FakeGitHub(),
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const single = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
   await single.start('lunch/app', { file: `${folder}/node.yaml`, name: 'node', folder });
   await single.review();
   await single.leaveOut('labels/bug', true);
@@ -591,12 +557,7 @@ test('an apply with a one-off edit records no versions', async () => {
   const listings = await profiles(twoProfiles);
   const assignments = new RepositoryProfiles(store(), { listings, listed: signal(true), folder: signal(folder) });
   assignments.setProfiles('lunch/app', ['base.yaml']);
-  const apply = new Apply(
-    new FakeGitHub(),
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
   await apply.startFromProfiles('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base', folder }]);
 
   await apply.editor.value?.addEntry('labels', { name: 'docs', color: '0075ca' });
@@ -616,12 +577,7 @@ test('an apply of the profiles in another order, or of some of them, records not
   const reordered = await appliedTogether(assignments, new FakeGitHub(), ['node.yaml', 'base.yaml']);
   expect(reordered.state.value).toMatchObject({ assignment: { kind: 'none' } });
   await reordered.apply();
-  const some = new Apply(
-    new FakeGitHub(),
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const some = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
   await some.start('lunch/app', { file: `${folder}/base.yaml`, name: 'base', folder });
   await some.review();
   expect(some.state.value).toMatchObject({ assignment: { kind: 'none' } });
@@ -832,12 +788,7 @@ test('one-time ownership overrides never change the saved assignment or mark it 
   assignments.setProfiles('lunch/app', ['base.yaml'], ['rulesets']);
   await assignments.check();
   const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Keep')] });
-  const apply = new Apply(
-    github,
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
   await apply.startReview('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base' }], []);
   expect(apply.state.value).toMatchObject({
     kind: 'reviewed',
@@ -859,12 +810,7 @@ test.each(['single', 'batch'] as const)(
     const fake = new FakeGitHub({ rulesets: [liveRuleset(1, 'Keep')] });
     let hold = false;
     const github = holdRequests(fake, (method) => hold && method === 'GET');
-    const apply = new Apply(
-      github,
-      () => undefined,
-      (work) => work(),
-      assignments,
-    );
+    const apply = new Apply(github, () => undefined, undefined, assignments);
     const batch = new BatchApply(github, () => undefined, assignments);
     const chosenProfiles = [{ file: `${folder}/base.yaml`, name: 'base' }];
     if (kind === 'single') {
@@ -901,12 +847,7 @@ test('marking an unchanged assignment as applied rechecks live drift before reco
   assignments.setProfiles('lunch/app', ['base.yaml'], ['rulesets']);
   await assignments.check();
   const github = new FakeGitHub();
-  const apply = new Apply(
-    github,
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
   await apply.startReview('lunch/app', [{ file: `${folder}/base.yaml`, name: 'base' }]);
   expect(apply.canRecordWithoutChanges.value).toBe(true);
   github.state.rulesets.push(liveRuleset(1, 'Manual'));
@@ -920,19 +861,10 @@ test('marking an unchanged assignment as applied rechecks live drift before reco
 });
 
 test('an owned empty assignment can remove all entries and removal stops future enforcement', async () => {
-  const assignments = new RepositoryProfiles(store(), {
-    listings: signal([]),
-    listed: signal(true),
-    folder: signal(folder),
-  });
+  const assignments = assignmentsWith(store());
   assignments.setProfiles('lunch/app', [], ['rulesets']);
   const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Old')] });
-  const apply = new Apply(
-    github,
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
   await apply.startReview('lunch/app', []);
   await apply.apply();
   expect(github.state.rulesets).toEqual([]);
@@ -953,12 +885,7 @@ test('missing definitions change assignment status and block authoritative revie
   await assignments.check();
   expect(assignments.status('lunch/app')).toMatchObject({ kind: 'missing', unreadable: ['service.yaml'] });
   const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Preserve')] });
-  const apply = new Apply(
-    github,
-    () => undefined,
-    (work) => work(),
-    assignments,
-  );
+  const apply = new Apply(github, () => undefined, undefined, assignments);
   await apply.startReview('lunch/app', [{ file: `${folder}/service.yaml`, name: 'service' }]);
   expect(apply.state.value.kind).toBe('failed');
   await apply.apply();
@@ -989,12 +916,7 @@ test.each(['single', 'batch'] as const)(
     });
     const chosenProfiles = [{ file: `${folder}/base.yaml`, name: 'base' }];
     if (kind === 'single') {
-      const apply = new Apply(
-        github,
-        () => undefined,
-        (work) => work(),
-        assignments,
-      );
+      const apply = new Apply(github, () => undefined, undefined, assignments);
       await apply.startReview('lunch/app', chosenProfiles);
       expect(apply.state.value.kind).toBe('failed');
       if (apply.state.value.kind === 'failed') {
@@ -1161,9 +1083,9 @@ test('a batch adds its profile with one confirmation, quietly, and none when a s
 test('a batch adds its profile only to repositories that use none of it, and selects the add again on each start', async () => {
   const listings = await profiles({ 'base.yaml': 'repository: { has_wiki: false, has_projects: false }\n' });
   const names = ['lunch/app', 'lunch/site'];
-  const assignments = new RepositoryProfiles(
+  const assignments = assignmentsWith(
     store({ [repositoryFoldersKey]: [{ name: 'Work', repositories: ['lunch/site'], profiles: ['base.yaml'] }] }),
-    { listings, listed: signal(true), folder: signal(folder) },
+    listings,
   );
   await assignments.check();
   const fakes = names.map((name) => new FakeGitHub({}, name));

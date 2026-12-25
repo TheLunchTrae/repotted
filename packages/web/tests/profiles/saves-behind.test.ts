@@ -36,6 +36,15 @@ async function importAs(profiles: Profiles, name: string, text = issues): Promis
   return profiles.saveImport(name, '');
 }
 
+async function failToSave(github: SlowRepository, profiles: Profiles, name: string): Promise<void> {
+  github.refuse(new Error("GitHub can't be reached."));
+  await importAs(profiles, name);
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value?.problem).toBeDefined();
+  });
+  github.refuse(undefined);
+}
+
 function names(profiles: Profiles): string[] {
   return profiles.listings.value.map((listing) => listing.name);
 }
@@ -136,13 +145,8 @@ test('a save GitHub refuses says why, keeps the import, and goes through when tr
 
 test('a change after a failed save shows as saving again, with what failed before', async () => {
   const { github, profiles } = await opened();
-  github.refuse(new Error("GitHub can't be reached."));
-  await importAs(profiles, 'service');
-  await vi.waitFor(() => {
-    expect(profiles.savesToGitHub.value?.problem).toBeDefined();
-  });
+  await failToSave(github, profiles, 'service');
 
-  github.refuse(undefined);
   github.hold();
   await importAs(profiles, 'site');
   expect(profiles.savingToGitHub.value).toBe(true);
@@ -155,13 +159,8 @@ test('a change after a failed save shows as saving again, with what failed befor
 
 test('what a closed tab had yet to save is listed at once on the next visit, and saved', async () => {
   const { github, profiles } = await opened();
-  github.refuse(new Error("GitHub can't be reached."));
-  await importAs(profiles, 'service');
-  await vi.waitFor(() => {
-    expect(profiles.savesToGitHub.value?.problem).toBeDefined();
-  });
+  await failToSave(github, profiles, 'service');
 
-  github.refuse(undefined);
   github.hold();
   const nextVisit = visit(github);
   const refreshing = nextVisit.refresh();
@@ -458,12 +457,7 @@ test('a definition that a second import uses before its own save ends outlasts a
 
 test('a repository that can not be connected leaves the list as the sync before it left the profiles', async () => {
   const { github, profiles } = await opened();
-  github.refuse(new Error("GitHub can't be reached."));
-  await importAs(profiles, 'service');
-  await vi.waitFor(() => {
-    expect(profiles.savesToGitHub.value?.problem).toBeDefined();
-  });
-  github.refuse(undefined);
+  await failToSave(github, profiles, 'service');
   github.write({ 'profiles/theirs.yaml': noWiki });
 
   expect(await profiles.connect('no-owner', '', false)).toBeDefined();
@@ -483,20 +477,11 @@ test('an import is staged while a sync still waits for GitHub', async () => {
 
 test('what other work sends to GitHub is no longer shown as saving', async () => {
   const { github, profiles } = await opened();
-  const failToSave = async (name: string): Promise<void> => {
-    github.refuse(new Error("GitHub can't be reached."));
-    await importAs(profiles, name);
-    await vi.waitFor(() => {
-      expect(profiles.savesToGitHub.value?.problem).toBeDefined();
-    });
-    github.refuse(undefined);
-  };
-
-  await failToSave('service');
+  await failToSave(github, profiles, 'service');
   await profiles.refresh();
   expect(profiles.savesToGitHub.value).toBeUndefined();
 
-  await failToSave('site');
+  await failToSave(github, profiles, 'site');
   await profiles.markRepository();
   expect(profiles.savesToGitHub.value).toBeUndefined();
   expect(github.files()['profiles/site.yaml']).toBe(issues);

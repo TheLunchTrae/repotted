@@ -131,17 +131,20 @@ test('an ID is a positive whole number', () => {
   expect(parseBypassActorId('99999999999999999')).toBeUndefined();
 });
 
-function held(): {
-  readonly find: (slug: string) => Promise<{ id: number; slug: string; name: string } | undefined>;
-  readonly answer: (slug: string, app: { id: number; slug: string; name: string } | undefined) => void;
-} {
-  const waiting = new Map<string, (app: { id: number; slug: string; name: string } | undefined) => void>();
+interface FoundApp {
+  readonly id: number;
+  readonly slug: string;
+  readonly name: string;
+}
+
+function held() {
+  const waiting = new Map<string, (app: FoundApp | undefined) => void>();
   return {
-    find: (slug) =>
-      new Promise((resolve) => {
+    find: (slug: string) =>
+      new Promise<FoundApp | undefined>((resolve) => {
         waiting.set(slug, resolve);
       }),
-    answer: (slug, app) => {
+    answer: (slug: string, app: FoundApp | undefined) => {
       waiting.get(slug)?.(app);
     },
   };

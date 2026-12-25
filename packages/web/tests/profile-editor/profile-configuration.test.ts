@@ -27,6 +27,19 @@ function setting(editor: ProfileEditor, path: string) {
   return row;
 }
 
+async function saveWithoutError(editor: ProfileEditor): Promise<void> {
+  await editor.save(write);
+  expect(editor.saveError.value).toBeUndefined();
+}
+
+function firstProblem(editor: ProfileEditor) {
+  const [problem] = editor.configurationProblems.value;
+  if (problem === undefined) {
+    throw new Error('The editor has no configuration problem.');
+  }
+  return problem;
+}
+
 test('invalid saved values open on their fields and can be corrected without editing YAML', async () => {
   const text =
     '# Keep this comment\nrepository:\n  has_wiki: broken # Keep this too\n  has_issues: false\n  default_branch: refs//bad\n';
@@ -44,8 +57,7 @@ test('invalid saved values open on their fields and can be corrected without edi
   expect(editor.canSave.value).toBe(true);
   await editor.openPreview();
   expect(editor.preview.value?.changedLineCount).toBeGreaterThan(0);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect(editor.dirty.value).toBe(false);
   expect((await resolveProfile(file)).profile.repository).toEqual({
     has_wiki: true,
@@ -62,8 +74,7 @@ test('unknown keys are ignored at every closed level and removed by saving', asy
   );
   expect(editor.problemsBlockingSave.value).toEqual([]);
   await editor.set(setting(editor, 'repository.has_issues').field, false);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   const resolved = await resolveProfile(file);
   expect(resolved.profile.repository).toEqual({ has_issues: false });
   expect(resolved.profile.actions?.selected_actions).toEqual({ verified_allowed: true });
@@ -89,8 +100,7 @@ test.each([
   expect(editor.problemsBlockingSave.value.length).toBeGreaterThan(0);
   await editor.set(setting(editor, path).field, value);
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   await expect(resolveProfile(file)).resolves.toBeDefined();
 });
 
@@ -103,8 +113,7 @@ test('invalid entries display their errors and save corrections in place', async
   }
   await editor.changeEntry(row, { ...row.entry, color: '123456' });
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect((await resolveProfile(file)).profile.labels).toEqual([
     { name: 'bug', color: '123456' },
     { name: 'feature', color: 'abcdef' },
@@ -123,8 +132,7 @@ test('duplicate and unnamed entries can be renamed through their forms', async (
   await editor.changeEntry(duplicate, { ...duplicate.entry, name: 'feature' });
   await editor.changeEntry(unnamed, { ...unnamed.entry, name: 'help' });
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect((await resolveProfile(file)).profile.labels?.map((label) => label.name)).toEqual(['bug', 'feature', 'help']);
 });
 
@@ -139,8 +147,7 @@ test.each([
     await editor.removeInvalidConfiguration(problem);
   }
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   await expect(resolveProfile(file)).resolves.toBeDefined();
 });
 
@@ -157,8 +164,7 @@ test('pending entry changes retain their identity when another field becomes inv
   expect(editor.entries.value.labels[0]?.outOfDate).toBe(false);
   await editor.set(setting(editor, 'repository.has_wiki').field, true);
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect((await resolveProfile(file)).profile.labels).toEqual([{ name: 'bug', color: '123456' }]);
 });
 
@@ -173,8 +179,7 @@ test('duplicate drafts have distinct forms and can be finished under different n
   expect(first.key).not.toBe(second.key);
   await editor.changeEntry(second, { ...second.entry, name: 'feature' });
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect((await resolveProfile(file)).profile.labels).toEqual([
     { name: 'bug', color: 'abcdef' },
     { name: 'feature', color: 'fedcba' },
@@ -187,11 +192,7 @@ test.each([true, false])(
     const editor = await opened('labels: [42, 43, { name: keep, color: abcdef }]\n');
     if (refresh) {
       const removeFirst = async (): Promise<void> => {
-        const [problem] = editor.configurationProblems.value;
-        if (problem === undefined) {
-          throw new Error('Missing configuration problem');
-        }
-        await editor.removeInvalidConfiguration(problem);
+        await editor.removeInvalidConfiguration(firstProblem(editor));
       };
       await removeFirst();
       await removeFirst();
@@ -201,8 +202,7 @@ test.each([true, false])(
       }
     }
     expect(editor.canSave.value).toBe(true);
-    await editor.save(write);
-    expect(editor.saveError.value).toBeUndefined();
+    await saveWithoutError(editor);
     expect((await resolveProfile(file)).profile.labels).toEqual([{ name: 'keep', color: 'abcdef' }]);
   },
 );
@@ -213,11 +213,7 @@ test.each([
   ['actions: { selected_actions: wrong }\n', 'actions: { selected_actions: { verified_allowed: true } }\n'],
 ])('a queued invalid configuration removal preserves later corrections: %s', async (original, elsewhere) => {
   const editor = await opened(original);
-  const [problem] = editor.configurationProblems.value;
-  if (problem === undefined) {
-    throw new Error('Missing invalid label');
-  }
-  await editor.removeInvalidConfiguration(problem);
+  await editor.removeInvalidConfiguration(firstProblem(editor));
   expect(editor.canSave.value).toBe(true);
   const finishSave = heldSave(editor);
   await writeFile(file, elsewhere);
@@ -240,8 +236,7 @@ test.each([0, 1])('duplicate repairs validate the completed edits regardless of 
   }
   await editor.changeEntry(invalidColor, { ...invalidColor.entry, color: 'fedcba' });
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect((await resolveProfile(file)).profile.labels?.map((entry) => entry.name)).toEqual(
     renamed === 0 ? ['feature', 'bug'] : ['bug', 'feature'],
   );
@@ -252,8 +247,7 @@ test('a Pages draft is included in the first save that repairs configuration', a
   expect(editor.draftCount.value).toBe(1);
   expect(setting(editor, 'pages.absent').value).toBe(true);
   await editor.set(setting(editor, 'repository.has_wiki').field, true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   const resolved = await resolveProfile(file);
   expect(resolved.profile.pages).toEqual({ absent: true });
   expect(resolved.drafts.pages).toBeUndefined();
@@ -263,14 +257,9 @@ test('a Pages draft is included in the first save that repairs configuration', a
 test('removing a malformed draft section preserves and finishes valid draft neighbors', async () => {
   const editor = await opened('drafts: { repository: wrong, merge: { allow_squash_merge: true } }\n');
   expect(editor.draftCount.value).toBe(1);
-  const [problem] = editor.configurationProblems.value;
-  if (problem === undefined) {
-    throw new Error('Missing draft section error');
-  }
-  await editor.removeInvalidConfiguration(problem);
+  await editor.removeInvalidConfiguration(firstProblem(editor));
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   const resolved = await resolveProfile(file);
   expect(resolved.profile.merge).toEqual({ allow_squash_merge: true });
   expect(editor.draftCount.value).toBe(0);
@@ -280,15 +269,11 @@ test.each(['ruleset', 'environment'])('entry names cannot redirect a duplicate r
   const editor = await opened(
     `rulesets: [{ name: Main }]\nlabels: [{ name: ${name}, draft: true, color: abcdef }, { name: ${name}, draft: true, color: fedcba }]\n`,
   );
-  const [problem] = editor.configurationProblems.value;
-  if (problem === undefined) {
-    throw new Error('Missing duplicate error');
-  }
+  const problem = firstProblem(editor);
   expect(problem.path[0]).toBe('labels');
   await editor.removeInvalidConfiguration(problem);
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   const resolved = await resolveProfile(file);
   expect(resolved.profile.rulesets).toEqual([{ name: 'Main' }]);
   expect(resolved.profile.labels).toEqual([{ name, color: 'abcdef' }]);
@@ -301,8 +286,7 @@ test('the preview names the rulesets whose ignored bypass actor IDs a save settl
   await editor.set(setting(editor, 'repository.has_wiki').field, true);
   await editor.openPreview();
   expect(editor.preview.value?.rulesetsWithSettledBypassActorIds).toEqual(['Main']);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect(await readFile(file, 'utf8')).toContain('actor_id: 1, actor_type: OrganizationAdmin');
 });
 
@@ -314,8 +298,7 @@ test('unknown fields alone can be saved away without changing known configuratio
   expect(editor.canSave.value).toBe(true);
   await editor.openPreview();
   expect(editor.preview.value?.removedUnknownFields).toEqual(['unknown', 'repository.has_wikki']);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect(editor.canSave.value).toBe(false);
   const saved = await readFile(file, 'utf8');
   expect(saved).toContain('# Keep this comment');
@@ -328,14 +311,9 @@ test('invalid custom-property draft names remain counted and can be removed thro
   const editor = await opened('drafts: { custom_properties: { "a.b": wrong } }\n');
   expect(editor.draftCount.value).toBe(1);
   expect(editor.canDiscardDraft.value).toBe(true);
-  const [problem] = editor.configurationProblems.value;
-  if (problem === undefined) {
-    throw new Error('Missing invalid custom property');
-  }
-  await editor.removeInvalidConfiguration(problem);
+  await editor.removeInvalidConfiguration(firstProblem(editor));
   expect(editor.canSave.value).toBe(true);
-  await editor.save(write);
-  expect(editor.saveError.value).toBeUndefined();
+  await saveWithoutError(editor);
   expect((await resolveProfile(file)).drafts).toEqual({});
 });
 
@@ -372,11 +350,7 @@ test('removing invalid configuration takes away the undo of an earlier batch act
   await editor.resetAll({ offerUndo: true });
   expect(editor.batchDone.value).toBeDefined();
 
-  const [problem] = editor.configurationProblems.value;
-  if (problem === undefined) {
-    throw new Error('The profile has no configuration problem.');
-  }
-  await editor.removeInvalidConfiguration(problem);
+  await editor.removeInvalidConfiguration(firstProblem(editor));
 
   expect(editor.batchDone.value).toBeUndefined();
 });

@@ -1,5 +1,5 @@
 import { resolveProfile } from '@repotted/core';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
@@ -154,35 +154,13 @@ test('a cancel while the import is staged leaves no import and no staged files',
   await expect(files.readdir('/imports', { withFileTypes: true })).rejects.toThrow('ENOENT');
 });
 
-test('a cancel while the save waits its turn behind a sync adds nothing', async () => {
-  const github = new FakeGitRepository();
-  github.write({ 'profiles/base.yaml': 'repository: { has_wiki: false }\n' });
-  const held = Promise.withResolvers<undefined>();
-  let holding = false;
-  const request = vi.fn<FakeGitRepository['request']>(async (method, path, body) => {
-    if (holding) {
-      await held.promise;
-    }
-    return github.request(method, path, body);
-  });
-  const profiles = new Profiles({ request }, memory(), () => undefined);
-  expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
+test('a cancel right after a save adds nothing', async () => {
+  const profiles = await setup();
   await profiles.startImport('service.yaml', 'repository: { has_issues: true }\n');
-
-  holding = true;
-  const calls = request.mock.calls.length;
-  const refreshing = profiles.refresh();
-  await vi.waitFor(() => {
-    expect(request.mock.calls.length).toBeGreaterThan(calls);
-  });
   const saving = profiles.saveImport('service', '');
-  const cancelling = profiles.cancelImport();
-  held.resolve(undefined);
-  await refreshing;
-
+  await profiles.cancelImport();
   expect(await saving).toBe('The import was cancelled.');
-  await cancelling;
-  expect(profiles.listings.value.map((listing) => listing.name)).toEqual(['base']);
+  expect(profiles.listings.value).toEqual([]);
 });
 
 test('a different definition of the same name that a sync brings in before the choice refuses it', async () => {
