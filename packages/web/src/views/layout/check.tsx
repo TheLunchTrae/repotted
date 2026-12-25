@@ -5,14 +5,16 @@ interface CheckProps {
   readonly checked: boolean;
   readonly onCheck: (checked: boolean) => void;
   readonly note?: string | undefined;
+  readonly disabled?: boolean;
 }
 
-export function Check({ label, checked, onCheck, note }: CheckProps): JSX.Element {
+export function Check({ label, checked, onCheck, note, disabled = false }: CheckProps): JSX.Element {
   return (
     <label class="check check-row">
       <input
         type="checkbox"
         checked={checked}
+        disabled={disabled}
         onChange={(event) => {
           onCheck(event.currentTarget.checked);
         }}

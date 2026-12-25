@@ -365,10 +365,13 @@ test('an edit that is not valid keeps the apply on its edits', async () => {
   const apply = new Apply(new FakeGitHub(), () => undefined);
   await apply.start('lunch/app', profile);
 
+  expect(apply.holdsInvalidEdits.value).toBe(false);
+
   await apply.editor.value?.addEntry('labels', { name: '' });
   await apply.review();
 
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
+  expect(apply.holdsInvalidEdits.value).toBe(true);
 });
 
 test('settings are changed once, with no profile, from the repository as it is', async () => {
@@ -653,6 +656,19 @@ test('one-off edits are held, saved to the apply or not, until they are saved to
   await apply.close();
   expect(apply.holdsOneOffEdits.value).toBe(false);
   expect(await namesIn('/apply')).toEqual([]);
+});
+
+test.each([
+  'repository: { topics: [web] }',
+  'custom_properties: { team: web }',
+  'autolinks: [{ key_prefix: WEB-, url_template: "https://example.com/<num>" }]',
+  'labels: [{ name: old, absent: true }]',
+])('imported settings are one-off edits also where the editor has no setting for them: %s', async (text) => {
+  const apply = new Apply(new FakeGitHub(), () => undefined);
+
+  expect(await apply.startFromImport('lunch/app', 'web.yaml', text)).toEqual({ kind: 'started' });
+
+  expect(apply.holdsOneOffEdits.value).toBe(true);
 });
 
 test("an apply's edit that turns off what the profile sets waits for a yes, and the review shows them skipped", async () => {

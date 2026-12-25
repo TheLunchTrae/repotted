@@ -22,9 +22,11 @@ const choices: Record<OwnableSection, { readonly name: string; readonly removes:
 
 export function OwnershipChoices({
   value,
+  disabled = false,
   onChange,
 }: {
   readonly value: readonly AuthoritativeSection[];
+  readonly disabled?: boolean;
   readonly onChange: (sections: readonly AuthoritativeSection[]) => void;
 }): JSX.Element {
   return (
@@ -38,6 +40,7 @@ export function OwnershipChoices({
           key={section}
           label={choices[section].name}
           checked={value.includes(section)}
+          disabled={disabled}
           onCheck={(checked) => {
             onChange(checked ? [...value, section] : value.filter((current) => current !== section));
           }}

@@ -123,6 +123,10 @@ function cleaned(message: string, file: string): string {
   return withoutProfileFolders(message.replaceAll(file, 'this apply'));
 }
 
+function startedOver(changed: string): string {
+  return `${changed} changed, so this apply started over. What you had left out, edited or changed about full ownership is back as it was saved.`;
+}
+
 /** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */
 export function holdsOneOffEdits(kind: ApplyState['kind'], editor: ProfileEditor | undefined): boolean {
   return (
@@ -157,6 +161,10 @@ export class Apply {
   readonly state = signal<ApplyState>({ kind: 'idle' });
   readonly editor = signal<ProfileEditor | undefined>(undefined);
   readonly holdsOneOffEdits = computed(() => holdsOneOffEdits(this.state.value.kind, this.editor.value));
+  /** Until they are put right, nothing else about the apply can be changed, since that saves its edits first. */
+  readonly holdsInvalidEdits = computed(
+    () => this.editor.value?.dirty.value === true && !this.editor.value.canSave.value,
+  );
   readonly editError = signal<string | undefined>(undefined);
   /** For an apply of a profile the repository doesn't use: whether applying adds it to the repository's profiles. */
   readonly addToRepositoryProfiles = signal(true);
@@ -477,6 +485,10 @@ export class Apply {
         state.repository,
         this.#assignments.profilesOf(state.repository).map((path) => this.#assignments.fileOf(path)),
         true,
+        undefined,
+        undefined,
+        undefined,
+        startedOver("The repository's profiles or their ownership"),
       );
       return;
     }
@@ -491,7 +503,7 @@ export class Apply {
         undefined,
         undefined,
         undefined,
-        "The repository's own settings changed, so this apply started over. What you had left out or edited is back as the profiles have it.",
+        startedOver("The repository's own settings"),
       );
       return;
     }

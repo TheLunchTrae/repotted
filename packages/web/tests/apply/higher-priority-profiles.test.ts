@@ -297,6 +297,40 @@ test('an apply under review follows a change to the profiles its repository uses
   expect(rows(apply)).toEqual([]);
 });
 
+test('an apply of all the profiles a repository uses says that it started over when they changed', async () => {
+  const github = new FakeGitHub({
+    labels: [{ id: 1, name: 'legacy', color: 'ffffff', description: null, default: false }],
+  });
+  const assignments = await assignmentsOf(
+    { 'base.yaml': wikiAndProjectsOff, 'other.yaml': 'repository: { has_issues: false }\n' },
+    { 'lunch/app': { own: ['base.yaml'] } },
+  );
+  assignments.setProfiles('lunch/app', ['base.yaml'], ['labels']);
+  const apply = new Apply(github, () => undefined, undefined, assignments);
+  await apply.start('lunch/app', base);
+  await apply.setAuthoritative([]);
+  await apply.review();
+  await apply.leaveOut('repository.has_projects', true);
+  expect(rows(apply)).toEqual(['repository.has_wiki']);
+
+  assignments.setProfiles('lunch/app', ['base.yaml', 'other.yaml']);
+  await apply.apply();
+  expect(apply.state.value.kind).toBe('failed');
+  await apply.reviewAgain();
+
+  expect(rows(apply)).toEqual([
+    'repository.has_issues',
+    'repository.has_projects',
+    'repository.has_wiki',
+    'label removed',
+  ]);
+  expect(apply.state.value).toMatchObject({
+    leftOut: [],
+    notice:
+      "The repository's profiles or their ownership changed, so this apply started over. What you had left out, edited or changed about full ownership is back as it was saved.",
+  });
+});
+
 test('profiles of the same name are told apart by their folders', async () => {
   const assignments = await assignmentsOf(
     { 'base.yaml': wikiAndProjectsOff, 'apps/base.yaml': wikiOn },

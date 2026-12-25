@@ -861,6 +861,29 @@ test('leaving a new profile that has a name asks first, and Leave discards it', 
   await expect(page.getByText('half-made', { exact: true })).toHaveCount(0);
 });
 
+test('full ownership waits while a one-off edit is not valid', async ({ page }) => {
+  await page.goto('/?repository=lunch/api');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  const labels = page.getByRole('checkbox', { name: /^Labels/u });
+  const branch = page.getByRole('textbox', { name: 'Default branch', exact: true });
+  await branch.fill('not a branch');
+  await expect(labels).toBeDisabled();
+  await branch.fill('main');
+  await expect(labels).toBeEnabled();
+});
+
+test('Escape clears the search of a comparison', async ({ page }) => {
+  await page.goto('/?repository=lunch/api');
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Search this comparison', exact: true });
+  await search.fill('nothing-matches-this');
+  await expect(page.getByRole('heading', { name: 'No matching settings', exact: true })).toBeVisible();
+  // Chromium clears a search box by itself on a real key press, which not every browser does.
+  await search.dispatchEvent('keydown', { key: 'Escape' });
+  await expect(search).toHaveValue('');
+  await expect(page.getByRole('heading', { name: 'No matching settings', exact: true })).toHaveCount(0);
+});
+
 test('a link to an invalid setting, and Go to it, take the keyboard there and mark it', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByText('configuration', { exact: true }).click();

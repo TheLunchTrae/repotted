@@ -1082,11 +1082,14 @@ export class ProfileEditor {
   });
 
   /** Whether this file, rather than a base profile, sets anything, as an apply's one-off edits do. */
-  readonly setsAnything = computed(
-    () =>
-      this.sections.value.some(({ groups }) => groups.some(({ rows }) => rows.some((row) => row.source === 'here'))) ||
-      Object.values(this.entries.value).some((rows) => rows.some((row) => row.source === 'here')),
-  );
+  readonly setsAnything = computed(() => {
+    const saved = this.#saved.value;
+    if (saved === undefined) {
+      return false;
+    }
+    const { drafts: _drafts, ...applied } = saved.sources;
+    return Object.values(applied).some((sources) => Object.values(sources).some((source) => source === saved.chain[0]));
+  });
 
   readonly #changed = computed(
     () => this.#edits.value.size > 0 || this.#entryEdits.count.value > 0 || this.reusableDefinitions.value.length > 0,

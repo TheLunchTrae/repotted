@@ -142,6 +142,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                         class="link"
                         type="button"
                         aria-label={`Put back ${key}`}
+                        disabled={apply.holdsInvalidEdits.value}
                         onClick={() => {
                           run(apply.leaveOut(key, false));
                         }}
@@ -155,6 +156,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
             )}
             <OwnershipChoices
               value={state.authoritative}
+              disabled={apply.holdsInvalidEdits.value}
               onChange={(sections) => {
                 run(apply.setAuthoritative(sections));
               }}
@@ -180,12 +182,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                         pending={savingProfile}
                         class="button"
                         type="button"
-                        disabled={
-                          savingProfile ||
-                          reviewing ||
-                          editor.saving.value ||
-                          (editor.dirty.value && !editor.canSave.value)
-                        }
+                        disabled={savingProfile || reviewing || editor.saving.value || apply.holdsInvalidEdits.value}
                         onClick={() => {
                           run(saveProfile(() => apply.saveToProfile()));
                         }}
@@ -200,9 +197,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                     pending={reviewing}
                     class="button button-primary"
                     type="button"
-                    disabled={
-                      savingProfile || reviewing || editor.saving.value || (editor.dirty.value && !editor.canSave.value)
-                    }
+                    disabled={savingProfile || reviewing || editor.saving.value || apply.holdsInvalidEdits.value}
                     onClick={() => {
                       run(review(() => apply.review()));
                     }}

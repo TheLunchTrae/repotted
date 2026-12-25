@@ -153,10 +153,11 @@ export const entryNounByList: Readonly<Record<string, string>> = Object.fromEntr
 
 const fields = settingSections.flatMap((section) => section.groups.flatMap((group) => group.fields));
 
+const allowedPatternsPath = 'actions.selected_actions.patterns_allowed';
+const addedPatternsPath = 'actions.selected_actions.additional_patterns_allowed';
+
 /** A plan has no row of its own for added patterns, only for the list they join. */
-const fieldsWithRows = fields.filter(
-  (field) => field.path.join('.') !== 'actions.selected_actions.additional_patterns_allowed',
-);
+const fieldsWithRows = fields.filter((field) => field.path.join('.') !== addedPatternsPath);
 
 export function valueInFewWords(value: unknown, missing: string): string {
   if (value === undefined) {
@@ -749,7 +750,7 @@ export function matchSections(plan: Plan): MatchSection[] {
             warning.section === section &&
             (warning.field === undefined ? warning.key === top : `${warning.key ?? ''}.${warning.field}` === rest),
         );
-        if (skipped || differs.includes(path)) {
+        if (skipped || differs.includes(path === addedPatternsPath ? allowedPatternsPath : path)) {
           return [];
         }
         const { label, named } = settingNames(path);
