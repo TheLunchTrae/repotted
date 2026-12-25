@@ -447,7 +447,8 @@ answer arrives first. A rate limit, or a failure that ends the work, keeps the
 reads that haven't been sent from being sent. The plan that an apply of one
 repository makes before it writes reads the same way. Each repository of a
 batch, or of several applies queued in the web app, reads one at a time, to
-stay within GitHub's rate limits, as does an apply that carries on.
+stay within GitHub's rate limits. So does an apply over MCP, where a client can
+send many at once, and one that carries on after it began.
 
 ## Apply
 
