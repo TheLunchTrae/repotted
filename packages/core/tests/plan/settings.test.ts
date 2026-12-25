@@ -259,6 +259,22 @@ describe('settings GitHub does not offer or refuses', () => {
       'That change needs the Custom properties write permission.',
     );
   });
+
+  test.each(['API rate limit exceeded for user ID 7.', 'Custom properties are disabled by the organization'])(
+    'names no permission for a write refused with "%s"',
+    async (message) => {
+      const github = new FakeGitHub(everySettingOfferedAtGitHubDefaults()).fail(
+        'PATCH /repos/lunch/app/properties/values',
+        answered(403, message),
+      );
+
+      const applying = applyPlan(github, await createPlan(github, repo, { custom_properties: { team: 'web' } }));
+      await expect(applying).rejects.toBeInstanceOf(ApplyError);
+      const described = await applying.catch(describeFailure);
+      expect(described).toContain(message);
+      expect(described).not.toContain('permission');
+    },
+  );
 });
 
 describe('autolinks and Pages', () => {

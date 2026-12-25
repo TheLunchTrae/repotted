@@ -973,7 +973,7 @@ export async function commitProfileChanges(
     throw new SyncError(`${folder} has not synced with a repository yet.`);
   }
   const repo = parseRepo(saved.repository);
-  const changeHere = async (): Promise<void> => {
+  const changeHere = async (commit = saved.commit): Promise<void> => {
     const synced = new Map(Object.entries(saved.files).filter(([file]) => !files.has(file)));
     for (const [file, text] of files) {
       const target = await pullTarget(folder, file);
@@ -988,6 +988,7 @@ export async function commitProfileChanges(
     }
     await writeState(folder, {
       ...saved,
+      commit,
       files: Object.fromEntries(synced),
       needed: Object.fromEntries(Object.entries(saved.needed ?? {}).filter(([file]) => !files.has(file))),
     });
@@ -1056,8 +1057,16 @@ export async function commitProfileChanges(
         companionChange?.changes,
       );
       try {
-        await commitToBranch(github, repo, branch, { ...remote, head: remote.head }, treeChanges, message);
-        await changeHere();
+        const commit = await commitToBranch(
+          github,
+          repo,
+          branch,
+          { ...remote, head: remote.head },
+          treeChanges,
+          message,
+        );
+        // On top of a commit made elsewhere, the folder still lacks what that one changed.
+        await changeHere(remote.head.commit === saved.commit ? commit : saved.commit);
         return;
       } catch (error) {
         if (!branchMovedOn(error)) {

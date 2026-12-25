@@ -194,6 +194,139 @@ test('an entry given another name on one side and changed on the other does not 
   expect(keepingOurs?.match(/^ {2}- name: [A-Z].*$/gmu)).toEqual(['  - name: Main', '  - name: Release tags']);
 });
 
+test('choosing a side for one entry keeps the entries the other side added, where they are more than its new name', () => {
+  const ours = replacing(['color: d73a4a', 'color: "000000"']);
+  const theirs = replacing([
+    '  - name: bug\n    color: d73a4a\n',
+    ['first', 'second', 'third'].map((name) => `  - name: ${name}\n    color: "111111"\n`).join(''),
+  ]);
+  const labelNames = (text: string | undefined): readonly string[] | undefined =>
+    text
+      ?.slice(text.indexOf('labels:'))
+      .match(/(?<=name: ).*/gu)
+      ?.sort();
+
+  expect(join(ours, theirs)).toBeUndefined();
+  expect(labelNames(join(ours, theirs, before, 'ours'))).toEqual(['bug', 'first', 'old', 'second', 'third']);
+  expect(labelNames(join(theirs, ours, before, 'theirs'))).toEqual(['bug', 'first', 'old', 'second', 'third']);
+});
+
+const labelNamesOf = (text: string | undefined): readonly string[] | undefined =>
+  text
+    ?.slice(text.indexOf('labels:'))
+    .match(/(?<=^ {2}- name: ).*/gmu)
+    ?.sort();
+
+const bug = '  - name: bug\n    color: d73a4a\n';
+const renamedToDefect = '  - name: defect\n    color: d73a4a\n    renamed_from:\n      - bug\n';
+const added = (name: string) => (text: string) => `${text}  - name: ${name}\n    color: "333333"\n`;
+
+test('a label renamed on one side and changed on the other is one label, and whatever else was added stays', () => {
+  const ours = replacing(['color: d73a4a', 'color: "000000"']);
+  const theirs = (text: string): string =>
+    added('added')(
+      replacing(
+        [bug, renamedToDefect],
+        ['has_wiki: false', 'has_wiki: true'],
+        ['labels:\n', '  - name: Main\n    enforcement: active\nlabels:\n'],
+      )(text),
+    );
+  expect(join(ours, theirs)).toBeUndefined();
+
+  for (const [mine, others, prefer] of [
+    [ours, theirs, 'ours'],
+    [theirs, ours, 'theirs'],
+  ] as const) {
+    const keepingTheChange = join(mine, others, before, prefer);
+    expect(labelNamesOf(keepingTheChange)).toEqual(['added', 'bug', 'old']);
+    expect(keepingTheChange).toContain('color: "000000"');
+    expect(keepingTheChange).toContain('has_wiki: true');
+    expect(keepingTheChange).toContain('name: Main');
+  }
+  expect(join(ours, theirs, before, 'theirs')).toBe(theirs(before));
+  expect(labelNamesOf(join(theirs, ours, before, 'ours'))).toEqual(['added', 'defect', 'old']);
+});
+
+test('a label one side renames from a name the other side adds is settled by the side chosen', () => {
+  const renamesFromNew = (text: string): string =>
+    `${replacing(['has_wiki: false', 'has_wiki: true'])(text)}  - name: defect\n    color: "111111"\n    renamed_from:\n      - new\n`;
+  const addsNew = (text: string): string => added('new')(replacing(['has_issues: true', 'has_issues: false'])(text));
+  expect(join(renamesFromNew, addsNew)).toBeUndefined();
+
+  for (const joined of [
+    join(renamesFromNew, addsNew, before, 'ours'),
+    join(addsNew, renamesFromNew, before, 'theirs'),
+  ]) {
+    expect(labelNamesOf(joined)).toEqual(['bug', 'defect', 'old']);
+    expect(joined).toContain('has_wiki: true');
+    expect(joined).toContain('has_issues: false');
+  }
+  for (const joined of [
+    join(renamesFromNew, addsNew, before, 'theirs'),
+    join(addsNew, renamesFromNew, before, 'ours'),
+  ]) {
+    expect(labelNamesOf(joined)).toEqual(['bug', 'new', 'old']);
+    expect(joined).toContain('has_wiki: true');
+    expect(joined).toContain('has_issues: false');
+  }
+});
+
+test('a label renamed on one side and already listed on the other keeps one of them', () => {
+  const givesOldAnOldName = replacing(['color: ffffff\n', 'color: ffffff\n    renamed_from:\n      - stale\n']);
+  const addsStale = (text: string): string => added('stale')(replacing(['has_wiki: false', 'has_wiki: true'])(text));
+  expect(join(givesOldAnOldName, addsStale)).toBeUndefined();
+
+  const keepingTheRename = join(givesOldAnOldName, addsStale, before, 'ours');
+  expect(labelNamesOf(keepingTheRename)).toEqual(['bug', 'old']);
+  expect(keepingTheRename).toContain('- stale');
+  expect(keepingTheRename).toContain('has_wiki: true');
+  expect(join(givesOldAnOldName, addsStale, before, 'theirs')).toBe(addsStale(before));
+});
+
+test('a label keeps its old name when the rename the other side gave it loses to the side chosen', () => {
+  const renamesBug = replacing([bug, renamedToDefect], ['has_wiki: false', 'has_wiki: true']);
+  const renamesFromDefect = (text: string): string =>
+    `${text}  - name: issue\n    color: "111111"\n    renamed_from:\n      - defect\n`;
+  expect(join(renamesBug, renamesFromDefect)).toBeUndefined();
+
+  for (const joined of [
+    join(renamesBug, renamesFromDefect, before, 'theirs'),
+    join(renamesFromDefect, renamesBug, before, 'ours'),
+  ]) {
+    expect(labelNamesOf(joined)).toEqual(['bug', 'issue', 'old']);
+    expect(joined).toContain('has_wiki: true');
+  }
+  for (const joined of [
+    join(renamesBug, renamesFromDefect, before, 'ours'),
+    join(renamesFromDefect, renamesBug, before, 'theirs'),
+  ]) {
+    expect(labelNamesOf(joined)).toEqual(['defect', 'old']);
+  }
+});
+
+test('one label renamed to two names is a choice between them', () => {
+  const renamedTo = (name: string) => replacing([bug, renamedToDefect.replace('defect', name)]);
+  const ours = (text: string): string => added('mine')(renamedTo('defect')(text));
+  const theirs = (text: string): string => added('yours')(renamedTo('issue')(text));
+  expect(join(ours, theirs)).toBeUndefined();
+  expect(labelNamesOf(join(ours, theirs, before, 'ours'))).toEqual(['defect', 'mine', 'old', 'yours']);
+  expect(labelNamesOf(join(ours, theirs, before, 'theirs'))).toEqual(['issue', 'mine', 'old', 'yours']);
+});
+
+test('an entry both sides removed is no reason to leave out what only the other side added', () => {
+  const withoutOld = ['  - name: old\n    color: ffffff\n', ''] as const;
+  const ours = replacing(withoutOld, ['color: d73a4a', 'color: "000000"']);
+  const theirs = (text: string): string =>
+    added('brandnew')(replacing(withoutOld, ['color: d73a4a', 'color: "111111"'])(text));
+
+  expect(labelNamesOf(join(ours, theirs, before, 'ours'))).toEqual(['brandnew', 'bug']);
+  expect(labelNamesOf(join(theirs, ours, before, 'theirs'))).toEqual(['brandnew', 'bug']);
+  expect(labelNamesOf(join(replacing(withoutOld), (text) => added('brandnew')(replacing(withoutOld)(text))))).toEqual([
+    'brandnew',
+    'bug',
+  ]);
+});
+
 test('settings that a draft takes out on each side are all kept', () => {
   const drafted =
     'repository:\n  has_wiki: false\n  has_issues: true\n  has_projects: true\ndrafts:\n  unset:\n    - repository.has_wiki\n';

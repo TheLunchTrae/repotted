@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { GitHubError } from '../../src/github/client.js';
+import { GitHubError, responseError } from '../../src/github/client.js';
 import { type BranchProfileChange, listBranches, readBranchChanges } from '../../src/profiles/branch-changes.js';
 import { FakeGitRepository } from '../support/fake-git.js';
 
@@ -170,6 +170,14 @@ describe('readBranchChanges', () => {
       Promise.reject(new GitHubError(403, 'Resource not accessible by integration'));
     await expect(readBranchChanges({ request: refuse }, 'feature', { repository: 'lunch/config' })).rejects.toThrow(
       'Repotted cannot read lunch/config: Resource not accessible by integration. The Repotted App must be installed on it',
+    );
+  });
+
+  test('says only that GitHub limits requests when a rate limit refuses the read', async () => {
+    const rateLimit = responseError(403, { message: 'API rate limit exceeded for user ID 7.' });
+    const refuse = (): Promise<unknown> => Promise.reject(rateLimit);
+    await expect(readBranchChanges({ request: refuse }, 'feature', { repository: 'lunch/config' })).rejects.toBe(
+      rateLimit,
     );
   });
 
