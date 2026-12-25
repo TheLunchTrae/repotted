@@ -35,7 +35,7 @@ export function SavesStatus({
         <strong>Saves to GitHub</strong>
         {problem !== undefined ? (
           <>
-            <span class="queue-problem">
+            <span class="problem">
               Not saved to {saves.repository}. {/[.!?]$/u.test(problem) ? problem : `${problem}.`}
             </span>
             <span class="muted">
@@ -71,7 +71,7 @@ export function SavesStatus({
         {conflicts.map((file) => (
           <li key={file} class="queue-row">
             <strong>{shownFileName(file)}</strong>
-            <span class="queue-problem small">Changed both here and on GitHub.</span>
+            <span class="problem small">Changed both here and on GitHub.</span>
             <span class="queue-row-actions">
               <Link class="button button-small" router={router} to="/profiles">
                 Choose a version

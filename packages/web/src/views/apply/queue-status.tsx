@@ -51,7 +51,7 @@ function QueuedRow({
         {changesOf(apply.changes)}
       </span>
       {apply.status === 'stale' || apply.status === 'failed' ? (
-        <span class="queue-problem small">{apply.message}</span>
+        <span class="problem small">{apply.message}</span>
       ) : (
         <span class="muted small">{waitingStatus[apply.status]}</span>
       )}

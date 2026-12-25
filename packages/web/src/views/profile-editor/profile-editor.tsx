@@ -241,7 +241,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
         </p>
       )}
       {row.hiddenWithTextThatCannotBeSaved.map((hidden) => (
-        <p key={hidden.key} class="small hidden-note">
+        <p key={hidden.key} class="problem small">
           {hidden.label}, hidden while this is {describeValue(field, row.value)}, has text that can't be saved.{' '}
           <button
             class="link"

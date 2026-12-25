@@ -102,6 +102,7 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
     <details class="menu account-menu" ref={menu}>
       <summary aria-label={holdsPageLinks ? `Menu: ${user.login}` : `Account: ${user.login}`}>
         <img
+          class="avatar"
           src={`https://avatars.githubusercontent.com/${encodeURIComponent(user.login)}?size=64`}
           alt=""
           width="28"

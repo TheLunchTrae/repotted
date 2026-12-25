@@ -70,7 +70,7 @@ function WorkRow<Details>({
       <strong>{name}</strong>
       {item.progress.status === 'failed' ? (
         <>
-          <span class="queue-problem small">{item.progress.problem}</span>
+          <span class="problem small">{item.progress.problem}</span>
           <span class="queue-row-actions">
             {button('Try again', '', () => {
               run(work.tryAgain(item.id));
