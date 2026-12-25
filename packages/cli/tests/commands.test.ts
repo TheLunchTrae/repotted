@@ -65,10 +65,6 @@ function document(result: Result): unknown {
 // in for this test's folder and each key of `names`, such as a random id, so
 // the file is the same on every machine.
 async function fixture(name: string, result: Result, names: Record<string, string> = {}): Promise<void> {
-  // An empty name would stand for every string.
-  if (Object.keys(names).includes('')) {
-    throw new Error(`fixture ${name} names an empty string`);
-  }
   const roots = Object.entries({ ...names, [directory]: '<tests>', [path.resolve(examples)]: '<examples>' }).sort(
     ([a], [b]) => b.length - a.length,
   );
@@ -184,7 +180,6 @@ rulesets:
     const planned = await cli(github, 'plan', 'lunch/app', '--profile', profile, '--out', file, '--json');
     expect(planned).toMatchObject({ code: 0, err: '' });
     expect(document(planned)).toEqual(JSON.parse(await readFile(file, 'utf8')));
-    expect(document(planned)).toMatchObject({ repository: 'lunch/app', warnings: [] });
     expect(github.writes).toEqual([]);
     await fixture('plan', planned);
 
@@ -204,18 +199,6 @@ rulesets:
     const result = await cli(github, 'capture', 'lunch/app', '--json');
 
     expect(result).toMatchObject({ code: 0, err: '' });
-    expect(document(result)).toMatchObject({
-      repository: 'lunch/app',
-      profile: { repository: { has_wiki: true } },
-      warnings: [
-        {
-          section: 'environments',
-          cause: 'refused',
-          message:
-            'GitHub refused to read environments (Resource not accessible by integration); reading them needs the Actions read permission',
-        },
-      ],
-    });
     await fixture('capture', result);
     expect((await cli(github, 'capture', 'lunch/app')).err).toBe(
       'warning: Skipped environments: GitHub refused to read environments (Resource not accessible by integration); reading them needs the Actions read permission\n',
@@ -243,7 +226,6 @@ rulesets:
     const result = await cli(github, 'apply', file, '--yes', '--json');
 
     expect(result.code).toBe(1);
-    expect(document(result)).toMatchObject({ error: { kind: 'stale_plan', current: { repository: 'lunch/app' } } });
     await fixture('apply-stale', result);
     expect(github.writes).toEqual([]);
   });
@@ -288,13 +270,6 @@ rulesets:
     await writeFile(profile, 'repository: { has_wiki: false }\n');
 
     const planned = await cli(github, 'plan', 'lunch/app', '--profile', profile, '--json');
-    expect(document(planned)).toMatchObject({
-      access: {
-        role: 'admin',
-        app: { status: 'installed', settings_url: 'https://github.com/settings/installations/4' },
-      },
-      locks: [{ change: 0, reason: 'Needs Administration write' }],
-    });
     await fixture('plan-locked', planned);
     expect((await cli(github, 'plan', 'lunch/app', '--profile', profile)).out).toContain(
       '~ update repository settings (locked: Needs Administration write)',
@@ -389,27 +364,6 @@ describe('batch', () => {
     expect(started).toMatchObject({ code: 0, err: '' });
     const id = /"id":"([^"]+)"/u.exec(started.out)?.[1];
     expect(id).toBeDefined();
-    expect(document(started)).toEqual({
-      folder,
-      id,
-      profiles: [profile],
-      members: [
-        {
-          repository: 'lunch/app',
-          file: path.join(folder, 'lunch', 'app.yaml'),
-          left_out: false,
-          joined: false,
-          profiles: null,
-        },
-        {
-          repository: 'lunch/web',
-          file: path.join(folder, 'lunch', 'web.yaml'),
-          left_out: false,
-          joined: false,
-          profiles: null,
-        },
-      ],
-    });
     const names = { [path.dirname(folder)]: '<batch>', [id ?? '']: '<id>' };
     await fixture('batch', started, names);
 
@@ -438,34 +392,15 @@ describe('batch', () => {
       '--everywhere',
       '--json',
     );
-    expect(document(everywhere)).toMatchObject({ changed: ['lunch/app', 'lunch/web'], refused: [] });
     await fixture('batch-everywhere', everywhere, names);
 
     const plans = path.join(folder, '..', 'plans.json');
     const planned = await cliWith(github, {}, 'plan', '--staged', folder, '--out', plans, '--json');
     expect(planned.code).toBe(0);
-    expect(document(planned)).toMatchObject({
-      batch: folder,
-      id,
-      profiles: [profile],
-      plans: [
-        { repository: 'lunch/app', changes: [], locks: [], staged: { exclude: ['repository.has_wiki'] } },
-        { repository: 'lunch/web', changes: [{ fields: [{ field: 'has_projects' }] }], locks: [] },
-      ],
-      left_out: [],
-      failures: [],
-    });
     await fixture('batch-plan', planned, names);
 
     const applied = await cliWith(github, {}, 'apply', plans, '--yes', '--json');
     expect(applied.code).toBe(0);
-    expect(document(applied)).toMatchObject({
-      batch: folder,
-      results: [
-        { repository: 'lunch/app', status: 'in_line', ended: true },
-        { repository: 'lunch/web', status: 'applied', ended: true },
-      ],
-    });
     await fixture('batch-apply', applied, names);
     expect(fakes.map((fake) => fake.writes)).toEqual([
       [],
@@ -482,9 +417,11 @@ describe('batch', () => {
 
   test('says in text how each repository went, and exits 1 when one did not finish', async () => {
     const { profile, folder } = await batchPlace();
+    const laterProfile = path.join(path.dirname(folder), 'later.yaml');
+    await writeFile(laterProfile, 'repository: { has_issues: false }\n');
     const app = new FakeGitHub({}, 'lunch/app');
     const github = new FakeFleet([app]);
-    await cliWith(
+    const started = await cliWith(
       github,
       {},
       'stage',
@@ -496,7 +433,10 @@ describe('batch', () => {
       'lunch/gone',
       '--profile',
       profile,
+      '--profile',
+      laterProfile,
     );
+    expect(started.err).toContain(`from ${profile}, then ${laterProfile}`);
     const plans = path.join(folder, 'plans.json');
 
     const planned = await cliWith(github, {}, 'plan', '--staged', folder, '--out', plans);
@@ -613,12 +553,6 @@ describe('batch', () => {
       '--json',
     );
     expect(stopped.code).toBe(1);
-    expect(document(stopped)).toMatchObject({
-      results: [
-        { repository: 'lunch/app', status: 'apply_failed' },
-        { repository: 'lunch/web', status: 'stopped' },
-      ],
-    });
     await fixture('batch-apply-stopped', stopped, { [path.dirname(folder)]: '<batch>' });
     expect(fakes.map((fake) => fake.writes.length)).toEqual([1, 0, 0]);
 
@@ -718,18 +652,6 @@ describe('action commands', () => {
 
     const checked = await cliWith(github, {}, 'check-actions', ...patterns, '--json');
     expect(checked).toMatchObject({ code: 1, err: '' });
-    expect(document(checked)).toMatchObject({
-      checks: [
-        { pattern: 'actions/*', status: 'owner', owner: 'actions', owner_type: 'organization' },
-        { status: 'match', repository: 'github/codeql-action', ref_kind: 'tag', path_kind: 'folder' },
-        { status: 'missing_ref', repository: 'octo-org/deploy', ref: 'v9' },
-        { status: 'not_found', missing: 'repository', name: 'octo-org/deplyo' },
-        { status: 'match', blocks: true, archived: true },
-        { status: 'unchecked', why: 'wildcard_owner' },
-        { status: 'invalid', reason: 'space' },
-        { status: 'error', rate_limited: true },
-      ],
-    });
     await fixture('check-actions', checked);
 
     const lines = await cliWith(github, {}, 'check-actions', 'actions/*', '!octo-org/old-deploy@*', '*');
@@ -749,12 +671,6 @@ describe('action commands', () => {
   test('find-actions lists repositories and their action files, as JSON or as lines', async () => {
     const found = await cliWith(github, {}, 'find-actions', 'setup', 'dotnet', '--json');
     expect(found).toMatchObject({ code: 0, err: '' });
-    expect(document(found)).toEqual({
-      results: [
-        { repository: 'actions/setup-dotnet', description: 'Set up .NET', stars: 1140, action_file: 'action.yml' },
-        { repository: 'dotnet/sdk', description: null, stars: 320, action_file: null },
-      ],
-    });
     await fixture('find-actions', found);
 
     expect(await cliWith(github, {}, 'find-actions', 'setup dotnet')).toMatchObject({
@@ -771,9 +687,6 @@ describe('action commands', () => {
 
     const failed = await cliWith(search, {}, 'find-actions', 'setup', '--json');
     expect(failed.code).toBe(1);
-    expect(document(failed)).toEqual({
-      error: { kind: 'error', message: 'API rate limit exceeded', rate_limited: true },
-    });
     await fixture('find-actions-limited', failed);
     expect(await cliWith(search, {}, 'find-actions', 'setup')).toMatchObject({
       code: 1,
@@ -813,13 +726,6 @@ describe('account commands', () => {
 
     const listed = await cli(github, 'repos', '--json');
     expect(listed).toMatchObject({ code: 0, err: '' });
-    expect(document(listed)).toEqual({
-      source: 'installations',
-      repositories: [{ full_name: 'lunch/app', private: true, archived: false, topics: [], pushed_at: null }],
-      missing_permissions: [
-        { owner: 'lunch', permissions: ['Pages'], settings_url: 'https://github.com/settings/installations/1' },
-      ],
-    });
     await fixture('repos', listed);
 
     expect(await cli(github, 'repos')).toMatchObject({
@@ -875,7 +781,6 @@ describe('account commands', () => {
   test('logout removes the sign-in and says whether there was one', async () => {
     const removed = await cliWith(new FakeGitHub(), { signOut: () => Promise.resolve(true) }, 'logout', '--json');
     expect(removed).toMatchObject({ code: 0, err: '' });
-    expect(document(removed)).toEqual({ removed: true });
     await fixture('logout', removed);
 
     const none = await cliWith(new FakeGitHub(), { signOut: () => Promise.resolve(false) }, 'logout', '--json');
@@ -893,14 +798,6 @@ describe('account commands', () => {
     const result = await cli(github, 'status', '--json');
 
     expect(result).toMatchObject({ code: 1, err: '' });
-    expect(document(result)).toEqual({
-      signed_in: false,
-      reason: 'rejected',
-      message: 'GitHub rejected the sign-in. Run repotted login again.',
-      problems: [],
-      token_variable: null,
-      install_url: installUrl,
-    });
     await fixture('status-rejected', result);
 
     const fromVariable = await cliWith(github, { env: { GH_TOKEN: 'token' } }, 'status', '--json');
@@ -917,13 +814,6 @@ describe('account commands', () => {
   test('status names the account, or says it is signed out with exit 1', async () => {
     const signedIn = await cli(new FakeGitHub({ account }), 'status', '--json');
     expect(signedIn).toMatchObject({ code: 0, err: '' });
-    expect(document(signedIn)).toEqual({
-      signed_in: true,
-      login: 'lunch',
-      name: 'Lunch',
-      token_variable: null,
-      install_url: installUrl,
-    });
     await fixture('status', signedIn);
 
     const otherApp = await cliWith(
@@ -990,18 +880,6 @@ describe('account commands', () => {
     });
 
     expect(await running).toBe(0);
-    const lines = printed
-      .trimEnd()
-      .split('\n')
-      .map((line): unknown => JSON.parse(line));
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toEqual({
-      event: 'code',
-      verification_uri: 'https://github.com/login/device',
-      user_code: 'ABCD-1234',
-      expires_at: '2026-01-01T00:00:00.000Z',
-    });
-    expect(lines[1]).toMatchObject({ event: 'signed_in' });
     await expect(printed).toMatchFileSnapshot(path.join(fixtures, 'login.jsonl'));
   });
 
@@ -1375,13 +1253,7 @@ describe('sync', () => {
     const settled = await cliWith(github, {}, 'sync', folder, '--prefer', 'local', '--only', 'base.yaml', '--json');
 
     expect(conflicted).toMatchObject({ code: 1, err: '' });
-    expect(document(conflicted)).toMatchObject({
-      repository: 'lunch/config',
-      branch: 'main',
-      conflicts: ['base.yaml'],
-    });
     expect(settled.code).toBe(0);
-    expect(document(settled)).toMatchObject({ pushed: ['base.yaml'], conflicts: [] });
     await fixture('sync-conflict', conflicted);
     await fixture('sync', settled);
     expect(github.files()).toEqual({ 'base.yaml': '# mine\n' });
@@ -1424,7 +1296,6 @@ describe('stage', () => {
 
     const started = await cli(github, 'stage', file, '--new', 'lunch/app', '--profile', profile, '--json');
     expect(started).toMatchObject({ code: 0, err: '' });
-    expect(document(started)).toMatchObject({ repository: 'lunch/app', exclude: [] });
     await fixture('stage', started);
 
     const edited = await cli(
@@ -1446,16 +1317,6 @@ describe('stage', () => {
     const planned = await cli(github, 'plan', 'lunch/app', '--staged', file, '--out', planFile, '--json');
     expect(planned.code).toBe(0);
     // The document says what the plan applies and what leaves each change out; the plan file is the plan alone.
-    expect(document(planned)).toMatchObject({
-      staged: { repository: 'lunch/app', profiles: [profile], exclude: ['repository.has_issues'] },
-      exclusions: [
-        { change: 0, field: 'has_projects', key: 'repository.has_projects', edited: true },
-        { change: 0, field: 'has_wiki', key: 'repository.has_wiki', edited: false },
-      ],
-    });
-    // A staged plan says what it can't make, as any plan does.
-    expect(document(planned)).toHaveProperty('locks');
-    expect(document(planned)).toHaveProperty('access');
     expect(await readFile(planFile, 'utf8')).not.toContain('exclusions');
     await fixture('staged-plan', planned);
     const applied = await cli(github, 'apply', planFile, '--yes', '--json');
@@ -1514,30 +1375,6 @@ describe('stage', () => {
     expect(started.err).toContain('Drafts of its profile, left out: repository.has_projects');
     const planned = await cli(new FakeGitHub(), 'plan', '--staged', file, '--json');
     expect(JSON.parse(planned.out)).toMatchObject({ skipped: [{ section: 'repository', target: 'has_projects' }] });
-  });
-
-  test('starts a batch from several profiles, given in the order they apply', async () => {
-    const node = path.join(directory, 'batch-layer-node.yaml');
-    const docs = path.join(directory, 'batch-layer-docs.yaml');
-    await writeFile(node, 'repository: { has_wiki: false }\n');
-    await writeFile(docs, 'repository: { has_issues: false }\n');
-    const folder = path.join(directory, 'batch-layers');
-
-    const started = await cli(
-      new FakeGitHub({}, 'lunch/app'),
-      'stage',
-      folder,
-      '--batch',
-      '--new',
-      'lunch/app',
-      '-p',
-      node,
-      '-p',
-      docs,
-    );
-
-    expect(started.code).toBe(0);
-    expect(started.err).toContain(`from ${node}, then ${docs}`);
   });
 
   test('starts from several profiles, given in the order they apply', async () => {

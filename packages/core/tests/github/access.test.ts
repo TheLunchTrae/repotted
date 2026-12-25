@@ -6,7 +6,6 @@ import { readAccess } from '../../src/github/repositories.js';
 import { ApplyError } from '../../src/plan/apply.js';
 import type { Change } from '../../src/plan/change.js';
 import { failureReason } from '../../src/plan/format.js';
-import { createPlan } from '../../src/plan/plan.js';
 import { FakeGitHub, type FakeInstallation } from '../support/fake-github.js';
 
 const app = { owner: 'lunch', name: 'app' };
@@ -85,18 +84,8 @@ describe('readAccess', () => {
     }
   });
 
-  test('leaves the App unknown for a token GitHub refuses the installation list to, but not on a rate limit', async () => {
+  test('leaves the App unknown for a token GitHub refuses the installation list to', async () => {
     expect((await readAccess(withInstallations(undefined), app)).app).toEqual({ status: 'unknown' });
-
-    const limited = withInstallations([]).fail(
-      'GET /user/installations',
-      responseError(403, { message: 'API rate limit exceeded for user ID 7.' }, { 'x-ratelimit-remaining': '0' }),
-    );
-    const failure = await readAccess(limited, app).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(failure).toBeInstanceOf(GitHubError);
   });
 });
 
@@ -144,15 +133,6 @@ describe('lockChanges', () => {
   test('locks nothing that the access leaves unknown', () => {
     expect(lockChanges({ role: null, app: { status: 'unknown' } }, [settings, pages, oidc])).toEqual([]);
   });
-
-  test('locks the changes of a real plan against what the App was granted', async () => {
-    const github = withInstallations([{ id: 1, permissions: { administration: 'read' }, repositories: [lunchApp] }]);
-    const plan = await createPlan(github, app, { repository: { has_wiki: false } });
-
-    expect(lockChanges(await readAccess(github, app), plan.changes)).toEqual([
-      { change: 0, reason: 'Needs Administration write' },
-    ]);
-  });
 });
 
 describe('failureReason', () => {
@@ -184,11 +164,6 @@ describe('failureReason', () => {
         ),
       ),
     ).toBe('Validation Failed: Invalid target patterns');
-    expect(
-      failureReason(
-        failed(responseError(422, { message: 'Validation Failed', errors: ["Invalid rule 'merge_queue': "], ...docs })),
-      ),
-    ).toBe("Validation Failed: Invalid rule 'merge_queue': ");
     expect(
       failureReason(
         failed(

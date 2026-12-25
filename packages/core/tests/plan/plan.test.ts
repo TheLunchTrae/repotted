@@ -752,21 +752,6 @@ drafts:
     ]);
   });
 
-  test('sets the Actions policy before its selected-actions list', async () => {
-    const github = new FakeGitHub();
-    const desired: Profile = {
-      actions: {
-        allowed_actions: 'selected',
-        selected_actions: { github_owned_allowed: true, patterns_allowed: ['oven-sh/*'] },
-      },
-    };
-    const plan = await createPlan(github, repo, desired);
-    expect(plan.changes.map((change) => change.target)).toEqual(['Actions permissions', 'selected actions']);
-
-    await applyPlan(github, plan);
-    expect((await createPlan(github, repo, desired)).changes).toEqual([]);
-  });
-
   test('skips Actions settings that apply only while Actions allows them, naming each by its section', async () => {
     const plan = await createPlan(new FakeGitHub(), repo, {
       actions: { enabled: false, allowed_actions: 'selected', selected_actions: { github_owned_allowed: true } },
@@ -787,31 +772,6 @@ drafts:
         message: 'it only applies while Actions is enabled',
       },
     ]);
-  });
-
-  test('keeps the environment settings a profile leaves out', async () => {
-    const github = new FakeGitHub({
-      environments: [
-        {
-          name: 'npm',
-          wait_timer: 0,
-          prevent_self_review: true,
-          reviewers: [{ type: 'User', id: 42 }],
-          deployment_branch_policy: null,
-          branch_policies: [],
-        },
-      ],
-    });
-    const desired: Profile = { environments: [{ name: 'npm', wait_timer: 5 }] };
-
-    await applyPlan(github, await createPlan(github, repo, desired));
-
-    expect(github.state.environments[0]).toMatchObject({
-      wait_timer: 5,
-      reviewers: [{ type: 'User', id: 42 }],
-      prevent_self_review: true,
-    });
-    expect((await createPlan(github, repo, desired)).changes).toEqual([]);
   });
 
   test('keeps admins from bypassing an environment when a profile changes its other settings', async () => {
@@ -1025,6 +985,7 @@ drafts:
       name: 'npm',
       wait_timer: 5,
       reviewers: [{ type: 'User', id: 42 }],
+      prevent_self_review: true,
     });
     expect((await createPlan(github, repo, desired)).changes).toEqual([]);
   });

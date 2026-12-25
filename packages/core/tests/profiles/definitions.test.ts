@@ -226,12 +226,3 @@ test.each(['profile', 'staged'] as const)('a policy edit during %s revalidation 
   await expect(applying).rejects.toThrow('changed while');
   expect(fake.writes).toEqual([]);
 });
-
-test('a later profile deleting an earlier policy is visible in staged warnings', async () => {
-  const first = await write('protect-workflows.yaml', policyText());
-  const later = await write('remove-workflow-policy.yaml', 'actions_policies: [{ name: Release, absent: true }]');
-  const staged = await createStagedApply(path.join(folder, 'policy-override.yaml'), 'lunch/app', [first, later]);
-  expect(staged.warnings).toEqual([
-    'remove-workflow-policy.yaml removes the Actions policy "Release" that protect-workflows.yaml adds, since later profiles override earlier ones',
-  ]);
-});

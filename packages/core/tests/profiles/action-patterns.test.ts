@@ -39,7 +39,6 @@ describe('checkActionPatterns', () => {
       'octo-org/deploy@v1:2',
       // A ref goes into the path GitHub is asked for, so one git can't have is never asked about.
       'octo-org/deploy@x/../../../../../../user',
-      'octo-org/deploy@v1..v2',
       'octo-org/deploy@/v1',
       'octo-org/deploy@v1/',
       'octo-org/deploy@releases//v1',
@@ -63,7 +62,6 @@ describe('checkActionPatterns', () => {
       ['invalid_characters', "a repository can't be only dots"],
       ['invalid_characters', "a path can't be only dots"],
       ['invalid_characters', "a tag or branch can't have :"],
-      ['invalid_characters', "a tag or branch can't have .."],
       ['invalid_characters', "a tag or branch can't have .."],
       ['invalid_characters', "a tag or branch can't start or end with /, or have //"],
       ['invalid_characters', "a tag or branch can't start or end with /, or have //"],

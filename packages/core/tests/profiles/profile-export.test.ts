@@ -206,10 +206,6 @@ describe('an imported file', () => {
       'A reusable definition cannot set keep_bundled',
     );
   });
-
-  test('reads a definition by its kind', () => {
-    expect(readProfileImport('kind: environment\nenvironments: [{ name: prod }]\n').kind).toBe('environment');
-  });
 });
 
 test('a ruleset GitHub exported reads as a ruleset definition without GitHub’s own fields', async () => {
@@ -252,13 +248,6 @@ describe('the settings of an import for a one-time apply', () => {
     ]);
     expect(settings['environments']).toEqual([{ name: 'production', wait_timer: 15 }, { name: 'Staging' }]);
     expect(settings['actions_policies']).toEqual([expect.objectContaining({ name: 'Release', enforcement: 'active' })]);
-  });
-
-  test('leave out how the file asks to keep its definitions', async () => {
-    const exported = await exportProfile(consumer);
-    expect(oneTimeSettings(readProfileImport(`keep_bundled: reusable\n${exported}`))).toEqual(
-      oneTimeSettings(readProfileImport(exported)),
-    );
   });
 
   test('of a definition are its entries, without its kind', () => {

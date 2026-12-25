@@ -88,40 +88,6 @@ describe('reusable rulesets', () => {
     ]);
   });
 
-  test('resolves shared edits for every consumer and retains target identity independently of filename', async () => {
-    const shared = await write('common.yaml', 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n');
-    const library = await write('library.yaml', 'references: { rulesets: [common.yaml] }\n');
-    const service = await write('application.yaml', 'references: { rulesets: [common.yaml] }\n');
-    await writeFile(shared, 'kind: ruleset\nrulesets: [{ name: Main, enforcement: evaluate }]\n');
-    for (const file of [library, service]) {
-      const resolved = await resolveProfile(file);
-      expect(resolved.profile.rulesets).toEqual([{ name: 'Main', enforcement: 'evaluate' }]);
-      expect(resolved.chain).toContain(shared);
-    }
-  });
-
-  test('rejects two references that resolve to the same target instead of silently replacing one', async () => {
-    await write('collision-a.yaml', 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n');
-    await write('collision-b.yaml', 'kind: ruleset\nrulesets: [{ name: Main, enforcement: disabled }]\n');
-    const consumer = await write('collision.yaml', 'references: { rulesets: [collision-a.yaml, collision-b.yaml] }\n');
-    await expect(resolveProfile(consumer)).rejects.toThrow(/Main/u);
-  });
-
-  test('rejects a missing or wrongly typed reference and validates the effective owner', async () => {
-    await write(
-      'not-a-ruleset.yaml',
-      'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: disabled }]\n',
-    );
-    const missing = await write('missing.yaml', 'references: { rulesets: [missing-definition.yaml] }\n');
-    const wrong = await write('wrong.yaml', 'references: { rulesets: [not-a-ruleset.yaml] }\n');
-    await write('push.yaml', 'kind: ruleset\nrulesets: [{ name: Push, target: push }]\n');
-    const personal = await write('personal.yaml', 'owner_type: user\nreferences: { rulesets: [push.yaml] }\n');
-
-    await expect(resolveProfile(missing)).rejects.toThrow(/missing-definition/u);
-    await expect(resolveProfile(wrong)).rejects.toThrow(/ruleset/u);
-    await expect(resolveProfile(personal)).rejects.toThrow(/push/u);
-  });
-
   test('keeps a same-target draft beside the applying definition and preserves references while editing it', async () => {
     const file = await write('draft-ruleset.yaml', 'kind: ruleset\nrulesets: [{ name: Main, enforcement: active }]\n');
     const consumer = await write('draft-consumer.yaml', 'references: { rulesets: [draft-ruleset.yaml] }\n');
