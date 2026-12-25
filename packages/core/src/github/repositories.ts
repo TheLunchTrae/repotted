@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from './client.js';
+import { type GitHub, GitHubError, readAllPages, readAllPagesOfLists, repoPath, type RepoRef } from './client.js';
 import { type Access, type AppAccess, permissionsInstallationHasNotAccepted, type Role } from './permissions.js';
 
 export interface Repository {
@@ -71,11 +71,19 @@ function byName(left: Repository, right: Repository): number {
   return left.full_name.localeCompare(right.full_name);
 }
 
+const installationRepositoryPagesReadAtOnce = 8;
+
+function installationRepositoriesPath(id: number): string {
+  return `/user/installations/${id}/repositories`;
+}
+
+async function readInstallationRepositoryPage(github: GitHub, url: string) {
+  const page = installationRepositoryPage.parse(await github.request('GET', url));
+  return { items: page.repositories, total: page.total_count };
+}
+
 async function installationRepositoryList(github: GitHub, id: number): Promise<z.infer<typeof repository>[]> {
-  return readAllPages(`/user/installations/${id}/repositories`, async (url) => {
-    const page = installationRepositoryPage.parse(await github.request('GET', url));
-    return { items: page.repositories, total: page.total_count };
-  });
+  return readAllPages(installationRepositoriesPath(id), async (url) => readInstallationRepositoryPage(github, url));
 }
 
 async function installationRepositories(
@@ -84,9 +92,14 @@ async function installationRepositories(
 ): Promise<Omit<RepositoryList, 'source'>> {
   const found = new Map<string, Repository>();
   const missing: InstallationMissingPermissions[] = [];
-  for (const installed of installations) {
+  const lists = await readAllPagesOfLists(
+    installations.map((installed) => installationRepositoriesPath(installed.id)),
+    installationRepositoryPagesReadAtOnce,
+    async (url) => readInstallationRepositoryPage(github, url),
+  );
+  for (const [index, installed] of installations.entries()) {
     // An installation lists every repository the user can read.
-    const repositories = (await installationRepositoryList(github, installed.id)).filter(administered);
+    const repositories = (lists[index] ?? []).filter(administered);
     for (const entry of repositories) {
       found.set(entry.full_name, describe(entry));
     }

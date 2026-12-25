@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'vitest';
 
 import { type GitHub, GitHubError, responseError } from '../../src/github/client.js';
-import { currentUser, listRepositories, readInstallationSettingsUrl } from '../../src/github/repositories.js';
+import {
+  currentUser,
+  listRepositories,
+  readAccess,
+  readInstallationSettingsUrl,
+} from '../../src/github/repositories.js';
 import { FakeGitHub, type FakeRepository } from '../support/fake-github.js';
 
 function repositories(prefix: string, count: number, extra: Partial<FakeRepository> = {}): FakeRepository[] {
@@ -104,6 +109,115 @@ describe('listRepositories', () => {
       ],
       missing_permissions: [],
     });
+  });
+});
+
+describe('a repository list of many pages', () => {
+  const pagePath = (id: number, page: number): string =>
+    `/user/installations/${id}/repositories?per_page=100&page=${page}`;
+
+  function account(...counts: number[]): FakeGitHub {
+    return new FakeGitHub({
+      account: {
+        login: 'lunch',
+        name: null,
+        installations: counts.map((count, index) => ({
+          id: index + 1,
+          account: 'lunch',
+          repositories: repositories(`owner-${index + 1}`, count),
+        })),
+        repositories: [],
+      },
+    });
+  }
+
+  /** Answers every open request together, so \`rounds\` is how many waits follow each other. */
+  function answeredInRounds(github: GitHub) {
+    let waiting: (() => void)[] = [];
+    const seen = { rounds: 0, mostOpen: 0, paths: [] as string[] };
+    const answerRound = (): void => {
+      const round = waiting;
+      waiting = [];
+      seen.rounds += 1;
+      seen.mostOpen = Math.max(seen.mostOpen, round.length);
+      for (const answer of round) {
+        answer();
+      }
+    };
+    const timed: GitHub = {
+      async request(method, path, body) {
+        seen.paths.push(path);
+        await new Promise<void>((resolve) => {
+          if (waiting.push(resolve) === 1) {
+            setTimeout(answerRound);
+          }
+        });
+        return github.request(method, path, body);
+      },
+    };
+    return { github: timed, seen };
+  }
+
+  test('is read eight pages at a time, over every installation together', async () => {
+    const one = answeredInRounds(account(5000));
+    expect((await listRepositories(one.github)).repositories).toHaveLength(5000);
+    expect(one.seen).toMatchObject({ rounds: 9, mostOpen: 8 });
+    expect(one.seen.paths).toHaveLength(51);
+
+    const many = answeredInRounds(account(...Array.from({ length: 21 }, () => 238)));
+    expect((await listRepositories(many.github)).repositories).toHaveLength(21 * 238);
+    expect(many.seen).toMatchObject({ rounds: 10, mostOpen: 8 });
+    expect(many.seen.paths).toHaveLength(64);
+  });
+
+  test('is read page by page when only the access to one repository is asked for', async () => {
+    const { github, seen } = answeredInRounds(account(500));
+    await readAccess(github, { owner: 'lunch', name: 'app' });
+    expect(seen).toMatchObject({ rounds: 7, mostOpen: 1 });
+  });
+
+  test('stops at the first failure and passes it on', async () => {
+    const failure = responseError(403, { message: 'API rate limit exceeded' }, { 'x-ratelimit-remaining': '0' });
+    const { github, seen } = answeredInRounds(account(5000).fail(/repositories\?per_page=100&page=17$/u, failure));
+
+    await expect(listRepositories(github)).rejects.toBe(failure);
+    expect(seen.paths).not.toContain(pagePath(1, 26));
+  });
+
+  test('keeps every repository when one is added between pages answered out of order', async () => {
+    const fake = account(450);
+    const otherPagesAnswered = Promise.withResolvers<undefined>();
+    let secondPageAsked = false;
+    const github: GitHub = {
+      async request(method, path, body) {
+        if (path === pagePath(1, 2) && !secondPageAsked) {
+          secondPageAsked = true;
+          await otherPagesAnswered.promise;
+          fake.state.account.installations?.[0]?.repositories.unshift(...repositories('added', 1));
+        }
+        const answer = await fake.request(method, path, body);
+        if (path === pagePath(1, 5)) {
+          otherPagesAnswered.resolve(undefined);
+        }
+        return answer;
+      },
+    };
+
+    const listed = (await listRepositories(github)).repositories.map((repository) => repository.full_name);
+    expect(listed).toEqual(repositories('owner-1', 450).map((repository) => repository.full_name));
+  });
+
+  test('is refused when a page comes short of the total', async () => {
+    const fake = account(450);
+    const github: GitHub = {
+      async request(method, path, body) {
+        const answer = await fake.request(method, path, body);
+        return path === pagePath(1, 3) ? { total_count: 450, repositories: repositories('owner-1', 20) } : answer;
+      },
+    };
+    await expect(listRepositories(github)).rejects.toThrow(
+      'GitHub listed only 220 of 450 entries for /user/installations/1/repositories',
+    );
   });
 });
 
