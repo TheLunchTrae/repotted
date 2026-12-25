@@ -262,7 +262,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                       : state.kind === 'applied'
                         ? state.left === 0
                           ? 'Every repository is finished, and the batch has ended.'
-                          : `${counted(state.left, 'repository', 'repositories')} didn't finish and ${state.left === 1 ? 'is' : 'are'} still in the batch.`
+                          : `${counted(state.left, 'repository', 'repositories')} ${state.left === 1 ? 'is' : 'are'} still in the batch.`
                         : ready.length === 0
                           ? 'No repository has changes that can be written.'
                           : `${counted(ready.length, 'repository', 'repositories')} with changes to write. Nothing is written until you apply.`}

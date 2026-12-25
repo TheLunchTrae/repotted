@@ -67,6 +67,7 @@ interface ReadVersions {
 
 export interface PreferenceStore {
   read(key: string): unknown;
+  readSaved(key: string): unknown;
   save(key: string, change: Change, notify?: boolean): Promise<boolean>;
 }
 
@@ -82,6 +83,10 @@ const savedTags = z.record(z.string(), z.string());
 
 function keyOf(repository: string): string {
   return repository.toLowerCase();
+}
+
+function savedStateText(assignment: Assignment | undefined): string {
+  return JSON.stringify(assignment ?? null);
 }
 
 function tagOverridesIn(value: unknown): Readonly<Record<string, string>> {
@@ -262,6 +267,10 @@ export class RepositoryProfiles implements ProfileAssignments {
 
   assignment(repository: string): Assignment | undefined {
     return this.#assignments.value[keyOf(repository)];
+  }
+
+  savedStateOf(repository: string): string {
+    return savedStateText(assignmentsIn(this.#preferences.readSaved(repositoryProfilesKey))[keyOf(repository)]);
   }
 
   /** In the order they apply, the repository's own settings last, so they win over every profile. */
@@ -466,6 +475,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     applied: readonly AppliedVersion[],
     authoritative: readonly AuthoritativeSection[] = [],
     notify = true,
+    onlyOverSavedState?: string,
   ): Promise<boolean> {
     const appliesWithoutOwnProfiles = this.#appliesWithoutOwnProfiles(repository);
     return this.#change(
@@ -480,6 +490,7 @@ export class RepositoryProfiles implements ProfileAssignments {
               appliedAuthoritative: ownableSections.filter((section) => authoritative.includes(section)),
             },
       notify,
+      onlyOverSavedState,
     );
   }
 
@@ -494,6 +505,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     version: string | undefined,
     ownSettings: readonly AppliedVersion[] = [],
     notify = true,
+    onlyOverSavedState?: string,
   ): Promise<boolean> {
     return this.#change(
       repository,
@@ -514,6 +526,7 @@ export class RepositoryProfiles implements ProfileAssignments {
         };
       },
       notify,
+      onlyOverSavedState,
     );
   }
 
@@ -551,12 +564,16 @@ export class RepositoryProfiles implements ProfileAssignments {
     repository: string,
     change: (current: Assignment | undefined) => Assignment | undefined,
     notify = true,
+    onlyOverSavedState?: string,
   ): Promise<boolean> {
     const key = keyOf(repository);
     return this.#preferences.save(
       repositoryProfilesKey,
       (saved) => {
         const all = assignmentsIn(saved);
+        if (onlyOverSavedState !== undefined && savedStateText(all[key]) !== onlyOverSavedState) {
+          return saved;
+        }
         const next = change(all[key]);
         const kept = Object.fromEntries(Object.entries(all).filter(([other]) => other !== key));
         if (next !== undefined) {

@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { expect, test, vi } from 'vitest';
 
 import { answered, FakeFleet, FakeGitHub, installedAccount } from '../../../core/tests/support/fake-github.js';
@@ -80,7 +81,8 @@ test('a batch reviews each repository, writes nothing until asked, and then writ
 test('a change left out everywhere, in one repository, or a repository left out, stays unwritten', async () => {
   await saved();
   const { github, of } = fleet('lunch/app', 'lunch/api', 'lunch/web');
-  const batch = new BatchApply(github, () => undefined);
+  const confirm = vi.fn();
+  const batch = new BatchApply(github, () => undefined, undefined, confirm);
   await batch.start(['lunch/app', 'lunch/api', 'lunch/web'], profile);
 
   await batch.everywhere('repository.has_wiki', true);
@@ -101,11 +103,14 @@ test('a change left out everywhere, in one repository, or a repository left out,
   expect(writes(of('lunch/web'))).toEqual([]);
   // The one left out is still in the batch, to put back or discard.
   expect(batch.state.value).toMatchObject({ kind: 'applied', left: 1 });
+  expect(confirm).not.toHaveBeenCalled();
 
   await batch.reviewAgain();
   await batch.leaveOutRepository('lunch/web', false);
   await batch.everywhere('repository.has_wiki', false);
   expect(statuses(batch)).toEqual(['lunch/web changes 1']);
+  await batch.apply();
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(1);
 });
 
 test('leaving something out of a reviewed batch reads only the repositories it changes, and a review again reads all', async () => {
@@ -347,6 +352,7 @@ test('a batch that moves on leaves the queue to say which repositories failed an
     filesKept: () => Promise.resolve(),
     assignmentsLoaded: Promise.resolve(),
     profilesMoved: () => Promise.resolve(),
+    hasUnsavedRecords: signal(false),
     onApplied: (repositories) => confirmed.push(repositories),
   });
   const queued = (): string[] => queue.applies.value.map((apply) => `${apply.repository} ${apply.status}`);

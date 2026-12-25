@@ -29,6 +29,7 @@ export function store(start: Readonly<Record<string, unknown>> = {}) {
       return values.value;
     },
     read: (key: string) => values.value[key],
+    readSaved: (key: string) => values.value[key],
     update: (key: string, change: Change) => {
       const value = change(values.value[key]);
       const others = Object.entries(values.value).filter(([other]) => other !== key);

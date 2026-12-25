@@ -4,7 +4,6 @@ import {
   type AuthoritativeSection,
   ApplyError,
   createStagedApply,
-  describeFailure,
   editStagedApply,
   type GitHub,
   lockChanges,
@@ -46,7 +45,7 @@ import {
 } from '../repositories/assignment-review.js';
 import { profileVersion } from '../repositories/repository-profiles.js';
 import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
-import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue } from './apply-queue.js';
+import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue, partlyWritten } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
 
 export interface Reviewed extends PlanReview {
@@ -104,16 +103,24 @@ export type ApplyState =
       readonly authoritative: readonly AuthoritativeSection[];
     } & Target)
   | ({ readonly kind: 'reviewing' | 'applying' } & Target)
-  | ({ readonly kind: 'failed'; readonly message: string } & Target)
+  | ({
+      readonly kind: 'failed';
+      readonly message: string;
+      /** False when the apply never started, as when its profile can't be read. */
+      readonly hasEditsToGoBackTo: boolean;
+    } & Target)
   | ({ readonly kind: 'reviewed' } & Target & Reviewed)
   | ({ readonly kind: 'applied'; readonly changes: number } & Target);
 
-/** A message with its files by their names, not by where the browser keeps them. */
-function cleaned(message: string, file: string): string {
+/** A message with its profiles by their paths among the profiles, not by where the browser keeps them. */
+export function withoutProfileFolders(message: string): string {
   return message
-    .replaceAll(file, 'this apply')
-    .replaceAll(/\/profiles\/(?:browser\/|github\/[^/]+\/[^/]+\/@[^/]+\/)?/gu, '')
+    .replaceAll(/\/profiles\/(?:browser\/|folder\/|github\/[^/]+\/[^/]+\/@[^/]*\/)?/gu, '')
     .replaceAll(`${builtInFolder}/`, '');
+}
+
+function cleaned(message: string, file: string): string {
+  return withoutProfileFolders(message.replaceAll(file, 'this apply'));
 }
 
 /** Whether leaving a page in this state would discard one-off edits with its apply, saved to it or not. */
@@ -348,7 +355,7 @@ export class Apply {
 
   async backToEdits(): Promise<void> {
     const state = this.state.value;
-    if (state.kind === 'reviewed' || state.kind === 'failed') {
+    if (state.kind === 'reviewed' || (state.kind === 'failed' && state.hasEditsToGoBackTo)) {
       await this.#work(state, 'reviewing', (current, file) => this.#edit(state.repository, file, current));
     }
   }
@@ -462,8 +469,7 @@ export class Apply {
 
   async reviewAgain(): Promise<void> {
     const state = this.state.value;
-    const file = this.#file;
-    if ((state.kind !== 'reviewed' && state.kind !== 'failed') || file === undefined) {
+    if (state.kind !== 'reviewed' && state.kind !== 'failed') {
       return;
     }
     if (this.#appliesWholeAssignment && this.#assignmentKey !== assignmentKey(this.#assignments, state.repository)) {
@@ -489,15 +495,9 @@ export class Apply {
       );
       return;
     }
-    if (state.kind === 'failed') {
-      const exists = await succeeds(stat(file));
-      if (this.state.value !== state) {
-        return;
-      }
-      if (!exists) {
-        await this.#start(state.repository, this.#profileFiles);
-        return;
-      }
+    if (state.kind === 'failed' && !state.hasEditsToGoBackTo) {
+      await this.#start(state.repository, this.#profileFiles);
+      return;
     }
     await this.#work(state, 'reviewing', (_current, currentFile) =>
       this.#review(state.repository, currentFile, undefined),
@@ -540,12 +540,12 @@ export class Apply {
           );
         }
         if (error instanceof ApplyError) {
-          const partly = `${describeFailure(error)} ${error.applied.length === 1 ? 'The 1 change before it stays' : `The ${error.applied.length} changes before it stay`} written, and nothing after it was.`;
+          const partly = partlyWritten(error);
           try {
-            return await this.#review(state.repository, file, `${partly} This is what is left.`);
+            return await this.#review(state.repository, file, [partly, 'This is what is left.'].join(' '));
           } catch (again) {
             // What was written is said even when what is left can't be read.
-            throw new Error(`${partly} What is left couldn't be read: ${messageOf(again)}`, { cause: again });
+            throw new Error([partly, `What is left couldn't be read: ${messageOf(again)}`].join(' '), { cause: again });
           }
         }
         throw error;
@@ -707,8 +707,15 @@ export class Apply {
       }
     } catch (error) {
       const message = failureMessage(error, this.#onSignedOut);
+      const hasEditsToGoBackTo = await succeeds(stat(file));
       if (turn === this.#turn) {
-        this.state.value = { kind: 'failed', repository, profileNames, message: cleaned(message, file) };
+        this.state.value = {
+          kind: 'failed',
+          repository,
+          profileNames,
+          hasEditsToGoBackTo,
+          message: cleaned(message, file),
+        };
         if (kind === 'applying') {
           await this.#queue.shownBy(this);
         }

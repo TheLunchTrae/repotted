@@ -552,7 +552,18 @@ kept as a file under `/queue` so it outlasts the tab, and the engine plans
 the repository again before it writes, so an entry is safe to run twice.
 Queuing the setup a repository should end up with, not the requests, is what
 lets a cut-off apply carry on: a request may or may not have landed when the
-tab closed, and planning again finds out. The header's card
+tab closed, and planning again finds out. Once an entry is written, its file
+is replaced by one that holds only what it records, marked `written` and
+without the plan, so nothing can write it again: not a reload, and not an
+older version of the app, which can't read such a file and removes it. That
+file goes once the record is saved. When saving fails, it stays until the
+change is saved or discarded, or another apply of the repository is written.
+The next visit never holds or shows it: it saves the record
+(`#recordWrittenEarlier`), and only over what was saved of the repository's
+profiles when the apply was written (`savedStateOf`, which leaves out changes
+still to be saved), so it can't replace a newer record. A file that an
+older version left with its plan is an apply cut off while it wrote, and is
+carried on as one. The header's card
 (`views/apply/queue-status.tsx`) shows the queue on every page. When the app
 opens with entries left, it carries on by itself if the oldest was queued
 within 60 minutes, and otherwise waits for **Continue with N changes**, so

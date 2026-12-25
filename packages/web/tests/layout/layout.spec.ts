@@ -1160,6 +1160,25 @@ test('a queued apply shows in the header away from its page and carries on after
   await expect(card).toHaveCount(0);
 });
 
+test('closing the tab asks first while an apply is queued that the browser cannot keep', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'locks', { value: undefined });
+  });
+  await page.goto('/');
+  await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).check();
+  await page.getByRole('button', { name: 'Review apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply to 1 repository', exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
+  await page.getByRole('button', { name: 'Apply now', exact: true }).click();
+  await expect(page.getByText('Writing to GitHub: 0 of 1 done…', { exact: true })).toBeVisible();
+
+  const asked = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  const question = await asked;
+  expect(question.type()).toBe('beforeunload');
+  await question.dismiss();
+});
+
 for (const [name, screen] of Object.entries(screens)) {
   test(`${name} fits the screen`, async ({ page }) => {
     const errors: Error[] = [];
@@ -1877,7 +1896,7 @@ test('a batch shows labels and the affected repositories, keeping the confirmati
   await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
   expect(await page.evaluate(elementsPastViewportEdges), 'the confirmation fits').toEqual([]);
   await confirmation.getByRole('button', { name: 'Apply now', exact: true }).click();
-  await expect(page.locator('.toasts').getByText('Applied to 2 repositories.', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 repository is still in the batch.', { exact: true })).toBeVisible();
 });
 
 test('Go to it focuses the ruleset pattern that holds Save back', async ({ page }) => {

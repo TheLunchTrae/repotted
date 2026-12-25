@@ -82,6 +82,25 @@ test('checking again after an apply is recorded works out no version of a profil
   expect(digest).not.toHaveBeenCalled();
 });
 
+test('a record kept for later is saved only over what was saved when its apply was written', async () => {
+  const assignments = assignmentsWith(store());
+  assignments.setProfiles('lunch/app', ['base.yaml']);
+  assignments.setProfiles('lunch/api', ['base.yaml']);
+  const whenWritten = { app: assignments.savedStateOf('lunch/app'), api: assignments.savedStateOf('lunch/api') };
+  const older = [{ profile: 'base.yaml', version: 'older' }];
+  await assignments.recordApplied('lunch/app', [{ profile: 'base.yaml', version: 'newer' }]);
+  assignments.setProfiles('lunch/api', []);
+
+  expect(await assignments.recordApplied('lunch/app', older, [], false, whenWritten.app)).toBe(true);
+  expect(await assignments.recordAdded('lunch/api', 'added.yaml', 'older', [], false, whenWritten.api)).toBe(true);
+  expect(assignments.assignment('lunch/app')?.applied).toEqual([{ profile: 'base.yaml', version: 'newer' }]);
+  expect(assignments.assignment('lunch/api')).toBeUndefined();
+
+  const stillAsWritten = assignments.savedStateOf('lunch/app');
+  await assignments.recordApplied('lunch/app', older, [], false, stillAsWritten);
+  expect(assignments.assignment('lunch/app')?.applied).toEqual(older);
+});
+
 test('makes a short tag of each name that is its own, after the tags people chose', () => {
   const tags = tagsFor(
     ['npm-package.yaml', 'npm-cli.yaml', 'base.yaml', 'web/base.yaml', 'a-very-long-profile-name.yaml', 'public.yaml'],
@@ -1049,6 +1068,7 @@ test('a batch adds its profile with one confirmation, quietly, and none when a s
   let saving = true;
   const preferences = {
     read: kept.read,
+    readSaved: kept.readSaved,
     save: (key: string, change: Change, notify = true): Promise<boolean> => {
       notified.push(notify);
       kept.update(key, change);

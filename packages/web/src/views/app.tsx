@@ -1,4 +1,4 @@
-import type { ReadonlySignal } from '@preact/signals';
+import { computed, type ReadonlySignal } from '@preact/signals';
 import type { GitHub } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -136,6 +136,7 @@ function SignedIn({
       // Its own settings are among what a repository uses, and only the list of profiles tells of them.
       assignmentsLoaded: Promise.all([sharedRead, kept.firstListing]).then(() => undefined),
       profilesMoved: () => kept.moveFinished(),
+      hasUnsavedRecords: computed(() => shared.savesToGitHub.value !== undefined),
       onApplied: sayApplied,
     });
     kept.trackUse(new AssignedProfiles(shared, assigned, queued));
@@ -246,7 +247,7 @@ function SignedIn({
         profiles.captures.underWay.value.length > 0 ||
         repositories.preferences.savesToGitHub.value !== undefined ||
         // Not kept in this browser, so closing the tab would lose them.
-        (keeping.value !== 'keeping' && profiles.savesToGitHub.value !== undefined)
+        (keeping.value !== 'keeping' && (profiles.savesToGitHub.value !== undefined || queue.running.value))
       ) {
         event.preventDefault();
       }
@@ -255,7 +256,7 @@ function SignedIn({
     return () => {
       window.removeEventListener('beforeunload', ask);
     };
-  }, [profiles, repositories, apply, batch, keeping]);
+  }, [profiles, repositories, apply, batch, queue, keeping]);
   const path = router.path.value;
   useEffect(() => {
     if (!profilePagePaths.has(path)) {
