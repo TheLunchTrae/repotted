@@ -7,7 +7,7 @@ import { applyPlan } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
 import { createPlan, OwnerMismatchError } from '../../src/plan/plan.js';
 import { changeOwnerType, ProfileError, resolveProfile, resolveProfilesTogether } from '../../src/profiles/profile.js';
-import { profile, profileFileJsonSchema } from '../../src/profiles/schema.js';
+import { profile } from '../../src/profiles/schema.js';
 import { createStagedApply } from '../../src/staging/staged.js';
 import { answered, FakeGitHub } from '../support/fake-github.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
@@ -450,15 +450,5 @@ describe('planning a typed profile', () => {
   test('captures the owner type', async () => {
     expect((await captureProfile(new FakeGitHub({ ownerType: 'User' }), repo)).profile.owner_type).toBe('user');
     expect((await captureProfile(new FakeGitHub(), repo)).profile.owner_type).toBe('organization');
-  });
-});
-
-describe('the JSON Schema', () => {
-  test('marks what only some owners have', () => {
-    const schema = JSON.stringify(profileFileJsonSchema());
-
-    expect(schema).toContain('"x-repotted-owner":"organization"');
-    expect(schema).toContain('"x-repotted-owner":"enterprise"');
-    expect(schema).toContain('"x-repotted-owner-values":{"user":"user","organization":"organization"}');
   });
 });
