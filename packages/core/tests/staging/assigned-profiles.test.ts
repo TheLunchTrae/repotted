@@ -92,6 +92,28 @@ test('full ownership in an apply of one profile keeps what the repository’s ot
   expect(plan.changes.map((change) => `${change.action} ${change.target}`)).toEqual(['delete Legacy', 'delete stale']);
 });
 
+test('a profile that is not among the assigned ones applies whole, and ownership still keeps what those supply', async () => {
+  await write('extra.yaml', `repository: { has_wiki: false, has_projects: false }\n${ruleset('active')}`);
+  await write('loose.yaml', 'repository: { has_wiki: true }\nrulesets: [{ name: Tags, enforcement: active }]\n');
+  await createStagedApply(at('staged.yaml'), 'lunch/app', [at('extra.yaml')]);
+  await editStagedApply(at('staged.yaml'), [{ assignedProfiles: [at('loose.yaml')] }, { authoritative: ['rulesets'] }]);
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Tags'), liveRuleset(2, 'Legacy')] });
+
+  const planned = await planStagedApply(github, at('staged.yaml'));
+
+  expect(planned.staged.profile.repository).toEqual({ has_wiki: false, has_projects: false });
+  expect(planned.overridden).toEqual([]);
+  expect(planned.plan.changes.map((change) => `${change.action} ${change.target}`)).toEqual([
+    'update repository settings',
+    'create Main',
+    'delete Legacy',
+  ]);
+
+  await editStagedApply(at('staged.yaml'), [{ path: ['repository', 'has_wiki'], value: true }]);
+  await saveStagedEdits(at('staged.yaml'));
+  expect(await readFile(at('extra.yaml'), 'utf8')).toContain('has_wiki: true');
+});
+
 test('a plan is stale once another of the repository’s profiles overrides more of it', async () => {
   const github = new FakeGitHub();
   const staged = await applyOfFirst({

@@ -253,6 +253,9 @@ merge: { allow_rebase_merge: false }
     await expect(
       editStagedApply(files.staged, [{ exclude: 'repository.no_such', excluded: true }]),
     ).rejects.toBeInstanceOf(ProfileError);
+    await expect(editStagedApply(files.staged, [{ exclude: 'nonsense', excluded: false }])).rejects.toThrow(
+      'Cannot include nonsense: it names no section, setting, or list entry',
+    );
     const excluding = editStagedApply(files.staged, [{ exclude: 'repository.has_wiki', excluded: true }]);
     await expect(excluding).rejects.toBeInstanceOf(ProfileError);
     await expect(excluding).rejects.toThrow('both excluded and edited');

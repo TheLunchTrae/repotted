@@ -511,7 +511,8 @@ made, and `StagedPlan.overridden` names each with its later profile. It
 applies only when the profiles the apply starts from are in that list, since
 one that isn't has no later profile. One-off edits stay, as they are made for
 the apply. A fully owned section keeps the entries the other profiles supply,
-which would otherwise read as unlisted. What was left out is part of what
+which would otherwise read as unlisted, whether or not the list holds the
+profiles the apply starts from. What was left out is part of what
 apply plans again from, so a later profile that changes makes the plan stale.
 
 `planStagedApply` also names the exclusion that leaves out each change of the

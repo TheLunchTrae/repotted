@@ -133,7 +133,9 @@ for this apply, so give the whole entry. It also takes:
   `labels/bug`, or `autolinks/JIRA-`. `--include key` takes it back. A value can't be both
   excluded and edited, and an exclusion has to name something the profile
   sets, so a mistyped name is refused, as is one already left out by a wider
-  exclusion, or one the profile no longer sets. An environment's or a label's
+  exclusion, or one the profile no longer sets. In a section the apply fully
+  owns, any entry can be excluded, which keeps one the profile doesn't have
+  from being deleted. An environment's or a label's
   name matches in any case, as GitHub's does; a ruleset's name and an autolink's prefix
   match as written. The profile is checked once the exclusions are out, so an edit
   that only fits without an excluded value is fine.
@@ -178,7 +180,7 @@ missing. Each `--new owner/repo` gets a staged apply at
 given more than once for several, or from the repository as it is without one. A repository that already has a
 staged apply there is refused, so it never has two at once; `--join file` adds
 that staged apply to the batch as it is instead. The folder's `batch.yaml`
-lists the repositories. When a start fails, it leaves no file behind.
+lists the repositories. When a start fails, it leaves no file or folder behind.
 
 `stage <folder>` lists the batch's repositories, and with these options
 changes it:
@@ -192,7 +194,7 @@ changes it:
   out of the batch and discards its staged apply, unless it joined the batch,
   when it stays as it was.
 - `--exclude key --everywhere` leaves a value out of every repository whose
-  profile sets it, and `--include key --everywhere` takes it back in each. A
+  profile sets it, or renames a label from it, or whose apply fully owns the section it is an entry of, and `--include key --everywhere` takes it back in each. A
   repository whose own one-off edits set that value keeps its staged apply as
   it is, and `stage` names it and exits 1.
 - `--discard` ends the batch. It discards the staged applies the batch

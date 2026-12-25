@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -134,6 +134,41 @@ describe('starting a batch', () => {
       createBatch(kept, { repositories: ['lunch/app', 'lunch/app'], profiles: [profile] }),
     ).rejects.toThrow();
     expect(await exists(kept)).toBe(true);
+  });
+
+  test('a start or an addition that fails removes every folder it made, and no other', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    const invalid = await write(path.join(path.basename(root), 'invalid.yaml'), 'repository: { has_wiki: nope }\n');
+    const stagedFolder = path.join(root, 'staged');
+    const repositories = [
+      { repository: 'lunch/app', profiles: [profile] },
+      { repository: 'dinner/web', profiles: [invalid] },
+    ];
+
+    await expect(createBatch(folder, { repositories })).rejects.toThrow('invalid.yaml');
+    await expect(createBatch(folder, { repositories, stagedFolder })).rejects.toThrow('invalid.yaml');
+    expect((await readdir(root)).toSorted()).toEqual(['invalid.yaml', 'profile.yaml']);
+
+    await createBatch(folder, { repositories: ['lunch/api'], profiles: [profile] });
+    await mkdir(path.join(folder, 'dinner'));
+    await expect(addToBatch(folder, { repositories, stagedFolder })).rejects.toThrow('invalid.yaml');
+    await expect(addToBatch(folder, { repositories })).rejects.toThrow('invalid.yaml');
+    expect((await readdir(root)).toSorted()).toEqual(['batch', 'invalid.yaml', 'profile.yaml']);
+    expect((await readdir(folder)).toSorted()).toEqual([batchManifest, 'dinner', 'lunch']);
+  });
+
+  test('ending staged applies in a folder outside the batch removes the owner folders left empty there', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    const stagedFolder = path.join(root, 'staged');
+    const repositories = ['lunch/app', 'lunch/web', 'dinner/api'];
+    await createBatch(folder, { repositories, profiles: [profile], stagedFolder });
+
+    await discardBatchMember(folder, 'lunch/app');
+    await discardBatchMember(folder, 'dinner/api');
+    expect(await readdir(stagedFolder)).toEqual(['lunch']);
+
+    await discardBatch(folder);
+    expect(await readdir(stagedFolder)).toEqual([]);
   });
 
   test('keeps one staged apply for a repository however its name is written', async () => {
@@ -419,7 +454,12 @@ describe('editing a batch', () => {
     const included = await editEverywhere(folder, 'repository.has_wiki', false);
     expect(included).toMatchObject({ changed: ['lunch/app', 'lunch/web'], refused: [] });
     await expect(editEverywhere(folder, 'repository.has_projects', true)).rejects.toThrow(/sets what it names/u);
-    await expect(editEverywhere(folder, 'nothing', true)).rejects.toThrow(/names no section/u);
+    await expect(editEverywhere(folder, 'nothing', true)).rejects.toThrow(
+      /Cannot exclude nothing: it names no section/u,
+    );
+    await expect(editEverywhere(folder, 'nothing', false)).rejects.toThrow(
+      /Cannot include nothing: it names no section/u,
+    );
     await expect(editEverywhere(folder, 'repository.has_wiki', false)).rejects.toThrow(/No repository .* excludes/u);
   });
 
@@ -474,6 +514,70 @@ describe('editing a batch', () => {
     await createBatch(folder, { repositories: ['lunch/app', 'lunch/web'], profiles: [profile] });
     await editEverywhere(folder, 'repository.has_wiki', true);
     await expect(editEverywhere(folder, 'repository.has_wiki', true)).rejects.toThrow(/already excludes/u);
+  });
+
+  test('says so when the only member whose profile sets a value already excludes it', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    const other = await write(path.join(path.basename(root), 'other.yaml'), 'merge: { allow_rebase_merge: false }\n');
+    await createBatch(folder, {
+      repositories: ['lunch/app', { repository: 'lunch/web', profiles: [other] }],
+      profiles: [profile],
+    });
+    expect((await editEverywhere(folder, 'repository.has_wiki', true)).changed).toEqual(['lunch/app']);
+
+    await expect(editEverywhere(folder, 'repository.has_wiki', true)).rejects.toThrow(
+      'Every repository in the batch that can exclude repository.has_wiki already excludes it',
+    );
+  });
+
+  test('excludes an entry from every member that fully owns its section, so none deletes it', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile('labels: [{ name: bug, color: "111111" }]\n');
+    const other = await write(path.join(path.basename(root), 'other.yaml'), 'labels: [{ name: docs }]\n');
+    const label = (id: number, name: string) => ({ id, name, color: 'abcdef', description: null, default: false });
+    const names = ['lunch/app', 'lunch/web', 'lunch/api'];
+    const github = new FakeFleet(
+      names.map((name) => new FakeGitHub({ labels: [label(1, 'bug'), label(2, 'legacy'), label(3, 'docs')] }, name)),
+    );
+    await createBatch(folder, {
+      repositories: ['lunch/app', ...names.slice(1).map((repository) => ({ repository, profiles: [other] }))],
+      profiles: [profile],
+    });
+    for (const owner of ['lunch/app', 'lunch/web']) {
+      await editStagedApply(await batchMemberFile(folder, owner), [{ authoritative: ['labels'] }]);
+    }
+    const planned = async (): Promise<string[][]> =>
+      (await planBatch(github, folder)).plans.map((plan) =>
+        plan.changes.map((change) => `${change.action} ${change.target}`),
+      );
+    expect(await planned()).toEqual([
+      ['delete legacy', 'delete docs', 'update bug'],
+      ['delete bug', 'delete legacy'],
+      [],
+    ]);
+
+    expect(await editEverywhere(folder, 'labels/legacy', true)).toMatchObject({
+      changed: ['lunch/app', 'lunch/web'],
+      refused: [],
+    });
+    expect(await editEverywhere(folder, 'labels/BUG', true)).toMatchObject({
+      changed: ['lunch/app', 'lunch/web'],
+      refused: [],
+    });
+    expect(await planned()).toEqual([['delete docs'], [], []]);
+
+    expect((await editEverywhere(folder, 'labels/bug', false)).changed).toEqual(['lunch/app', 'lunch/web']);
+    expect(await planned()).toEqual([['delete docs', 'update bug'], ['delete bug'], []]);
+  });
+
+  test('excludes a renamed label everywhere by its old name', async () => {
+    const { profile, folder } = await freshFolderWithProfile(
+      'labels: [{ name: defect, color: "111111", renamed_from: [bug] }]\n',
+    );
+    await createBatch(folder, { repositories: ['lunch/app', 'lunch/web'], profiles: [profile] });
+
+    expect((await editEverywhere(folder, 'labels/Bug', true)).changed).toEqual(['lunch/app', 'lunch/web']);
+    expect((await resolveStagedApply(await batchMemberFile(folder, 'lunch/app'))).profile.labels).toEqual([]);
+    await expect(editEverywhere(folder, 'labels/bug', true)).rejects.toThrow(/already excludes/u);
   });
 
   test('leaves members out and puts them back, and plans only those in', async () => {
