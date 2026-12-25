@@ -441,6 +441,9 @@ export class FakeGitRepository implements GitHub {
         throw new GitHubError(404, 'Not Found');
       }
       const bytes = new TextEncoder().encode(text);
+      if (bytes.length > 1024 * 1024) {
+        return { sha: blobId(bytes), content: '', encoding: 'none' };
+      }
       // GitHub breaks the content into lines of 60 characters.
       return { sha: blobId(bytes), content: toBase64(bytes).replace(/.{60}/gu, '$&\n'), encoding: 'base64' };
     }

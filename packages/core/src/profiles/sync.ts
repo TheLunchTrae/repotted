@@ -328,7 +328,7 @@ async function headDescendsFromLastSyncedCommit(
   }
 }
 
-async function readBlob(github: GitHub, repo: RepoRef, id: string): Promise<Uint8Array> {
+export async function readBlob(github: GitHub, repo: RepoRef, id: string): Promise<Uint8Array> {
   const blob = blobInfo.parse(await github.request('GET', `${repoPath(repo)}/git/blobs/${id}`));
   return fromBase64(blob.content);
 }

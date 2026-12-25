@@ -244,16 +244,54 @@ test('a save GitHub refuses keeps the choice here, says why, and goes with the n
   expect(saved(repository)).toEqual({ 'hidden-repositories': ['lunch/old'], 'hidden-repository-owners': ['acme'] });
 });
 
-test('a file that is not an object of preferences reads as empty and is replaced by the next save', async () => {
+test.each(['not json', '[]'])(
+  'a file that holds %s is never saved over, and a change waits until it is corrected',
+  async (text) => {
+    const repository = new FakeGitRepository();
+    repository.write({ [file]: text });
+    const preferences = new SharedPreferences(repository, memory(), () => undefined);
+    await preferences.use(source);
+    const problem = `Repotted can't read ${preferencesFile}, which should hold one JSON object. Correct or delete it there, then try again.`;
+    expect(preferences.error.value).toBe(`Couldn't read your preferences from lunch/config: ${problem}`);
+
+    expect(await preferences.save('hidden-repositories', adding('lunch/old'))).toBe(false);
+    await expect(
+      preferences.saveInCommit(
+        source,
+        (values) => values,
+        (companion) => Promise.resolve(companion.change(repository.files()[file])).then(() => undefined),
+      ),
+    ).rejects.toThrow(problem);
+    expect(preferences.savesToGitHub.value?.problem).toBe(`Couldn't save your preferences to lunch/config: ${problem}`);
+    expect(repository.files()[file]).toBe(text);
+
+    repository.write({ [file]: '{"hidden-repositories":["lunch/older"]}' });
+    await preferences.trySavingAgain();
+    expect(saved(repository)).toEqual({ 'hidden-repositories': ['lunch/older', 'lunch/old'] });
+  },
+);
+
+test('an empty file holds no preferences, and takes the next save', async () => {
   const repository = new FakeGitRepository();
-  repository.write({ [file]: 'not json' });
+  repository.write({ [file]: '\n' });
   const preferences = new SharedPreferences(repository, memory(), () => undefined);
   await preferences.use(source);
-  expect(preferences.read('hidden-repositories')).toBeUndefined();
+  expect(preferences.error.value).toBeUndefined();
 
-  preferences.write('hidden-repositories', ['lunch/old']);
-  await settled(preferences);
+  expect(await preferences.save('hidden-repositories', adding('lunch/old'))).toBe(true);
   expect(saved(repository)).toEqual({ 'hidden-repositories': ['lunch/old'] });
+});
+
+test('a file over the 1 MB GitHub sends at once is read whole, and a save keeps all it holds', async () => {
+  const repository = new FakeGitRepository();
+  const others = { 'a-later-preference': 'x'.repeat(1024 * 1024) };
+  repository.write({ [file]: JSON.stringify({ ...others, 'hidden-repositories': ['lunch/older'] }) });
+  const preferences = new SharedPreferences(repository, memory(), () => undefined);
+  await preferences.use(source);
+  expect(preferences.read('hidden-repositories')).toEqual(['lunch/older']);
+
+  expect(await preferences.save('hidden-repositories', adding('lunch/old'))).toBe(true);
+  expect(saved(repository)).toEqual({ ...others, 'hidden-repositories': ['lunch/older', 'lunch/old'] });
 });
 
 const unreadableFolder = { name: 'Later', repositories: 'lunch/later' };

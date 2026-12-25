@@ -226,7 +226,9 @@ itself, and one that can't be read hides no other. Every save puts such an
 entry back as it was (`src/app/preferences/unreadable-entries.ts`). A save that
 would replace one, such as an assignment for the repository whose entry can't be
 read, or a value that is no list where one belongs, fails and says which
-to correct. A new shared key adds how its entries are read there.
+to correct. So does every save while the whole file can't be read. The contents
+API sends no content for a file over 1 MB, so `readRepositoryFile` then reads
+its blob. A new shared key adds how its entries are read there.
 Each commit's message comes from comparing the file as read with the file about
 to be written, in `src/app/preferences/preference-changes.ts`, which owns the
 shared keys and how their values are read, except `repository-profiles`, which

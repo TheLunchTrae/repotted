@@ -73,6 +73,7 @@ export {
   commitProfileChanges,
   keepOnNextSync,
   profilesChangedSinceSync,
+  readBlob,
   repositoryFolder,
   syncFolder,
 } from './profiles/sync.js';
