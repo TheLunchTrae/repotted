@@ -10,7 +10,6 @@ import { nounsOf } from '../../app/profiles/profile-folders.js';
 import type { ImportedDefinition } from '../../app/profiles/profile-import.js';
 import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
-import { Link } from '../layout/link.js';
 import { Loading } from '../layout/loading.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
@@ -18,6 +17,7 @@ import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
+import { BackToList } from './back-to-list.js';
 import { FolderField } from './folder-field.js';
 import { RadioChoice } from './radio-choice.js';
 
@@ -90,6 +90,16 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
       current = false;
     };
   }, [profiles, names, listings]);
+  // Leaving the page without an answer drops the import, which would otherwise ask again on the next page.
+  useEffect(
+    () => () => {
+      const unanswered = profiles.importing.peek();
+      if (unanswered !== undefined && unanswered.editor === undefined) {
+        run(profiles.cancelImport());
+      }
+    },
+    [profiles],
+  );
   const there = placed.filter((item) => item.state !== 'new' || renaming.current.has(item.bundled.reference));
   const taken = placed.some((item) => item.state === 'taken');
   const pick = (picked: BundledChoice): void => {
@@ -313,14 +323,17 @@ export function ImportButton({
           return failure;
         }}
       />
-      {importing !== undefined && importing.editor === undefined && importing.imported.bundled.length > 0 && (
-        <ReusableChoice
-          profiles={profiles}
-          onChosen={() => {
-            router.go(importAddress(kind));
-          }}
-        />
-      )}
+      {importing !== undefined &&
+        importing.editor === undefined &&
+        importing.imported.kind === kind &&
+        importing.imported.bundled.length > 0 && (
+          <ReusableChoice
+            profiles={profiles}
+            onChosen={() => {
+              router.go(importAddress(kind));
+            }}
+          />
+        )}
     </>
   );
 }
@@ -345,6 +358,7 @@ export function ImportPage({
   const [showYaml, setShowYaml] = useState(false);
   const [yaml, setYaml] = useState<string | undefined>(undefined);
   const saved = useRef(false);
+  const pageLeft = useRef(false);
   const editor = importing?.editor;
   useLeaveQuestion(router, () =>
     importing === undefined || saved.current ? undefined : { kind: 'import', name: name.trim() },
@@ -352,6 +366,7 @@ export function ImportPage({
   // Leaving the page drops the import, as its question says.
   useEffect(
     () => () => {
+      pageLeft.current = true;
       if (!saved.current) {
         run(profiles.cancelImport());
       }
@@ -365,9 +380,7 @@ export function ImportPage({
   }, [showYaml, importing?.staged, editor?.dirty.value, profiles]);
   const back = (
     <p>
-      <Link router={router} to={landing}>
-        ← All {library === undefined ? 'profiles' : library.title.toLowerCase()}
-      </Link>
+      <BackToList router={router} library={library} />
     </p>
   );
   if (importing === undefined || editor === undefined) {
@@ -399,7 +412,9 @@ export function ImportPage({
     }
     saved.current = true;
     confirm(`${name.trim()} imported${mode === 'draft' ? ' as a draft' : ''}.`);
-    router.go(landing, { withoutAsking: true });
+    if (!pageLeft.current) {
+      router.go(landing, { withoutAsking: true });
+    }
   };
   return (
     <div class="page-body">
@@ -436,10 +451,19 @@ export function ImportPage({
                 aria-invalid={nameProblem !== undefined}
                 onInput={(event) => {
                   setName(event.currentTarget.value);
+                  setProblem(undefined);
                 }}
               />
             </label>
-            <FolderField kind={kind} folders={folders} folder={folder} onPick={setPickedFolder} />
+            <FolderField
+              kind={kind}
+              folders={folders}
+              folder={folder}
+              onPick={(picked) => {
+                setPickedFolder(picked);
+                setProblem(undefined);
+              }}
+            />
           </div>
           {nameProblem !== undefined && name.trim() !== '' && <p class="problem small">{nameProblem}</p>}
           {(added.length > 0 || kept.length > 0) && (

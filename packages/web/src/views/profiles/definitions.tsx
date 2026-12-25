@@ -9,8 +9,10 @@ import type { ApplyAfterSave } from '../../app/repositories/apply-after-save.js'
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { resolve } from '../../engine/path.js';
 import { Link } from '../layout/link.js';
+import { LoadingList } from '../layout/loading.js';
 import { run } from '../layout/run.js';
 import { TextList } from '../layout/text-list.js';
+import { BackToList, focusBackToList } from './back-to-list.js';
 import { FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
@@ -44,33 +46,46 @@ export function DefinitionsPage({
   const shown = shownIn(tree);
   const everyShownSelected = profiles.everySelected(shown);
   const { noun, nouns } = nounsOf(kind);
+  const nothingToList = definitions.length === 0 && tree.folders.length === 0;
+  const busy = profiles.profileWorkUnderWay.value;
+  const readFailed = profiles.listingError.value !== undefined || profiles.sync.value.status === 'failed';
   const listing = definitions.find((item) => item.file === resolve(profiles.folder.value, named ?? ''));
   useEffect(() => {
     if (listing !== undefined) {
       run(profiles.select(listing));
     }
   }, [profiles, listing?.file]);
+  // The list, and a definition, the new form or an import opened from it, are different screens.
+  const showing = importing ? '?import' : creating ? '?new' : named;
+  const previous = useRef(showing);
   useRelocations(profiles, (pathNow) => {
     const now = named === null ? null : pathNow(named);
     if (now === undefined) {
       router.go(library.path);
     } else if (now !== null) {
+      // The same definition at its new address leaves the keyboard where it is.
+      previous.current = now;
       router.query(`?definition=${encodeURIComponent(now)}`, 'replace');
     }
   });
-  // Back on the list from a definition, the keyboard goes to that definition's row, or else to the heading.
-  const openedBefore = useRef(named);
   useEffect(() => {
-    const left = openedBefore.current;
-    openedBefore.current = named;
-    if (left === null || named !== null || creating) {
+    const left = previous.current;
+    previous.current = showing;
+    if (left === showing) {
       return;
     }
-    const row = document.querySelector<HTMLElement>(
-      `a.row[href="${CSS.escape(`${library.path}?definition=${encodeURIComponent(left)}`)}"]`,
-    );
-    (row ?? heading.current)?.focus();
-  }, [named, creating, library.path]);
+    if (showing !== null) {
+      focusBackToList();
+      return;
+    }
+    // Back on the list, the keyboard goes to the row that was open, or to New after its form, or else to the heading.
+    const openedBy = left === '?new' ? left : `?definition=${encodeURIComponent(left ?? '')}`;
+    const link = document.querySelector<HTMLElement>(`.page a[href="${CSS.escape(`${library.path}${openedBy}`)}"]`);
+    if (link === null) {
+      scrollTo(0, 0);
+    }
+    (link ?? heading.current)?.focus();
+  }, [showing]);
   const users = listing === undefined ? [] : profiles.dependents(listing);
   const assignments = listing === undefined ? [] : profiles.repositoriesUsing(listing);
   return (
@@ -85,9 +100,7 @@ export function DefinitionsPage({
       ) : creating ? (
         <div class="profiles-open">
           <div class="profiles-open-top">
-            <Link router={router} to={library.path}>
-              ← All {library.title.toLowerCase()}
-            </Link>
+            <BackToList router={router} library={library} />
             <Banners profiles={profiles} />
           </div>
           <NewProfileForm
@@ -101,9 +114,7 @@ export function DefinitionsPage({
       ) : listing !== undefined ? (
         <div class="page-body">
           <p>
-            <Link router={router} to={library.path}>
-              ← All {library.title.toLowerCase()}
-            </Link>
+            <BackToList router={router} library={library} />
           </p>
           <Banners profiles={profiles} />
           <div class="definition-layout">
@@ -167,12 +178,10 @@ export function DefinitionsPage({
         </div>
       ) : named !== null ? (
         <div class="page-body">
-          <Link router={router} to={library.path}>
-            ← All {library.title.toLowerCase()}
-          </Link>
+          <BackToList router={router} library={library} />
           <Banners profiles={profiles} />
-          <p role={profiles.profileWorkUnderWay.value ? 'status' : 'alert'}>
-            {profiles.profileWorkUnderWay.value
+          <p role={busy ? 'status' : 'alert'}>
+            {busy
               ? 'Loading definitions…'
               : 'This definition is not in this library. Check where your profiles are kept in Settings.'}
           </p>
@@ -199,7 +208,7 @@ export function DefinitionsPage({
           </div>
           <Banners profiles={profiles} />
           <CapturesUnderWay profiles={profiles} kind={kind} />
-          {profiles.hasList.value && (definitions.length > 0 || tree.folders.length > 0) && (
+          {profiles.hasList.value && !nothingToList && (
             <div class="toolbar">
               <span class="muted" role="status">
                 {definitions.length === 1 ? `1 ${noun}` : `${definitions.length} ${nouns}`}
@@ -263,16 +272,15 @@ export function DefinitionsPage({
               }}
             />
           )}
-          {definitions.length === 0 &&
-            tree.folders.length === 0 &&
-            profiles.listed.value &&
-            !profiles.profileWorkUnderWay.value &&
-            profiles.listingError.value === undefined &&
-            profiles.sync.value.status !== 'failed' && (
+          {nothingToList &&
+            (busy || !readFailed) &&
+            (busy || !profiles.listed.value ? (
+              <LoadingList>Reading your {nouns}…</LoadingList>
+            ) : (
               <p class="muted">
                 No {library.title.toLowerCase()} yet. Create one, then add it when creating or editing a profile.
               </p>
-            )}
+            ))}
         </section>
       )}
       {!creating && !importing && named === null && batch.length > 0 && (

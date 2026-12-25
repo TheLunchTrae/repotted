@@ -67,12 +67,20 @@ export async function definitionsNamed(library: string, name: string): Promise<s
     .map((path) => join(library, path));
 }
 
+function parsedIfValid(text: string): unknown {
+  try {
+    return parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 async function placed(folder: string, bundled: BundledDefinition, name: string): Promise<ImportedDefinition> {
   const library = join(folder, libraryFolder(bundled.kind));
   const trimmed = name.trim();
   const existing = await definitionsNamed(library, trimmed);
   for (const file of existing) {
-    if (isDeepEqual(parse(await readFile(file, 'utf8')), parse(bundled.text))) {
+    if (isDeepEqual(parsedIfValid(await readFile(file, 'utf8')), parse(bundled.text))) {
       return { bundled, name: trimmed, file, state: 'same' };
     }
   }

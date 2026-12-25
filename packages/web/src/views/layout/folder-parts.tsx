@@ -1,4 +1,5 @@
 import type { JSX } from 'preact';
+import { useCallback } from 'preact/hooks';
 
 import { useDismissibleMenu, useMenuClosedWhenLayoutChanges } from './shell.js';
 
@@ -26,6 +27,38 @@ export function FolderToggle({ name, count, open, disabled, onToggle }: FolderTo
       </svg>
       <span class="folder-name">{name}</span>
       <span class="muted count">{count}</span>
+    </button>
+  );
+}
+
+interface FolderSelectButtonProps {
+  readonly name: string;
+  readonly everySelected: boolean;
+  readonly onSelect: () => void;
+}
+
+/** A phone has it in the folder's menu instead, so crossing that width hands its focus to the menu. */
+export function FolderSelectButton({ name, everySelected, onSelect }: FolderSelectButtonProps): JSX.Element {
+  const giveFocusToMenuWhenRemoved = useCallback((button: HTMLButtonElement | null) => {
+    if (button === null) {
+      return;
+    }
+    // Ref cleanup runs before the focused control is removed.
+    return () => {
+      if (button === document.activeElement) {
+        button.closest('.folder-heading')?.querySelector<HTMLElement>('.folder-menu > summary')?.focus();
+      }
+    };
+  }, []);
+  return (
+    <button
+      class="button button-quiet button-small folder-select"
+      ref={giveFocusToMenuWhenRemoved}
+      type="button"
+      aria-label={`${everySelected ? 'Deselect all in' : 'Select all in'} ${name}`}
+      onClick={onSelect}
+    >
+      {everySelected ? 'Deselect all' : 'Select all'}
     </button>
   );
 }

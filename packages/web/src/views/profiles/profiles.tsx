@@ -21,6 +21,7 @@ import { run } from '../layout/run.js';
 import { CancelButton, useModal } from '../layout/shell.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
+import { backToListClass, focusBackToList } from './back-to-list.js';
 import { previewAddress, PreviewPicker } from './branch-preview.js';
 import { type FolderDialog, FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { exportListing, ImportButton, ImportPage } from './import.js';
@@ -166,7 +167,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
   const source = profiles.source.value.kind;
   const one = listings.length === 1 ? listings[0] : undefined;
   const noun = listings.every((listing) => listing.kind !== undefined) ? 'definition' : 'profile';
-  const stillReferenced = dependents.length > 0 && listings.some((listing) => listing.kind !== undefined);
+  const stillReferenced = dependents.length > 0;
   // The list stays as it was agreed to while the delete takes them off it.
   const shownAssignees = useRef<readonly ProfileAssignee[]>([]);
   if (!deleting) {
@@ -240,7 +241,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
             namesProfiles={one === undefined}
           />
         )}
-        {dependents.length > 0 && (
+        {stillReferenced && (
           <p>Remove references from {dependents.map((item) => item.name).join(', ')} before deleting.</p>
         )}
         <ProblemNotice>{error}</ProblemNotice>
@@ -596,10 +597,8 @@ export function ProfilesPage({
     if (left === showing) {
       return;
     }
-    // The button that was pressed is gone with the screen it was on, so the new screen takes the focus.
     if (open) {
-      scrollTo(0, 0);
-      document.querySelector<HTMLElement>('.profiles-back')?.focus();
+      focusBackToList();
       return;
     }
     // Back to the row that was open, where the list was left, or to New profile after its form, or else to
@@ -643,7 +642,7 @@ export function ProfilesPage({
       <div class="page profiles-open">
         <div class="profiles-open-top">
           <button
-            class="link profiles-back"
+            class={`link profiles-back ${backToListClass}`}
             type="button"
             onClick={() => {
               // An editor keeps its unsaved changes when its profile is closed, and the list marks it Not saved.

@@ -6,6 +6,7 @@ import {
   listBranches,
   listProfiles,
   profilesChangedSinceSync,
+  profilesDifferBetweenCommits,
   readBranchChanges,
   resolveProfile,
   sectionsInShownOrder,
@@ -13,6 +14,7 @@ import {
 
 import { mkdir, readFile, rm } from '../../engine/files.js';
 import { join, relative } from '../../engine/path.js';
+import { isSignedOut } from '../account/account.js';
 import {
   kindOf,
   narrowed,
@@ -202,6 +204,30 @@ function entries(
   );
 }
 
+/** What a branch does to an entry as a whole, or undefined where it changes only what is in it. */
+function wholeEntryChange(
+  noun: string,
+  from: Readonly<Record<string, unknown>> | undefined,
+  to: Readonly<Record<string, unknown>> | undefined,
+): Pick<PreviewRow, 'kind' | 'key' | 'before' | 'after'> | undefined {
+  const standing = (entry: typeof from): 'Not set' | 'Set' | 'Deleted' =>
+    entry === undefined ? 'Not set' : entry['absent'] === true ? 'Deleted' : 'Set';
+  const before = standing(from);
+  const after = standing(to);
+  if (before === after) {
+    return undefined;
+  }
+  if (after === 'Deleted') {
+    return { kind: 'removes', key: `${noun} deleted from repositories`, before, after };
+  }
+  if (before === 'Deleted') {
+    return { kind: 'changes', key: `${noun} no longer deleted`, before, after };
+  }
+  return after === 'Set'
+    ? { kind: 'adds', key: `new ${noun}`, before, after: 'Added' }
+    : { kind: 'removes', key: `${noun} removed`, before, after: 'Removed' };
+}
+
 export function previewSections(
   before: ResolvedProfile | undefined,
   after: ResolvedProfile | undefined,
@@ -260,36 +286,22 @@ export function previewSections(
       for (const key of [...new Set([...was.keys(), ...now.keys()])].sort()) {
         const from = was.get(key);
         const to = now.get(key);
-        if (from === undefined) {
-          rows.push({
-            kind: 'adds',
-            label: key,
-            key: `new ${noun}`,
-            before: 'Not set',
-            after: 'Added',
-            fromOtherFile: sourceOf(section, key, false),
-          });
-        } else if (to === undefined) {
-          rows.push({
-            kind: 'removes',
-            label: key,
-            key: `${noun} removed`,
-            before: 'Set',
-            after: 'Removed',
-            fromOtherFile: sourceOf(section, key, true),
-          });
-        } else {
-          for (const field of [...new Set([...Object.keys(from), ...Object.keys(to)])]) {
-            for (const change of narrowed(field, from[field], to[field])) {
-              rows.push({
-                kind: kindOf(change.from, change.to),
-                label: key,
-                key: change.path,
-                before: valueInFewWords(change.from, 'Not set'),
-                after: valueInFewWords(change.to, 'Not set'),
-                fromOtherFile: sourceOf(section, key, false),
-              });
-            }
+        const fromOtherFile = sourceOf(section, key, to === undefined);
+        const whole = wholeEntryChange(noun, from, to);
+        if (whole !== undefined) {
+          rows.push({ label: key, ...whole, fromOtherFile });
+          continue;
+        }
+        for (const field of new Set([...Object.keys(from ?? {}), ...Object.keys(to ?? {})])) {
+          for (const change of narrowed(field, from?.[field], to?.[field])) {
+            rows.push({
+              kind: kindOf(change.from, change.to),
+              label: key,
+              key: change.path,
+              before: valueInFewWords(change.from, 'Not set'),
+              after: valueInFewWords(change.to, 'Not set'),
+              fromOtherFile,
+            });
           }
         }
       }
@@ -446,10 +458,19 @@ export class BranchPreview {
           };
         },
       );
-      const changes = await readBranchChanges(this.#github, branch, {
-        repository: source.repository,
-        path: source.path,
-      });
+      const place = { repository: source.repository, path: source.path };
+      const changes = await readBranchChanges(this.#github, branch, place);
+      // The branch has been read by now, so not knowing this leaves only its note out.
+      const localProfilesOlderThanDefaultBranch =
+        lastSyncedCommit === undefined ||
+        (await profilesDifferBetweenCommits(this.#github, lastSyncedCommit, changes.defaultBranchCommit, place).catch(
+          (error: unknown) => {
+            if (isSignedOut(error)) {
+              throw error;
+            }
+            return false;
+          },
+        ));
       if (turn !== this.#latestLoadTurn) {
         await rm(folder, { recursive: true, force: true });
         return;
@@ -471,7 +492,7 @@ export class BranchPreview {
         branchCommit: changes.branchCommit,
         commitsBehindDefaultBranch: changes.commitsBehindDefaultBranch,
         changedFilesTruncated: changes.changedFilesTruncated,
-        localProfilesOlderThanDefaultBranch: lastSyncedCommit !== changes.defaultBranchCommit,
+        localProfilesOlderThanDefaultBranch,
         profilesChangedSinceLastSync,
         changesSharedPreferences: changes.otherChangedFiles.includes(preferencesFile),
         branchProfilesFolder: roots.after,

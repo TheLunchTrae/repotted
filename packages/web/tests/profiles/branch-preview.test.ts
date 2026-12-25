@@ -1,3 +1,4 @@
+import { type GitHub, GitHubError } from '@repotted/core';
 import { expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
@@ -125,6 +126,36 @@ test('shows what a branch changes in each profile, including those that change o
   expect(through?.fileOnBranch).toBe(`${state.branchProfilesFolder}/teams/web.yaml`);
 });
 
+test('shows an entry that the branch deletes from repositories as deleted there, and one it stops deleting', async () => {
+  const github = repository();
+  github.write({ 'profiles/base.yaml': `${base}  - { name: stale, absent: true }\n  - { name: old, absent: true }\n` });
+  const { preview } = await setUp(github);
+  github.write(
+    {
+      'profiles/base.yaml':
+        'repository:\n  has_wiki: false\nlabels:\n  - { name: bug, absent: true }\n  - { name: old, color: ffffff }\n  - { name: wontfix, absent: true }\n',
+      'profiles/site.yaml': `${site}autolinks: [{ key_prefix: X-, absent: true }]\n`,
+    },
+    { branch: 'feature' },
+  );
+
+  await preview.open('feature');
+  const rows = ready(preview.state.value).changedProfiles.map((profile) =>
+    profile.sections.flatMap((section) =>
+      section.rows.map((row) => [row.kind, row.label, row.key, row.before, row.after]),
+    ),
+  );
+  expect(rows).toEqual([
+    [
+      ['removes', 'bug', 'label deleted from repositories', 'Set', 'Deleted'],
+      ['changes', 'old', 'label no longer deleted', 'Deleted', 'Set'],
+      ['changes', 'stale', 'label no longer deleted', 'Deleted', 'Not set'],
+      ['removes', 'wontfix', 'label deleted from repositories', 'Not set', 'Deleted'],
+    ],
+    [['removes', 'X-', 'autolink deleted from repositories', 'Not set', 'Deleted']],
+  ]);
+});
+
 test('follows a profile the branch moves, and says why one that no longer loads fails', async () => {
   const github = repository();
   const { preview } = await setUp(github);
@@ -160,6 +191,41 @@ test('says when the profiles here are older than the default branch, and how far
     commitsBehindDefaultBranch: 1,
   });
   expect(ready(preview.state.value).changedProfiles.map((profile) => profile.path)).toEqual(['new.yaml']);
+});
+
+test('still shows the branch when it can not tell whether the profiles here are older', async () => {
+  const github = repository();
+  const { profiles } = await setUp(github);
+  github.write({ 'profiles/new.yaml': site }, { branch: 'feature' });
+  github.write({ 'profiles/site.yaml': 'merge: {}\n' });
+  let comparisons = 0;
+  const withoutSecondComparison: GitHub = {
+    request: (method, path, body) => {
+      comparisons += path.includes('/compare/') ? 1 : 0;
+      return path.includes('/compare/') && comparisons === 2
+        ? Promise.reject(new GitHubError(502, 'Bad Gateway'))
+        : github.request(method, path, body);
+    },
+  };
+  const preview = new BranchPreview(withoutSecondComparison, profiles, () => undefined);
+
+  await preview.open('feature');
+
+  expect(ready(preview.state.value)).toMatchObject({
+    localProfilesOlderThanDefaultBranch: false,
+    commitsBehindDefaultBranch: 1,
+  });
+  expect(ready(preview.state.value).changedProfiles.map((profile) => profile.path)).toEqual(['new.yaml']);
+});
+
+test('takes the profiles here for current when the default branch changed only other files', async () => {
+  const github = repository();
+  const { preview } = await setUp(github);
+  github.write({ 'profiles/new.yaml': site }, { branch: 'feature' });
+  github.write({ 'README.md': 'Our setup\n', 'profiles/.repotted-preferences.json': '{}\n' });
+
+  await preview.open('feature');
+  expect(ready(preview.state.value).localProfilesOlderThanDefaultBranch).toBe(false);
 });
 
 test('notes a change to the shared preferences, which it does not show', async () => {

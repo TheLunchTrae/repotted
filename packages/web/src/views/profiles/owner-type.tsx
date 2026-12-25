@@ -47,7 +47,18 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
   const label = ownerChoices.find((choice) => choice.type === picked)?.label ?? '';
   const error = editor.saveError.value;
   return (
-    <dialog class="dialog" ref={dialog} aria-labelledby="owner-heading" onClose={onClose}>
+    <dialog
+      class="dialog"
+      ref={dialog}
+      aria-labelledby="owner-heading"
+      onCancel={(event) => {
+        // Escape would hide why a change under way failed.
+        if (changing) {
+          event.preventDefault();
+        }
+      }}
+      onClose={onClose}
+    >
       <form
         method="dialog"
         onSubmit={(event) => {
@@ -94,7 +105,7 @@ export function OwnerTypeDialog({ editor, profiles, onClose }: OwnerTypeProps): 
         {editor.dirty.value && <p class="muted small">Save or reset your changes to change the type.</p>}
         <ProblemNotice>{error}</ProblemNotice>
         <div class="form-actions">
-          <CancelButton dialog={dialog} />
+          <CancelButton dialog={dialog} disabled={changing} />
           <PendingButton
             pending={changing}
             class="button button-primary"

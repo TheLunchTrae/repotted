@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'vitest';
 
 import { GitHubError, responseError } from '../../src/github/client.js';
-import { type BranchProfileChange, listBranches, readBranchChanges } from '../../src/profiles/branch-changes.js';
+import {
+  type BranchProfileChange,
+  listBranches,
+  profilesDifferBetweenCommits,
+  readBranchChanges,
+} from '../../src/profiles/branch-changes.js';
 import { FakeGitRepository } from '../support/fake-git.js';
 
 function withContentAsText(files: readonly BranchProfileChange[]): unknown[] {
@@ -198,5 +203,29 @@ describe('listBranches', () => {
       branches: ['agent/fix', 'feature'],
       moreBranchesThanListed: false,
     });
+  });
+});
+
+describe('profilesDifferBetweenCommits', () => {
+  const inProfiles = { repository: 'lunch/config', path: 'profiles' };
+
+  test.each([
+    ['a changed profile', { 'profiles/base.yaml': 'labels: []\n' }, true],
+    ['a profile moved out of the folder', { 'profiles/old.yaml': null, 'old.yaml': 'labels: [{ name: bug }]\n' }, true],
+    ['a file outside the folder', { 'README.md': 'hello\n' }, false],
+    ['the shared preferences', { 'profiles/.repotted-preferences.json': '{}\n' }, false],
+  ])('tells whether %s differs', async (_change, files: Record<string, string | null>, differs) => {
+    const github = repository();
+    const earlier = github.refs.get('main') ?? '';
+    const later = github.write(files);
+    expect(await profilesDifferBetweenCommits(github, earlier, later, inProfiles)).toBe(differs);
+  });
+
+  test('takes profiles for different when the later commit does not build on the earlier one', async () => {
+    const github = repository();
+    const left = github.write({ 'profiles/base.yaml': 'labels: []\n' }, { branch: 'left' });
+    const kept = github.refs.get('main') ?? '';
+    expect(await profilesDifferBetweenCommits(github, left, kept, inProfiles)).toBe(true);
+    expect(await profilesDifferBetweenCommits(github, 'f'.repeat(40), kept, inProfiles)).toBe(true);
   });
 });

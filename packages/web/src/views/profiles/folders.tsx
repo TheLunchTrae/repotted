@@ -5,7 +5,7 @@ import { useRef, useState } from 'preact/hooks';
 import { libraryFolder } from '../../app/profiles/definition-types.js';
 import { libraryOf, nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
-import { FolderMenu, FolderPicker, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
+import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { usePhone } from '../layout/phone.js';
@@ -97,14 +97,7 @@ function FolderSection({ node, ...list }: ListProps & { readonly node: ProfileFo
         </Title>
         {changing !== undefined && <span class="pill">{changing.is}…</span>}
         {!phone && select !== undefined && (
-          <button
-            class="button button-quiet button-small folder-select"
-            type="button"
-            aria-label={`${everyShownSelected ? 'Deselect all in' : 'Select all in'} ${name}`}
-            onClick={select}
-          >
-            {everyShownSelected ? 'Deselect all' : 'Select all'}
-          </button>
+          <FolderSelectButton name={name} everySelected={everyShownSelected} onSelect={select} />
         )}
         <FolderMenu
           name={name}
