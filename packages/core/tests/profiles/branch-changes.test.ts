@@ -51,8 +51,6 @@ describe('readBranchChanges', () => {
     expect(changes.otherChangedFiles).toEqual(['.repotted-preferences.json']);
     expect(changes).toMatchObject({
       defaultBranch: 'main',
-      branch: 'agent/tidy',
-      commitsAheadOfDefaultBranch: 1,
       commitsBehindDefaultBranch: 0,
       changedFilesTruncated: false,
     });
@@ -66,7 +64,7 @@ describe('readBranchChanges', () => {
     github.write({ 'profiles/base.yaml': 'merge: {}\n' });
     const changes = await readBranchChanges(github, 'feature', { repository: 'lunch/config', path: 'profiles' });
     expect(changes.changedProfiles.map((change) => change.profilePath)).toEqual(['new.yaml']);
-    expect(changes).toMatchObject({ commitsAheadOfDefaultBranch: 1, commitsBehindDefaultBranch: 1 });
+    expect(changes).toMatchObject({ commitsBehindDefaultBranch: 1 });
   });
 
   test('reads only the blobs of changed profiles, in a few requests', async () => {

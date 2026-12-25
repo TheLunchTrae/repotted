@@ -36,21 +36,23 @@ import {
   actionsSettings,
   type ActionPolicyEntry,
   definitionSectionOf,
+  definitionSections,
   profileReferences,
   type AutolinkEntry,
   customProperties,
   type DraftAutolink,
   type DraftEntry,
+  duplicateEntries,
   type ListSection,
   listSections,
   listSectionEntries,
   entryName,
-  environmentKey,
   type EnvironmentEntry,
   isListSection,
   type LabelEntry,
   labelKey,
   mergeSettings as mergeSettingsSchema,
+  type NamedEntry,
   pagesSite,
   profile,
   type Profile,
@@ -61,6 +63,7 @@ import {
   repositorySettings,
   type RulesetEntry,
   securitySettings,
+  type ValueProblem,
 } from './schema.js';
 import { activeProfileSettings, activeSettings } from './setting-dependencies.js';
 
@@ -132,32 +135,6 @@ function partition<Entry extends object, Draft extends object>(
   ];
 }
 
-type NamedEntry = Readonly<Record<string, unknown>>;
-
-/** `all` is the file's own list, which holds its entries and its drafts, so a problem points at the place in the file. */
-function duplicateEntries(
-  list: ListSection,
-  entries: readonly NamedEntry[] | undefined,
-  all: readonly NamedEntry[] | undefined,
-  draft: boolean,
-): ValueProblem[] {
-  const { key, nameField, noun } = listSectionEntries[list];
-  const described = draft ? `Draft ${noun}` : `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
-  const keys = new Set<string>();
-  const problems: ValueProblem[] = [];
-  for (const entry of entries ?? []) {
-    const name = entryName(list, entry);
-    if (keys.has(key(name))) {
-      problems.push({
-        path: [list, all?.indexOf(entry) ?? 0, nameField],
-        message: `${described} "${name}" appears more than once`,
-      });
-    }
-    keys.add(key(name));
-  }
-  return problems;
-}
-
 /**
  * Changes a chain's merged profile before it is checked, so only the result
  * has to be a valid profile. `unmatched` names each part of the change that
@@ -175,13 +152,11 @@ export interface LayerRead {
   readonly listedProfiles?: readonly string[] | undefined;
 }
 
-/** Checks the whole file and yields its layer, its adjust, and anything else the file says, from one parse. */
-export type LayerSchema<Read extends LayerRead> = z.ZodType<Read>;
-
 export interface Layer<Read extends LayerRead> {
   /** As `profile` or `staged apply`, in errors. */
   readonly noun: string;
-  readonly schema: LayerSchema<Read>;
+  /** Checks the whole file and yields its layer, its adjust, and anything else the file says, from one parse. */
+  readonly schema: z.ZodType<Read>;
   readonly ownTopLevelKeys: ReadonlySet<string>;
   /** Finishes a read that depends on files it doesn't build on, named from the file's folder. */
   readonly settle?: (read: Read, folder: string, listedProfiles: readonly string[]) => Promise<Read>;
@@ -242,18 +217,19 @@ interface Sourced<Entry> {
   readonly file: string;
 }
 
-function mergeByKey<Entry>(
-  base: Sourced<Entry>[] | undefined,
-  override: Sourced<Entry>[] | undefined,
-  key: (entry: Entry) => string,
-): Sourced<Entry>[] | undefined {
+function mergeByKey(
+  list: ListSection,
+  base: Sourced<NamedEntry>[] | undefined,
+  override: Sourced<NamedEntry>[] | undefined,
+): Sourced<NamedEntry>[] | undefined {
   if (base === undefined || override === undefined) {
     return override ?? base;
   }
-  const replacements = new Map(override.map((item) => [key(item.entry), item]));
-  const merged = base.map((item) => replacements.get(key(item.entry)) ?? item);
-  const baseKeys = new Set(base.map((item) => key(item.entry)));
-  return [...merged, ...override.filter((item) => !baseKeys.has(key(item.entry)))];
+  const key = ({ entry }: Sourced<NamedEntry>): string => listSectionEntries[list].key(entryName(list, entry));
+  const replacements = new Map(override.map((item) => [key(item), item]));
+  const merged = base.map((item) => replacements.get(key(item)) ?? item);
+  const baseKeys = new Set(base.map(key));
+  return [...merged, ...override.filter((item) => !baseKeys.has(key(item)))];
 }
 
 type Settings = Record<string, unknown>;
@@ -261,28 +237,6 @@ type Settings = Record<string, unknown>;
 export const settingsSections = ['repository', 'merge', 'actions', 'security', 'custom_properties', 'pages'] as const;
 
 export type SettingsSection = (typeof settingsSections)[number];
-
-function keysHoldingAnObjectOfSettings(schema: z.ZodObject): ReadonlySet<string> {
-  return new Set(
-    Object.entries(schema.shape)
-      .filter(([, field]) => (field instanceof z.ZodOptional ? field.unwrap() : field) instanceof z.ZodObject)
-      .map(([key]) => key),
-  );
-}
-
-/**
- * Keys whose value is itself an object of settings, such as
- * `selected_actions`, merge key by key, one level down, so an override can
- * change one of them and keep the rest.
- */
-const groupKeys: Readonly<Record<SettingsSection, ReadonlySet<string>>> = {
-  repository: keysHoldingAnObjectOfSettings(repositorySettings),
-  merge: new Set(),
-  actions: keysHoldingAnObjectOfSettings(actionsSettings),
-  security: keysHoldingAnObjectOfSettings(securitySettings),
-  custom_properties: new Set(),
-  pages: keysHoldingAnObjectOfSettings(pagesSite),
-};
 
 const sectionSchemas: Readonly<Record<SettingsSection, z.ZodObject | undefined>> = {
   repository: repositorySettings,
@@ -297,6 +251,15 @@ const sectionSchemas: Readonly<Record<SettingsSection, z.ZodObject | undefined>>
 function unwrapObject(field: unknown): z.ZodObject | undefined {
   const inner = field instanceof z.ZodOptional ? field.unwrap() : field;
   return inner instanceof z.ZodObject ? inner : undefined;
+}
+
+/**
+ * Keys whose value is itself an object of settings, such as
+ * `selected_actions`, merge key by key, one level down, so an override can
+ * change one of them and keep the rest.
+ */
+function groupSchema(section: SettingsSection, key: string): z.ZodObject | undefined {
+  return unwrapObject(sectionSchemas[section]?.shape[key]);
 }
 
 function isSettingsSection(name: string | undefined): name is SettingsSection {
@@ -321,7 +284,7 @@ export function settingPath(path: readonly string[]): 'setting' | 'group' | unde
   if (field === undefined) {
     return undefined;
   }
-  const group = groupKeys[section].has(key) ? unwrapObject(field) : undefined;
+  const group = groupSchema(section, key);
   if (inner === undefined) {
     return group === undefined ? 'setting' : 'group';
   }
@@ -437,11 +400,9 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
         `${source}: ${layer.kind} definitions may only set that section (${section}), its drafts, and owner_type`,
       );
     }
-    if (isListSection(section)) {
-      const targets = new Set(layer[section]?.map((entry) => listSectionEntries[section].key(entry.name)));
-      if (targets.size !== 1) {
-        throw new ProfileError(`${source}: ${layer.kind} definitions must describe exactly one target name`);
-      }
+    const targets = new Set(layer[section]?.map((entry) => listSectionEntries[section].key(entry.name)));
+    if (targets.size !== 1) {
+      throw new ProfileError(`${source}: ${layer.kind} definitions must describe exactly one target name`);
     }
   }
   const { autolinks, actions_policies, rulesets, environments, labels, drafts, ...settings } = layer;
@@ -500,7 +461,7 @@ function parseLayer<Read extends LayerRead>(text: string, source: string, kind: 
 type SettingPath = readonly [string] | readonly [string, string];
 
 function isGroup(section: SettingsSection, key: string, value: unknown): value is Readonly<Record<string, unknown>> {
-  return groupKeys[section].has(key) && isRecord(value);
+  return groupSchema(section, key) !== undefined && isRecord(value);
 }
 
 export function flattenSettings(
@@ -534,18 +495,13 @@ interface SourcedSetting extends Sourced<unknown> {
 /** By path joined with dots, as `has_wiki` or `selected_actions.verified_allowed`. */
 type SourcedSettings = Map<string, SourcedSetting>;
 
-interface SourcedLayer<Autolink, Policy, Ruleset, Environment, Label> {
+type SourcedLayer<Layer extends OwnProfile | Drafts> = {
   settings: Partial<Record<SettingsSection, SourcedSettings>>;
-  autolinks?: Sourced<Autolink>[] | undefined;
-  actions_policies?: Sourced<Policy>[] | undefined;
-  rulesets?: Sourced<Ruleset>[] | undefined;
-  environments?: Sourced<Environment>[] | undefined;
-  labels?: Sourced<Label>[] | undefined;
-}
+} & { [List in ListSection]?: Sourced<NonNullable<Layer[List]>[number]>[] | undefined };
 
-type SourcedProfile = SourcedLayer<AutolinkEntry, ActionPolicyEntry, RulesetEntry, EnvironmentEntry, LabelEntry>;
+type SourcedProfile = SourcedLayer<OwnProfile>;
 
-type SourcedDrafts = SourcedLayer<DraftAutolink, DraftEntry, DraftEntry, DraftEntry, DraftEntry>;
+type SourcedDrafts = SourcedLayer<Drafts>;
 
 function mergeSettings(
   section: SettingsSection,
@@ -584,14 +540,9 @@ function mergeSettings(
   return merged;
 }
 
-function sourced<Entry>(entries: Entry[] | undefined, file: string): Sourced<Entry>[] | undefined {
+function sourced(entries: readonly NamedEntry[] | undefined, file: string): Sourced<NamedEntry>[] | undefined {
   return entries?.map((entry) => ({ entry, file }));
 }
-
-const autolinkKey = (entry: { key_prefix: string }): string => entry.key_prefix;
-const rulesetKey = (entry: { name: string }): string => entry.name;
-const environmentEntryKey = (entry: { name: string }): string => environmentKey(entry.name);
-const labelEntryKey = (entry: { name: string }): string => labelKey(entry.name);
 
 function mergeSections(
   base: Partial<Record<SettingsSection, SourcedSettings>>,
@@ -614,30 +565,16 @@ function mergeSections(
  * override replaces the base entry of the same name whole. Drafts never merge
  * with what applies.
  */
-function mergeLayers<
-  Autolink extends { key_prefix: string },
-  Policy extends { name: string },
-  Ruleset extends { name: string },
-  Environment extends { name: string },
-  Label extends { name: string },
->(
-  base: SourcedLayer<Autolink, Policy, Ruleset, Environment, Label>,
-  override: Readonly<Partial<Record<SettingsSection, Settings | undefined>>> & {
-    readonly autolinks?: Autolink[] | undefined;
-    readonly actions_policies?: Policy[] | undefined;
-    readonly rulesets?: Ruleset[] | undefined;
-    readonly environments?: Environment[] | undefined;
-    readonly labels?: Label[] | undefined;
-  },
+function mergeLayers<Layer extends OwnProfile | Drafts>(
+  base: SourcedLayer<Layer>,
+  override: Layer,
   file: string,
-): SourcedLayer<Autolink, Policy, Ruleset, Environment, Label> {
+): SourcedLayer<Layer> {
   return {
     settings: mergeSections(base.settings, override, file),
-    autolinks: mergeByKey(base.autolinks, sourced(override.autolinks, file), autolinkKey),
-    actions_policies: mergeByKey(base.actions_policies, sourced(override.actions_policies, file), rulesetKey),
-    rulesets: mergeByKey(base.rulesets, sourced(override.rulesets, file), rulesetKey),
-    environments: mergeByKey(base.environments, sourced(override.environments, file), environmentEntryKey),
-    labels: mergeByKey(base.labels, sourced(override.labels, file), labelEntryKey),
+    ...Object.fromEntries(
+      listSections.map((list) => [list, mergeByKey(list, base[list], sourced(override[list], file))]),
+    ),
   };
 }
 
@@ -698,12 +635,6 @@ function settingProblems(section: SettingsSection, key: string, value: unknown):
   }
   const result = field.safeParse(schema === undefined ? { [key]: value } : value);
   return (result.error?.issues ?? []).map(problemLine);
-}
-
-/** What the profile's schema refuses in one value, and where in that value: an empty path is the value itself. */
-export interface ValueProblem {
-  readonly path: readonly PropertyKey[];
-  readonly message: string;
 }
 
 /**
@@ -855,11 +786,9 @@ async function readListedProfile(file: string, listingFile: string | undefined, 
 
 async function referencedLinks(link: Link, directory = path.dirname(link.file)): Promise<Link[]> {
   const links: Link[] = [];
-  const references: Readonly<Record<string, string | readonly string[] | undefined>> = link.parsed.references ?? {};
-  for (const [section, value] of Object.entries(references)) {
-    const names = typeof value === 'string' ? [value] : (value ?? []);
+  for (const section of Object.values(definitionSections)) {
     const targets = new Map<string, string>();
-    for (const reference of names) {
+    for (const reference of link.parsed.references?.[section] ?? []) {
       const file = path.resolve(directory, reference);
       try {
         const read = await readText(file, 'reusable definition');
@@ -870,20 +799,13 @@ async function referencedLinks(link: Link, directory = path.dirname(link.file)):
         if (links.some((existing) => existing.file === read.file)) {
           throw new ProfileError(`${file} is referenced more than once`);
         }
-        if (isListSection(section)) {
-          const entries = [...(parsed.own[section] ?? []), ...(parsed.drafts[section] ?? [])];
-          for (const entry of entries) {
-            const name = entry.name;
-            if (typeof name !== 'string') {
-              continue;
-            }
-            const key = listSectionEntries[section].key(name);
-            const previous = targets.get(key);
-            if (previous !== undefined && previous !== read.file) {
-              throw new ProfileError(`${section} target "${name}" is supplied by both ${previous} and ${read.file}`);
-            }
-            targets.set(key, read.file);
+        for (const { name } of [...(parsed.own[section] ?? []), ...(parsed.drafts[section] ?? [])]) {
+          const key = listSectionEntries[section].key(name);
+          const previous = targets.get(key);
+          if (previous !== undefined && previous !== read.file) {
+            throw new ProfileError(`${section} target "${name}" is supplied by both ${previous} and ${read.file}`);
           }
+          targets.set(key, read.file);
         }
         links.push({ file: read.file, parsed: parsed.own, drafts: parsed.drafts, listedAt: link.listedAt });
       } catch (error) {
@@ -1441,20 +1363,6 @@ export interface EntryEdit {
 
 export type ProfileEdit = SettingEdit | EntryEdit;
 
-/**
- * A draft addresses a setting or a key within a group. Unknown names are
- * removed with the rest of the file's unknown fields before saving.
- */
-function isDraftPath(path: readonly string[]): boolean {
-  const [section, key, inner, ...rest] = path;
-  return (
-    isSettingsSection(section) &&
-    key !== undefined &&
-    rest.length === 0 &&
-    (inner === undefined || groupKeys[section].has(key))
-  );
-}
-
 function isEditable(path: readonly string[]): boolean {
   if (
     path.length === 1 &&
@@ -1469,13 +1377,10 @@ function isEditable(path: readonly string[]): boolean {
   ) {
     return true;
   }
-  if (settingPath(path) === 'group') {
-    return true;
-  }
-  if (path[0] !== 'drafts') {
-    return settingPath(path) === 'setting';
-  }
-  return (path.length === 2 && path[1] === 'unset') || isDraftPath(path.slice(1));
+  const inDrafts = path[0] === 'drafts';
+  return (
+    settingPath(inDrafts ? path.slice(1) : path) !== undefined || (inDrafts && path.length === 2 && path[1] === 'unset')
+  );
 }
 
 /**
@@ -1542,7 +1447,7 @@ export function updateMap(document: Document, map: YAMLMap, value: Readonly<Reco
 }
 
 /** An edit could leave a YAML anchor or alias dangling, or expand it. */
-function holdsYamlAnchorOrAlias(node: YAMLSeq): boolean {
+export function holdsYamlAnchorOrAlias(node: Document | YAMLSeq): boolean {
   let shares = false;
   visit(node, (_, item) => {
     if (isAlias(item) || (isNode(item) && item.anchor !== undefined)) {
@@ -1658,11 +1563,8 @@ function deleteLeavingNoEmptySection(document: Document, path: readonly string[]
 }
 
 interface EditedLayer<Read extends LayerRead> {
-  /**
-   * Resolves the chain as it was read. Only a preview needs it, and an edit
-   * can fix a chain that no longer resolves, so it is not resolved up front.
-   */
-  readonly before: () => Promise<ResolvedProfile>;
+  /** The file's text from before the edits. */
+  readonly original: string;
   readonly result: ResolvedLayer<Read>;
   readonly file: string;
   readonly text: string;
@@ -1767,7 +1669,7 @@ async function editChain<Read extends LayerRead>(
   }
   layer.check(result);
   return {
-    before: async () => (await resolveLayer(own.file, layer, original)).resolved,
+    original,
     result,
     file: own.file,
     text: documentText(document, original),
@@ -1808,11 +1710,11 @@ export async function previewProfileChanges(file: string, edits: readonly Profil
 
 export async function previewLayer<Read extends LayerRead>(
   file: string,
-  edits: (head: Read) => readonly ProfileEdit[],
+  edits: readonly ProfileEdit[],
   layer: Layer<Read>,
 ): Promise<{ before: ResolvedLayer<Read>; after: ResolvedLayer<Read> }> {
-  const { result } = await editChain(file, edits, layer);
-  return { before: await resolveLayer(file, layer), after: result };
+  const { original, result } = await editChain(file, edits, layer);
+  return { before: await resolveLayer(file, layer, original), after: result };
 }
 
 export interface ProfilePreview {
@@ -1821,18 +1723,16 @@ export interface ProfilePreview {
 }
 
 export async function previewProfile(file: string, edits: readonly ProfileEdit[]): Promise<ProfilePreview> {
-  const { before, result } = await editChain(file, edits, profileLayer);
-  return { before: await before(), after: result.resolved };
+  const { before, after } = await previewLayer(file, edits, profileLayer);
+  return { before: before.resolved, after: after.resolved };
 }
 
 function overrides(own: Link, { edit }: OwnerConflict): boolean {
-  if ('list' in edit) {
-    const entries = edit.draft === true ? own.drafts[edit.list] : own.parsed[edit.list];
-    const { key } = listSectionEntries[edit.list];
-    return (entries ?? []).some((entry) => key(entry.name) === key(edit.name));
+  if (!('list' in edit)) {
+    return false;
   }
-  const [section, ...rest] = edit.path;
-  return (section === 'drafts' ? getIn(own.drafts, rest) : getIn(own.parsed, edit.path)) !== undefined;
+  const { key } = listSectionEntries[edit.list];
+  return (own.parsed[edit.list] ?? []).some((entry) => key(entry.name) === key(edit.name));
 }
 
 /**
@@ -1851,17 +1751,13 @@ async function blockingBase(file: string, type: OwnerType | undefined, error: un
   const [own, ...base] = chain.links;
   // What the change removes from the file no longer overrides the base.
   const removed = new Set(
-    [
-      ...ownerConflicts(own.parsed, type),
-      ...draftOwnerConflicts(own.drafts, type),
-      ...draftEntryOwnerConflicts(own.drafts, type),
-    ]
-      .filter((conflict) => !('list' in conflict.edit) || conflict.edit.entry === undefined)
+    ownerConflicts(own.parsed, type)
+      .filter(({ edit }) => 'list' in edit && edit.entry === undefined)
       .map(conflictTarget),
   );
   for (const link of base) {
     const targets = conflictTargets(
-      [...ownerConflicts(link.parsed, type), ...draftOwnerConflicts(link.drafts, type)].filter(
+      ownerConflicts(link.parsed, type).filter(
         (conflict) => removed.has(conflictTarget(conflict)) || !overrides(own, conflict),
       ),
     );

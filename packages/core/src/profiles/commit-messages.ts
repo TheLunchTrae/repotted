@@ -23,7 +23,6 @@ export interface ProfileFileChange {
   readonly kind: 'create' | 'update' | 'delete';
   /** The git blob id of what it holds after the change, or before it for a delete; it pairs a delete with a create as a rename. */
   readonly contentId?: string | undefined;
-  readonly content?: string | undefined;
 }
 
 export const longestCommitSubject = 72;

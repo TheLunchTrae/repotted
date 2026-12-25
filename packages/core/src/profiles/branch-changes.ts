@@ -3,24 +3,18 @@ import { z } from 'zod';
 import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath } from '../github/client.js';
 import { isProfilePath, readBlobs, repositoryFolder, SyncError } from './sync.js';
 
-export type BranchProfileChange =
-  | { readonly status: 'added' | 'modified'; readonly profilePath: string; readonly content: Uint8Array }
+type ProfileChange<Contents> =
+  | ({ readonly status: 'added' | 'modified'; readonly profilePath: string } & Contents)
   | { readonly status: 'removed'; readonly profilePath: string }
-  | {
-      readonly status: 'renamed';
-      readonly profilePath: string;
-      readonly previousProfilePath: string;
-      readonly content: Uint8Array;
-    };
+  | ({ readonly status: 'renamed'; readonly profilePath: string; readonly previousProfilePath: string } & Contents);
+
+export type BranchProfileChange = ProfileChange<{ readonly content: Uint8Array }>;
 
 export interface BranchChanges {
-  readonly repository: string;
   readonly path: string;
-  readonly branch: string;
   readonly defaultBranch: string;
   readonly defaultBranchCommit: string;
   readonly branchCommit: string;
-  readonly commitsAheadOfDefaultBranch: number;
   readonly commitsBehindDefaultBranch: number;
   readonly changedFilesTruncated: boolean;
   readonly changedProfiles: readonly BranchProfileChange[];
@@ -36,10 +30,8 @@ const comparisonFileListLimit = 300;
 
 const repositoryInfo = z.looseObject({ default_branch: z.string() });
 const comparison = z.looseObject({
-  ahead_by: z.number(),
   behind_by: z.number(),
   base_commit: z.looseObject({ sha: z.string() }),
-  merge_base_commit: z.looseObject({ sha: z.string() }),
   files: z
     .array(
       z.looseObject({
@@ -168,16 +160,7 @@ export async function readBranchChanges(
     }
     throw explainRefusedRead(error, options.repository, undefined);
   }
-  type ProfileChangeAwaitingContent =
-    | { readonly status: 'removed'; readonly profilePath: string }
-    | { readonly status: 'added' | 'modified'; readonly profilePath: string; readonly sha: string }
-    | {
-        readonly status: 'renamed';
-        readonly profilePath: string;
-        readonly previousProfilePath: string;
-        readonly sha: string;
-      };
-  const changesAwaitingContent: ProfileChangeAwaitingContent[] = [];
+  const changesAwaitingContent: ProfileChange<{ readonly sha: string }>[] = [];
   const otherChangedFiles: string[] = [];
   for (const entry of compared.files) {
     const file = pathRelativeToFolder(entry.filename, folder);
@@ -228,13 +211,10 @@ export async function readBranchChanges(
     throw explainRefusedRead(error, options.repository, undefined);
   }
   return {
-    repository: options.repository,
     path: folder,
-    branch,
     defaultBranch,
     defaultBranchCommit: compared.base_commit.sha,
     branchCommit,
-    commitsAheadOfDefaultBranch: compared.ahead_by,
     commitsBehindDefaultBranch: compared.behind_by,
     changedFilesTruncated: compared.files.length >= comparisonFileListLimit,
     changedProfiles,

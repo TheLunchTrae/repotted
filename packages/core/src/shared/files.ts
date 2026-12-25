@@ -10,6 +10,13 @@ export function errorCode(error: unknown): string | undefined {
   return error instanceof Error && 'code' in error ? String(error.code) : undefined;
 }
 
+export function undefinedWhenMissing(error: unknown): undefined {
+  if (errorCode(error) === 'ENOENT') {
+    return undefined;
+  }
+  throw error;
+}
+
 /**
  * The temporary file's name starts with a dot, so neither a sync nor a profile
  * listing takes it for a profile. `create: false` keeps a write from bringing

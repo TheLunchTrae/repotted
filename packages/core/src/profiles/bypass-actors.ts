@@ -1,7 +1,7 @@
 import { type Document, isMap, isScalar, isSeq } from 'yaml';
 
 import { isDeepEqual } from '../shared/equal.js';
-import type { Profile } from './schema.js';
+import type { Profile, Ruleset, RulesetEntry } from './schema.js';
 
 const actorTypesGitHubReadsBackAsOne: ReadonlySet<string> = new Set(['OrganizationAdmin', 'EnterpriseOwner']);
 
@@ -53,10 +53,9 @@ export function settleIgnoredBypassActorIds(document: Document): boolean {
   return settledAny;
 }
 
-type ProfileRuleset = NonNullable<Profile['rulesets']>[number];
-type BypassActor = NonNullable<Extract<ProfileRuleset, { bypass_actors?: unknown }>['bypass_actors']>[number];
+type BypassActor = NonNullable<Ruleset['bypass_actors']>[number];
 
-function bypassActorsOf(ruleset: ProfileRuleset | undefined): readonly BypassActor[] | undefined {
+function bypassActorsOf(ruleset: RulesetEntry | undefined): readonly BypassActor[] | undefined {
   return ruleset !== undefined && 'bypass_actors' in ruleset ? ruleset.bypass_actors : undefined;
 }
 

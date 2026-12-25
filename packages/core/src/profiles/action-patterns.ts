@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { type GitHub, GitHubError } from '../github/client.js';
+import { mapConcurrently } from '../shared/concurrency.js';
 
 type ActionLookup =
   | {
@@ -308,19 +309,13 @@ export async function checkActionPatterns(github: GitHub, patterns: readonly str
     return asked;
   };
   const unique = [...new Set(patterns.map((pattern) => pattern.trim()))];
-  const checks = new Map<string, ActionPatternCheck>();
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    for (
-      let pattern = unique[next];
-      pattern !== undefined && checkRun.rejectedSignIn === undefined;
-      pattern = unique[next]
-    ) {
-      next += 1;
-      checks.set(pattern, await check(get, checkRun, pattern));
-    }
-  };
-  await Promise.all(Array.from({ length: lookupsAtOnce }, worker));
+  const checks = new Map(
+    await mapConcurrently(
+      unique,
+      lookupsAtOnce,
+      async (pattern) => [pattern, await check(get, checkRun, pattern)] as const,
+    ),
+  );
   return patterns.flatMap((pattern) => checks.get(pattern.trim()) ?? []);
 }
 

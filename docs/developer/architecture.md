@@ -467,7 +467,7 @@ applying use the engine unchanged, so a staged apply keeps every property of
 [Apply](#apply): the saved plan names the staged file as its source, and apply
 reads it again and plans from that.
 
-The profile chain reads the staged file as a `Layer`, whose `LayerSchema`
+The profile chain reads the staged file as a `Layer`, whose `schema`
 checks the whole file, its own keys included, and yields from one parse the
 profile layer, the file's own keys, and the `Adjust` that leaves its
 exclusions out of the merged profile and names each one that leaves nothing

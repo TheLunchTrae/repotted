@@ -189,7 +189,8 @@ only for organizations on GitHub Enterprise Cloud. A profile's
 [owner type](../user/profiles.md#owner-type) refuses them on a personal
 profile, and the web app hides them there. `settingRules` and the sets
 under it in `packages/core/src/profiles/owner.ts` list them, and the web app reads
-them from there.
+them from there. Push rulesets and team reviewers are checked further down that
+file.
 
 | What                                                                           | Who has it                        | GitHub's docs                                                                                                                                                                                                          |
 | ------------------------------------------------------------------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

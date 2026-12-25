@@ -8,10 +8,10 @@ import type { OwnerType } from './owner.js';
 import { profileFields } from './profile-fields.js';
 import {
   type Drafts,
+  flattenSettings,
   ProfileError,
   type ResolvedProfile,
   resolveProfile,
-  settingPath,
   settingsSections,
   sourcesOf,
 } from './profile.js';
@@ -63,7 +63,7 @@ function nameOf(list: ListSection, entry: Entry): string {
   return key(typeof name === 'string' ? name : '');
 }
 
-function mergeSettings(
+function copySettings(
   target: Record<string, unknown>,
   sources: Pick<EditingSources, (typeof settingsSections)[number]>,
   data: Entry,
@@ -71,49 +71,18 @@ function mergeSettings(
 ): void {
   for (const section of settingsSections) {
     const own = data[section];
-    if (!isRecord(own)) {
-      continue;
-    }
-    const previous = target[section];
-    const merged: Record<string, unknown> = isRecord(previous) ? { ...previous } : {};
-    if (section === 'pages' && own['absent'] === true) {
-      target[section] = { absent: true };
-      sources.pages = { absent: file };
-      continue;
-    }
-    delete merged['absent'];
-    delete sources[section]['absent'];
-    for (const [key, value] of Object.entries(own)) {
-      if (settingPath([section, key]) === 'group' && isRecord(value)) {
-        const base = merged[key];
-        merged[key] = { ...(isRecord(base) ? base : {}), ...value };
-        for (const inner of Object.keys(value)) {
-          sources[section][`${key}.${inner}`] = file;
-        }
-      } else {
-        merged[key] = value;
-        sources[section][key] = file;
+    if (isRecord(own)) {
+      target[section] = own;
+      for (const [path] of flattenSettings(section, own)) {
+        sources[section][path.join('.')] = file;
       }
     }
-    target[section] = merged;
   }
 }
 
 /** A readable YAML file always opens, even when its configuration or a definition it references is broken. */
 export async function readProfileForEditing(file: string, replacementText?: string): Promise<EditableProfile> {
   const original = replacementText ?? (await readFile(file, 'utf8'));
-  let failure: unknown;
-  let unknownFields: readonly string[] = [];
-  try {
-    const fields = profileFields(parse(original) ?? {});
-    unknownFields = fields.unknown.map((path) => z.core.toDotPath([...path]));
-    return { ...(await resolveProfile(file, original)), rawText: original, unknownFields };
-  } catch (error) {
-    failure = error;
-    // The tolerant read below preserves known values and reports configuration errors by path.
-  }
-  const sources = emptySources();
-  const problems: ConfigurationProblem[] = [];
   const resolved = await realpath(file);
   let parsed: unknown;
   try {
@@ -121,14 +90,24 @@ export async function readProfileForEditing(file: string, replacementText?: stri
   } catch (error) {
     throw new ProfileError(`${resolved} is not valid YAML`, { cause: error });
   }
-  const known = profileFields(parsed).known;
+  const { known, unknown } = profileFields(parsed);
+  const unknownFields = unknown.map((path) => z.core.toDotPath([...path]));
+  let failure: unknown;
+  try {
+    return { ...(await resolveProfile(file, original)), rawText: original, unknownFields };
+  } catch (error) {
+    failure = error;
+    // The tolerant read below preserves known values and reports configuration errors by path.
+  }
+  const sources = emptySources();
+  const problems: ConfigurationProblem[] = [];
   const data = isRecord(known) ? known : {};
   problems.push(...issues(profileFile, known, resolved));
   const merged: Record<string, unknown> = {};
   const drafts: Drafts = {};
   const positions: EditableProfile['entryPositions'] = {};
   const draftPositions: EditableProfile['draftEntryPositions'] = {};
-  mergeSettings(merged, sources, data, resolved);
+  copySettings(merged, sources, data, resolved);
   const type = data['owner_type'];
   const owner: { readonly type: OwnerType; readonly file: string } | undefined =
     type === 'user' || type === 'organization' ? { type, file: resolved } : undefined;
@@ -141,16 +120,14 @@ export async function readProfileForEditing(file: string, replacementText?: stri
           return field instanceof z.ZodType && field.safeParse(value).success;
         }),
       );
-  const parsedDrafts = draftSettings.safeParse(validDrafts);
-  if (parsedDrafts.success) {
-    const settings: Record<string, unknown> = {};
-    mergeSettings(settings, sources.drafts, parsedDrafts.data, resolved);
-    Object.assign(drafts, settings);
-    if (parsedDrafts.data.unset !== undefined) {
-      drafts.unset = parsedDrafts.data.unset;
-      for (const key of drafts.unset) {
-        sources.drafts.unset[key] = resolved;
-      }
+  const parsedDrafts = draftSettings.parse(validDrafts);
+  const settings: Record<string, unknown> = {};
+  copySettings(settings, sources.drafts, parsedDrafts, resolved);
+  Object.assign(drafts, settings);
+  if (parsedDrafts.unset !== undefined) {
+    drafts.unset = parsedDrafts.unset;
+    for (const key of drafts.unset) {
+      sources.drafts.unset[key] = resolved;
     }
   }
   for (const list of listSections) {
@@ -185,19 +162,8 @@ export async function readProfileForEditing(file: string, replacementText?: stri
       }
     }
   }
-  if (owner !== undefined) {
-    merged['owner_type'] = owner.type;
-  }
-  const finalProblems = issues(profile, merged, resolved).map((problem) => {
-    const [section, key, inner] = problem.path;
-    const settings = settingsSections.find((known) => known === section);
-    const source =
-      settings === undefined || typeof key !== 'string'
-        ? undefined
-        : sources[settings][typeof inner === 'string' ? `${key}.${inner}` : key];
-    return source === undefined ? problem : { ...problem, file: source };
-  });
-  const unique = [...problems, ...finalProblems].filter(
+  const edited = { ...merged, ...(owner === undefined ? {} : { owner_type: owner.type }) };
+  const unique = [...problems, ...issues(profile, edited, resolved)].filter(
     (problem, index, all) =>
       all.findIndex(
         (other) =>
@@ -224,7 +190,7 @@ export async function readProfileForEditing(file: string, replacementText?: stri
   }
   return {
     chain: [resolved],
-    profile: { ...merged, ...(owner === undefined ? {} : { owner_type: owner.type }) },
+    profile: edited,
     drafts,
     sources,
     ...(Object.keys(references).length === 0 ? {} : { references: profileReferences.parse(references) }),

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath } from '../github/client.js';
 import { fromBase64, hexDigest, toBase64 } from '../shared/bytes.js';
 import { mapConcurrently } from '../shared/concurrency.js';
-import { errorCode, replaceFile } from '../shared/files.js';
+import { replaceFile, undefinedWhenMissing } from '../shared/files.js';
 import {
   type ConfigChange,
   configCommitMessage,
@@ -22,7 +22,7 @@ export const syncStateFile = '.repotted-sync.json';
 const syncState = z.strictObject({
   repository: z.string(),
   /** GitHub's id for the repository, which a repository made again under the same name does not share. */
-  id: z.number().optional(),
+  id: z.number(),
   path: z.string(),
   branch: z.string(),
   commit: z.string().nullable(),
@@ -82,7 +82,7 @@ export class SyncError extends Error {
 }
 
 function explainSyncRefusal(error: unknown, repository: string, branch: string): unknown {
-  if (!(error instanceof GitHubError)) {
+  if (!(error instanceof GitHubError) || error.rateLimited) {
     return error;
   }
   // GitHub explains a rule violation on the lines after its first.
@@ -112,14 +112,10 @@ async function gitBlobId(content: Uint8Array): Promise<string> {
 
 // A path a profile can have on every OS the app runs on: no hidden or reserved
 // segments, which also keeps .github workflows and this file out of a sync.
-const reserved = /^\.|[<>:"\\|?*]|[. ]$/u;
+const reserved = /^$|^\.|[<>:"\\|?*\p{Cc}]|[. ]$/u;
 
 function badSegment(segment: string): boolean {
-  return (
-    segment === '' ||
-    reserved.test(segment) ||
-    Array.from({ length: segment.length }, (_, index) => segment.charCodeAt(index)).some((code) => code < 32)
-  );
+  return reserved.test(segment);
 }
 
 export function isProfilePath(file: string): boolean {
@@ -147,14 +143,9 @@ function sameRepository(a: string, b: string): boolean {
 }
 
 async function readState(folder: string): Promise<SyncState | undefined> {
-  let text: string;
-  try {
-    text = await readFile(path.join(folder, syncStateFile), 'utf8');
-  } catch (error) {
-    if (errorCode(error) === 'ENOENT') {
-      return undefined;
-    }
-    throw error;
+  const text = await readFile(path.join(folder, syncStateFile), 'utf8').catch(undefinedWhenMissing);
+  if (text === undefined) {
+    return undefined;
   }
   const parsed = syncState.safeParse(JSON.parse(text));
   if (!parsed.success) {
@@ -169,10 +160,6 @@ async function writeState(folder: string, { files, needed = {}, ...state }: Sync
   await replaceFile(path.join(folder, syncStateFile), `${JSON.stringify(written, null, 2)}\n`);
 }
 
-function sameEntries(a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean {
-  return a.size === b.size && [...a].every(([key, value]) => b.get(key) === value);
-}
-
 /**
  * Where a pulled file goes, once each folder on the way is known to be a real
  * folder inside the synced one: writing through a link could reach any file.
@@ -181,12 +168,7 @@ async function pullTarget(folder: string, file: string): Promise<string> {
   const segments = file.split('/');
   for (let index = 1; index < segments.length; index += 1) {
     const step = path.join(folder, ...segments.slice(0, index));
-    const found = await lstat(step).catch((error: unknown) => {
-      if (errorCode(error) === 'ENOENT') {
-        return undefined;
-      }
-      throw error;
-    });
+    const found = await lstat(step).catch(undefinedWhenMissing);
     if (found === undefined) {
       break;
     }
@@ -200,12 +182,7 @@ async function pullTarget(folder: string, file: string): Promise<string> {
 }
 
 async function gitBlobIdOnDisk(target: string, file: string): Promise<string | undefined> {
-  const found = await lstat(target).catch((error: unknown) => {
-    if (errorCode(error) === 'ENOENT') {
-      return undefined;
-    }
-    throw error;
-  });
+  const found = await lstat(target).catch(undefinedWhenMissing);
   if (found === undefined) {
     return undefined;
   }
@@ -304,7 +281,6 @@ async function readRemote(github: GitHub, repo: RepoRef, branch: string, folder:
   const prefix = folder === '' ? '' : `${folder}/`;
   const files: Remote['files'] = new Map();
   const regularFiles = new Map<string, { id: string; mode: string }>();
-  const lowered = new Map<string, string>();
   for (const item of listing.tree) {
     // Only regular files: a link (120000) or submodule is not a profile.
     if (item.type !== 'blob' || (item.mode !== '100644' && item.mode !== '100755')) {
@@ -318,15 +294,13 @@ async function readRemote(github: GitHub, repo: RepoRef, branch: string, folder:
     if (!isProfilePath(file)) {
       continue;
     }
-    // macOS and Windows folders do not tell these apart.
-    const clash = lowered.get(file.toLowerCase());
-    if (clash !== undefined) {
-      throw new SyncError(
-        `${repo.owner}/${repo.name} has both ${clash} and ${file}, which differ only in case. Rename one.`,
-      );
-    }
-    lowered.set(file.toLowerCase(), file);
     files.set(file, { id: item.sha, mode: item.mode, size: item.size });
+  }
+  const clash = caseClash(files.keys());
+  if (clash !== undefined) {
+    throw new SyncError(
+      `${repo.owner}/${repo.name} has both ${clash[0]} and ${clash[1]}, which differ only in case. Rename one.`,
+    );
   }
   return { head: { commit, tree }, files, regularFiles };
 }
@@ -638,325 +612,291 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
     throw new SyncError(`${folder} syncs with ${current}. Use another folder for another repository.`);
   }
   const repo = parseRepo(repositoryName);
-  let info: z.infer<typeof repositoryInfo>;
+  let branch = saved?.branch ?? 'the default branch';
   try {
-    info = repositoryInfo.parse(await github.request('GET', repoPath(repo)));
-  } catch (error) {
-    throw explainSyncRefusal(error, repositoryName, saved?.branch ?? 'the default branch');
-  }
-  const branch = info.default_branch;
-  // A repository made again under the same name shares nothing with what the
-  // folder last agreed on, so the sync starts over as a first sync: nothing
-  // is deleted on either side, and a file that differs is a conflict.
-  const base = new Map(saved === undefined || saved.id !== info.id ? [] : Object.entries(saved.files));
-  const inTurn = options.inTurn ?? ((work) => work());
-  const pulled = new Set<string>();
-  const pushed = new Set<string>();
-  let recorded: ReadonlyMap<string, string> = new Map(Object.entries(saved?.files ?? {}));
-  const readNeeded = async (): Promise<Readonly<Record<string, number>>> => (await readState(folder))?.needed ?? {};
-  const record = async (
-    commit: string | null,
-    files: ReadonlyMap<string, string>,
-    needed: Readonly<Record<string, number>>,
-  ): Promise<void> => {
-    await writeState(folder, {
-      repository: repositoryName,
-      id: info.id,
-      path: prefix,
-      branch,
-      commit,
-      files: Object.fromEntries(files),
-      needed,
-    });
-    recorded = files;
-  };
+    const info = repositoryInfo.parse(await github.request('GET', repoPath(repo)));
+    branch = info.default_branch;
+    // A repository made again under the same name shares nothing with what the
+    // folder last agreed on, so the sync starts over as a first sync: nothing
+    // is deleted on either side, and a file that differs is a conflict.
+    const base = new Map(saved === undefined || saved.id !== info.id ? [] : Object.entries(saved.files));
+    const inTurn = options.inTurn ?? ((work) => work());
+    const pulled = new Set<string>();
+    const pushed = new Set<string>();
+    const readNeeded = async (): Promise<Readonly<Record<string, number>>> => (await readState(folder))?.needed ?? {};
+    const record = async (
+      commit: string | null,
+      files: ReadonlyMap<string, string>,
+      needed: Readonly<Record<string, number>>,
+    ): Promise<void> => {
+      await writeState(folder, {
+        repository: repositoryName,
+        id: info.id,
+        path: prefix,
+        branch,
+        commit,
+        files: Object.fromEntries(files),
+        needed,
+      });
+    };
 
-  // Each attempt starts from what both sides hold now, so a branch that moved
-  // under a commit, or a first file that started an empty repository, only
-  // means another pass.
-  for (let attempt = 0; attempt < mostCommitAttempts; attempt += 1) {
-    let remote: Remote;
-    try {
-      remote = await readRemote(github, repo, branch, prefix);
-    } catch (error) {
-      throw explainSyncRefusal(error, repositoryName, branch);
-    }
-    // Neither does a branch whose history no longer holds the last sync's
-    // commit, such as an emptied repository, a force push or another
-    // default branch.
-    let kept: boolean;
-    try {
-      kept =
+    // Each attempt starts from what both sides hold now, so a branch that moved
+    // under a commit, or a first file that started an empty repository, only
+    // means another pass.
+    for (let attempt = 0; attempt < mostCommitAttempts; attempt += 1) {
+      const remote = await readRemote(github, repo, branch, prefix);
+      // Neither does a branch whose history no longer holds the last sync's
+      // commit, such as an emptied repository, a force push or another
+      // default branch.
+      const kept =
         attempt > 0 ||
         base.size === 0 ||
         (await headDescendsFromLastSyncedCommit(github, repo, saved?.commit ?? null, remote.head));
-    } catch (error) {
-      throw explainSyncRefusal(error, repositoryName, branch);
-    }
-    if (!kept) {
-      base.clear();
-    }
-    const { local, needed } = await inTurn(async () => ({
-      local: await localFiles(folder),
-      needed: await readNeeded(),
-    }));
-    const localIds = new Map(
-      await Promise.all([...local].map(async ([file, content]) => [file, await gitBlobId(content)] as const)),
-    );
-    const localClash = caseClash(localIds.keys());
-    if (localClash !== undefined) {
-      throw new SyncError(
-        `${folder} has both ${localClash[0]} and ${localClash[1]}, which differ only in case. Rename one.`,
+      if (!kept) {
+        base.clear();
+      }
+      const { local, needed } = await inTurn(async () => ({
+        local: await localFiles(folder),
+        needed: await readNeeded(),
+      }));
+      const localIds = new Map(
+        await Promise.all([...local].map(async ([file, content]) => [file, await gitBlobId(content)] as const)),
       );
-    }
-    const files = [...new Set([...base.keys(), ...localIds.keys(), ...remote.files.keys()])].sort();
-    const toPush: string[] = [];
-    const toPull: { file: string; remoteId: string | undefined }[] = [];
-    const toJoin: { file: string; remoteId: string; content: Uint8Array }[] = [];
-    const conflicts: string[] = [];
-    const next = new Map<string, string>();
-    const leaveForNextSync = (file: string): void => {
-      const kept = base.get(file);
-      if (kept !== undefined) {
-        next.set(file, kept);
-      }
-    };
-    const keep = (file: string): void => {
-      conflicts.push(file);
-      leaveForNextSync(file);
-    };
-    const changedMeanwhile = options.joinsChanges === true ? leaveForNextSync : keep;
-
-    for (const file of files) {
-      const remoteId = remote.files.get(file)?.id;
-      const localId = localIds.get(file);
-      const prefer = options.only === undefined || options.only.includes(file) ? options.prefer : undefined;
-      const baseId = base.get(file);
-      const ours = local.get(file);
-      if (
-        options.joinsChanges === true &&
-        ours !== undefined &&
-        remoteId !== undefined &&
-        // Two files of one name are otherwise two profiles, but a repository has its own settings once.
-        (baseId !== undefined ||
-          (saved?.files[file] === undefined && repositoryOfOwnSettingsPath(file) !== undefined)) &&
-        decide(baseId, localId, remoteId, undefined) === 'conflict'
-      ) {
-        const content = await joinedContent(github, repo, { baseId, ours, remoteId, prefer });
-        if (content !== undefined) {
-          toJoin.push({ file, remoteId, content });
-          continue;
-        }
-      }
-      const action = decide(baseId, localId, remoteId, prefer);
-      if (action === 'same') {
-        // Both sides agree, which a retry builds on.
-        if (localId === undefined) {
-          base.delete(file);
-        } else {
-          next.set(file, localId);
-          base.set(file, localId);
-        }
-      } else if (action === 'pull' && remoteId === undefined && Object.hasOwn(needed, file)) {
-        toPush.push(file);
-      } else if (action === 'pull') {
-        toPull.push({ file, remoteId });
-      } else if (action === 'push') {
-        toPush.push(file);
-      } else {
-        keep(file);
-      }
-    }
-
-    // Deletes go first, so a file GitHub renamed only in case is not deleted
-    // after its new name is written, on a disk that does not tell them apart.
-    toPull.sort((a, b) => Number(a.remoteId !== undefined) - Number(b.remoteId !== undefined));
-    const deleted = new Set(toPull.filter((pull) => pull.remoteId === undefined).map((pull) => pull.file));
-    const toRead: { file: string; id: string; size: number | undefined }[] = [];
-    for (const { file, remoteId } of toPull) {
-      const other = [...localIds.keys()].find(
-        (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !deleted.has(name),
-      );
-      if (remoteId !== undefined && other !== undefined) {
-        throw new SyncError(`${other} here and ${file} on GitHub differ only in case. Rename one of them.`);
-      }
-      if (remoteId !== undefined) {
-        toRead.push({ file, id: remoteId, size: remote.files.get(file)?.size });
-      }
-    }
-    const pulls: { readonly file: string; readonly id?: string; readonly content?: Uint8Array }[] = [
-      ...[...deleted].map((file) => ({ file })),
-      ...(await readBlobs(github, repo, toRead)),
-    ];
-    const takenIn: string[] = [];
-    await inTurn(async () => {
-      const neededNow = await readNeeded();
-      for (const { file, id: remoteId, content } of pulls) {
-        if (remoteId === undefined && Object.hasOwn(neededNow, file)) {
-          // Needed since this pass read the folder, so the next sync sends it.
-          leaveForNextSync(file);
-          continue;
-        }
-        const target = await pullTarget(folder, file);
-        // A file edited here since the sync read it, such as by a save while
-        // it ran, keeps the edit and waits, as a conflict or for the next sync.
-        if ((await gitBlobIdOnDisk(target, file)) !== localIds.get(file)) {
-          changedMeanwhile(file);
-          continue;
-        }
-        if (remoteId === undefined || content === undefined) {
-          await rm(target, { force: true });
-          base.delete(file);
-        } else {
-          await mkdir(path.dirname(target), { recursive: true });
-          await replaceFile(target, content);
-          next.set(file, remoteId);
-          base.set(file, remoteId);
-        }
-        pulled.add(file);
-        takenIn.push(file);
-      }
-      for (const { file, remoteId, content } of toJoin) {
-        const target = await pullTarget(folder, file);
-        if ((await gitBlobIdOnDisk(target, file)) !== localIds.get(file)) {
-          changedMeanwhile(file);
-          continue;
-        }
-        await replaceFile(target, content);
-        const id = await gitBlobId(content);
-        local.set(file, content);
-        localIds.set(file, id);
-        base.set(file, remoteId);
-        next.set(file, remoteId);
-        pulled.add(file);
-        takenIn.push(file);
-        if (id !== remoteId) {
-          toPush.push(file);
-        }
-      }
-      // GitHub can still refuse the push, which must not make what both sides already agree on look changed here.
-      const agreed = new Map(next);
-      for (const file of toPush) {
-        const id = base.get(file);
-        if (id !== undefined) {
-          agreed.set(file, id);
-        }
-      }
-      if (toPush.length > 0 && !sameEntries(agreed, recorded)) {
-        await record(remote.head?.commit ?? null, agreed, neededNow);
-      }
-    });
-    takenIn.forEach((file) => options.onTakenIn?.(file));
-    for (const file of toPush) {
-      const other = [...remote.files.keys()].find(
-        (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !toPush.includes(name),
-      );
-      if (localIds.has(file) && other !== undefined) {
-        throw new SyncError(`${file} here and ${other} on GitHub differ only in case. Rename one of them.`);
-      }
-    }
-
-    let commit = remote.head?.commit ?? null;
-    try {
-      if (toPush.length > 0) {
-        const creates = toPush.filter((file) => localIds.has(file) && !remote.files.has(file));
-        const createdIds = new Set(creates.map((file) => localIds.get(file)));
-        const changes: ProfileFileChange[] = await Promise.all(
-          toPush.map(async (file) => {
-            const localId = localIds.get(file);
-            if (localId === undefined) {
-              const contentId = remote.files.get(file)?.id;
-              const content =
-                options.message === undefined &&
-                creates.length > 0 &&
-                contentId !== undefined &&
-                !createdIds.has(contentId)
-                  ? new TextDecoder().decode(await readBlob(github, repo, contentId))
-                  : undefined;
-              return { file, kind: 'delete', contentId, content };
-            }
-            return {
-              file,
-              kind: remote.files.has(file) ? 'update' : 'create',
-              contentId: localId,
-              content: creates.includes(file) ? new TextDecoder().decode(local.get(file)) : undefined,
-            };
-          }),
+      const localClash = caseClash(localIds.keys());
+      if (localClash !== undefined) {
+        throw new SyncError(
+          `${folder} has both ${localClash[0]} and ${localClash[1]}, which differ only in case. Rename one.`,
         );
-        const message = (subset: readonly ProfileFileChange[]): string =>
-          options.message ?? configCommitMessage(profileFileChanges(subset));
-        if (remote.head === null) {
-          // The git data API refuses a repository with no commits, so the
-          // first file starts the branch and the next pass commits the rest.
-          const first = toPush.find((file) => local.has(file));
-          const content = first === undefined ? undefined : local.get(first);
-          if (first === undefined || content === undefined) {
-            // Only deletes of files the empty repository does not have.
-            for (const file of toPush) {
-              base.delete(file);
-            }
+      }
+      const files = [...new Set([...base.keys(), ...localIds.keys(), ...remote.files.keys()])].sort();
+      const toPush: string[] = [];
+      const toPull: { file: string; remoteId: string | undefined }[] = [];
+      const toJoin: { file: string; remoteId: string; content: Uint8Array }[] = [];
+      const conflicts: string[] = [];
+      const next = new Map<string, string>();
+      const leaveForNextSync = (file: string): void => {
+        const kept = base.get(file);
+        if (kept !== undefined) {
+          next.set(file, kept);
+        }
+      };
+      const keep = (file: string): void => {
+        conflicts.push(file);
+        leaveForNextSync(file);
+      };
+      const changedMeanwhile = options.joinsChanges === true ? leaveForNextSync : keep;
+
+      for (const file of files) {
+        const remoteId = remote.files.get(file)?.id;
+        const localId = localIds.get(file);
+        const prefer = options.only === undefined || options.only.includes(file) ? options.prefer : undefined;
+        const baseId = base.get(file);
+        const ours = local.get(file);
+        if (
+          options.joinsChanges === true &&
+          ours !== undefined &&
+          remoteId !== undefined &&
+          // Two files of one name are otherwise two profiles, but a repository has its own settings once.
+          (baseId !== undefined ||
+            (saved?.files[file] === undefined && repositoryOfOwnSettingsPath(file) !== undefined)) &&
+          decide(baseId, localId, remoteId, undefined) === 'conflict'
+        ) {
+          const content = await joinedContent(github, repo, { baseId, ours, remoteId, prefer });
+          if (content !== undefined) {
+            toJoin.push({ file, remoteId, content });
             continue;
           }
-          await github.request(
-            'PUT',
-            `${repoPath(repo)}/contents/${pathInRepository(prefix, first).split('/').map(encodeURIComponent).join('/')}`,
-            {
-              message: message(changes.filter((change) => change.file === first)),
-              content: toBase64(content),
-              branch,
-            },
+        }
+        const action = decide(baseId, localId, remoteId, prefer);
+        if (action === 'same') {
+          // Both sides agree, which a retry builds on.
+          if (localId === undefined) {
+            base.delete(file);
+          } else {
+            next.set(file, localId);
+            base.set(file, localId);
+          }
+        } else if (action === 'pull' && remoteId === undefined && Object.hasOwn(needed, file)) {
+          toPush.push(file);
+        } else if (action === 'pull') {
+          toPull.push({ file, remoteId });
+        } else if (action === 'push') {
+          toPush.push(file);
+        } else {
+          keep(file);
+        }
+      }
+
+      // Deletes go first, so a file GitHub renamed only in case is not deleted
+      // after its new name is written, on a disk that does not tell them apart.
+      toPull.sort((a, b) => Number(a.remoteId !== undefined) - Number(b.remoteId !== undefined));
+      const deleted = new Set(toPull.filter((pull) => pull.remoteId === undefined).map((pull) => pull.file));
+      const toRead: { file: string; id: string; size: number | undefined }[] = [];
+      for (const { file, remoteId } of toPull) {
+        const other = [...localIds.keys()].find(
+          (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !deleted.has(name),
+        );
+        if (remoteId !== undefined && other !== undefined) {
+          throw new SyncError(`${other} here and ${file} on GitHub differ only in case. Rename one of them.`);
+        }
+        if (remoteId !== undefined) {
+          toRead.push({ file, id: remoteId, size: remote.files.get(file)?.size });
+        }
+      }
+      const pulls: { readonly file: string; readonly id?: string; readonly content?: Uint8Array }[] = [
+        ...[...deleted].map((file) => ({ file })),
+        ...(await readBlobs(github, repo, toRead)),
+      ];
+      const takenIn: string[] = [];
+      await inTurn(async () => {
+        const neededNow = await readNeeded();
+        for (const { file, id: remoteId, content } of pulls) {
+          if (remoteId === undefined && Object.hasOwn(neededNow, file)) {
+            // Needed since this pass read the folder, so the next sync sends it.
+            leaveForNextSync(file);
+            continue;
+          }
+          const target = await pullTarget(folder, file);
+          // A file edited here since the sync read it, such as by a save while
+          // it ran, keeps the edit and waits, as a conflict or for the next sync.
+          if ((await gitBlobIdOnDisk(target, file)) !== localIds.get(file)) {
+            changedMeanwhile(file);
+            continue;
+          }
+          if (remoteId === undefined || content === undefined) {
+            await rm(target, { force: true });
+            base.delete(file);
+          } else {
+            await mkdir(path.dirname(target), { recursive: true });
+            await replaceFile(target, content);
+            next.set(file, remoteId);
+            base.set(file, remoteId);
+          }
+          pulled.add(file);
+          takenIn.push(file);
+        }
+        for (const { file, remoteId, content } of toJoin) {
+          const target = await pullTarget(folder, file);
+          if ((await gitBlobIdOnDisk(target, file)) !== localIds.get(file)) {
+            changedMeanwhile(file);
+            continue;
+          }
+          await replaceFile(target, content);
+          const id = await gitBlobId(content);
+          local.set(file, content);
+          localIds.set(file, id);
+          base.set(file, remoteId);
+          next.set(file, remoteId);
+          pulled.add(file);
+          takenIn.push(file);
+          if (id !== remoteId) {
+            toPush.push(file);
+          }
+        }
+        // GitHub can still refuse the push, which must not make what both sides already agree on look changed here.
+        const agreed = new Map(next);
+        for (const file of toPush) {
+          const id = base.get(file);
+          if (id !== undefined) {
+            agreed.set(file, id);
+          }
+        }
+        // A first sync that agreed on nothing leaves no record, so a folder whose push is refused can sync elsewhere.
+        if (toPush.length > 0 && (saved !== undefined || agreed.size > 0)) {
+          await record(remote.head?.commit ?? null, agreed, neededNow);
+        }
+      });
+      takenIn.forEach((file) => options.onTakenIn?.(file));
+      for (const file of toPush) {
+        const other = [...remote.files.keys()].find(
+          (name) => name !== file && name.toLowerCase() === file.toLowerCase() && !toPush.includes(name),
+        );
+        if (localIds.has(file) && other !== undefined) {
+          throw new SyncError(`${file} here and ${other} on GitHub differ only in case. Rename one of them.`);
+        }
+      }
+
+      let commit = remote.head?.commit ?? null;
+      try {
+        if (toPush.length > 0) {
+          const changes = toPush.map((file): ProfileFileChange => {
+            const localId = localIds.get(file);
+            const remoteId = remote.files.get(file)?.id;
+            return localId === undefined
+              ? { file, kind: 'delete', contentId: remoteId }
+              : { file, kind: remoteId === undefined ? 'create' : 'update', contentId: localId };
+          });
+          const message = (subset: readonly ProfileFileChange[]): string =>
+            options.message ?? configCommitMessage(profileFileChanges(subset));
+          if (remote.head === null) {
+            // The git data API refuses a repository with no commits, so the
+            // first file starts the branch and the next pass commits the rest.
+            const first = toPush.find((file) => local.has(file));
+            const content = first === undefined ? undefined : local.get(first);
+            if (first === undefined || content === undefined) {
+              continue;
+            }
+            await github.request(
+              'PUT',
+              `${repoPath(repo)}/contents/${pathInRepository(prefix, first).split('/').map(encodeURIComponent).join('/')}`,
+              {
+                message: message(changes.filter((change) => change.file === first)),
+                content: toBase64(content),
+                branch,
+              },
+            );
+            pushed.add(first);
+            base.set(first, await gitBlobId(content));
+            continue;
+          }
+          commit = await commitToBranch(
+            github,
+            repo,
+            branch,
+            { ...remote, head: remote.head },
+            toPush.map((file) => ({
+              path: pathInRepository(prefix, file),
+              mode: remote.files.get(file)?.mode ?? '100644',
+              content: local.get(file) ?? null,
+            })),
+            message(changes),
           );
-          pushed.add(first);
-          base.set(first, await gitBlobId(content));
+          for (const file of toPush) {
+            const id = localIds.get(file);
+            if (id !== undefined) {
+              next.set(file, id);
+            }
+            pushed.add(file);
+          }
+        }
+      } catch (error) {
+        // The branch is no longer at the commit this one builds on. What this
+        // pass pulled is on disk now and compares as the same next time.
+        if (branchMovedOn(error)) {
           continue;
         }
-        commit = await commitToBranch(
-          github,
-          repo,
-          branch,
-          { ...remote, head: remote.head },
-          toPush.map((file) => ({
-            path: pathInRepository(prefix, file),
-            mode: remote.files.get(file)?.mode ?? '100644',
-            content: local.get(file) ?? null,
-          })),
-          message(changes),
-        );
-        for (const file of toPush) {
-          const id = localIds.get(file);
-          if (id === undefined) {
-            next.delete(file);
-          } else {
-            next.set(file, id);
-          }
-          pushed.add(file);
-        }
+        throw error;
       }
-    } catch (error) {
-      // The branch is no longer at the commit this one builds on. What this
-      // pass pulled is on disk now and compares as the same next time.
-      if (branchMovedOn(error)) {
-        continue;
-      }
-      throw explainSyncRefusal(error, repositoryName, branch);
-    }
 
-    await inTurn(async () => {
-      const neededSince = Object.entries(await readNeeded()).filter(
-        // What needs a file can itself be in conflict, and is not on GitHub before that is settled.
-        ([file, times]) => conflicts.length > 0 || needed[file] !== times,
-      );
-      await record(commit, next, Object.fromEntries(neededSince));
-    });
-    return {
-      repository: repositoryName,
-      path: prefix,
-      branch,
-      commit,
-      pulled: [...pulled].sort(),
-      pushed: [...pushed].sort(),
-      conflicts: conflicts.sort(),
-    };
+      await inTurn(async () => {
+        const neededSince = Object.entries(await readNeeded()).filter(
+          // What needs a file can itself be in conflict, and is not on GitHub before that is settled.
+          ([file, times]) => conflicts.length > 0 || needed[file] !== times,
+        );
+        await record(commit, next, Object.fromEntries(neededSince));
+      });
+      return {
+        repository: repositoryName,
+        path: prefix,
+        branch,
+        commit,
+        pulled: [...pulled].sort(),
+        pushed: [...pushed].sort(),
+        conflicts: conflicts.sort(),
+      };
+    }
+  } catch (error) {
+    throw explainSyncRefusal(error, repositoryName, branch);
   }
   throw new SyncError(`${repositoryName} kept changing during the sync. Sync again.`);
 }
