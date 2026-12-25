@@ -2,9 +2,13 @@ import { computed, type Signal, signal } from '@preact/signals';
 
 import { messageOf } from '../failure.js';
 
+/** What the user agreed to has changed since, so no other try can make it, and they have to ask anew. */
+export class ChangedSinceAsked extends Error {}
+
 interface Progress {
   readonly status: 'waiting' | 'under-way' | 'failed';
   readonly problem?: string;
+  readonly hasToBeAskedAnew?: boolean;
 }
 
 /** What goes on behind the pages, with why it failed until it is tried again or dismissed. */
@@ -61,20 +65,27 @@ export class BackgroundWork<Details> {
     if (requested === undefined) {
       return;
     }
-    const problem = await requested
+    const failure = await requested
       .make((details) => {
         this.#update(id, { status: 'under-way' }, details);
       })
-      .catch(messageOf);
+      .then(
+        (problem): Progress | undefined => (problem === undefined ? undefined : { status: 'failed', problem }),
+        (error: unknown): Progress => ({
+          status: 'failed',
+          problem: messageOf(error),
+          ...(error instanceof ChangedSinceAsked ? { hasToBeAskedAnew: true } : {}),
+        }),
+      );
     if (!this.#requested.has(id)) {
       return;
     }
-    if (problem === undefined) {
+    if (failure === undefined) {
       this.#requested.delete(id);
       this.list.value = this.list.value.filter((item) => item.id !== id);
       requested.onMade();
     } else {
-      this.#update(id, { status: 'failed', problem });
+      this.#update(id, failure);
     }
   }
 

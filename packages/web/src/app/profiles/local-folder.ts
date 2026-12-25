@@ -85,7 +85,8 @@ export async function syncLocalFolder(
   options: { readonly prefer?: 'local' | 'remote'; readonly only?: readonly string[] } = {},
 ): Promise<FolderSyncResult> {
   await mkdir(working, { recursive: true });
-  const [here, there, base] = await Promise.all([workingFiles(working), folder.files(), agreed(working)]);
+  const [here, listed, base] = await Promise.all([workingFiles(working), folder.files(), agreed(working)]);
+  const there = new Map(listed);
   const pulled: string[] = [];
   const pushed: string[] = [];
   const conflicts: string[] = [];
@@ -101,7 +102,9 @@ export async function syncLocalFolder(
   const clashes = (path: string): boolean =>
     [...there.keys()].some((other) => other !== path && other.toLowerCase() === path.toLowerCase());
   try {
-    for (const path of [...new Set([...here.keys(), ...there.keys(), ...base.keys()])].sort()) {
+    const paths = [...new Set([...here.keys(), ...there.keys(), ...base.keys()])].sort();
+    // Deletes go first, so a name freed by one is free for another that differs from it only in case.
+    for (const path of paths.toSorted((a, b) => Number(here.has(a)) - Number(here.has(b)))) {
       const mine = here.get(path);
       const theirs = there.get(path);
       const was = base.get(path);
@@ -122,7 +125,12 @@ export async function syncLocalFolder(
         } else if (mine !== undefined && theirs === undefined && clashes(path)) {
           conflicts.push(path);
         } else if (preferred === 'local' || theirs === was) {
-          await (mine === undefined ? folder.remove(path) : folder.write(path, mine));
+          if (mine === undefined) {
+            await folder.remove(path);
+            there.delete(path);
+          } else {
+            await folder.write(path, mine);
+          }
           settle(path, mine);
           pushed.push(path);
         } else {
@@ -136,7 +144,7 @@ export async function syncLocalFolder(
     // What was settled before a failure stays settled, so the next sync doesn't take it for a change.
     await writeFile(join(working, lastSyncRecordFileName), JSON.stringify(Object.fromEntries(next)));
   }
-  return { pulled, pushed, conflicts, failures };
+  return { pulled: pulled.sort(), pushed: pushed.sort(), conflicts, failures };
 }
 
 export async function replaceWorkingCopy(from: string, to: string): Promise<void> {

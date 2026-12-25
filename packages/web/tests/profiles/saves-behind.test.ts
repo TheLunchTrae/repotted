@@ -672,3 +672,115 @@ test('profiles kept in the browser alone are saved nowhere else', async () => {
   expect(profiles.sync.value).toEqual({ status: 'none' });
   expect(profiles.savesToGitHub.value).toBeUndefined();
 });
+
+test.each(['local', 'remote'] as const)(
+  'a choice for the %s version leaves a conflict that shows only after it was made',
+  async (side) => {
+    const { github, profiles } = await opened();
+    await importAs(profiles, 'site');
+    await saved(profiles);
+    const change = async (name: string): Promise<void> => {
+      github.write({ [`profiles/${name}.yaml`]: 'repository: { description: Theirs }\n' });
+      await profiles.select(called(profiles, name)[0]);
+      await profiles.editor.value!.set(field('repository.description'), 'Ours');
+      await profiles.save();
+    };
+    await change('base');
+    await vi.waitFor(() => {
+      expect(profiles.conflicts.value).toEqual(['base.yaml']);
+    });
+    github.hold();
+    await change('site');
+
+    const settling = profiles.keep(side);
+    github.release();
+    await settling;
+
+    expect(profiles.conflicts.value).toEqual(['site.yaml']);
+    expect(github.files()['profiles/site.yaml']).toContain('Theirs');
+    expect(await files.readFile(called(profiles, 'site')[0]!.file, 'utf8')).toContain('Ours');
+  },
+);
+
+test('a copy keeps the definition it uses when GitHub lost it and the original meanwhile', async () => {
+  const { github, profiles } = await opened();
+  const definition = 'profiles/definitions/environment/production.yaml';
+  const original = 'profiles/service.yaml';
+  github.write({
+    [definition]: production,
+    [original]: 'references: { environments: [definitions/environment/production.yaml] }\n',
+  });
+  await profiles.refresh();
+  github.write({ [definition]: null, [original]: null });
+  const [source] = called(profiles, 'service');
+
+  expect(
+    await profiles.create({
+      name: 'copy',
+      folder: '',
+      start: { kind: 'duplicate', source: source! },
+      ownerType: undefined,
+    }),
+  ).toBeUndefined();
+  await savedAndReadAgain(profiles);
+
+  expect(github.files()[definition]).toBe(production);
+  expect(github.files()[original]).toBeUndefined();
+  expect(profiles.listings.value.map((listing) => listing.problem)).toEqual([null, null, null]);
+});
+
+test('a name that a sync under way has just brought in is taken, in any case', async () => {
+  const { github, profiles } = await openedForEditing();
+  await profiles.editor.value!.set(field('repository.has_projects'), true);
+  github.write({ 'profiles/Web.yaml': noWiki });
+  let answer: string | undefined;
+  github.beforeNextCommit = async () => {
+    answer = await profiles.create({ name: 'web', folder: '', start: { kind: 'empty' }, ownerType: undefined });
+  };
+
+  await profiles.save();
+  await saved(profiles);
+
+  expect(answer).toBe('Web.yaml is already in the profiles folder.');
+  await profiles.refresh();
+  expect(profiles.sync.value.status).toBe('synced');
+  expect(names(profiles)).toEqual(['Web', 'base']);
+});
+
+test('choosing the repository in use while GitHub is out of reach keeps what was made before its first sync', async () => {
+  const github = new SlowRepository();
+  github.refuse(new Error("GitHub can't be reached."));
+  const profiles = visit(github);
+  await profiles.refresh();
+  await profiles.create({ name: 'mine', folder: '', start: { kind: 'empty' }, ownerType: undefined });
+
+  expect(await profiles.connect('lunch/config', 'profiles', false)).toBe("GitHub can't be reached.");
+  await profiles.refresh();
+  expect(names(profiles)).toEqual(['mine']);
+
+  await profiles.keepInBrowser();
+  expect(await profiles.connect('lunch/config', 'profiles', false)).toBe("GitHub can't be reached.");
+  github.refuse(undefined);
+  expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
+  expect(names(profiles)).toEqual(['mine']);
+});
+
+test('going back to a repository joins what was changed here and there, as any sync does', async () => {
+  const { github, profiles } = await openedForEditing();
+  // Marks the repository, which would otherwise sync a second time.
+  await profiles.markRepository();
+  await profiles.select(called(profiles, 'base')[0]);
+  await profiles.editor.value!.set(field('repository.has_projects'), false);
+  github.refuse(new Error("GitHub can't be reached."));
+  await profiles.save();
+  await profiles.keepInBrowser();
+  github.refuse(undefined);
+  github.write({ 'profiles/base.yaml': 'repository: { has_wiki: false, has_issues: true }\n' });
+
+  expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
+
+  expect(profiles.conflicts.value).toEqual([]);
+  expect(github.files()['profiles/base.yaml']).toBe(
+    'repository: { has_wiki: false, has_issues: true, has_projects: false }\n',
+  );
+});

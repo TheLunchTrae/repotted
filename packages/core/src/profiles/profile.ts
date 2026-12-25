@@ -1938,20 +1938,24 @@ export async function previewOwnSettings(own: OwnSettings, edits: readonly Profi
   return (await editChain(own.file, edits, ownSettingsLayer(own))).result.resolved;
 }
 
+/** The text as it is when no reference changes, or when it is no valid YAML. */
 export function withRewrittenReferences(text: string, rewrite: (reference: string) => string): string {
   const document: Document = parseDocument(text);
   const references = document.get('references', true);
-  if (!isMap(references)) {
+  if (document.errors.length > 0 || !isMap(references)) {
     return text;
   }
+  let hasChanged = false;
   for (const pair of references.items) {
     if (isSeq(pair.value)) {
       for (const item of pair.value.items) {
         if (isScalar(item) && typeof item.value === 'string') {
-          item.value = rewrite(item.value);
+          const rewritten = rewrite(item.value);
+          hasChanged ||= rewritten !== item.value;
+          item.value = rewritten;
         }
       }
     }
   }
-  return documentText(document, text);
+  return hasChanged ? documentText(document, text) : text;
 }

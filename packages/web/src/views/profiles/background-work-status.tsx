@@ -72,9 +72,10 @@ function WorkRow<Details>({
         <>
           <span class="problem small">{item.progress.problem}</span>
           <span class="queue-row-actions">
-            {button('Try again', '', () => {
-              run(work.tryAgain(item.id));
-            })}
+            {item.progress.hasToBeAskedAnew !== true &&
+              button('Try again', '', () => {
+                run(work.tryAgain(item.id));
+              })}
             {onChange !== undefined &&
               button('Change', 'button-quiet ', () => {
                 onChange(item);

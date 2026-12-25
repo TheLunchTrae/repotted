@@ -361,7 +361,11 @@ edited until it ends (`changeTo`), and an editor of a profile that references
 them takes their new places over (`ProfileEditor.followMovedFiles`). A view that
 holds paths of its own, as the list in an open dialog, follows
 `Profiles.relocations` through `useRelocations`. A change
-that fails stays listed with why, and trying it again plans it anew. The list
+that fails stays listed with why, and trying it again plans it anew. One that
+throws `ChangedSinceAsked` can't be tried again, since the user agreed to
+something else: a profile to delete that a sync changed after the list was last
+read, or that was assigned elsewhere, or a profile at whose path there may now be
+another. The list
 is in memory only, so the page asks before it is closed while one is under way.
 `BackgroundWork` (`background-work.ts`) keeps such a list, and
 `views/profiles/background-work-status.tsx` draws it in the header's card.
