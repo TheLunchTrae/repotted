@@ -279,8 +279,10 @@ Internal callers import from the owning module. `src/index.ts` remains the
 package's public interface for the CLI, MCP server, and web app.
 
 `createPlan` in `packages/core/src/plan/plan.ts` reads only the sections a profile
-names. Each section has an adapter in `packages/core/src/plan/sections/` that reads
-the repository's live state and returns the changes that bring it in line. A
+names. Unless it owns the section, it reads the details of only the rulesets and
+environments the profile names. Each section has an adapter in
+`packages/core/src/plan/sections/` that reads the repository's live state and
+returns the changes that bring it in line. A
 change, defined in `change.ts`, is one create, update, or delete of one
 target, with the fields it changes and the request that makes it. A change to
 a list entry also has `entry`, which names that entry as the profile writes

@@ -21,7 +21,7 @@ async function captureNamedDefinition(
   }
   const owner = repositoryOwnerType(await github.request('GET', repoPath(repo)));
   if (kind === 'environment') {
-    const live = await readEnvironments(github, repo);
+    const live = await readEnvironments(github, repo, new Set([environmentKey(targetName)]));
     if (!live.available) {
       throw new Error(`Cannot capture environment ${targetName}: ${live.reason}`);
     }
@@ -37,7 +37,7 @@ async function captureNamedDefinition(
     return { definition: { kind, ...captured }, warnings: [] };
   }
   if (kind === 'ruleset') {
-    const live = await readRulesets(github, repo);
+    const live = await readRulesets(github, repo, new Set([targetName]));
     if (!live.available) {
       throw new Error(`Cannot capture ruleset ${targetName}: ${live.reason}`);
     }

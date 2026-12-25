@@ -8,7 +8,12 @@ import { type Change, entryChange, type SectionPlan } from '../change.js';
 import { type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches, overlay } from '../match.js';
 
-const summary = z.object({ id: z.number().int(), source_type: z.string().optional() });
+// The name only saves reads, so one in an unexpected form counts as left out.
+const summary = z.object({
+  id: z.number().int(),
+  name: z.string().optional().catch(undefined),
+  source_type: z.string().optional(),
+});
 
 type Rule = NonNullable<Ruleset['rules']>[number];
 
@@ -75,7 +80,16 @@ function normalize(data: unknown): LiveRuleset {
   };
 }
 
-export async function readRulesets(github: GitHub, repo: RepoRef): Promise<LiveRulesets> {
+/**
+ * GitHub lists rulesets without their rules, so each takes a read of its own.
+ * `onlyNamed` leaves the ones GitHub lists under another name unread and out
+ * of the result, for a caller that looks at none of them.
+ */
+export async function readRulesets(
+  github: GitHub,
+  repo: RepoRef,
+  onlyNamed?: ReadonlySet<string>,
+): Promise<LiveRulesets> {
   const base = `${repoPath(repo)}/rulesets`;
   let listed: z.infer<typeof summary>[];
   try {
@@ -89,7 +103,13 @@ export async function readRulesets(github: GitHub, repo: RepoRef): Promise<LiveR
     }
     throw error;
   }
-  const ids = listed.filter((item) => (item.source_type ?? 'Repository') === 'Repository').map((item) => item.id);
+  const ids = listed
+    .filter(
+      (item) =>
+        (item.source_type ?? 'Repository') === 'Repository' &&
+        (onlyNamed === undefined || item.name === undefined || onlyNamed.has(item.name)),
+    )
+    .map((item) => item.id);
   const rulesets = await readInOrder(github, ids, async (id) =>
     normalize(await github.request('GET', `${base}/${id}`)),
   );
