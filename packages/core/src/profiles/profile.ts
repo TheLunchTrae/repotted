@@ -1342,12 +1342,19 @@ export function declaredReferences(text: string): string[] {
   );
 }
 
-async function listFolder(root: string, folder: string, entries: Dirent[], listings: ProfileListing[]): Promise<void> {
+async function listFolder(
+  root: string,
+  folder: string,
+  entries: Dirent[],
+  listings: ProfileListing[],
+  beforeEachFile?: () => Promise<void>,
+): Promise<void> {
   for (const results of [parsedTexts, parsedProfileLayers]) {
     results.makeRoomFor(listings.length + entries.length);
   }
   const byName = (a: Dirent, b: Dirent): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   for (const entry of entries.filter((item) => /\.ya?ml$/iu.test(item.name) && !item.isDirectory()).sort(byName)) {
+    await beforeEachFile?.();
     let file = path.join(root, folder, entry.name);
     let problem: string | null = null;
     let owner: OwnerType | null = null;
@@ -1388,12 +1395,12 @@ async function listFolder(root: string, folder: string, entries: Dirent[], listi
       // A subfolder that cannot be read lists nothing, rather than hiding the rest.
       continue;
     }
-    await listFolder(root, sub, inside, listings);
+    await listFolder(root, sub, inside, listings, beforeEachFile);
   }
 }
 
 /** Hidden subfolders, such as .git, and linked ones are left out, as a sync leaves them out. */
-export async function listProfiles(directory: string): Promise<ProfileListing[]> {
+export async function listProfiles(directory: string, beforeEachFile?: () => Promise<void>): Promise<ProfileListing[]> {
   const root = path.resolve(directory);
   const listings: ProfileListing[] = [];
   let entries: Dirent[];
@@ -1402,7 +1409,7 @@ export async function listProfiles(directory: string): Promise<ProfileListing[]>
   } catch (error) {
     throw new ProfileError(`Cannot read the profiles folder ${root}`, { cause: error });
   }
-  await listFolder(root, '', entries, listings);
+  await listFolder(root, '', entries, listings, beforeEachFile);
   return listings;
 }
 
