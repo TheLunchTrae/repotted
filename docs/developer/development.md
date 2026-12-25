@@ -5,10 +5,10 @@ covers working on them locally.
 
 ## Setup
 
-[mise](https://mise.jdx.dev/) pins the tools: Node and pnpm, gitleaks, and
-Python for the hygiene task. `.config/mise/` holds the config, the tasks,
-and the lockfile. pnpm installs the workspace from `pnpm-lock.yaml`, and
-`pnpm-workspace.yaml` holds its settings.
+[mise](https://mise.jdx.dev/) pins the tools: Node, pnpm and gitleaks.
+`.config/mise/` holds the config, the tasks, and the lockfile. pnpm installs
+the workspace from `pnpm-lock.yaml`, and `pnpm-workspace.yaml` holds its
+settings.
 
 ```sh
 mise install
