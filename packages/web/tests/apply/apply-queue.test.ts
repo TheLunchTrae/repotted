@@ -1,6 +1,7 @@
 import { createPlan, type GitHub, parseRepo } from '@repotted/core';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { responseError } from '../../../core/src/github/client.js';
 import { answered, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { ApplyQueue, type ApplyQueueOptions, type ApplyRequest } from '../../src/app/apply/apply-queue.js';
 import { assignmentKey, noAssignments, type ProfileAssignments } from '../../src/app/repositories/assignment-review.js';
@@ -305,6 +306,27 @@ test('an apply GitHub refuses partway says what stays written, and trying again 
     'POST /repos/lunch/app/labels',
   ]);
   expect(app.state.labels.map((label) => label.name)).toContain('triage');
+});
+
+test('trying again while GitHub still limits requests keeps the apply', async () => {
+  const app = new FakeGitHub({ repository: { has_wiki: false } }, 'lunch/app');
+  const fleet = await closedTab([app], 0);
+  const limited = responseError(403, { message: 'API rate limit exceeded for user ID 7.' }, { 'retry-after': '60' });
+  app.fail('POST /repos/lunch/app/labels', limited);
+  const { queue, applied } = queueFor(fleet);
+  await queue.load();
+  await vi.waitFor(() => {
+    expect(statuses(queue)).toEqual(['lunch/app failed']);
+  });
+  app.fail('GET /repos/lunch/app/labels', limited);
+
+  await queue.tryAgain(queue.applies.value[0]?.id ?? '');
+
+  await vi.waitFor(() => {
+    expect(queue.running.value).toBe(false);
+  });
+  expect(statuses(queue)).toEqual(['lunch/app failed']);
+  expect(applied).toEqual([]);
 });
 
 test("another account's entries and unreadable ones are removed without being run", async () => {

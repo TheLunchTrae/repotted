@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
-import { type GitHub, parseRepo, repoPath } from '../../src/github/client.js';
+import { type GitHub, parseRepo, repoPath, responseError } from '../../src/github/client.js';
 import { ApplyError, applyPlan, resumeApply, StalePlanError } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
 import type { Warning } from '../../src/plan/change.js';
@@ -30,6 +30,10 @@ function rejection(promise: Promise<unknown>): Promise<unknown> {
     () => undefined,
     (error: unknown) => error,
   );
+}
+
+function rateLimited(): Error {
+  return responseError(403, { message: 'API rate limit exceeded for user ID 7.' }, { 'x-ratelimit-remaining': '0' });
 }
 
 describe('matches', () => {
@@ -650,6 +654,14 @@ drafts:
     expect(await resumeApply(github, saved)).toEqual([]);
   });
 
+  test('does not take a rate limit for nothing left to write when it finishes a plan', async () => {
+    const github = new FakeGitHub();
+    const plan = await createPlan(github, repo, { labels: [{ name: 'triage', color: 'ededed' }] });
+    github.fail(/labels/u, rateLimited());
+
+    expect(await rejection(resumeApply(github, plan))).toMatchObject({ rateLimited: true });
+  });
+
   test('refuses to finish a plan when the repository needs a change the review did not list', async () => {
     const github = new FakeGitHub();
     const plan = await createPlan(github, repo, {
@@ -921,6 +933,16 @@ drafts:
       }),
     ]);
     expect((await captureProfile(github, repo)).warnings).toEqual(plan.warnings);
+  });
+
+  test.each<{ path: RegExp; desired: Profile }>([
+    { path: /\/labels/u, desired: { labels: [{ name: 'triage', color: 'ededed' }] } },
+    { path: /\/environments/u, desired: { environments: [{ name: 'npm', wait_timer: 5 }] } },
+    { path: /\/vulnerability-alerts/u, desired: { security: { vulnerability_alerts: true } } },
+  ])('stops a plan whose read of $path hits the rate limit', async ({ path: limitedPath, desired }) => {
+    const github = new FakeGitHub().fail(limitedPath, rateLimited());
+
+    expect(await rejection(createPlan(github, repo, desired))).toMatchObject({ rateLimited: true });
   });
 
   test('skips a setting the account needs a payment method for, says why, and still captures and plans the rest', async () => {
