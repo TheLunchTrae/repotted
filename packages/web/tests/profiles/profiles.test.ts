@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { answered, FakeGitHub } from '../../../core/tests/support/fake-github.js';
@@ -86,6 +86,22 @@ test('profiles start in this browser, listed with their subfolders', async () =>
   expect(profiles.source.value).toEqual({ kind: 'browser' });
   expect(profiles.sync.value).toEqual({ status: 'none' });
   expect(drawn(profiles.tree.value)).toEqual(['base', 'teams/ 2', '  web', '  ios/ 1', '    app']);
+});
+
+test('the page gets a turn between profiles that take long to list', async () => {
+  await inBrowser({ 'a.yaml': base, 'b.yaml': web, 'teams/c.yaml': base, 'teams/d.yaml': web });
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 20));
+  const postMessage = vi.spyOn(MessagePort.prototype, 'postMessage');
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  await profiles.refresh();
+
+  expect(postMessage).toHaveBeenCalledTimes(4);
+  expect(profiles.listings.value).toHaveLength(4);
 });
 
 test('an unread profile folder becomes empty only after a successful read, and an initial failure can recover', async () => {
