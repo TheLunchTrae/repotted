@@ -409,15 +409,24 @@ export class FakeGitRepository implements GitHub {
     }
     if (method === 'POST' && route === `${base}/git/trees`) {
       const { base_tree: baseTree, tree: entries } = object(body);
-      const tree: Tree = new Map(this.trees.get(String(baseTree)));
+      const base = this.trees.get(String(baseTree));
+      if (base === undefined) {
+        throw new GitHubError(422, 'base_tree is not a valid tree oid');
+      }
+      const tree: Tree = new Map(base);
       for (const entry of Array.isArray(entries) ? entries : []) {
-        const { path: file, mode, sha } = object(entry);
-        if (sha === null) {
+        const { path: file, mode, sha, content } = object(entry);
+        if (typeof content === 'string' && content !== '' && sha === undefined) {
+          const bytes = new TextEncoder().encode(content);
+          const blob = blobId(bytes);
+          this.blobs.set(blob, bytes);
+          tree.set(String(file), { id: blob, mode: String(mode) });
+        } else if (sha === null && content === undefined) {
           if (!tree.has(String(file))) {
             throw new GitHubError(422, 'GitRPC::BadObjectState');
           }
           tree.delete(String(file));
-        } else if (typeof sha === 'string' && this.blobs.has(sha)) {
+        } else if (typeof sha === 'string' && this.blobs.has(sha) && content === undefined) {
           tree.set(String(file), { id: sha, mode: String(mode) });
         } else {
           throw new GitHubError(422, 'Invalid tree entry');
