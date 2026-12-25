@@ -485,6 +485,39 @@ describe('editing a batch', () => {
 });
 
 describe('planning a batch', () => {
+  test('given an earlier plan, reads GitHub only for members whose profiles or staged apply changed since', async () => {
+    const { root, profile, folder } = await freshFolderWithProfile();
+    const other = path.join(root, 'other.yaml');
+    await writeFile(other, 'labels: [{ name: bug }]\n');
+    const { members } = await createBatch(folder, {
+      repositories: ['lunch/app', { repository: 'lunch/web', profiles: [other] }],
+      profiles: [profile],
+    });
+    const { github, fakes } = fleet('lunch/app', 'lunch/web');
+    const readSinceAsked = (): string[] =>
+      fakes
+        .filter((fake) => fake.calls.splice(0).some((call) => call.path.startsWith('/repos/')))
+        .map((fake) => fake.fullName);
+    const first = await planBatch(github, folder);
+    expect(readSinceAsked()).toEqual(['lunch/app', 'lunch/web']);
+
+    expect(await planBatch(github, folder, first)).toEqual(first);
+    expect(readSinceAsked()).toEqual([]);
+
+    // A draft writes nothing, but the plan names it.
+    await writeFile(other, 'labels: [{ name: bug }]\ndrafts: { repository: { has_wiki: true } }\n');
+    const second = await planBatch(github, folder, first);
+    expect(readSinceAsked()).toEqual(['lunch/web']);
+    expect(second.plans[1]?.skipped).toHaveLength(1);
+
+    await editStagedApply(members[0]?.file ?? '', [{ exclude: 'repository.has_wiki', excluded: true }]);
+    expect((await planBatch(github, folder, second)).plans[0]?.staged.exclude).toEqual(['repository.has_wiki']);
+    expect(readSinceAsked()).toEqual(['lunch/app']);
+
+    await planBatch(github, folder);
+    expect(readSinceAsked()).toEqual(['lunch/app', 'lunch/web']);
+  });
+
   test('plans each member with its access and locks, and reports one it cannot plan on its own', async () => {
     const { profile, folder } = await freshFolderWithProfile();
     await createBatch(folder, { repositories: ['lunch/app', 'lunch/gone', 'lunch/web'], profiles: [profile] });

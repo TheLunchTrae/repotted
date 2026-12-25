@@ -560,7 +560,7 @@ export class BatchApply {
     if (state.kind === 'reviewed') {
       await this.#work(state.profileName, state.members, async (folder) => {
         await leaveOut(folder, [repository], out);
-        return this.#review(folder, []);
+        return this.#review(folder, [], state.plan);
       });
     }
   }
@@ -580,7 +580,7 @@ export class BatchApply {
           }
           return { kind: 'idle' };
         }
-        return this.#review(folder, []);
+        return this.#review(folder, [], state.plan);
       });
     }
   }
@@ -592,7 +592,7 @@ export class BatchApply {
     if (state.kind === 'reviewed' && file !== undefined) {
       await this.#work(state.profileName, state.members, async (folder) => {
         await editStagedApply(file, [{ exclude: key, excluded: out }]);
-        return this.#review(folder, []);
+        return this.#review(folder, [], state.plan);
       });
     }
   }
@@ -605,6 +605,7 @@ export class BatchApply {
         return this.#review(
           folder,
           refused.map((item) => `${item.repository}: ${cleaned(item.message)}`),
+          state.plan,
         );
       });
     }
@@ -790,7 +791,7 @@ export class BatchApply {
     return isBatch(folder).catch(() => false);
   }
 
-  async #review(folder: string, refused: readonly string[]): Promise<BatchState> {
+  async #review(folder: string, refused: readonly string[], earlier?: BatchPlan): Promise<BatchState> {
     // Another batch may have started by now, and this one's review is then dropped.
     const members = folder === this.#folder ? this.#members : noMembers();
     await this.#leaveToOtherProfiles(await readBatch(folder), members);
@@ -813,7 +814,7 @@ export class BatchApply {
         sourceFiles.map(async (file) => [file, await profileVersion(file).catch(() => undefined)] as const),
       ),
     );
-    const plan = await planBatch(this.#github, folder);
+    const plan = await planBatch(this.#github, folder, earlier);
     checkAssignments();
     if (plan.failures.some((failure) => failure.error.kind === 'signed_out')) {
       this.#onSignedOut();

@@ -121,6 +121,48 @@ test('a change left out everywhere, in one repository, or a repository left out,
   expect(statuses(batch)).toEqual(['lunch/web changes 1']);
 });
 
+test('leaving something out of a reviewed batch reads only the repositories it changes, and a review again reads all', async () => {
+  await saved();
+  const names = ['lunch/app', 'lunch/api', 'lunch/web'];
+  const { github, of } = fleet(...names);
+  const batch = new BatchApply(github, () => undefined);
+  const reads = (name: string): number => of(name).calls.filter((call) => call.path.startsWith('/repos/')).length;
+  const readDuring = async (work: Promise<void>, before = names.map(reads)): Promise<string[]> => {
+    await work;
+    return names.filter((name, index) => reads(name) !== before[index]);
+  };
+  of('lunch/web').fail('GET /repos/lunch/web', answered(502, 'Bad gateway'), 1);
+  await batch.start(names, profile);
+  expect(statuses(batch)).toEqual(['lunch/app changes 1', 'lunch/api changes 1', 'lunch/web failed 0']);
+
+  const leftOut = batch.leaveOut('lunch/api', 'repository.has_wiki', true);
+  expect(await readDuring(leftOut)).toEqual(['lunch/api', 'lunch/web']);
+  expect(await readDuring(batch.leaveOutRepository('lunch/web', true))).toEqual([]);
+  expect(await readDuring(batch.leaveOutRepository('lunch/web', false))).toEqual(['lunch/web']);
+  await batch.leaveOutRepository('lunch/web', true);
+  expect(await readDuring(batch.remove('lunch/web'))).toEqual([]);
+  expect(statuses(batch)).toEqual(['lunch/app changes 1', 'lunch/api changes 1']);
+  expect(await readDuring(batch.reviewAgain())).toEqual(['lunch/app', 'lunch/api']);
+
+  await batch.apply();
+  expect(of('lunch/app').state.repository).toMatchObject({ has_wiki: false, has_projects: false });
+  expect(of('lunch/api').state.repository).toMatchObject({ has_wiki: true, has_projects: false });
+});
+
+test('a repository that changed on GitHub before another was left out is refused when it is applied', async () => {
+  await saved();
+  const { github, of } = fleet('lunch/app', 'lunch/api');
+  const batch = new BatchApply(github, () => undefined);
+  await batch.start(['lunch/app', 'lunch/api'], profile);
+  of('lunch/app').state.repository['has_wiki'] = false;
+
+  await batch.leaveOutRepository('lunch/api', true);
+  await batch.apply();
+
+  expect(batch.state.value).toMatchObject({ kind: 'applied', results: [{ repository: 'lunch/app', finished: false }] });
+  expect(writes(of('lunch/app'))).toEqual([]);
+});
+
 test('a batch names every repository affected by a change once, including those that need access', async () => {
   await saved(`pages:
   build_type: workflow

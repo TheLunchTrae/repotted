@@ -549,7 +549,9 @@ and a repository still has one staged apply at a time, since a batch starts a
 new one with `createStagedApply`, which never replaces a file, or joins one
 in progress. Members are planned a few at a time and applied one at a time,
 in the manifest's order, and a member's failure is a result of its own rather
-than the batch's. The saved batch plan records the batch's id and each staged apply's
+than the batch's. Given an earlier plan, `planBatch` reads GitHub only for
+members that have none in it, or whose staged apply or profiles changed since.
+The saved batch plan records the batch's id and each staged apply's
 SHA-256, and apply writes a member, and ends its staged apply, only while the
 file still has it, so a plan reviewed before an edit is never applied and the
 edit is never discarded. Apply also reads the manifest before each member, so

@@ -23,6 +23,7 @@ import {
   editStagedApply,
   isExclusionKey,
   type PlanExclusion,
+  planInputsBesidesGitHub,
   planStagedApply,
   resolveStagedApply,
   type StagedApply,
@@ -654,17 +655,31 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, map: (item: 
   return results;
 }
 
+const inputsOfMemberPlans = new WeakMap<MemberPlan, string>();
+
 /**
  * A member that cannot be planned, as when the App is not installed on it or
  * its staged apply no longer resolves, is a failure of its own, and the rest
- * are planned all the same.
+ * are planned all the same. A member keeps its plan in `earlier`, and GitHub
+ * is not read for it, while its staged apply and profiles give the same one;
+ * what changed on GitHub since then is found when it is applied.
  */
-export async function planBatch(github: GitHub, folder: string): Promise<BatchPlan> {
+export async function planBatch(github: GitHub, folder: string, earlier?: BatchPlan): Promise<BatchPlan> {
   const batch = await readBatch(folder);
   const included = batch.members.filter((member) => !member.left_out);
   const planned = await mapLimited(included, planningConcurrency, async (member) => {
     try {
-      return { member, plan: await withReadLimit(github, 1, (limited) => planMember(limited, batch, member)) };
+      // Read before the plan, so one made while they change is made again next time.
+      const inputs = await planInputsBesidesGitHub(member.file).catch(() => undefined);
+      const earlierPlan = earlier?.plans.find((plan) => plan.file === member.file);
+      if (inputs !== undefined && earlierPlan !== undefined && inputsOfMemberPlans.get(earlierPlan) === inputs) {
+        return { member, plan: earlierPlan };
+      }
+      const plan = await withReadLimit(github, 1, (limited) => planMember(limited, batch, member));
+      if (inputs !== undefined) {
+        inputsOfMemberPlans.set(plan, inputs);
+      }
+      return { member, plan };
     } catch (error) {
       return { member, error: memberError(error) };
     }
