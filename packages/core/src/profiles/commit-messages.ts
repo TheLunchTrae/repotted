@@ -88,7 +88,7 @@ function countedClause(group: ChangeGroup): string {
 
 /** Names as many as fit, and at least one; undefined when not even one does. */
 function namedClauseWithin(group: ChangeGroup, limit: number): string | undefined {
-  for (let shown = group.names.length; shown >= 1; shown -= 1) {
+  for (let shown = Math.min(group.names.length, limit); shown >= 1; shown -= 1) {
     const clause = namedClause(group, group.names.slice(0, shown));
     if (lengthOf(clause) <= limit) {
       return clause;
