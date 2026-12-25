@@ -1,5 +1,6 @@
-# What this repository adds to the standard setup: its required check and its
-# release environment. Apply base.yaml first, then this profile.
+# An example of what one repository adds to a shared setup: its required check
+# and its release environment. Apply base.yaml first, then this profile. It
+# isn't the setup that TheLunchTrae/repotted itself uses.
 
 rulesets:
   - name: 'Main: Require Status Checks'

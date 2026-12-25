@@ -1,66 +1,27 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
-import path from 'node:path';
-import { argv, cwd, exit, stderr } from 'node:process';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { exit, stderr } from 'node:process';
 
 import ts from 'typescript';
 
-const sourceExtensions = new Set(['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.ts', '.tsx']);
-const ignoredDirectories = new Set(['.git', 'build', 'coverage', 'dist', 'node_modules', 'out']);
+const sources = execFileSync(
+  'git',
+  ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.[jt]s', '*.[jt]sx', '*.[cm][jt]s'],
+  { encoding: 'utf8' },
+)
+  .split('\0')
+  .filter((file) => existsSync(file));
 
-async function sourceFiles(target) {
-  const entries = await readdir(target, { withFileTypes: true });
-  const files = [];
-
-  for (const entry of entries) {
-    const entryPath = path.join(target, entry.name);
-    if (entry.isDirectory()) {
-      if (!ignoredDirectories.has(entry.name)) {
-        files.push(...(await sourceFiles(entryPath)));
-      }
-    } else if (entry.isFile() && sourceExtensions.has(path.extname(entry.name))) {
-      files.push(entryPath);
-    }
-  }
-
-  return files;
-}
-
-function directiveViolation(comment) {
+function isMalformedDirective(comment) {
   const isLineComment = comment.startsWith('//');
   const body = (isLineComment ? comment.slice(2) : comment.slice(2, -2)).trim();
-  const isOxlintDirective = /^oxlint-(?:disable(?:-line|-next-line)?|enable)(?=\s|$)/u.test(body);
-  const isEslintDirective = isLineComment
-    ? /^eslint-(?:disable(?:-line|-next-line)?|enable)(?=\s|$)/u.test(body)
-    : /^(?:eslint-(?:disable(?:-line|-next-line)?|enable|env)|exported|globals?)(?=\s|$)/u.test(body) ||
-      /^eslint\s+[^\s,:]+(?:\s*,\s*[^\s,:]+)*\s*:/u.test(body);
-
-  if (isOxlintDirective) {
-    return 'use the shared // eslint-disable-next-line <rule>[, <rule>] -- <reason> form';
-  }
-
-  if (isEslintDirective) {
-    const match = isLineComment
-      ? /^eslint-disable-next-line\s+([^\s,]+(?:\s*,\s*[^\s,]+)*)\s+--\s+(\S.*)$/u.exec(body)
-      : null;
-    if (match === null) {
-      return 'use only // eslint-disable-next-line <rule>[, <rule>] -- <reason>';
-    }
-
-    const rules = match[1]?.split(',').map((rule) => rule.trim()) ?? [];
-    if (rules.some((rule) => rule.startsWith('@eslint-community/eslint-comments/'))) {
-      return 'the exception-protocol rules cannot suppress themselves';
-    }
-
-    return undefined;
-  }
-
-  if (body.startsWith('@ts-')) {
-    return isLineComment && /^@ts-expect-error\s+--\s+\S.*$/u.test(body)
-      ? undefined
-      : 'use only // @ts-expect-error -- <reason>';
-  }
-
-  return undefined;
+  const isDirective =
+    /^(?:eslint|oxlint)-(?:disable(?:-line|-next-line)?|enable)(?=\s|$)/u.test(body) ||
+    (!isLineComment &&
+      (/^(?:eslint-env|exported|globals?)(?=\s|$)/u.test(body) ||
+        /^eslint\s+[^\s,:]+(?:\s*,\s*[^\s,:]+)*\s*:/u.test(body)));
+  const isAccepted = isLineComment && /^eslint-disable-next-line\s+[^\s,]+(?:\s*,\s*[^\s,]+)*\s+--\s+\S/u.test(body);
+  return isDirective && !isAccepted;
 }
 
 // Lists every comment by asking TypeScript's scanner for the comments around
@@ -96,34 +57,16 @@ function commentRanges(sourceFile) {
     .sort((left, right) => left.pos - right.pos);
 }
 
-function violationsFor(source, fileName) {
-  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
-  const violations = [];
-
-  for (const comment of commentRanges(sourceFile)) {
-    const violation = directiveViolation(source.slice(comment.pos, comment.end));
-    if (violation !== undefined) {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(comment.pos);
-      violations.push(`${fileName}:${String(line + 1)}: ${violation}`);
-    }
-  }
-
-  return violations;
-}
-
-const arguments_ = argv.slice(2);
-const targets = arguments_.length === 0 ? [cwd()] : arguments_.map((target) => path.resolve(target));
-const files = [];
-
-for (const target of targets) {
-  const stats = await stat(target);
-  files.push(...(stats.isDirectory() ? await sourceFiles(target) : [target]));
-}
-
-const violations = [];
-for (const file of files.sort()) {
-  violations.push(...violationsFor(await readFile(file, 'utf8'), path.relative(cwd(), file) || file));
-}
+const violations = sources.flatMap((file) => {
+  const text = readFileSync(file, 'utf8');
+  const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  return commentRanges(sourceFile)
+    .filter(({ pos, end }) => isMalformedDirective(text.slice(pos, end)))
+    .map(({ pos }) => {
+      const { line } = sourceFile.getLineAndCharacterOfPosition(pos);
+      return `${file}:${String(line + 1)}: use only // eslint-disable-next-line <rule>[, <rule>] -- <reason>`;
+    });
+});
 
 if (violations.length > 0) {
   stderr.write(`${violations.join('\n')}\n`);

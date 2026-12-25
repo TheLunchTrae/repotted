@@ -86,7 +86,7 @@
         "allowConditionalRequire": false
       }
     ],
-    "standards/no-default-export": "error",
+    "import/no-default-export": "error",
     "import/extensions": [
       "error",
       "always",
@@ -157,6 +157,24 @@
   },
   "overrides": [
     {
+      "files": ["**/*.{cts,mts,ts,tsx}"],
+      "plugins": ["typescript"],
+      "rules": {
+        "typescript/ban-ts-comment": [
+          "error",
+          {
+            "ts-expect-error": {
+              "descriptionFormat": "^ -- .+$"
+            },
+            "ts-ignore": true,
+            "ts-nocheck": true,
+            "ts-check": true,
+            "minimumDescriptionLength": 10
+          }
+        ]
+      }
+    },
+    {
       "files": [
         "packages/*/*.{cts,mts,ts,tsx}",
         "packages/*/src/**/*.{cts,mts,ts,tsx}",
@@ -169,18 +187,6 @@
         "no-unused-expressions": "error",
         "no-useless-constructor": "error",
         "typescript/await-thenable": "error",
-        "typescript/ban-ts-comment": [
-          "error",
-          {
-            "ts-expect-error": {
-              "descriptionFormat": "^ -- .+$"
-            },
-            "ts-ignore": true,
-            "ts-nocheck": true,
-            "ts-check": true,
-            "minimumDescriptionLength": 10
-          }
-        ],
         "typescript/no-array-delete": "error",
         "typescript/no-base-to-string": "error",
         "typescript/no-confusing-void-expression": [
@@ -326,8 +332,6 @@
             "allowNullableObject": false
           }
         ],
-        "standards/no-enum": "error",
-        "standards/no-module-declaration": "error",
         "standards/no-module-mutable-binding": "error"
       }
     },
@@ -424,22 +428,9 @@
       }
     },
     {
-      "files": ["**/*.d.ts"],
-      "rules": {
-        "standards/no-enum": "error",
-        "standards/no-module-declaration": "off"
-      }
-    },
-    {
       "files": ["**/*.{cjs,js,jsx,mjs}"],
       "rules": {
         "no-undef": "error"
-      }
-    },
-    {
-      "files": ["packages/*/src/**/*.{cjs,js,jsx,mjs}"],
-      "rules": {
-        "standards/typescript-source-only": "error"
       }
     }
   ]

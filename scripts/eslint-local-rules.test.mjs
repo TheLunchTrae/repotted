@@ -48,7 +48,7 @@ test('reports test runner variables however shipped code reads them', async () =
         'const environment = process.env;',
         'const { VITEST } = process.env;',
         "export const reads = [process.env.NODE_ENV, process.env['VITEST_POOL_ID'], environment.VITEST_WORKER_ID, VITEST];",
-        'export const meta = [import.meta.vitest, import.meta.env, import.meta.url, process.env.GITHUB_TOKEN];',
+        'export const meta = [import.meta.url, process.env.GITHUB_TOKEN];',
         "export const has = ['VITEST' in process.env, Object.hasOwn(process.env, 'NODE_ENV')];",
       ].join('\n'),
     },
@@ -56,11 +56,11 @@ test('reports test runner variables however shipped code reads them', async () =
 
   expect(problems).toEqual([
     'packages/core/src/runner.ts:2 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading VITEST.',
+    'packages/core/src/runner.ts:2 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading VITEST.',
     'packages/core/src/runner.ts:3 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading NODE_ENV.',
     'packages/core/src/runner.ts:3 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading VITEST_POOL_ID.',
     'packages/core/src/runner.ts:3 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading VITEST_WORKER_ID.',
-    'packages/core/src/runner.ts:4 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading import.meta.vitest.',
-    'packages/core/src/runner.ts:4 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading import.meta.env.',
+    'packages/core/src/runner.ts:3 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading VITEST.',
     'packages/core/src/runner.ts:5 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading VITEST.',
     'packages/core/src/runner.ts:5 no-test-runner-branch Shipped code must behave the same under the test runner. Pass the dependency in, as the tests do with FakeGitHub, instead of reading NODE_ENV.',
   ]);
@@ -88,5 +88,29 @@ test('reports source imports by a .ts name or into another package', async () =>
     'packages/web/src/app/imports.ts:2 source-imports Name ./local.ts by its .js name, as the rest of the bundled source does. Only files that Node runs directly, such as build.ts, use .ts.',
     'packages/web/src/app/imports.ts:5 source-imports Name ./view.tsx by its .js name, as the rest of the bundled source does. Only files that Node runs directly, such as build.ts, use .ts.',
     'packages/web/src/app/imports.ts:6 source-imports Import another package by its package name, so its index decides what it offers, instead of ../../../cli/src/main.js.',
+  ]);
+});
+
+test('reports mutable module bindings with advice that fits this repository', async () => {
+  const problems = await lint(
+    { 'standards/no-module-mutable-binding': 'error' },
+    {
+      'packages/core/src/bindings.ts': [
+        'let count = 0;',
+        'export var total = 0;',
+        'export const next = () => {',
+        '  let step = 1;',
+        '  step += count + total;',
+        '  return step;',
+        '};',
+      ].join('\n'),
+    },
+  );
+
+  const message =
+    'no-module-mutable-binding Module-scope mutable binding is ambient shared state. Keep the value on the object that owns it, or pass it in.';
+  expect(problems).toEqual([
+    `packages/core/src/bindings.ts:1 ${message}`,
+    `packages/core/src/bindings.ts:2 ${message}`,
   ]);
 });

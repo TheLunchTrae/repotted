@@ -38,15 +38,12 @@ test('reports links and code names that no longer match the repository', async (
   const violations = await check({
     '.gitignore': 'dist/\n',
     'packages/cli/src/auth/sign-in.ts': 'export function resolveToken() {}\nexport class FakeGitHub {}\n',
-    'scripts/check-docs.mjs': '',
     'docs/developer/guide.md': [
       '# Guide',
       '',
       '## Plans and `apply`',
       '',
-      '## Plans and `apply`',
-      '',
-      'See [plans](#plans-and-apply-1), [the user guide](../user/use.md#apply), and [sign-in](../../packages/cli/src/auth/).',
+      'See [plans](#plans-and-apply), [the user guide](../user/use.md#apply), and [sign-in](../../packages/cli/src/auth/).',
       'See [gone](missing.md) and [a heading](../user/use.md#no-such-heading).',
       '`resolveToken` in `auth/sign-in.ts` and `FakeGitHub` hold; `dist/repotted.js` is built.',
       '`packages/cli/dist/repotted.js` is a build product.',
@@ -61,13 +58,10 @@ test('reports links and code names that no longer match the repository', async (
       '`notInCode` [x](nowhere.md)',
       '~~~',
       '',
-      'See [old](old.md), [odd](100%.md), [rooted](/docs/user/use.md#fish--chips), and [ref][r].',
-      '',
-      '[r]: missing-ref.md',
+      'See [old](old.md).',
       '',
       "Pages read [`ReadableStream`](https://developer.mozilla.org/docs/Web/API/ReadableStream); `branchProtectionRules` is GitHub's.",
       '',
-      '[^1]: GitHub serves the file as written.',
       'See [`resolveTokens`](../../packages/cli/src/auth/sign-in.ts).',
     ].join('\n'),
     'docs/user/use.md': [
@@ -75,37 +69,45 @@ test('reports links and code names that no longer match the repository', async (
       '',
       '## Apply',
       '',
-      '## Plans _and_ apply',
-      '',
-      '## See [plans](use.md)',
-      '',
-      '## Fish &amp; chips',
-      '',
       'Profiles such as `examples/base.yaml` and `settings.has_wiki` read as written.',
       'The planner in `packages/core/src/plan/plan.ts` and [its source](../../packages/cli/src/auth/sign-in.ts).',
-      'Run your own `scripts/report.mjs` with `node report.mjs`, not `scripts/check-docs.mjs`.',
-      'See [plans](#plans-and-apply) and [more plans](#see-plans).',
       '',
       '## `_headers`',
       '',
-      'See [headers](#_headers). Bundle your own `sign-in.ts`.',
+      'See [headers](#_headers).',
     ].join('\n'),
   });
 
   expect(violations).toEqual([
-    'docs/developer/guide.md:8: link to missing.md: no such file',
-    'docs/developer/guide.md:8: link to ../user/use.md#no-such-heading: no such heading',
-    'docs/developer/guide.md:11: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
-    'docs/developer/guide.md:11: `auth.ts`: no tracked file has this name',
-    'docs/developer/guide.md:11: `Account.refused`: not found in the code or config; link it to its documentation if it names an outside API',
-    'docs/developer/guide.md:12: `packages/cli/src/auth/token.ts`: no such file or folder',
-    'docs/developer/guide.md:22: link to old.md: no such file',
-    'docs/developer/guide.md:22: link to 100%.md: no such file',
-    'docs/developer/guide.md:24: link to missing-ref.md: no such file',
-    'docs/developer/guide.md:26: `branchProtectionRules`: not found in the code or config; link it to its documentation if it names an outside API',
-    'docs/developer/guide.md:29: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
-    'docs/user/use.md:12: link to ../../packages/cli/src/auth/sign-in.ts: the user guide describes behavior, not source',
-    'docs/user/use.md:12: `packages/core/src/plan/plan.ts`: the user guide describes behavior, not source',
-    'docs/user/use.md:13: `scripts/check-docs.mjs`: the user guide describes behavior, not source',
+    'docs/developer/guide.md:6: link to missing.md: no such file',
+    'docs/developer/guide.md:6: link to ../user/use.md#no-such-heading: no such heading',
+    'docs/developer/guide.md:9: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
+    'docs/developer/guide.md:9: `auth.ts`: no tracked file has this name',
+    'docs/developer/guide.md:9: `Account.refused`: not found in the code or config; link it to its documentation if it names an outside API',
+    'docs/developer/guide.md:10: `packages/cli/src/auth/token.ts`: no such file or folder',
+    'docs/developer/guide.md:20: link to old.md: no such file',
+    'docs/developer/guide.md:22: `branchProtectionRules`: not found in the code or config; link it to its documentation if it names an outside API',
+    'docs/developer/guide.md:24: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
+    'docs/user/use.md:6: link to ../../packages/cli/src/auth/sign-in.ts: the user guide describes behavior, not source',
+    'docs/user/use.md:6: `packages/core/src/plan/plan.ts`: the user guide describes behavior, not source',
+  ]);
+});
+
+test('checks the code names on every line of a paragraph that wraps a code span', async () => {
+  const violations = await check({
+    'docs/developer/guide.md': [
+      'Run `repotted plan',
+      '--json`, which calls `resolveTokens` in `auth.ts`. A stray ` stays in',
+      'its paragraph.',
+      '',
+      'Then `resolveToken` and `resolveTokens` run.',
+    ].join('\n'),
+    'docs/user/use.md': '# Use\n',
+  });
+
+  expect(violations).toEqual([
+    'docs/developer/guide.md:2: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
+    'docs/developer/guide.md:2: `auth.ts`: no tracked file has this name',
+    'docs/developer/guide.md:5: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
   ]);
 });

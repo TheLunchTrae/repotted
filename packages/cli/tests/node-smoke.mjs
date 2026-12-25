@@ -1,10 +1,11 @@
-// Run with Node after `pnpm run build`. The plan never reaches GitHub, because
+// Run with the oldest Node that engines allows, after `pnpm run build`. The plan never reaches GitHub, because
 // the profile it plans with is invalid. The status check runs without the token
 // variables or the GitHub CLI's sign-in, so in CI it reads a signed-out status;
 // a `repotted login` sign-in in the keychain still applies, and on such a
 // machine it calls GitHub.
 import { spawn, spawnSync } from 'node:child_process';
 import { log } from 'node:console';
+import { readFileSync } from 'node:fs';
 import { env, execPath, version as nodeVersion } from 'node:process';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { fileURLToPath, URL } from 'node:url';
@@ -12,6 +13,14 @@ import { fileURLToPath, URL } from 'node:url';
 const command = execPath;
 const prefix = [fileURLToPath(new URL('../dist/repotted.js', import.meta.url))];
 const examples = fileURLToPath(new URL('../../../examples/', import.meta.url));
+
+const { engines } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const oldestNode = engines.node.replace('>=', '');
+if (nodeVersion.split('.')[0] !== `v${oldestNode}`) {
+  throw new Error(
+    `ts:node:check runs Node ${nodeVersion}, but engines allows Node ${oldestNode}; set the task's node to the newest ${oldestNode} release.`,
+  );
+}
 
 const version = spawnSync(command, [...prefix, '--version'], { encoding: 'utf8' });
 if (version.status !== 0 || !/^\d+\.\d+\.\d+/u.test(version.stdout)) {
