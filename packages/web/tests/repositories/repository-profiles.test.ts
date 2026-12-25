@@ -1390,3 +1390,22 @@ test('changed repositories in view keep to the list, and leave out ones still be
   await assignments.check();
   expect(changedInView(assignments, inView)).toEqual(['Lunch/App']);
 });
+
+test('the folder profiles of every repository are found without comparing each name to every other', () => {
+  const names = Array.from({ length: 600 }, (_, index) => `Lunch/repository-${index}`);
+  const assignments = new RepositoryProfiles(
+    store({
+      [repositoryFoldersKey]: [
+        { name: 'First', repositories: names, profiles: ['first.yaml'] },
+        { name: 'Second', repositories: names, profiles: ['second.yaml'] },
+      ],
+    }),
+    { listings: signal([]), listed: signal(true), folder: signal(folder) },
+  );
+
+  const lowerCased = vi.spyOn(String.prototype, 'toLowerCase');
+  const inherited = new Set(names.flatMap((name) => assignments.inheritedProfilesOf(name.toUpperCase())));
+
+  expect([...inherited]).toEqual(['first.yaml']);
+  expect(lowerCased.mock.calls.length).toBeLessThan(10 * names.length);
+});

@@ -59,17 +59,16 @@ export function foldersIn(value: unknown): readonly Folder[] {
     return [];
   }
   const folders: Folder[] = [];
-  const filed: string[] = [];
+  const filed = new Set<string>();
   for (const folder of parsed.data) {
     if (folders.some((earlier) => sameName(earlier.name, folder.name))) {
       continue;
     }
-    const repositories = folder.repositories.filter(
-      (name, index) =>
-        !filed.some((other) => sameName(other, name)) &&
-        folder.repositories.findIndex((other) => sameName(other, name)) === index,
-    );
-    filed.push(...repositories);
+    const repositories = folder.repositories.filter((name) => {
+      const isFirst = !filed.has(name.toLowerCase());
+      filed.add(name.toLowerCase());
+      return isFirst;
+    });
     folders.push({
       name: folder.name,
       repositories,
@@ -91,8 +90,9 @@ function hiddenChanges(before: unknown, after: unknown, noun: string, nouns: str
   ];
 }
 
-function sharedRepositoryCount(left: Folder, right: Folder): number {
-  return left.repositories.filter((name) => right.repositories.some((other) => sameName(other, name))).length;
+function sharedRepositoriesInLowerCase(folder: Folder, other: Folder): readonly string[] {
+  const inOther = new Set(other.repositories.map((name) => name.toLowerCase()));
+  return folder.repositories.map((name) => name.toLowerCase()).filter((name) => inOther.has(name));
 }
 
 function folderChange(action: string, name: string): ConfigChange {
@@ -115,7 +115,7 @@ function folderRenames(gone: readonly Folder[], made: readonly Folder[]): Map<Fo
   for (const folderGone of gone) {
     let best: { folder: Folder; shared: number } | undefined;
     for (const folderMade of made) {
-      const shared = sharedRepositoryCount(folderGone, folderMade);
+      const shared = sharedRepositoriesInLowerCase(folderGone, folderMade).length;
       if (!taken.has(folderMade) && shared > 0 && (best === undefined || shared > best.shared)) {
         best = { folder: folderMade, shared };
       }
@@ -139,11 +139,13 @@ function folderRenames(gone: readonly Folder[], made: readonly Folder[]): Map<Fo
   return renamedTo;
 }
 
-function folderOfEachRepository(folders: readonly Folder[]): Map<string, { repository: string; folder: string }> {
-  const filed = new Map<string, { repository: string; folder: string }>();
+export function folderByLowerCaseRepository(
+  folders: readonly Folder[],
+): ReadonlyMap<string, { readonly repository: string; readonly folder: Folder }> {
+  const filed = new Map<string, { repository: string; folder: Folder }>();
   for (const folder of folders) {
     for (const repository of folder.repositories) {
-      filed.set(repository.toLowerCase(), { repository, folder: folder.name });
+      filed.set(repository.toLowerCase(), { repository, folder });
     }
   }
   return filed;
@@ -169,13 +171,10 @@ function sameValue(left: unknown, right: unknown): boolean {
 
 /** Of what is in the folder before and after, so a repository that comes or goes is no new order. */
 function isReordered(before: Folder, after: Folder): boolean {
-  const staying = (folder: Folder, other: Folder): readonly string[] =>
-    folder.repositories
-      .filter((name) => other.repositories.some((kept) => sameName(kept, name)))
-      .map((name) => name.toLowerCase());
   return (
     before.ordered !== after.ordered ||
-    (after.ordered === true && !sameValue(staying(before, after), staying(after, before)))
+    (after.ordered === true &&
+      !sameValue(sharedRepositoriesInLowerCase(before, after), sharedRepositoriesInLowerCase(after, before)))
   );
 }
 
@@ -240,18 +239,17 @@ function folderChanges(beforeValue: unknown, afterValue: unknown): ConfigChange[
     ...folderProfileChanges(before, after, renamedTo),
   ];
   const currentName = (name: string): string => newNameByOldName.get(name.toLowerCase()) ?? name;
-  const filedBefore = folderOfEachRepository(before);
-  const filedAfter = folderOfEachRepository(after);
-  for (const [key, { repository, folder: folderBefore }] of filedBefore) {
-    const folderWasDeleted = deleted.some((folderGone) => sameName(folderGone.name, folderBefore));
-    if (!filedAfter.has(key) && !folderWasDeleted) {
-      changes.push(repositoryChange('Take', `out of folder ${currentName(folderBefore)}`, repository));
+  const filedBefore = folderByLowerCaseRepository(before);
+  const filedAfter = folderByLowerCaseRepository(after);
+  for (const [key, { repository, folder }] of filedBefore) {
+    if (!filedAfter.has(key) && !deleted.includes(folder)) {
+      changes.push(repositoryChange('Take', `out of folder ${currentName(folder.name)}`, repository));
     }
   }
-  for (const [key, { repository, folder: folderAfter }] of filedAfter) {
-    const folderBefore = filedBefore.get(key)?.folder;
-    if (folderBefore === undefined || !sameName(currentName(folderBefore), folderAfter)) {
-      changes.push(repositoryChange('Move', `to folder ${folderAfter}`, repository));
+  for (const [key, { repository, folder }] of filedAfter) {
+    const folderBefore = filedBefore.get(key)?.folder.name;
+    if (folderBefore === undefined || !sameName(currentName(folderBefore), folder.name)) {
+      changes.push(repositoryChange('Move', `to folder ${folder.name}`, repository));
     }
   }
   return changes;

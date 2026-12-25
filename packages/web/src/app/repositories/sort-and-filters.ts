@@ -98,8 +98,10 @@ export function filterChips(filters: ListFilters): readonly FilterChip[] {
   ];
 }
 
+const ignoringCase = new Intl.Collator(undefined, { sensitivity: 'base' });
+
 function byFullName(left: Repository, right: Repository): number {
-  return left.full_name.localeCompare(right.full_name, undefined, { sensitivity: 'base' });
+  return ignoringCase.compare(left.full_name, right.full_name);
 }
 
 /** A repository GitHub gives no push time for goes last either way. */
