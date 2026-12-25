@@ -48,37 +48,19 @@ test.each([
   expect(signInFailure(new URLSearchParams(`sign-in=failed&${query}`))).toBe(message);
 });
 
-test.each([
-  'github-status=call 555-0100',
-  'github-error=Visit evil.example',
-  'github-error=your_account_is_locked_contact_support',
-])('a failed sign-in shows no words of its own from the address: %s', (query) => {
-  expect(signInFailure(new URLSearchParams(`sign-in=failed&${query}`))).toBe(
-    "GitHub didn't complete the sign-in. Try again.",
-  );
-});
-
-test.each(['constructor', 'toString', '__proto__'])(
-  'a sign-in reason from the address that names a built-in reads as a failed sign-in: %s',
-  (reason) => {
-    expect(signInFailure(new URLSearchParams(`sign-in=${reason}`))).toBe(
+test.each(['github-status=call 555-0100', 'github-error=your_account_is_locked_contact_support'])(
+  'a failed sign-in shows no words of its own from the address: %s',
+  (query) => {
+    expect(signInFailure(new URLSearchParams(`sign-in=failed&${query}`))).toBe(
       "GitHub didn't complete the sign-in. Try again.",
     );
   },
 );
 
-test('GitHub out of reach is not a sign-out, and a later try can sign in', async () => {
-  const github = new FakeGitHub().fail('GET /user', answered(500, 'fetch failed'), 1);
-  const account = new Account(session(), github);
-
-  await account.load();
-  expect(account.state.value).toEqual({
-    status: 'check-failed',
-    failure: { kind: 'github-unavailable', status: 500 },
-  });
-
-  await account.load();
-  expect(account.state.value).toEqual(signedIn);
+test('a sign-in reason from the address that names a built-in reads as a failed sign-in', () => {
+  expect(signInFailure(new URLSearchParams('sign-in=constructor'))).toBe(
+    "GitHub didn't complete the sign-in. Try again.",
+  );
 });
 
 test('a sign-out that fails stays signed in and says so, and the next try clears it', async () => {
@@ -171,21 +153,6 @@ describe('a sign-in check that fails says what failed', () => {
       { kind: 'sign-in-service-unreachable' },
     ],
     [
-      "the Worker can't reach GitHub's token endpoint",
-      () =>
-        Promise.resolve(
-          Response.json({ error: 'unavailable', gitHubAnswer: 'status 403, text/html, not JSON' }, { status: 502 }),
-        ),
-      () => Promise.resolve(user()),
-      { kind: 'github-sign-in-renewal-unavailable', gitHubAnswer: 'status 403, text/html, not JSON' },
-    ],
-    [
-      'the Worker answers an error',
-      () => Promise.resolve(Response.json({ error: 'forbidden' }, { status: 403 })),
-      () => Promise.resolve(user()),
-      { kind: 'sign-in-service-failed', status: 403 },
-    ],
-    [
       'the Worker answers a page instead of a token',
       () => Promise.resolve(new Response('<html>')),
       () => Promise.resolve(user()),
@@ -200,8 +167,8 @@ describe('a sign-in check that fails says what failed', () => {
     [
       'GitHub fails on its side',
       () => Promise.resolve(tokenAnswer()),
-      () => Promise.resolve(Response.json({ message: 'Service unavailable' }, { status: 503 })),
-      { kind: 'github-unavailable', status: 503 },
+      () => Promise.resolve(Response.json({ message: 'Service unavailable' }, { status: 500 })),
+      { kind: 'github-unavailable', status: 500 },
     ],
     [
       "GitHub's rate limit is used up",

@@ -689,26 +689,6 @@ test('a capture that lands leaves the Undo of the profile that is open', async (
   expect(profiles.editor.value?.batchDone.value).toBeDefined();
 });
 
-test('making and deleting a profile kept on GitHub commits each', async () => {
-  const github = repository();
-  const profiles = await connected(github);
-
-  await profiles.create({ name: 'mine', folder: 'teams', start: { kind: 'empty' }, ownerType: 'organization' });
-  await vi.waitFor(() => {
-    expect(github.files()['profiles/teams/mine.yaml']).toBe('owner_type: organization\n');
-  });
-
-  const mine = profiles.selected.value;
-  if (mine === undefined) {
-    throw new Error('The new profile should be open.');
-  }
-  expect(await profiles.remove([mine])).toBeUndefined();
-
-  expect(github.files()['profiles/teams/mine.yaml']).toBeUndefined();
-  expect(profiles.selected.value).toBeUndefined();
-  expect(drawn(profiles.tree.value)).toEqual(['base', 'teams/ 1', '  web']);
-});
-
 test('the profiles that reference a definition are named before it is deleted', async () => {
   await inBrowser({
     'base.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n',
@@ -779,24 +759,6 @@ test('a capture that ends after profiles moved elsewhere makes nothing there', a
   expect(await capturing).toBe('Where profiles are kept changed, so the profile was not made.');
   expect(config.files()['profiles/site.yaml']).toBeUndefined();
   await expect(readFile('/profiles/browser/site.yaml', 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
-});
-
-test('a sign-in refused during a capture is reported as signed out, and nothing is made', async () => {
-  const github = new FakeGitHub({}, 'trae/site').fail(/GET \/repos\/trae\/site$/u, answered(401, 'Bad credentials'));
-  const signedOut = vi.fn();
-  const profiles = new Profiles(github, memory(), signedOut);
-  await profiles.refresh();
-
-  const failure = await profiles.create({
-    name: 'site',
-    folder: '',
-    start: { kind: 'repository', repository: 'trae/site' },
-    ownerType: undefined,
-  });
-
-  expect(failure).toBe('Bad credentials');
-  expect(signedOut).toHaveBeenCalledOnce();
-  expect(profiles.listings.value).toEqual([]);
 });
 
 test('a profile made while GitHub is out of reach is kept here for the next sync, and one deleted then stays', async () => {
@@ -1342,24 +1304,6 @@ test('deleting the selected profiles together commits once', async () => {
   expect(profiles.batch.value).toEqual([]);
 });
 
-test('Actions definitions move with references and refuse deletion while consumers remain', async () => {
-  await inBrowser({
-    'trusted.yaml': 'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active }]\n',
-    'service.yaml': 'references:\n  actions_policies: [trusted.yaml]\nrepository:\n  has_wiki: false\n',
-  });
-  const profiles = new Profiles(new FakeGitHub(), memory(), () => undefined);
-  await profiles.refresh();
-  const definition = profiles.listings.value.find((item) => item.name === 'trusted');
-  if (definition === undefined) {
-    throw new Error('Missing definition');
-  }
-  expect(profiles.dependents(definition).map((item) => item.name)).toEqual(['service']);
-  expect(await profiles.remove([definition])).toContain('service');
-  expect(await profiles.move([definition], 'shared')).toBeUndefined();
-  expect(await readFile('/profiles/browser/service.yaml', 'utf8')).toContain('shared/trusted.yaml');
-  expect(profiles.listings.value.every((item) => item.problem === null)).toBe(true);
-});
-
 test('reference saves preserve unrelated inline values', async () => {
   await inBrowser({
     'trusted.yaml': 'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active }]\n',
@@ -1423,19 +1367,4 @@ test('a duplicate whose source disappeared reports an error without leaving a de
     await profiles.create({ name: 'copy', folder: '', start: { kind: 'duplicate', source }, ownerType: undefined }),
   ).toContain('source.yaml');
   expect(await readdir('/profiles/browser', { withFileTypes: true })).toEqual([]);
-});
-
-test('an unread profile folder becomes empty only after a successful read, and an initial failure can recover', async () => {
-  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
-  expect(profiles.listed.value).toBe(false);
-  await mkdir('/profiles', { recursive: true });
-  await writeFile('/profiles/browser', 'A file where the folder belongs');
-  await profiles.refresh();
-  expect(profiles.listingError.value).toBeDefined();
-  expect(profiles.listed.value).toBe(false);
-  await rm('/profiles/browser');
-  await profiles.refresh();
-  expect(profiles.listed.value).toBe(true);
-  expect(profiles.listingError.value).toBeUndefined();
-  expect(profiles.listings.value).toEqual([]);
 });

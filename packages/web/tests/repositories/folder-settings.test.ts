@@ -1,5 +1,5 @@
 import { GitHubError } from '@repotted/core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
@@ -7,10 +7,6 @@ import type { BrowserPreferences } from '../../src/app/preferences/preferences.j
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { FolderSettings } from '../../src/app/repositories/folder-settings.js';
 import { Repositories } from '../../src/app/repositories/repositories.js';
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 const source = { kind: 'repository', repository: 'lunch/config', path: 'profiles' } as const;
 const file = `profiles/${preferencesFile}`;

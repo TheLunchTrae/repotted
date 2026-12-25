@@ -2,18 +2,15 @@ import { expect, test } from 'vitest';
 
 import { browserPreferences } from '../../src/app/preferences/preferences.js';
 
-function storage(start: Record<string, string> = {}): Storage & { readonly kept: Map<string, string> } {
+function storage(start: Record<string, string> = {}) {
   const kept = new Map(Object.entries(start));
   return {
     kept,
-    length: 0,
-    clear: () => undefined,
-    key: () => null,
-    getItem: (key) => kept.get(key) ?? null,
-    setItem: (key, value) => {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => {
       kept.set(key, value);
     },
-    removeItem: (key) => {
+    removeItem: (key: string) => {
       kept.delete(key);
     },
   };

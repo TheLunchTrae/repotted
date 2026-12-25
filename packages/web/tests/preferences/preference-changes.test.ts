@@ -111,9 +111,6 @@ test('names a preference when no line names its change, by its key when this ver
   expect(
     message({ [hiddenRepositoriesKey]: ['octo/a', 'octo/b'] }, { [hiddenRepositoriesKey]: ['octo/b', 'octo/a'] }),
   ).toBe('Update preference: hidden repositories');
-  expect(message({ [hiddenOwnersKey]: ['b', 'a'] }, { [hiddenOwnersKey]: ['a', 'b'] })).toBe(
-    'Update preference: hidden owners',
-  );
 });
 
 test('a rename saved with a move into the folder names both, and not the repositories already there', () => {

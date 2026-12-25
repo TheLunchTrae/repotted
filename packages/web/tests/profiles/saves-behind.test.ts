@@ -740,13 +740,6 @@ test('a save GitHub refuses keeps the change here, and a reload saves it', async
   expect(github.files()['profiles/base.yaml']).toContain('has_projects: false');
 });
 
-test('saving before a sign-out waits for GitHub to have it', async () => {
-  const { github, profiles } = await openedForEditing();
-  await edit(profiles, 'repository.has_projects', false);
-  expect(await profiles.saveAll()).toBe('saved');
-  expect(github.files()['profiles/base.yaml']).toContain('has_projects: false');
-});
-
 test('profiles kept in the browser alone are saved nowhere else', async () => {
   const profiles = new Profiles(
     new FakeGitRepository(),

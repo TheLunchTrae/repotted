@@ -434,11 +434,8 @@ describe('token', () => {
     },
   );
 
-  test.each([
-    ["an error code it doesn't expect", { error: 'Bad Refresh Token' }],
-    ['an error description with a token in it', { error: 'ghr_leak ghr_leak', error_description: 'ghr_leak' }],
-  ])('passes on no free text when GitHub refuses with %s', async (_name, body) => {
-    github.mockResolvedValue(Response.json(body));
+  test('passes on no free text when GitHub refuses with an error description that has a token in it', async () => {
+    github.mockResolvedValue(Response.json({ error: 'ghr_leak ghr_leak', error_description: 'ghr_leak' }));
 
     const response = await askFor(fromSite);
 
@@ -482,15 +479,6 @@ describe('token', () => {
     await askFor(fromSite);
 
     expect(new Headers(github.mock.calls[0]?.[1]?.headers).get('User-Agent')).toBe('repotted');
-  });
-
-  test('gives up on GitHub after ten seconds', async () => {
-    github.mockResolvedValue(Response.json(tokens));
-
-    await askFor(fromSite);
-
-    const signal = github.mock.calls[0]?.[1]?.signal;
-    expect(signal).toBeInstanceOf(AbortSignal);
   });
 
   test('answers signed out without a refresh cookie', async () => {

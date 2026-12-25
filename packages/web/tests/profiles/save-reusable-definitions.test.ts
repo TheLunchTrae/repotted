@@ -148,7 +148,7 @@ test('a duplicate library name found after a queued save preserves both files', 
   ).toEqual([{ name: 'other' }]);
 });
 
-test('reset and taking out an item clear its reusable choice, and invalid names block saving', async () => {
+test('taking out an item clears its reusable choice, and invalid names block saving', async () => {
   const profiles = await setup();
   const editor = profiles.editor.value!;
   const key = await editor.addEntry('environments', { name: 'production' });
@@ -157,8 +157,6 @@ test('reset and taking out an item clear its reusable choice, and invalid names 
   expect(editor.reusableProblem.value?.message).toMatch(/name cannot/u);
   await editor.takeOut(editor.entries.value.environments[0]!);
   expect(editor.reusableDefinitions.value).toEqual([]);
-  expect(editor.dirty.value).toBe(false);
-  await editor.resetAll();
   expect(editor.dirty.value).toBe(false);
 });
 

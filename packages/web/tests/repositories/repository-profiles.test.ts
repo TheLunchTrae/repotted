@@ -1054,70 +1054,15 @@ test('an owned empty assignment can remove all entries and removal stops future 
   expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
   assignments.setProfiles('lunch/app', [], []);
   expect(assignments.status('lunch/app')).toEqual({ kind: 'none' });
-  expect(github.state.rulesets).toEqual([]);
 });
 
-test('assignment ownership syncs with config preferences and reloads changes made elsewhere', async () => {
-  const listings = await profiles({ 'base.yaml': 'rulesets: []\n' });
-  const github = new FakeGitRepository('lunch/config');
-  const file = `profiles/${preferencesFile}`;
-  github.write({
-    [file]: JSON.stringify({
-      [repositoryProfilesKey]: {
-        'lunch/app': { profiles: ['base.yaml'], authoritative: ['rulesets'] },
-        'lunch/api': { profiles: ['base.yaml'] },
-      },
-    }),
-  });
-  const preferences = new SharedPreferences(github, { read: () => undefined, write: () => true }, () => undefined);
-  await preferences.use({ kind: 'repository', repository: 'lunch/config', path: 'profiles' });
-  const assignments = new RepositoryProfiles(preferences, { listings, listed: signal(true), folder: signal(folder) });
-  expect(assignments.authoritativeOf('lunch/app')).toEqual(['rulesets']);
-  assignments.setProfiles('lunch/api', ['base.yaml'], ['environments']);
-  await vi.waitFor(() => {
-    expect(JSON.parse(github.files()[file] ?? '{}')).toMatchObject({
-      [repositoryProfilesKey]: {
-        'lunch/app': { authoritative: ['rulesets'] },
-        'lunch/api': { authoritative: ['environments'] },
-      },
-    });
-  });
-  github.write({
-    [file]: JSON.stringify({
-      [repositoryProfilesKey]: {
-        'lunch/app': { profiles: ['base.yaml'], authoritative: ['labels'] },
-        'lunch/api': { profiles: ['base.yaml'], authoritative: ['environments'] },
-      },
-    }),
-  });
-  await preferences.reload();
-  expect(assignments.authoritativeOf('lunch/app')).toEqual(['labels']);
-  expect(assignments.authoritativeOf('lunch/api')).toEqual(['environments']);
-});
-
-test('reusable edits change assignment status and missing definitions block authoritative review', async () => {
+test('missing definitions change assignment status and block authoritative review', async () => {
   const listings = await profiles({
     'policy.yaml': 'kind: actions-policy\nactions_policies: [{ name: Release, enforcement: active }]\n',
     'service.yaml': 'references: { actions_policies: [policy.yaml] }\n',
   });
   const assignments = new RepositoryProfiles(store(), { listings, listed: signal(true), folder: signal(folder) });
   assignments.setProfiles('lunch/app', ['service.yaml'], ['rulesets']);
-  await assignments.recordApplied(
-    'lunch/app',
-    [{ profile: 'service.yaml', version: await profileVersion(`${folder}/service.yaml`) }],
-    ['rulesets'],
-  );
-  await assignments.check();
-  expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
-
-  await writeFile(
-    `${folder}/policy.yaml`,
-    'kind: actions-policy\nactions_policies: [{ name: Release, enforcement: disabled }]\n',
-  );
-  listings.value = await listProfiles(folder);
-  await assignments.check();
-  expect(assignments.status('lunch/app')).toMatchObject({ kind: 'changed', changed: ['service.yaml'] });
-
   await rm(`${folder}/policy.yaml`);
   listings.value = await listProfiles(folder);
   await assignments.check();

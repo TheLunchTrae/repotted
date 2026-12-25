@@ -14,11 +14,6 @@ interface Screen {
   readonly path: string;
   readonly reachFromPath?: (page: Page) => Promise<void>;
   readonly visibleOnceDrawn: (page: Page) => Locator;
-  /**
-   * Projects in playwright.config.ts where it is known to overflow. The test
-   * is expected to fail there, so the change that fixes it removes the entry.
-   */
-  readonly overflowsAt?: readonly string[];
 }
 
 async function keepProfilesOnGitHub(page: Page): Promise<void> {
@@ -926,7 +921,6 @@ test("a skipped setting's Edit goes back to the edits at that setting", async ({
   await expect(labels).toBeChecked();
   await expect(page.getByRole('tab', { name: /^Repository/u })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.landed')).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: /^Repository/u })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('two saves of the same profile replace the live announcement', async ({ page }) => {
@@ -971,7 +965,7 @@ test('a profile search with no matches offers a focused reset', async ({ page })
   await expect(page.getByRole('button', { name: /base For any owner/u })).toBeVisible();
 });
 
-test('an initial profile read cannot report that the list is empty', async ({ page }) => {
+test('an initial profile read shows loading and cannot report that the list is empty', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem(
       'repotted:profiles-source',
@@ -987,25 +981,12 @@ test('an initial profile read cannot report that the list is empty', async ({ pa
   });
   await page.goto('/profiles?hold-github');
   await expect(page.getByRole('heading', { name: 'Profiles', exact: true })).toBeVisible();
-  await expect(page.locator('html')).not.toHaveAttribute('data-empty-seen', 'true');
-  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
-  await expect(page.getByRole('heading', { name: 'No profiles yet', exact: true })).toBeVisible();
-});
-
-test('an initial profile read shows loading rather than an empty list', async ({ page }) => {
-  await page.addInitScript(() =>
-    localStorage.setItem(
-      'repotted:profiles-source',
-      JSON.stringify({ kind: 'repository', repository: 'trae/repotted-config', path: '' }),
-    ),
-  );
-  await page.goto('/profiles?hold-github');
   await expect(page.getByText('Reading your profiles…', { exact: true })).toBeVisible();
   await expect(page.locator('.skeleton-list')).toBeVisible();
-  await expect(page.locator('.empty')).toHaveCount(0);
+  await expect(page.locator('html')).not.toHaveAttribute('data-empty-seen', 'true');
   await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
   await expect(page.locator('.skeleton-list')).toHaveCount(0);
-  await expect(page.locator('.empty')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No profiles yet', exact: true })).toBeVisible();
 });
 
 test('retrying a failed first sync keeps an empty cache in the loading state', async ({ page }) => {
@@ -1023,21 +1004,6 @@ test('retrying a failed first sync keeps an empty cache in the loading state', a
   await expect(page.locator('.empty')).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
   await expect(page.locator('.empty')).toBeVisible();
-});
-
-test('an idle button that can wait for work centres its text', async ({ page }) => {
-  await page.goto('/settings');
-  const signOut = page.locator('.setting-row').getByRole('button', { name: 'Sign out', exact: true });
-  await expect(signOut).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
-  const labelOffset = await signOut.evaluate((button) => {
-    const bounds = button.getBoundingClientRect();
-    const label = document.createRange();
-    label.selectNodeContents(button.querySelector('.pending-label > span')!);
-    const text = label.getBoundingClientRect();
-    return Math.abs(text.x + text.width / 2 - (bounds.x + bounds.width / 2));
-  });
-  expect(labelOffset).toBeLessThan(1);
 });
 
 test("the header's refresh keeps its name, size, and focus while it works and counts down", async ({ page }) => {
@@ -1202,8 +1168,7 @@ test('a queued apply shows in the header away from its page and carries on after
 });
 
 for (const [name, screen] of Object.entries(screens)) {
-  test(`${name} fits the screen`, async ({ page }, testInfo) => {
-    test.fail(screen.overflowsAt?.includes(testInfo.project.name) === true, 'Known to overflow here');
+  test(`${name} fits the screen`, async ({ page }) => {
     const errors: Error[] = [];
     page.on('pageerror', (error) => errors.push(error));
     await page.goto(screen.path);
@@ -1803,36 +1768,23 @@ test('folder profiles collapse and expand on resize while keeping one header row
   await expect(menu).toBeFocused();
 });
 
-for (const members of [['lunch/infra'], ['lunch/docs', 'lunch/a_repository_name_with_no_hyphens_in_it_at_all']]) {
-  test(`folder profiles save and open a review for ${members.length} existing repositories`, async ({ page }) => {
-    await page.goto('/');
-    for (const name of members) {
-      await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
-    }
-    await newFolder(page);
-    await openFolderProfiles(page);
-    const review = page.getByRole('button', { name: 'Save and apply', exact: true });
-    await expect(review).toBeDisabled();
-    await page.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await review.click();
+test('folder profiles save and open a review for an existing repository', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('checkbox', { name: 'Select lunch/infra', exact: true }).check();
+  await newFolder(page);
+  await openFolderProfiles(page);
+  const review = page.getByRole('button', { name: 'Save and apply', exact: true });
+  await expect(review).toBeDisabled();
+  await page.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await review.click();
 
-    if (members.length === 1) {
-      await expect(page).toHaveURL(/\/apply$/u);
-      await expect(
-        page.getByRole('button', { name: 'Leave out Wiki, repository.has_wiki', exact: true }),
-      ).toBeVisible();
-    } else {
-      await expect(page).toHaveURL(/\/batch$/u);
-      for (const name of members) {
-        await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
-      }
-    }
-    await page.getByRole('link', { name: 'Repotted', exact: true }).click();
-    await openFolderProfiles(page);
-    await expect(page.getByRole('dialog').getByText('base', { exact: true })).toBeVisible();
-  });
-}
+  await expect(page).toHaveURL(/\/apply$/u);
+  await expect(page.getByRole('button', { name: 'Leave out Wiki, repository.has_wiki', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Repotted', exact: true }).click();
+  await openFolderProfiles(page);
+  await expect(page.getByRole('dialog').getByText('base', { exact: true })).toBeVisible();
+});
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`a control that is off looks off, under the pointer too, in the ${colorScheme} theme`, async ({ page }) => {

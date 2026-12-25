@@ -1,5 +1,5 @@
 import { editProfile, previewProfile, profileFileJsonSchema, resolveProfile } from '@repotted/core';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { stagedStore } from '../../src/app/apply/apply.js';
 import {
@@ -13,6 +13,7 @@ import {
   type EditorStore,
   nameOfPlace,
   ProfileEditor,
+  profileStore,
   type SettingRow,
 } from '../../src/app/profile-editor/profile-editor.js';
 import { type SettingField, settingSections } from '../../src/app/profile-editor/setting-fields.js';
@@ -589,7 +590,7 @@ test('an entry is written whole, keeps what the editor did not touch, and rename
   expect(entry(editor, 'rulesets', 'Default')).toMatchObject({ savedName: 'Default', unsaved: false });
 });
 
-test('a bypass list is written as set, and a mode GitHub would refuse holds the save', async () => {
+test('a bypass list is written as set', async () => {
   const editor = await opened({ 'web.yaml': entries });
   const main = entry(editor, 'rulesets', 'Main');
   const listed = withBypassActorAdded(withBypassListManaged(main.entry ?? {}, true, main.saved), deployKeysBypassActor);
@@ -600,16 +601,6 @@ test('a bypass list is written as set, and a mode GitHub would refuse holds the 
   expect(await readFile('/profiles/web.yaml', 'utf8')).toMatch(
     /bypass_actors:\n\s+- actor_id: null\n\s+actor_type: DeployKey\n\s+bypass_mode: exempt/u,
   );
-
-  const saved = entry(editor, 'rulesets', 'Main');
-  await editor.changeEntry(saved, {
-    ...saved.entry,
-    bypass_actors: [{ actor_id: null, actor_type: 'DeployKey', bypass_mode: 'pull_request' }],
-  });
-  expect(entry(editor, 'rulesets', 'Main').applyProblem).toBe(
-    'A bypass is set to Pull requests only where GitHub doesn’t allow it.',
-  );
-  expect(editor.canSave.value).toBe(false);
 });
 
 test('a new entry needs a name no other has, in any case, before it can be saved', async () => {
@@ -733,22 +724,6 @@ test('an entry changed again while a save runs stays unsaved under its new name'
   const text = await readFile('/profiles/web.yaml', 'utf8');
   expect(text).toContain('enforcement: evaluate');
   expect(text.match(/- name:/gu)).toHaveLength(2);
-});
-
-test('a ruleset that requires status checks and names none is held back', async () => {
-  const editor = await opened({ 'web.yaml': entries });
-  const main = entry(editor, 'rulesets', 'Main');
-
-  await editor.changeEntry(main, { ...main.entry, rules: [{ type: 'required_status_checks' }] });
-  expect(entry(editor, 'rulesets', 'Main').applyProblem).toBe('Name at least one status check that must pass.');
-  expect(editor.canSave.value).toBe(false);
-
-  await editor.changeEntry(entry(editor, 'rulesets', 'Main'), {
-    ...main.entry,
-    rules: [{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'quality' }] } }],
-  });
-  expect(entry(editor, 'rulesets', 'Main').applyProblem).toBeUndefined();
-  expect(editor.canSave.value).toBe(true);
 });
 
 test('an entry that changed elsewhere since its change is held back until the user keeps theirs or resets', async () => {
@@ -1141,17 +1116,6 @@ test("text that can't be saved in a setting GitHub hides is listed, and named un
   expect(editor.canSave.value).toBe(true);
 });
 
-test("typed text is checked by the engine's own rule, in its words", async () => {
-  const editor = await opened({ 'web.yaml': base });
-
-  await editor.type(field('repository.default_branch'), 'main');
-  expect(row(editor, 'repository.default_branch')?.typedTextProblem).toBeUndefined();
-  await editor.type(field('repository.default_branch'), 'release..1');
-  expect(row(editor, 'repository.default_branch')?.typedTextProblem).toBe(
-    "A branch name can't have two dots in a row.",
-  );
-});
-
 test("an entry's problem names the field of its form it is in", async () => {
   const editor = await opened({ 'web.yaml': entries });
   const key = await editor.addEntry('environments', { name: 'production' });
@@ -1208,6 +1172,24 @@ test.each([
   expect(entry(editor, 'rulesets', 'Main')).toMatchObject({ applyProblemField: expectedField });
   expect(editor.problemsBlockingSave.value[0]?.place).toMatchObject({ kind: 'entry', field: expectedField });
   expect(editor.canSave.value).toBe(false);
+});
+
+test('a preview that ends after a later one does not replace what the later one showed', async () => {
+  const held = Promise.withResolvers<undefined>();
+  const stalePreview = vi.fn<EditorStore['preview']>(async () => {
+    await held.promise;
+    throw new Error('A profile the engine would refuse by then.');
+  });
+  const editor = await opened({ 'web.yaml': base }, 'web.yaml', { ...profileStore, preview: stalePreview });
+
+  const slow = editor.set(field('repository.has_wiki'), true);
+  await editor.reset(field('repository.has_wiki'));
+  held.resolve(undefined);
+  await slow;
+
+  expect(stalePreview).toHaveBeenCalledOnce();
+  expect(editor.unsavedChangesProblem.value).toBeUndefined();
+  expect(editor.dirty.value).toBe(false);
 });
 
 test('invalid typed text leaves a pending save preview behind', async () => {

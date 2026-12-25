@@ -203,6 +203,9 @@ test('status checks keep what the file says of a check, once each, and none name
   });
   expect(rulesetProblem(next)).toBeUndefined();
   expect(rulesetProblem(withStatusChecks(saved, []))).toBe('Name at least one status check that must pass.');
+  expect(rulesetProblem({ rules: [{ type: 'required_status_checks' }] })).toBe(
+    'Name at least one status check that must pass.',
+  );
   expect(rulesetProblem(withRule(saved, 'required_status_checks', false, saved))).toBeUndefined();
 });
 

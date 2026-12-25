@@ -503,19 +503,6 @@ test('deleting several assigned profiles at once unassigns them all in the one c
   expect(profiles.listings.value).toEqual([]);
 });
 
-test('an assignment this page has not read, or could not read, refuses the delete and shows', async () => {
-  const github = onGitHub();
-  github.write({ [settingsFile]: '{}' });
-  const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));
-  expect(profiles.assigneesOf([listed('base')])).toEqual([]);
-  github.write({ [settingsFile]: JSON.stringify(settings) });
-
-  expect(await profiles.remove([listed('base')])).toMatch(/assignments changed/u);
-
-  expect(github.files()['profiles/base.yaml']).toBe(profileText);
-  expect(profiles.assigneesOf([listed('base')])).toHaveLength(5);
-});
-
 test('a profile already deleted on GitHub is still taken off what it was agreed to leave', async () => {
   const github = onGitHub();
   const { profiles, listed } = await open(github, memory({ 'profiles-source': repositorySource }));

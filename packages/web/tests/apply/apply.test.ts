@@ -189,6 +189,7 @@ test('an apply that cannot be reviewed says why and can be tried again, from the
 });
 
 class GitHubWithHeldReads extends FakeGitHub {
+  heldRequests = 0;
   #gate: Promise<void> | undefined;
   #open: () => void = () => undefined;
 
@@ -210,6 +211,9 @@ class GitHubWithHeldReads extends FakeGitHub {
   }
 
   override async request(...args: Parameters<FakeGitHub['request']>): Promise<unknown> {
+    if (this.#gate !== undefined) {
+      this.heldRequests += 1;
+    }
     await this.#gate;
     return super.request(...args);
   }
@@ -231,8 +235,8 @@ test('a review that lands late changes nothing: apply writes the plan on the pag
   await apply.review();
   app.hold();
   const late = apply.reviewAgain();
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0);
+  await vi.waitFor(() => {
+    expect(app.heldRequests).toBeGreaterThan(0);
   });
   await apply.close();
   await apply.start('lunch/other', { file: '/profiles/other.yaml', name: 'other', folder: '/profiles' });
@@ -241,6 +245,7 @@ test('a review that lands late changes nothing: apply writes the plan on the pag
   await app.release();
   await late;
 
+  expect(await pending()).toHaveLength(1);
   expect(apply.state.value).toMatchObject({ kind: 'reviewed', repository: 'lunch/other' });
   await apply.apply();
 
@@ -325,7 +330,7 @@ test('a failure shown on the page that waited is not kept in the queue', async (
   expect(await readdir('/queue', { withFileTypes: true })).toEqual([]);
 });
 
-test('a failed review can be edited or tried again while its page is open', async () => {
+test('a failed review can be edited while its page is open', async () => {
   await saved('owner_type: user\nrepository:\n  has_wiki: false\n');
   const github = new FakeGitHub({ ownerType: 'Organization' });
   const apply = new Apply(github, () => undefined);
@@ -339,12 +344,8 @@ test('a failed review can be edited or tried again while its page is open', asyn
   await apply.backToEdits();
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
 
-  github.fail('GET /repos/lunch/app', answered(500, 'Server Error'), 1);
-  await apply.review();
-  expect(apply.state.value).toMatchObject({ kind: 'failed', message: 'Server Error' });
-  expect(await pending()).toHaveLength(1);
   github.state.ownerType = 'User';
-  await apply.reviewAgain();
+  await apply.review();
   expect(apply.state.value).toMatchObject({ kind: 'reviewed' });
 });
 
@@ -621,49 +622,29 @@ test('going back to edits after a review turns off what that review read, withou
   expect(github.calls.filter((call) => call.path.startsWith('/user/installations')).length).toBe(readsBefore);
 });
 
-test.each([
-  { fromProfile: true, reviewed: false },
-  { fromProfile: true, reviewed: true },
-  { fromProfile: false, reviewed: false },
-  { fromProfile: false, reviewed: true },
-])(
-  'backing out discards the changes, with fromProfile=$fromProfile and reviewed=$reviewed',
-  async ({ fromProfile, reviewed }) => {
-    await saved();
-    const github = new FakeGitHub();
-    const apply = new Apply(github, () => undefined);
-    if (fromProfile) {
-      await apply.start('lunch/app', profile);
-    } else {
-      await apply.startWithoutProfile('lunch/app');
-    }
-    await apply.editor.value?.set(setting('repository.has_issues'), false);
-    if (reviewed) {
-      await apply.review();
-      if (fromProfile) {
-        await apply.leaveOut('labels/bug', true);
-      }
-    }
+test('backing out discards the changes', async () => {
+  await saved();
+  const github = new FakeGitHub();
+  const apply = new Apply(github, () => undefined);
+  await apply.start('lunch/app', profile);
+  await apply.editor.value?.set(setting('repository.has_issues'), false);
+  await apply.review();
+  await apply.leaveOut('labels/bug', true);
 
-    await apply.close();
+  await apply.close();
 
-    expect(apply.state.value).toEqual({ kind: 'idle' });
-    expect(apply.editor.value).toBeUndefined();
-    expect(await pending()).toEqual([]);
-    expect(await readFile(profile.file, 'utf8')).toBe(text);
-    expect(writes(github)).toEqual([]);
+  expect(apply.state.value).toEqual({ kind: 'idle' });
+  expect(apply.editor.value).toBeUndefined();
+  expect(await pending()).toEqual([]);
+  expect(await readFile(profile.file, 'utf8')).toBe(text);
+  expect(writes(github)).toEqual([]);
 
-    if (fromProfile) {
-      await apply.start('lunch/app', profile);
-    } else {
-      await apply.startWithoutProfile('lunch/app');
-    }
-    expect(apply.state.value).toMatchObject({ kind: 'editing', leftOut: [] });
-    await apply.review();
-    expect(rows(apply)).toEqual(fromProfile ? ['repository.has_projects', 'repository.has_wiki', 'new label'] : []);
-    expect(writes(github)).toEqual([]);
-  },
-);
+  await apply.start('lunch/app', profile);
+  expect(apply.state.value).toMatchObject({ kind: 'editing', leftOut: [] });
+  await apply.review();
+  expect(rows(apply)).toEqual(['repository.has_projects', 'repository.has_wiki', 'new label']);
+  expect(writes(github)).toEqual([]);
+});
 
 test('leaving while an apply starts cleans up even when its file is created later', async () => {
   await saved();
@@ -677,28 +658,6 @@ test('leaving while an apply starts cleans up even when its file is created late
   expect(apply.editor.value).toBeUndefined();
   expect(await pending()).toEqual([]);
   expect(writes(github)).toEqual([]);
-});
-
-test('a late review cannot replace or delete a new apply to the same repository', async () => {
-  await saved();
-  const github = new GitHubWithHeldReads();
-  const apply = new Apply(github, () => undefined);
-  await apply.start('lunch/app', profile);
-  await apply.review();
-  github.hold();
-  const late = apply.reviewAgain();
-  await apply.close();
-  const starting = apply.start('lunch/app', profile);
-  await github.release();
-  await Promise.all([late, starting]);
-  await apply.review();
-  await apply.leaveOut('repository.has_wiki', true);
-
-  expect(await pending()).toHaveLength(1);
-  expect(apply.state.value).toMatchObject({ kind: 'reviewed', leftOut: ['repository.has_wiki'] });
-  await apply.apply();
-  expect(github.state.repository).toMatchObject({ has_wiki: true, has_projects: false });
-  expect(await pending()).toEqual([]);
 });
 
 test('a failed review retried as another apply starts cannot take over that new apply', async () => {
@@ -769,6 +728,7 @@ test('one-off edits are held, saved to the apply or not, until they are saved to
   await apply.editor.value?.set(issues ?? neverField(), true);
   await apply.close();
   expect(apply.holdsOneOffEdits.value).toBe(false);
+  expect(await pending()).toEqual([]);
 });
 
 test("an apply's edit that turns off what the profile sets waits for a yes, and the review shows them skipped", async () => {

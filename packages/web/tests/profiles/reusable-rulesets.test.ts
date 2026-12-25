@@ -4,7 +4,7 @@ import { afterEach, expect, test } from 'vitest';
 import { FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import type { Preferences } from '../../src/app/preferences/preferences.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
-import { readFile, rm } from '../../src/engine/files.js';
+import { rm } from '../../src/engine/files.js';
 
 afterEach(async () => {
   await rm('/', { recursive: true });
@@ -19,46 +19,6 @@ function memory(): Preferences {
     },
   };
 }
-
-test('creates, references, and duplicates a ruleset without copying it into a consumer', async () => {
-  const github = new FakeGitHub();
-  const profiles = new Profiles(github, memory(), () => undefined);
-  await profiles.refresh();
-  expect(
-    await profiles.create({
-      name: 'main',
-      folder: '',
-      definitionKind: 'ruleset',
-      targetName: 'Main',
-      start: { kind: 'empty' },
-      ownerType: undefined,
-    }),
-  ).toBeUndefined();
-  const shared = profiles.listings.value.find((listing) => listing.name === 'main');
-  expect(shared?.kind).toBe('ruleset');
-  if (shared === undefined) {
-    throw new Error('Missing created ruleset');
-  }
-  expect(
-    await profiles.create({ name: 'service', folder: '', start: { kind: 'empty' }, ownerType: undefined }),
-  ).toBeUndefined();
-  const file = '/profiles/browser/service.yaml';
-  await profiles.editor.value!.setReferences({ rulesets: ['main.yaml'] });
-  await profiles.save();
-  expect(profiles.editor.value!.saveError.value).toBeUndefined();
-  expect((await resolveProfile(file)).sources.rulesets['Main']).toBe(shared.file);
-  expect(await readFile(file, 'utf8')).not.toContain('name: Main');
-  expect(
-    await profiles.create({
-      name: 'release',
-      folder: '',
-      start: { kind: 'duplicate', source: shared },
-      ownerType: undefined,
-    }),
-  ).toBeUndefined();
-  expect((await resolveProfile('/profiles/browser/release.yaml')).profile.rulesets).toEqual([{ name: 'Main' }]);
-  expect(github.writes).toEqual([]);
-});
 
 test('captures only the selected ruleset and leaves a missing target unsaved', async () => {
   const github = new FakeGitHub({

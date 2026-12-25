@@ -22,7 +22,7 @@ interface FolderNode {
 
 type Node = FileNode | FolderNode;
 
-export type FileChange = (absolutePath: string, contentCopyUnlessRemoved: Uint8Array | undefined) => void;
+export type FileChange = (absolutePath: string, contentUnlessRemoved: Uint8Array | undefined) => void;
 
 const root: FolderNode = { kind: 'folder', children: new Map() };
 const watchers = new Set<FileChange>();
@@ -82,7 +82,7 @@ function announce(target: string, content: Uint8Array | undefined): void {
   const file = resolve('/', target);
   for (const watcher of watchers) {
     queueMicrotask(() => {
-      watcher(file, content?.slice());
+      watcher(file, content);
     });
   }
 }

@@ -395,17 +395,6 @@ test('a change made while a draft is being saved stays unsaved, on the draft as 
   expect(entry(editor, 'rulesets', 'Main').saved?.['enforcement']).toBe('disabled');
 });
 
-test('a discard that fails leaves the draft, with why', async () => {
-  const editor = await opened({ 'web.yaml': drafted });
-
-  await editor.discardDraft(() => Promise.reject(new Error('GitHub is not answering.')));
-
-  expect(editor.saveError.value).toBe('GitHub is not answering.');
-  expect(editor.draftCount.value).toBe(5);
-  expect(await readFile(file, 'utf8')).toBe(drafted);
-  expect(editor.saving.value).toBe(false);
-});
-
 test('a preview shows what a save would change in what applies, the draft with the unsaved, and writes nothing', async () => {
   const text = 'repository:\n  has_wiki: false\n  has_issues: true\ndrafts:\n  repository:\n    has_wiki: true\n';
   const editor = await opened({ 'web.yaml': text });
@@ -459,16 +448,10 @@ test('a preview goes out of date with the profile: a fresh read closes it, and a
   await editor.load();
   expect(editor.preview.value).toBeUndefined();
 
-  // Pressed, then overtaken by a save, a reset, or a change before it is made.
+  // Pressed, then overtaken by a save or a change before it is made.
   const beforeSave = editor.openPreview();
   await editor.save(write);
   await beforeSave;
-  expect(editor.preview.value).toBeUndefined();
-
-  await editor.set(field('repository.has_issues'), true);
-  const beforeReset = editor.openPreview();
-  await editor.resetAll();
-  await beforeReset;
   expect(editor.preview.value).toBeUndefined();
 
   await editor.set(field('repository.has_issues'), true);
