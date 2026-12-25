@@ -666,7 +666,8 @@ beside **Profiles**, review an apply, and then delete the profile. The apply
 has nothing to write when both give the same.
 
 Your profiles' place keeps each repository's own settings in
-`repositories/<owner>/<name>.yaml`. They don't show on the Profiles page. If
+`repositories/<owner>/<name>.yaml`, with a `+` before a name that starts with a
+dot. They don't show on the Profiles page. If
 you rename or move a repository on GitHub, change `apply_to` in the file and
 its name to match.
 

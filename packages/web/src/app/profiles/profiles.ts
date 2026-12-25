@@ -66,7 +66,7 @@ import {
   unsyncedFiles,
 } from './local-folder.js';
 import { pageTurns } from './page-turns.js';
-import { profilePaths, writeFileMakingFolder } from './profile-files.js';
+import { profilePaths, renameHiddenOwnSettings, writeFileMakingFolder } from './profile-files.js';
 import {
   folderAfterMove,
   folderChange,
@@ -634,6 +634,7 @@ export class Profiles {
   refresh(): Promise<void> {
     return this.#syncs.run(() =>
       this.#whileWorkShows(async () => {
+        await this.#folderTurns.run(() => renameHiddenOwnSettings(this.folder.value));
         const synced =
           this.source.value.kind === 'repository' && (await succeeds(stat(join(this.folder.value, syncRecord))));
         if (synced && !this.hasList.value) {
@@ -894,6 +895,7 @@ export class Profiles {
     const hadCopy = await succeeds(stat(target));
     const copied: string[] = [];
     try {
+      await renameHiddenOwnSettings(target);
       const first = await this.#syncWithRepository(target, source);
       if (addLocal && from !== target) {
         const taken = new Set((await profilePaths(target)).map((file) => file.toLowerCase()));
@@ -944,6 +946,7 @@ export class Profiles {
       }
       const previous = this.source.value;
       this.#use({ kind: 'browser' });
+      await renameHiddenOwnSettings(this.folder.value);
       this.connectError.value = undefined;
       this.sync.value = { status: 'none' };
       this.conflicts.value = [];

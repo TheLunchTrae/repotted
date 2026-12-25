@@ -106,7 +106,9 @@ patterns never replace what GitHub has.
 profiles the caller passes, since the file doesn't list them. A missing file
 reads as own settings that set nothing; an edit makes it, and one
 that leaves nothing in it takes it away. `own-settings-path.ts` says where
-each file goes in the profiles folder.
+each file goes in the profiles folder. It puts a `+` before a repository name
+that starts with a dot, since syncs skip hidden files; the web app
+renames a file an earlier version kept hidden.
 
 ### Setting dependencies
 

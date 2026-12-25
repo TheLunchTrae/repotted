@@ -414,7 +414,9 @@ earlier one too.
 
 In the web app, a repository's own settings are
 [edited from its panel](web-app.md#give-a-repository-its-own-settings), which
-keeps them in `repositories/<owner>/<name>.yaml` in your profiles folder. They
+keeps them in `repositories/<owner>/<name>.yaml` in your profiles folder. A
+name that starts with a dot gets a `+` before it, as in
+`repositories/octo-org/+.github.yaml`, since a sync leaves hidden files out. They
 have to stay there: a file anywhere else, or under another repository's name,
 isn't taken for its settings, and no profile applies to that repository until the file is put right. With
 the [command line](cli.md#stage-an-apply), name the file as the last

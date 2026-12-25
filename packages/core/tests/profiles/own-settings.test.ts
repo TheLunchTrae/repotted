@@ -19,6 +19,7 @@ import {
   resolveProfilesTogether,
   stringifyProfile,
 } from '../../src/profiles/profile.js';
+import { isProfilePath } from '../../src/profiles/sync.js';
 import { createStagedApply, editStagedApply, planStagedApply, saveStagedEdits } from '../../src/staging/staged.js';
 import { FakeGitHub } from '../support/fake-github.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
@@ -245,6 +246,12 @@ describe('saving the edits of an apply that has own settings to its profile', ()
 test('own settings have one place for each repository', () => {
   expect(repositoryOfOwnSettingsPath(ownSettingsPath('Lunch/app.js'))).toBe('Lunch/app.js');
   expect(repositoryOfOwnSettingsPath('Apps/repositories/lunch/app.yaml')).toBeUndefined();
+});
+
+test('own settings of a repository whose name starts with a dot are kept where a sync takes them', () => {
+  expect(ownSettingsPath('lunch/.github')).toBe('repositories/lunch/+.github.yaml');
+  expect(isProfilePath(ownSettingsPath('lunch/.github'))).toBe(true);
+  expect(repositoryOfOwnSettingsPath(ownSettingsPath('lunch/.github'))).toBe('lunch/.github');
 });
 
 describe('editing own settings', () => {

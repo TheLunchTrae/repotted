@@ -1,4 +1,6 @@
-import { type Dirent, mkdir, readdir, writeFile } from '../../engine/files.js';
+import { ownSettingsPath, repositoryOfOwnSettingsPath } from '@repotted/core';
+
+import { type Dirent, mkdir, readdir, rename, writeFile } from '../../engine/files.js';
 import { dirname, join } from '../../engine/path.js';
 
 /**
@@ -39,4 +41,19 @@ export async function entriesIn(folder: string): Promise<Dirent[]> {
     }
     throw error;
   });
+}
+
+/** Own settings of a repository such as `owner/.github` were once kept under a hidden name, which no sync takes. */
+export async function renameHiddenOwnSettings(folder: string): Promise<void> {
+  const owners = (await entriesIn(join(folder, 'repositories'))).filter((entry) => entry.isDirectory());
+  for (const owner of owners) {
+    const ownerFolder = `repositories/${owner.name}`;
+    const hidden = (await entriesIn(join(folder, ownerFolder))).filter((entry) => entry.name.startsWith('.'));
+    for (const path of hidden.map((entry) => `${ownerFolder}/${entry.name}`)) {
+      const repository = repositoryOfOwnSettingsPath(path);
+      if (repository !== undefined) {
+        await rename(join(folder, path), join(folder, ownSettingsPath(repository)));
+      }
+    }
+  }
 }

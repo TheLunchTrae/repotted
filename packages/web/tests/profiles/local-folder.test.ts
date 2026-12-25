@@ -1,3 +1,4 @@
+import { ownSettingsPath } from '@repotted/core';
 import { expect, test } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
@@ -30,6 +31,10 @@ class InMemoryLocalFolder implements LocalFolder {
   }
 
   write(path: string, text: string): Promise<void> {
+    // As Chromium does.
+    if (path.split('/').some((name) => /^~|[~.]$/u.test(name))) {
+      return Promise.reject(new TypeError('Name is not allowed.'));
+    }
     if (path.includes('refused')) {
       return Promise.reject(new Error(`The browser refused to write ${path}`));
     }
@@ -266,6 +271,22 @@ test('profiles kept in a folder on the computer sync with it on each change, and
   expect(profiles.source.value).toEqual({ kind: 'browser' });
   expect(folders.remembered).toBeUndefined();
   expect(folders.next.kept.size).toBe(3);
+});
+
+test('own settings of a repository whose name starts with a dot reach the folder and outlast choosing it again', async () => {
+  const folders = new FakeLocalFolders();
+  folders.next = new InMemoryLocalFolder('config');
+  const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined, folders);
+  await profiles.useFolder(false);
+  const hiddenByAnEarlierVersion = 'repositories/lunch/.github.yaml';
+  const settings = 'kind: repository\napply_to: lunch/.github\nrepository: { has_wiki: true }\n';
+  await writeFiles({ [hiddenByAnEarlierVersion]: settings }, working);
+
+  await profiles.refresh();
+  expect([...folders.next.kept]).toEqual([[ownSettingsPath('lunch/.github'), settings]]);
+
+  expect(await profiles.useFolder(false)).toBeUndefined();
+  expect(names(profiles)).toEqual([ownSettingsPath('lunch/.github')]);
 });
 
 test('picking no folder, or one that cannot be read, leaves the profiles where they are', async () => {

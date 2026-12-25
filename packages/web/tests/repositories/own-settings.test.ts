@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { listProfiles } from '@repotted/core';
+import { listProfiles, ownSettingsPath } from '@repotted/core';
 import { describe, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
@@ -11,10 +11,10 @@ import { Profiles } from '../../src/app/profiles/profiles.js';
 import { reviewAssignedProfiles } from '../../src/app/repositories/profile-reviews.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
-import { readFile, writeFile } from '../../src/engine/files.js';
+import { readFile, rm, writeFile } from '../../src/engine/files.js';
 import { statusSentence } from '../../src/views/repositories/repository-profiles.js';
 import { memory, store } from '../support/preferences.js';
-import { row } from '../support/profile-editor.js';
+import { field, row } from '../support/profile-editor.js';
 import { writeFiles } from '../support/profile-files.js';
 
 const folder = '/profiles';
@@ -308,6 +308,51 @@ describe('the editor of own settings', () => {
     await reachedGitHub(profiles);
     expect(github.files()[`profiles/${place}`]).toBeUndefined();
     expect(editor.loaded.value).toBe(true);
+  });
+
+  test('commits those of a repository whose name starts with a dot, for every browser to read', async () => {
+    const { github, profiles } = await opened();
+    const file = `${copy}/${ownSettingsPath('lunch/.github')}`;
+    await profiles.openOwnSettings('lunch/.github', file, under);
+    const editor = profiles.ownSettingsEditor('lunch/.github');
+    await editor?.set(field('repository.has_wiki'), true);
+    await profiles.saveOwnSettings('lunch/.github');
+    await reachedGitHub(profiles);
+
+    expect(github.files()['profiles/repositories/lunch/+.github.yaml']).toContain('apply_to: lunch/.github\n');
+    expect(github.log()[0]).toBe('Create own settings: lunch/.github');
+    await rm('/', { recursive: true });
+    const elsewhere = new Profiles(github, memory(), () => undefined);
+    await elsewhere.connect('lunch/config', 'profiles', false);
+    expect(elsewhere.listings.value).toContainEqual(
+      expect.objectContaining({ repository: 'lunch/.github', problem: null }),
+    );
+  });
+
+  test('those an earlier version kept hidden reach GitHub on a sync, or on the way back to the repository', async () => {
+    const { github, profiles } = await opened();
+    const hidden = 'repositories/lunch/.github.yaml';
+    const settings = (hasWiki: boolean): string =>
+      `kind: repository\napply_to: lunch/.github\nrepository: { has_wiki: ${hasWiki} }\n`;
+    const inTheirPlace = [{ path: ownSettingsPath('lunch/.github'), problem: null }];
+    const listed = () =>
+      profiles.listings.value
+        .filter((listing) => listing.kind === 'repository')
+        .map((listing) => ({ path: profiles.pathOf(listing), problem: listing.problem }));
+
+    await writeFiles({ [hidden]: settings(true) }, copy);
+    await profiles.refresh();
+    expect(github.files()[`profiles/${ownSettingsPath('lunch/.github')}`]).toBe(settings(true));
+    expect(listed()).toEqual(inTheirPlace);
+
+    await writeFiles({ [hidden]: settings(true) });
+    await profiles.keepInBrowser();
+    expect(listed()).toEqual(inTheirPlace);
+
+    await writeFiles({ [hidden]: settings(false) }, copy);
+    expect(await profiles.connect('lunch/config', 'profiles', false)).toBeUndefined();
+    expect(github.files()[`profiles/${ownSettingsPath('lunch/.github')}`]).toBe(settings(false));
+    expect(listed()).toEqual(inTheirPlace);
   });
 
   test('opens a file with a value that is not valid, and saves once it is put right', async () => {
