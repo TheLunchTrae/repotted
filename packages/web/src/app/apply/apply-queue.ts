@@ -289,15 +289,10 @@ export class ApplyQueue {
    * in the order of the calls, before this returns. `page` is whoever waits
    * for the answer, and says so with `shownBy` or `letGo`.
    */
-  add(request: ApplyRequest, page: object = request): Promise<AppliedOutcome> {
+  async add(request: ApplyRequest, page: object = request): Promise<AppliedOutcome> {
     const { source: _source, ...plan } = request.plan;
-    let kept: Plan;
-    try {
-      // What is written is what is kept, so a plan the browser can't hold whole shows now and not after a reload.
-      kept = parsePlan(JSON.parse(JSON.stringify(plan)));
-    } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-    }
+    // What is written is what is kept, so a plan the browser can't hold whole shows now and not after a reload.
+    const kept = parsePlan(JSON.parse(JSON.stringify(plan)));
     this.#added += 1;
     const queuedAt = this.#options.now();
     const entry: Entry = {

@@ -2316,3 +2316,33 @@ test('named Actions policies edit workflow rules and link alongside general sett
   await page.getByRole('tab', { name: 'Actions', exact: true }).click();
   await expect(page.getByRole('radiogroup', { name: 'Actions', exact: true })).toBeVisible();
 });
+
+test("a batch says that a profile's draft is left out of each repository", async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByRole('button', { name: 'Import', exact: true }).waitFor();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('write-profile-file', {
+        detail: {
+          path: 'drafted.yaml',
+          text: 'repository: { has_wiki: false }\ndrafts: { repository: { has_projects: false } }\n',
+        },
+      }),
+    ),
+  );
+  await expect.poll(() => keptFilesUnder(page, '/profiles/browser/drafted.yaml')).toBe(1);
+  await page.goto('/');
+  for (const name of ['lunch/app', 'lunch/api']) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  const selected = page.getByRole('complementary', { name: 'Selected repositories' });
+  await selected.getByRole('combobox', { name: 'Apply a profile to them' }).selectOption({ label: 'drafted' });
+  await selected.getByRole('button', { name: 'Review apply' }).click();
+
+  for (const name of ['lunch/app', 'lunch/api']) {
+    const notice = page.getByRole('region', { name, exact: true }).locator('.notice');
+    await expect(notice.getByText("The profile's draft is left out. It holds:", { exact: true })).toBeVisible();
+    await expect(notice.getByRole('listitem')).toHaveText(['“Projects” in Repository']);
+  }
+  expect(await page.evaluate(elementsPastViewportEdges), 'the notices fit').toEqual([]);
+});

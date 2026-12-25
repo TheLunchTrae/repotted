@@ -23,9 +23,8 @@ import {
 } from '@repotted/core';
 
 import { mkdir, rm } from '../../engine/files.js';
-import { basename, dirname } from '../../engine/path.js';
-import { isSignedOut } from '../account/account.js';
-import { messageOf } from '../failure.js';
+import { dirname } from '../../engine/path.js';
+import { failureMessage, messageOf } from '../failure.js';
 import { ProfileEditor } from '../profile-editor/profile-editor.js';
 import {
   assignedProfilesAround,
@@ -39,9 +38,10 @@ import {
   refuseUnreadableOwnSettings,
   type ProfileAssignments,
   reviewedProfileVersions,
+  shownNamesOf,
   withOwnSettings,
 } from '../repositories/assignment-review.js';
-import { profileName, profileVersion, shownProfileName } from '../repositories/repository-profiles.js';
+import { profileName, profileVersion } from '../repositories/repository-profiles.js';
 import type { AppliedVersion } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, pageQueue, partlyWritten } from './apply-queue.js';
 import { holdsOneOffEdits, type ImportedEdits, type ImportStart, saveOneOffEdits, stagedStore } from './apply.js';
@@ -72,7 +72,6 @@ export type BatchState =
   | { readonly kind: 'idle' }
   | ({
       readonly kind: 'editing';
-      /** The one-off edits every repository gets, this once. */
       readonly repositories: readonly string[];
     } & Named)
   | ({
@@ -123,10 +122,6 @@ export interface BatchResult {
   readonly said: string;
 }
 
-function nameOf(profiles: readonly string[], assignments: ProfileAssignments | undefined): string {
-  return profiles.map((profile) => shownProfileName(assignments?.pathOf(profile) ?? basename(profile))).join(', ');
-}
-
 /** A message with its files by their names, not by where the browser keeps them. */
 function cleaned(message: string): string {
   return message
@@ -149,27 +144,24 @@ function failureOf(repository: string, error: unknown): BatchResult {
   };
 }
 
-function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined): BatchMemberView[] {
+function membersOf(plan: BatchPlan, assignments: ProfileAssignments): BatchMemberView[] {
   const planned = plan.plans.map((member): BatchMemberView => {
     const review = reviewOfPlan(
       member,
       new Map(member.locks.map((lock) => [lock.change, lock.reason])),
       member.exclusions,
-      { files: ownSettingsFilesOf(assignments ?? noAssignments, member.repository) },
+      { files: ownSettingsFilesOf(assignments, member.repository) },
       member.overridden,
     );
     return {
       repository: member.repository,
-      profiles: member.staged.profiles.map((file) => shownProfileName(assignments?.pathOf(file) ?? basename(file))),
+      profiles: shownNamesOf(assignments, member.staged.profiles),
       authoritative: member.authoritative ?? [],
       status: member.locks.length > 0 ? 'needs-access' : member.changes.length === 0 ? 'in-line' : 'changes',
       changes: member.changes.length,
       comparisonFailureMessage: undefined,
       ...review,
-      warnings: [
-        ...review.warnings,
-        ...missingProfileNotes(assignments ?? noAssignments, member.repository, member.staged.profiles),
-      ],
+      warnings: [...review.warnings, ...missingProfileNotes(assignments, member.repository, member.staged.profiles)],
       leftOut: member.staged.exclude,
     };
   });
@@ -188,15 +180,7 @@ function membersOf(plan: BatchPlan, assignments: ProfileAssignments | undefined)
   });
   return [
     ...planned,
-    ...plan.failures.map((failure) =>
-      rest(
-        failure.repository,
-        'failed',
-        failure.error.message.includes('ENOENT')
-          ? 'Its apply is gone: it was applied or discarded on its own. Remove it from the batch.'
-          : cleaned(failure.error.message),
-      ),
-    ),
+    ...plan.failures.map((failure) => rest(failure.repository, 'failed', cleaned(failure.error.message))),
     ...plan.left_out.map((member) => rest(member.repository, 'left-out', undefined)),
   ];
 }
@@ -233,12 +217,11 @@ export class BatchApply {
 
   readonly #github: GitHub;
   readonly #onSignedOut: () => void;
-  readonly #assignments: ProfileAssignments | undefined;
+  readonly #assignments: ProfileAssignments;
   readonly #queue: ApplyQueue;
   readonly #onApplied: ((repositories: number) => void) | undefined;
   /** Counts what the state can go out of date by, so work that lands late changes nothing. */
   #turn = 0;
-  /** The repositories of the batch being applied. */
   #folder: string | undefined;
   #members = noMembers();
   /**
@@ -250,9 +233,9 @@ export class BatchApply {
   constructor(
     github: GitHub,
     onSignedOut: () => void,
-    assignments?: ProfileAssignments,
+    assignments: ProfileAssignments = noAssignments,
     onApplied?: (repositories: number) => void,
-    queue: ApplyQueue = pageQueue(github, onSignedOut, assignments ?? noAssignments),
+    queue: ApplyQueue = pageQueue(github, onSignedOut, assignments),
   ) {
     this.#github = github;
     this.#onSignedOut = onSignedOut;
@@ -311,15 +294,13 @@ export class BatchApply {
   readonly leftOut = computed(() => [...new Set(this.members.value.flatMap((member) => member.leftOut))]);
 
   async start(repositories: readonly string[], profile: ComparedProfile): Promise<void> {
-    const assignments = this.#assignments ?? noAssignments;
     await this.#start(
       profile.name,
       [profile.file],
-      repositories.map((repository) =>
-        assignments.ownSettingsOf(repository).length === 0
-          ? repository
-          : { repository, profiles: withOwnSettings(assignments, repository, [profile]).map((source) => source.file) },
-      ),
+      repositories.map((repository) => ({
+        repository,
+        profiles: withOwnSettings(this.#assignments, repository, [profile]).map((source) => source.file),
+      })),
     );
   }
 
@@ -332,7 +313,7 @@ export class BatchApply {
       repositories.map(({ repository, profiles }) => ({
         repository,
         profiles: profiles.map((profile) => profile.file),
-        authoritative: this.#assignments?.authoritativeOf(repository) ?? [],
+        authoritative: this.#assignments.authoritativeOf(repository),
       })),
     );
   }
@@ -434,15 +415,7 @@ export class BatchApply {
   }
 
   /** For a batch that changes settings once, as long as it holds repositories. */
-  readonly canEdit = computed(() => {
-    const state = this.state.value;
-    return (
-      this.editor.value !== undefined &&
-      (state.kind === 'reviewed' ||
-        (state.kind === 'failed' && state.hasBatchToReviewAgain) ||
-        (state.kind === 'applied' && state.left > 0))
-    );
-  });
+  readonly canEdit = computed(() => this.editor.value !== undefined && this.canReviewAgain.value);
 
   async backToEdits(): Promise<void> {
     const state = this.state.value;
@@ -458,15 +431,12 @@ export class BatchApply {
   async #start(
     profileName: string,
     profiles: readonly string[],
-    repositories: readonly (
-      | string
-      | {
-          readonly repository: string;
-          readonly profiles: readonly string[];
-          /** Given with the whole assignment, which the review then holds to. */
-          readonly authoritative?: readonly AuthoritativeSection[];
-        }
-    )[],
+    repositories: readonly {
+      readonly repository: string;
+      readonly profiles: readonly string[];
+      /** Given with the whole assignment, which the review then holds to. */
+      readonly authoritative?: readonly AuthoritativeSection[];
+    }[],
   ): Promise<void> {
     if (repositories.length === 0) {
       return;
@@ -475,7 +445,7 @@ export class BatchApply {
     this.addToRepositoryProfiles.value = true;
     this.#members = noMembers();
     for (const input of repositories) {
-      if (typeof input !== 'string' && input.authoritative !== undefined && this.#assignments !== undefined) {
+      if (input.authoritative !== undefined) {
         this.#members.usingAllProfiles.add(input.repository);
         this.#members.reviewedAssignments.set(input.repository, assignmentKey(this.#assignments, input.repository));
       }
@@ -484,16 +454,13 @@ export class BatchApply {
     await this.#work(profileName, [], async (folder) => {
       await closing;
       for (const input of repositories) {
-        refuseUnreadableOwnSettings(
-          this.#assignments ?? noAssignments,
-          typeof input === 'string' ? input : input.repository,
-        );
+        refuseUnreadableOwnSettings(this.#assignments, input.repository);
       }
       const batch = await createBatch(folder, { profiles, repositories });
       for (const member of batch.members) {
-        const input = repositories.find((item) => typeof item !== 'string' && item.repository === member.repository);
-        if (input !== undefined && typeof input !== 'string' && input.authoritative !== undefined) {
-          await editStagedApply(member.file, [{ authoritative: input.authoritative }]);
+        const authoritative = repositories.find((item) => item.repository === member.repository)?.authoritative;
+        if (authoritative !== undefined) {
+          await editStagedApply(member.file, [{ authoritative }]);
         }
       }
       return this.#review(folder, []);
@@ -511,9 +478,6 @@ export class BatchApply {
     { usingAllProfiles, reviewedAssignments, leftOutReasons }: MembersOfBatch,
   ): Promise<void> {
     const assignments = this.#assignments;
-    if (assignments === undefined) {
-      return;
-    }
     for (const member of batch.members) {
       const key = assignmentKey(assignments, member.repository);
       const profiles = member.profiles ?? batch.profiles;
@@ -702,7 +666,7 @@ export class BatchApply {
         await rm(dirname(folder), { recursive: true, force: true });
         return;
       }
-      const left = (await this.#held(folder)) ? (await readBatch(folder)).members.length : 0;
+      const left = (await isBatch(folder)) ? (await readBatch(folder)).members.length : 0;
       if (left === 0) {
         await rm(dirname(folder), { recursive: true, force: true });
       }
@@ -739,7 +703,7 @@ export class BatchApply {
       this.state.value = {
         kind: 'failed',
         profileName: profile,
-        hasBatchToReviewAgain: await this.#held(folder),
+        hasBatchToReviewAgain: await isBatch(folder),
         message: cleaned(messageOf(error)),
       };
     }
@@ -787,10 +751,6 @@ export class BatchApply {
     return this.state.value.kind === 'applying';
   }
 
-  async #held(folder: string): Promise<boolean> {
-    return isBatch(folder).catch(() => false);
-  }
-
   async #review(folder: string, refused: readonly string[], earlier?: BatchPlan): Promise<BatchState> {
     // Another batch may have started by now, and this one's review is then dropped.
     const members = folder === this.#folder ? this.#members : noMembers();
@@ -802,7 +762,7 @@ export class BatchApply {
     );
     const checkAssignments = (): void => {
       for (const [repository, reviewed] of reviewedAssignments) {
-        if (this.#assignments !== undefined && reviewed !== assignmentKey(this.#assignments, repository)) {
+        if (reviewed !== assignmentKey(this.#assignments, repository)) {
           throw new Error(`${repository}'s assignment changed since review. Start a new batch review.`);
         }
       }
@@ -822,57 +782,55 @@ export class BatchApply {
     const appliedVersions = new Map<string, readonly AppliedVersion[]>();
     const additions = new Map<string, ProfileAddition>();
     const assignments = this.#assignments;
-    if (assignments !== undefined) {
-      for (const member of plan.plans) {
-        const source = assignmentSource(
+    for (const member of plan.plans) {
+      const source = assignmentSource(
+        assignments,
+        member.repository,
+        member.staged.profiles,
+        assignments.authoritativeOf(member.repository).length > 0,
+      );
+      if (source.kind === 'add') {
+        const [addedFile] = member.staged.profiles;
+        const addedSourceStillReadable =
+          addedFile !== undefined && (await profileVersion(addedFile).catch(() => undefined)) !== undefined;
+        if (!addedSourceStillReadable) {
+          continue;
+        }
+        const staged = await resolveStagedApply(member.file);
+        const [added, ...ownSettings] = await reviewedProfileVersions(
           assignments,
-          member.repository,
           member.staged.profiles,
-          assignments.authoritativeOf(member.repository).length > 0,
+          member.staged.profiles.map((file) => sourceVersions.get(file)),
+          member.repository,
         );
-        if (source.kind === 'add') {
-          const [addedFile] = member.staged.profiles;
-          const addedSourceStillReadable =
-            addedFile !== undefined && (await profileVersion(addedFile).catch(() => undefined)) !== undefined;
-          if (!addedSourceStillReadable) {
-            continue;
-          }
-          const staged = await resolveStagedApply(member.file);
-          const [added, ...ownSettings] = await reviewedProfileVersions(
+        if (added !== undefined) {
+          additions.set(member.repository, {
+            profile: added.profile,
+            version: canRecordAssignment(assignments, member.repository, staged, member) ? added.version : undefined,
+            ownSettings,
+          });
+        }
+        continue;
+      }
+      if (source.kind !== 'own') {
+        continue;
+      }
+      const staged = await resolveStagedApply(member.file);
+      if (canRecordAssignment(assignments, member.repository, staged, member)) {
+        appliedVersions.set(
+          member.repository,
+          await reviewedProfileVersions(
             assignments,
             member.staged.profiles,
             member.staged.profiles.map((file) => sourceVersions.get(file)),
             member.repository,
-          );
-          if (added !== undefined) {
-            additions.set(member.repository, {
-              profile: added.profile,
-              version: canRecordAssignment(assignments, member.repository, staged, member) ? added.version : undefined,
-              ownSettings,
-            });
-          }
-          continue;
-        }
-        if (source.kind !== 'own') {
-          continue;
-        }
-        const staged = await resolveStagedApply(member.file);
-        if (canRecordAssignment(assignments, member.repository, staged, member)) {
-          appliedVersions.set(
-            member.repository,
-            await reviewedProfileVersions(
-              assignments,
-              member.staged.profiles,
-              member.staged.profiles.map((file) => sourceVersions.get(file)),
-              member.repository,
-            ),
-          );
-        }
+          ),
+        );
       }
     }
     return {
       kind: 'reviewed',
-      profileName: nameOf(plan.profiles, assignments),
+      profileName: shownNamesOf(assignments, plan.profiles).join(', '),
       plan,
       members: membersOf(plan, assignments),
       refused,
@@ -904,16 +862,14 @@ export class BatchApply {
         this.state.value = next;
       }
     } catch (error) {
-      if (isSignedOut(error)) {
-        this.#onSignedOut();
-      }
-      const batch = await this.#held(folder);
+      const message = failureMessage(error, this.#onSignedOut);
+      const batch = await isBatch(folder);
       if (turn === this.#turn) {
         this.state.value = {
           kind: 'failed',
           profileName: profile,
           hasBatchToReviewAgain: batch,
-          message: cleaned(messageOf(error)),
+          message: cleaned(message),
         };
       }
     } finally {

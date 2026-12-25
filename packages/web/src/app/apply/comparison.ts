@@ -1,24 +1,26 @@
 import { computed, signal } from '@preact/signals';
 import {
   createPlan,
+  getIn,
   type GitHub,
+  isRecord,
+  listSectionEntries,
   lockChanges,
-  OwnerMismatchError,
   type OverriddenSetting,
   parseRepo,
   type Plan,
   readAccess,
   resolveProfile,
+  sectionsInShownOrder,
   settingCondition,
   skippedDrafts,
   type StagedApply,
 } from '@repotted/core';
 
 import { dirname } from '../../engine/path.js';
-import { isSignedOut } from '../account/account.js';
-import { messageOf } from '../failure.js';
+import { failureMessage } from '../failure.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
-import { searchWords } from '../profile-editor/setting-search.js';
+import { searchableText, searchWords } from '../profile-editor/setting-search.js';
 import { profileName, profileNameBeside } from '../repositories/repository-profiles.js';
 
 type Change = Plan['changes'][number];
@@ -128,7 +130,6 @@ export type ComparisonState =
       readonly file: string;
       readonly profileName: string;
       readonly message: string;
-      readonly profileIsForOtherOwnerType: boolean;
     }
   | ({ readonly kind: 'compared' } & Compared);
 
@@ -146,27 +147,9 @@ export const sectionTitles: Readonly<Record<Change['section'], string>> = {
   labels: 'Labels',
 };
 
-export const sectionsInShownOrder: readonly Change['section'][] = [
-  'repository',
-  'merge',
-  'security',
-  'actions',
-  'custom_properties',
-  'pages',
-  'autolinks',
-  'actions_policies',
-  'rulesets',
-  'environments',
-  'labels',
-];
-
-export const entryNounByList: Readonly<Record<string, string>> = {
-  autolinks: 'autolink',
-  actions_policies: 'Actions policy',
-  rulesets: 'ruleset',
-  environments: 'environment',
-  labels: 'label',
-};
+export const entryNounByList: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(listSectionEntries).map(([list, { noun }]) => [list, noun]),
+);
 
 const fields = settingSections.flatMap((section) => section.groups.flatMap((group) => group.fields));
 
@@ -174,10 +157,6 @@ const fields = settingSections.flatMap((section) => section.groups.flatMap((grou
 const fieldsWithRows = fields.filter(
   (field) => field.path.join('.') !== 'actions.selected_actions.additional_patterns_allowed',
 );
-
-export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 export function valueInFewWords(value: unknown, missing: string): string {
   if (value === undefined) {
@@ -477,7 +456,7 @@ export function compareSections(
   exclusions: readonly RowExclusion[] = [],
   own?: OwnSettingSources,
 ): CompareSection[] {
-  const sections: CompareSection[] = [];
+  const rowsBySection = new Map<Change['section'], CompareRow[]>();
   /** A row with what leaves it out: its field's key for a setting, and its change's for anything made, removed, or listed. */
   const leavable = (index: number, row: CompareRow): CompareRow => {
     const of = exclusions.filter((exclusion) => exclusion.change === index);
@@ -515,14 +494,11 @@ export function compareSections(
     )
       .map((row) => leavable(index, row))
       .map((row) => (row.oneOff !== true && isOwnSetting(change, row, own) ? { ...row, ownSetting: true } : row));
-    const last = sections.at(-1);
-    if (last?.section === change.section) {
-      sections[sections.length - 1] = { ...last, rows: [...last.rows, ...rows] };
-    } else {
-      sections.push({ section: change.section, title: sectionTitles[change.section], rows });
-    }
+    rowsBySection.set(change.section, [...(rowsBySection.get(change.section) ?? []), ...rows]);
   }
-  return sections.filter((section) => section.rows.length > 0);
+  return [...rowsBySection]
+    .filter(([, rows]) => rows.length > 0)
+    .map(([section, rows]) => ({ section, title: sectionTitles[section], rows }));
 }
 
 /** A group is opened where the editor shows its parts as settings of their own. */
@@ -562,10 +538,7 @@ const settingSectionNames = new Set(settingSections.map((section) => section.sec
 
 /** The settings with a value at or under `at` in a section of the profile, by their place in the profile. */
 function settingValuesAt(desired: unknown, section: string, at: string): [string, unknown][] {
-  const sectionValues = isRecord(desired) ? desired[section] : undefined;
-  const value = at
-    .split('.')
-    .reduce<unknown>((inside, part) => (isRecord(inside) ? inside[part] : undefined), sectionValues);
+  const value = getIn(desired, [section, ...at.split('.')]);
   const path = `${section}.${at}`;
   if (value === undefined) {
     return [];
@@ -720,21 +693,14 @@ export function reviewSections(
   sections: readonly CompareSection[],
   skipped: readonly SkippedSettingRow[],
 ): ReviewSection[] {
-  // The plan can split a section, as to turn Actions on before a code scanning setup, so a row goes in one part only.
-  const lastPartOf = (name: string): CompareSection | undefined =>
-    sections.findLast((section) => section.section === name);
   const withChanges = sections.map((section): ReviewSection => {
     const here = skipped.filter((row) => row.section === section.section);
-    const placedElsewhere = (item: SkippedSettingRow): boolean =>
-      sections.some((other) => other !== section && other.rows.some((row) => row.key === item.after));
     return {
       section: section.section,
       title: section.title,
       rows: [
         ...section.rows.flatMap((row) => [row, ...here.filter((item) => item.after === row.key)]),
-        ...(lastPartOf(section.section) === section
-          ? here.filter((item) => !section.rows.some((row) => row.key === item.after) && !placedElsewhere(item))
-          : []),
+        ...here.filter((item) => !section.rows.some((row) => row.key === item.after)),
       ],
     };
   });
@@ -794,10 +760,6 @@ export function matchSections(plan: Plan): MatchSection[] {
   });
 }
 
-function normalize(text: string): string {
-  return ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, ' ')} `;
-}
-
 /**
  * Comparing only reads from GitHub. One comparison counts at a time, so a
  * slower one never replaces a later one's result.
@@ -838,7 +800,7 @@ export class Comparison {
     const locked = this.showOnlyLockedDifferences.value;
     const matching = this.showOnlyDifferences.value || locked ? [] : state.matching;
     const found = (title: string, row: { label: string; key: string }): boolean => {
-      const text = normalize(`${title} ${row.label} ${row.key}`);
+      const text = searchableText(`${title} ${row.label} ${row.key}`);
       return words.every((word) => text.includes(word));
     };
     return sectionsInShownOrder
@@ -891,9 +853,7 @@ export class Comparison {
         warnings: plan.warnings.map(reviewNote),
       };
     } catch (error) {
-      if (isSignedOut(error)) {
-        this.#onSignedOut();
-      }
+      const message = failureMessage(error, this.#onSignedOut);
       if (turn === this.#latestComparisonTurn) {
         this.state.value = {
           kind: 'failed',
@@ -901,10 +861,9 @@ export class Comparison {
           file: profile.file,
           profileName: profile.name,
           // The profile goes by its name, and a file it references by its path among the profiles, not by where the browser keeps them.
-          message: messageOf(error)
+          message: message
             .replaceAll(profile.file, profile.name)
             .replaceAll(`${profile.folder ?? dirname(profile.file)}/`, ''),
-          profileIsForOtherOwnerType: error instanceof OwnerMismatchError,
         };
       }
     }

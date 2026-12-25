@@ -1,7 +1,8 @@
 import { type AuthoritativeSection, type Plan, repositoryOfOwnSettingsPath, type StagedApply } from '@repotted/core';
 
+import { basename } from '../../engine/path.js';
 import type { LinkedReviewNote } from '../apply/comparison.js';
-import { ownSettingsName, profileName, profileVersion } from './repository-profiles.js';
+import { ownSettingsName, profileName, profileVersion, shownProfileName } from './repository-profiles.js';
 import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
 type AssignableProfiles = { readonly kind: 'own' } | { readonly kind: 'add'; readonly profileName: string };
@@ -52,6 +53,10 @@ export const noAssignments: ProfileAssignments = {
 
 export function ownSettingsFilesOf(assignments: ProfileAssignments, repository: string): readonly string[] {
   return assignments.ownSettingsOf(repository).map((path) => assignments.fileOf(path));
+}
+
+export function shownNamesOf(assignments: ProfileAssignments, files: readonly string[]): readonly string[] {
+  return files.map((file) => shownProfileName(assignments.pathOf(file) ?? basename(file)));
 }
 
 /** A repository's own settings apply over whatever profiles are applied to it. */

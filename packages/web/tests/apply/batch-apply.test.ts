@@ -260,7 +260,7 @@ test('a sign-in lost while writing signs out once and tries no other repository,
   expect(batch.state.value).toMatchObject({ kind: 'applied', left: 0 });
 });
 
-test('a repository whose apply is gone or unreadable is named, and one that is gone can be removed', async () => {
+test('a repository whose apply cannot be read is named, and can be removed', async () => {
   await saved();
   const { github } = fleet('lunch/app', 'lunch/api', 'lunch/web');
   const batch = new BatchApply(github, () => undefined);
@@ -275,15 +275,9 @@ test('a repository whose apply is gone or unreadable is named, and one that is g
     'lunch/app',
     'lunch/api',
   ]);
-  const gone =
-    state.kind === 'reviewed' ? state.members.find((member) => member.repository === 'lunch/app') : undefined;
-  expect(gone).toMatchObject({
-    status: 'failed',
-    comparisonFailureMessage: expect.stringContaining('Its apply is gone') as unknown,
-  });
 
   await batch.remove('lunch/app');
-  expect(statuses(batch)).toEqual(['lunch/web changes 1', 'lunch/api failed 0']);
+  expect(statuses(batch)).toEqual(['lunch/web changes 1', 'lunch/api left-out 0']);
 });
 
 test('nothing is applied from a batch that is being discarded', async () => {
@@ -307,7 +301,6 @@ test('a late review changes nothing, and a batch started while one writes takes 
   const batch = new BatchApply(new FakeFleet([api, app]), () => undefined);
   await batch.start(['lunch/app', 'lunch/api'], profile);
 
-  // A review held open, then left behind by leaving a change out, never replaces what is shown.
   app.hold();
   const late = batch.reviewAgain();
   await new Promise((resolve) => setTimeout(resolve, 0));
