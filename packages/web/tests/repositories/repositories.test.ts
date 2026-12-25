@@ -525,7 +525,7 @@ test('a remote move loads folder profiles without opening a review and saves loc
   expect(browser.kept).toEqual({});
 });
 
-test('a refused move review keeps the move and explains how to review after the active write', async () => {
+test('a refused move review keeps the move and explains how to review once the profiles are read', async () => {
   const browser = memory();
   const github = new FakeGitHub({ account: account(everyone) });
   const repositories = new Repositories(
@@ -534,7 +534,7 @@ test('a refused move review keeps the move and explains how to review after the 
     inBrowser(github, browser),
     browser,
     () => undefined,
-    () => 'An apply is writing to GitHub.',
+    () => 'Your profiles are still being read.',
   );
   await repositories.load();
   repositories.createFolder('Work');
@@ -544,7 +544,7 @@ test('a refused move review keeps the move and explains how to review after the 
 
   expect(repositories.folder('Work')?.repositories).toEqual(['Acme/api']);
   expect(repositories.moveReviewNotice.value).toContain('Acme/api moved to Work');
-  expect(repositories.moveReviewNotice.value).toContain('An apply is writing to GitHub');
+  expect(repositories.moveReviewNotice.value).toContain('Your profiles are still being read');
 });
 
 test('quickly adding a folder profile keeps profiles and the move choice saved in another browser', async () => {
@@ -590,10 +590,10 @@ test('reviewing folder profiles includes all members regardless of list visibili
   expect(review.mock.calls).toEqual([[['zeta/site', 'Acme/api', 'acme/web']]]);
 });
 
-test('an empty folder or an active write cannot start a folder profile review', async () => {
+test('an empty folder or profiles still being read cannot start a folder profile review', async () => {
   const browser = memory();
   const github = new FakeGitHub({ account: account(everyone) });
-  const review = vi.fn(() => 'An apply is writing to GitHub.');
+  const review = vi.fn(() => 'Your profiles are still being read.');
   const repositories = new Repositories(github, user, inBrowser(github, browser), browser, () => undefined, review);
   await repositories.load();
   repositories.createFolder('Work');
@@ -603,7 +603,7 @@ test('an empty folder or an active write cannot start a folder profile review', 
   expect(review).not.toHaveBeenCalled();
 
   repositories.moveToFolder(several(repositories, 'Acme/api'), 'Work');
-  expect(repositories.reviewFolderProfiles('Work')).toContain('An apply is writing to GitHub');
+  expect(repositories.reviewFolderProfiles('Work')).toContain('Your profiles are still being read');
   expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml']);
 });
 

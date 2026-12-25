@@ -124,6 +124,11 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                   onInput={(event) => {
                     comparison.search.value = event.currentTarget.value;
                   }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      comparison.search.value = '';
+                    }
+                  }}
                 />
                 {counts.matches + counts.locked > 0 && (
                   <div class="segments" role="group" aria-label="Show only">

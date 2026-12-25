@@ -1,4 +1,4 @@
-import { createPlan, parseRepo } from '@repotted/core';
+import { applyPlan, createPlan, parseRepo } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
 import { answered, FakeGitHub, installedAccount } from '../../../core/tests/support/fake-github.js';
@@ -534,6 +534,33 @@ test('a skip that names no setting the profile sets stays a note', () => {
   expect(notes.map((note) => note.text)).toEqual([
     'Skipped Pages: a new site built from a branch needs a source branch, or a workflow to build it',
   ]);
+});
+
+test("a pattern a repository's own settings add shows as a difference alone, or as a match", async () => {
+  const own = { file: '/profiles/repositories/lunch/app.yaml', name: 'Own settings', folder: '/profiles' };
+  await mkdir('/profiles/repositories/lunch', { recursive: true });
+  await writeFile(
+    own.file,
+    'kind: repository\napply_to: lunch/app\nactions: { allowed_actions: selected, selected_actions: { additional_patterns_allowed: ["octo/build@*"] } }\n',
+  );
+  const github = new FakeGitHub();
+  const comparison = new Comparison(github, () => undefined);
+
+  await comparison.compare('lunch/app', own);
+  comparison.showOnlyDifferences.value = false;
+
+  expect(rows(comparison).some((row) => row.includes('actions.selected_actions.patterns_allowed'))).toBe(true);
+  expect(matches(comparison)).toEqual([]);
+
+  const plan = await createPlan(github, parseRepo('lunch/app'), {
+    actions: { allowed_actions: 'selected', selected_actions: { patterns_allowed: ['octo/build@*'] } },
+  });
+  await applyPlan(github, plan);
+  await comparison.again();
+  comparison.showOnlyDifferences.value = false;
+
+  expect(rows(comparison)).toEqual([]);
+  expect(matches(comparison).some((row) => row.includes('additional_patterns_allowed'))).toBe(true);
 });
 
 test('a skipped setting shows once where the plan writes its section in two goes', async () => {

@@ -328,7 +328,8 @@ From there you can:
   is.
 
 What the apply leaves out is listed above the edits with **Put back**, since
-a change can't be both left out and edited.
+a change can't be both left out and edited. **Put back** and **Full section
+ownership** wait while an edit isn't valid.
 
 Settings that need a permission the Repotted App's installation hasn't been
 given are turned off, with a note that names it and **Review on GitHub**.
@@ -351,7 +352,9 @@ what it will have after the apply. From there you can:
   back to the edits at it, as **Go to it** does. A setting that another
   setting hides goes to the one that hides it.
 
-- Click **Review again** to read the profile and GitHub again.
+- Click **Review again** to read the profile and GitHub again. When the
+  repository's profiles, their ownership or its own settings changed meanwhile, the
+  apply starts over and says so.
 
 A setting the profile sets that the apply skips, because another setting
 turns it off on GitHub, shows greyed out in its section with the value it

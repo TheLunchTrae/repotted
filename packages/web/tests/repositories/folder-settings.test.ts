@@ -257,13 +257,13 @@ test('changing preference destinations during save does not open a review with t
   expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml']);
 });
 
-test('a busy apply leaves successfully saved settings ready for Apply after the write finishes', async () => {
+test('profiles still being read leave successfully saved settings ready for Apply once they are', async () => {
   const { settings, review, github } = await opened({ remote: true });
   settings.layers.value = ['node.yaml'];
-  review.mockReturnValue('An apply is writing to GitHub.');
+  review.mockReturnValue('Your profiles are still being read.');
 
   expect(await settings.save(true)).toBe(false);
-  expect(settings.error.value).toContain('An apply is writing');
+  expect(settings.error.value).toContain('Your profiles are still being read');
   expect(settings.dirty.value).toBe(false);
   expect(settings.canApply.value).toBe(true);
   const commits = github.log();
