@@ -1,7 +1,8 @@
 import type { JSX } from 'preact';
 
 import { useEffect, useState } from 'preact/hooks';
-import { Loading, Spinner } from '../layout/loading.js';
+import { loadingTexts } from '../layout/loading-lines.js';
+import { Loading, LoadingLine, Spinner } from '../layout/loading.js';
 import { PendingButton } from '../layout/pending-button.js';
 
 import type { ComparedProfile } from '../../app/apply/comparison.js';
@@ -61,7 +62,11 @@ export function PreviewPicker({ preview, repository, onPick, onClose }: PickerPr
           See what a branch of <span class="mono">{repository}</span> changes in the profiles, before it is merged.
           Previewing only reads from GitHub.
         </p>
-        {list.kind === 'loading' && <Loading>Reading the branches…</Loading>}
+        {list.kind === 'loading' && (
+          <Loading>
+            <LoadingLine {...loadingTexts.branches} />
+          </Loading>
+        )}
         {list.kind === 'failed' && <ProblemNotice>Couldn't list the branches: {list.message}</ProblemNotice>}
         {list.kind === 'listed' &&
           (list.branches.length === 0 ? (
@@ -315,8 +320,9 @@ export function BranchPreviewPage({ preview, repositories, router, branch, onCom
             </h1>
             <p class="muted" role="status">
               {(state.kind === 'loading' || state.kind === 'idle') && <Spinner />}
+              {(state.kind === 'loading' || state.kind === 'idle') && <LoadingLine {...loadingTexts.branchPreview} />}
               {state.kind === 'loading' || state.kind === 'idle'
-                ? 'Reading the branch from GitHub…'
+                ? null
                 : state.kind === 'failed'
                   ? "The branch couldn't be read."
                   : state.changedProfiles.length === 0

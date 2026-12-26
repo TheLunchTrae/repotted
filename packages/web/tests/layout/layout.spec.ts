@@ -10,6 +10,7 @@ import { expect, type Locator, type Page, test as base } from '@playwright/test'
 import { build } from 'esbuild';
 
 import { pageEsbuildOptions } from '../../aliases.ts';
+import { loadingTexts } from '../../src/views/layout/loading-lines.ts';
 
 interface Screen {
   readonly path: string;
@@ -1140,6 +1141,47 @@ test('an initial read of a library shows loading rather than nothing', async ({ 
   await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
   await expect(page.locator('.skeleton-list')).toHaveCount(0);
   await expect(page.getByText(/^No rulesets yet\./u)).toBeVisible();
+});
+
+test('a loading line stays the same for the whole load, and a screen reader hears its plain status', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let draws = 0;
+    Math.random = () => (draws++ * 0.2) % 1;
+  });
+  await page.goto('/?hold-github');
+  const status = page.getByRole('status').filter({ hasText: loadingTexts.repositories.spokenStatus });
+  const line = status.locator('span[aria-hidden]:not(.loading-spinner)');
+  await expect(line).toBeVisible();
+  const shown = await line.innerText();
+  expect(loadingTexts.repositories.lines).toContain(shown);
+  await expect(status).toMatchAriaSnapshot(`- status: ${loadingTexts.repositories.spokenStatus}`);
+
+  // The page draws itself again on either side of the phone breakpoint.
+  for (const viewport of [
+    { width: 1000, height: 700 },
+    { width: 320, height: 568 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => new Promise((redrawn) => requestAnimationFrame(() => requestAnimationFrame(redrawn))));
+    await expect(line).toHaveText(shown);
+  }
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+});
+
+test('working out the differences before an apply shows one of its loading lines', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).check();
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
+  await page.getByRole('button', { name: 'Review apply', exact: true }).click();
+  const status = page.getByRole('status').filter({ hasText: loadingTexts.batchReview.spokenStatus });
+  const line = status.locator('span[aria-hidden]:not(.loading-spinner)');
+  await expect(line).toBeVisible();
+  expect(loadingTexts.batchReview.lines).toContain(await line.innerText());
+  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
+  await expect(page.getByRole('button', { name: 'Apply to 1 repository', exact: true })).toBeVisible();
+  await expect(line).toHaveCount(0);
 });
 
 test('retrying a failed first sync keeps an empty cache in the loading state', async ({ page }) => {

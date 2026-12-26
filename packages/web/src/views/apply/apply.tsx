@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
-import { Spinner } from '../layout/loading.js';
+import { loadingTexts } from '../layout/loading-lines.js';
+import { LoadingLine, Spinner } from '../layout/loading.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ImportedNotice } from './imported-notice.js';
 
@@ -106,12 +107,13 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
             <AppliedProfiles names={state.profileNames} />
             <p class="muted" role="status">
               {(state.kind === 'reviewing' || state.kind === 'applying') && <Spinner />}
+              {state.kind === 'reviewing' && <LoadingLine {...loadingTexts.applyReview} />}
               {state.kind === 'editing'
                 ? state.fromProfile
                   ? 'Step 1 of 2: one-off edits. They apply on top of the profile for this apply only.'
                   : 'Step 1 of 2: the settings to change, this once. Nothing else on the repository is touched.'
                 : state.kind === 'reviewing'
-                  ? 'Reviewing changes…'
+                  ? null
                   : state.kind === 'applying'
                     ? earlierApplies > 0
                       ? waitingForEarlier(earlierApplies)

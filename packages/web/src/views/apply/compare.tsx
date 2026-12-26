@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useRef } from 'preact/hooks';
-import { Spinner } from '../layout/loading.js';
+import { loadingTexts } from '../layout/loading-lines.js';
+import { LoadingLine, Spinner } from '../layout/loading.js';
 import { PendingButton } from '../layout/pending-button.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
@@ -57,8 +58,9 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
             </h1>
             <p class="muted" role="status">
               {state.kind === 'comparing' && <Spinner />}
+              {state.kind === 'comparing' && <LoadingLine {...loadingTexts.comparison} />}
               {state.kind === 'comparing'
-                ? 'Reading from GitHub…'
+                ? null
                 : state.kind === 'failed'
                   ? "The comparison couldn't be made."
                   : counts.differences === 0

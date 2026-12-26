@@ -9,7 +9,8 @@ import type { ApplyAfterSave } from '../../app/repositories/apply-after-save.js'
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { resolve } from '../../engine/path.js';
 import { Link } from '../layout/link.js';
-import { LoadingList } from '../layout/loading.js';
+import { definitionsLoadingText, loadingTexts } from '../layout/loading-lines.js';
+import { LoadingLine, LoadingList } from '../layout/loading.js';
 import { run } from '../layout/run.js';
 import { TextList } from '../layout/text-list.js';
 import { BackToList, focusBackToList } from './back-to-list.js';
@@ -181,9 +182,11 @@ export function DefinitionsPage({
           <BackToList router={router} library={library} />
           <Banners profiles={profiles} />
           <p role={busy ? 'status' : 'alert'}>
-            {busy
-              ? 'Loading definitions…'
-              : 'This definition is not in this library. Check where your profiles are kept in Settings.'}
+            {busy ? (
+              <LoadingLine {...loadingTexts.definition} />
+            ) : (
+              'This definition is not in this library. Check where your profiles are kept in Settings.'
+            )}
           </p>
         </div>
       ) : (
@@ -275,7 +278,9 @@ export function DefinitionsPage({
           {nothingToList &&
             (busy || !readFailed) &&
             (busy || !profiles.listed.value ? (
-              <LoadingList>Reading your {nouns}…</LoadingList>
+              <LoadingList>
+                <LoadingLine {...definitionsLoadingText(nouns)} />
+              </LoadingList>
             ) : (
               <p class="muted">
                 No {library.title.toLowerCase()} yet. Create one, then add it when creating or editing a profile.

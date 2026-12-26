@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
-import { Loading } from '../layout/loading.js';
+import { loadingTexts } from '../layout/loading-lines.js';
+import { Loading, LoadingLine } from '../layout/loading.js';
 
 import type { Account, SignInCheckFailure } from '../../app/account/account.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
@@ -45,7 +46,11 @@ export function SignIn({ account }: { readonly account: Account }): JSX.Element 
           Write down a repository's settings, rulesets, environments, and labels once, as a profile. Compare any
           repository with it, review what differs, and apply the changes.
         </p>
-        {state.status === 'checking' && <Loading>Checking your sign-in…</Loading>}
+        {state.status === 'checking' && (
+          <Loading>
+            <LoadingLine {...loadingTexts.signIn} />
+          </Loading>
+        )}
         {state.status === 'check-failed' && (
           <>
             <ProblemNotice>{checkFailureMessage(state.failure)}</ProblemNotice>

@@ -10,7 +10,8 @@ import { nounsOf } from '../../app/profiles/profile-folders.js';
 import type { ImportedDefinition } from '../../app/profiles/profile-import.js';
 import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
-import { Loading } from '../layout/loading.js';
+import { loadingTexts } from '../layout/loading-lines.js';
+import { Loading, LoadingLine } from '../layout/loading.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
@@ -478,7 +479,11 @@ export function ImportPage({
         </div>
         <ProblemNotice>{problem}</ProblemNotice>
         <ProblemNotice>{editor.loadError.value}</ProblemNotice>
-        {!editor.loaded.value && editor.loadError.value === undefined && <Loading>Reading the file…</Loading>}
+        {!editor.loaded.value && editor.loadError.value === undefined && (
+          <Loading>
+            <LoadingLine {...loadingTexts.importedFile} />
+          </Loading>
+        )}
         {editor.loaded.value && (
           <ProfileSettings
             key={editor.file}

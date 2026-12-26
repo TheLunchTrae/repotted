@@ -7,7 +7,8 @@ import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { type RepositoryProfiles, shownProfileName } from '../../app/repositories/repository-profiles.js';
 import { Link } from '../layout/link.js';
-import { Loading } from '../layout/loading.js';
+import { loadingTexts } from '../layout/loading-lines.js';
+import { Loading, LoadingLine } from '../layout/loading.js';
 import { useNotifications } from '../layout/notifications.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
@@ -72,7 +73,9 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
         <div class="page-body">
           {list === undefined ? (
             repositories.error.value === undefined ? (
-              <Loading>Reading your repositories…</Loading>
+              <Loading>
+                <LoadingLine {...loadingTexts.repositories} />
+              </Loading>
             ) : (
               <CannotRead
                 reason={`Couldn't read your repositories: ${repositories.error.value}`}
@@ -136,7 +139,9 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
           />
         ) : editor === undefined ||
           (!editor.loaded.value && editor.loadError.value === undefined && editor.repair.value === undefined) ? (
-          <Loading>Reading its own settings…</Loading>
+          <Loading>
+            <LoadingLine {...loadingTexts.ownSettings} />
+          </Loading>
         ) : editor.repair.value !== undefined ? (
           <RepairProfile editor={editor} save={save} />
         ) : editor.loadError.value !== undefined ? (
