@@ -156,6 +156,18 @@ test('a captured ruleset says why it leaves out what only organizations have', a
   ]);
 });
 
+test('a captured ruleset leaves out who can bypass it when GitHub does not report it, and says so', async () => {
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main')] });
+  github.state.viewer = { ...github.state.viewer, admin: false };
+
+  const captured = await captureDefinition(github, repo, 'ruleset', 'Main');
+
+  expect(captured.profile.rulesets?.[0]).not.toHaveProperty('bypass_actors');
+  expect(captured.warnings).toEqual([
+    expect.objectContaining({ section: 'rulesets', key: 'Main', field: 'bypass_actors', cause: 'refused' }),
+  ]);
+});
+
 test('capture selects exactly one repository policy and reads only policy endpoints and owner metadata', async () => {
   const github = new FakeGitHub({
     policies: [

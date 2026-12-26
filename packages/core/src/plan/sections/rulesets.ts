@@ -4,7 +4,7 @@ import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '
 import { readInOrder } from '../../github/reads.js';
 import { bypassActorIdGitHubKeeps, withIdsGitHubKeeps } from '../../profiles/bypass-actors.js';
 import type { Ruleset, RulesetEntry } from '../../profiles/schema.js';
-import type { SectionPlan } from '../change.js';
+import type { SectionPlan, Warning } from '../change.js';
 import { type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { planEntriesById } from '../entries.js';
 import { overlay } from '../match.js';
@@ -22,7 +22,8 @@ export interface StoredRuleset {
   readonly name: string;
   readonly target: 'branch' | 'tag' | 'push';
   readonly enforcement: 'active' | 'evaluate' | 'disabled';
-  readonly bypass_actors: {
+  /** Undefined when GitHub doesn't report them, which it does only to those who can change the ruleset. */
+  readonly bypass_actors?: {
     actor_id: number | null;
     actor_type: string;
     bypass_mode: 'always' | 'pull_request' | 'exempt';
@@ -61,20 +62,36 @@ export type LiveRulesets = { readonly available: true; readonly rulesets: readon
 function normalize(data: unknown): LiveRuleset {
   const live = liveRuleset.parse(data);
   const conditions = live.conditions ?? undefined;
+  const bypassActors = live.bypass_actors ?? undefined;
   return {
     id: live.id,
     ruleset: {
       name: live.name,
       target: live.target,
       enforcement: live.enforcement,
-      bypass_actors: (live.bypass_actors ?? []).map((actor) => ({
-        actor_id: bypassActorIdGitHubKeeps(actor.actor_type, actor.actor_id ?? null),
-        actor_type: actor.actor_type,
-        bypass_mode: actor.bypass_mode ?? 'always',
-      })),
+      ...(bypassActors === undefined
+        ? {}
+        : {
+            bypass_actors: bypassActors.map((actor) => ({
+              actor_id: bypassActorIdGitHubKeeps(actor.actor_type, actor.actor_id ?? null),
+              actor_type: actor.actor_type,
+              bypass_mode: actor.bypass_mode ?? 'always',
+            })),
+          }),
       ...(conditions === undefined ? {} : { conditions }),
       rules: live.rules ?? [],
     },
+  };
+}
+
+export function unreportedBypassActorsWarning(name: string): Warning {
+  return {
+    section: 'rulesets',
+    key: name,
+    field: 'bypass_actors',
+    cause: 'refused',
+    remedy: { kind: 'admin_role' },
+    message: `GitHub reports who can bypass "${name}" only to those who can change it`,
   };
 }
 
@@ -146,11 +163,12 @@ function writeRules(desired: readonly Rule[], live: readonly Rule[]): Rule[] {
 function writeRuleset(entry: Ruleset, current: StoredRuleset | undefined): StoredRuleset {
   const conditions =
     entry.conditions === undefined ? current?.conditions : overlay(entry.conditions, current?.conditions);
+  const bypassActors = entry.bypass_actors ?? (current === undefined ? [] : current.bypass_actors);
   return {
     name: entry.name,
     target: entry.target ?? current?.target ?? 'branch',
     enforcement: entry.enforcement ?? current?.enforcement ?? 'active',
-    bypass_actors: entry.bypass_actors ?? current?.bypass_actors ?? [],
+    ...(bypassActors === undefined ? {} : { bypass_actors: bypassActors }),
     ...(conditions === undefined ? {} : { conditions: z.record(z.string(), z.unknown()).parse(conditions) }),
     rules: entry.rules === undefined ? (current?.rules ?? []) : writeRules(entry.rules, current?.rules ?? []),
   };
@@ -166,14 +184,26 @@ export function planRulesets(desired: readonly RulesetEntry[], live: LiveRuleset
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'rulesets', ...warningForUnavailable(live) }] };
   }
+  const unreported = new Set(
+    live.rulesets.flatMap(({ ruleset }) => (ruleset.bypass_actors === undefined ? [ruleset.name] : [])),
+  );
+  const warnings: Warning[] = [];
+  const comparable = desired.map((entry): RulesetEntry => {
+    if (entry.absent === true || entry.bypass_actors === undefined || !unreported.has(entry.name)) {
+      return withBypassActorIdsGitHubKeeps(entry);
+    }
+    warnings.push(unreportedBypassActorsWarning(entry.name));
+    const { bypass_actors: _unreported, ...rest } = entry;
+    return rest;
+  });
   const changes = planEntriesById({
     section: 'rulesets',
     base: `${repoPath(repo)}/rulesets`,
-    desired: desired.map(withBypassActorIdsGitHubKeeps),
+    desired: comparable,
     live: new Map(live.rulesets.map(({ id, ruleset }) => [ruleset.name, { id, stored: ruleset }])),
     write: writeRuleset,
   });
-  return { changes, warnings: [] };
+  return { changes, warnings };
 }
 
 /** A ruleset as GitHub's Export ruleset writes it, which carries GitHub's own fields, such as its id and source. */

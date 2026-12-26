@@ -24,6 +24,15 @@ const loadTraesProfile = async (): Promise<Profile> =>
 const repo = parseRepo('lunch/app');
 const mainBranch = { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } };
 
+const bypassActorsNotReported: Warning = {
+  section: 'rulesets',
+  key: 'Main',
+  field: 'bypass_actors',
+  cause: 'refused',
+  remedy: { kind: 'admin_role' },
+  message: 'GitHub reports who can bypass "Main" only to those who can change it',
+};
+
 function rateLimited(): Error {
   return responseError(403, { message: 'API rate limit exceeded for user ID 7.' }, { 'x-ratelimit-remaining': '0' });
 }
@@ -336,6 +345,32 @@ drafts:
     expect(plan.changes).toHaveLength(1);
     expect(plan.changes[0]?.request).toMatchObject({ method: 'PUT', path: '/repos/lunch/app/rulesets/4' });
     expect(plan.changes[0]?.fields.map((field) => field.field)).toEqual(['rules']);
+  });
+
+  test('compares all but who can bypass a ruleset when GitHub does not report it, and never writes a guess', async () => {
+    const github = new FakeGitHub({
+      rulesets: [
+        liveRuleset(3, 'Main', {
+          bypass_actors: [{ actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' }],
+        }),
+      ],
+    });
+    const { viewer } = github.state;
+    github.state.viewer = { ...viewer, admin: false };
+
+    const plan = await createPlan(github, repo, {
+      rulesets: [{ name: 'Main', enforcement: 'disabled', bypass_actors: [] }],
+    });
+    expect(plan.changes.map((change) => change.fields.map((field) => field.field))).toEqual([['enforcement']]);
+    expect(plan.changes[0]?.request.body).not.toHaveProperty('bypass_actors');
+    expect(plan.warnings).toEqual([bypassActorsNotReported]);
+    expect(describeWarning(bypassActorsNotReported)).toBe(
+      'Skipped bypass_actors of ruleset "Main": GitHub reports who can bypass "Main" only to those who can change it',
+    );
+
+    github.state.viewer = viewer;
+    await expect(applyPlan(github, plan)).rejects.toBeInstanceOf(StalePlanError);
+    expect(github.writes).toEqual([]);
   });
 
   test('keeps what a named ruleset leaves out when it updates the ruleset', async () => {
@@ -1007,6 +1042,22 @@ describe('capture', () => {
         bypass_actors: [{ actor_id: 1, actor_type: 'OrganizationAdmin', bypass_mode: 'always' }],
       }),
     ]);
+  });
+
+  test('leaves out who can bypass a ruleset when GitHub does not report it, so an apply keeps them', async () => {
+    const admins = { actor_id: 5, actor_type: 'RepositoryRole', bypass_mode: 'always' };
+    const github = new FakeGitHub({ rulesets: [liveRuleset(3, 'Main', { bypass_actors: [admins] })] });
+    const { viewer } = github.state;
+    github.state.viewer = { ...viewer, admin: false };
+
+    const { profile, warnings } = await captureProfile(github, repo);
+    expect(profile.rulesets?.[0]).not.toHaveProperty('bypass_actors');
+    expect(warnings).toContainEqual(bypassActorsNotReported);
+
+    github.state.viewer = viewer;
+    await applyPlan(github, await createPlan(github, repo, { rulesets: [{ name: 'Main', enforcement: 'disabled' }] }));
+    await applyPlan(github, await createPlan(github, repo, { rulesets: profile.rulesets ?? [] }));
+    expect(github.state.rulesets).toMatchObject([{ enforcement: 'active', bypass_actors: [admins] }]);
   });
 
   test('captures a profile that the same repository already matches', async () => {

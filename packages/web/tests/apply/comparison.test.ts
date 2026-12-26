@@ -1,7 +1,7 @@
 import { applyPlan, createPlan, parseRepo } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
-import { answered, FakeGitHub, installedAccount } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeGitHub, installedAccount, liveRuleset } from '../../../core/tests/support/fake-github.js';
 import {
   type CompareRow,
   compareSections,
@@ -365,6 +365,23 @@ labels:
   ]);
 });
 
+test('a ruleset whose bypass list GitHub hides is not said to need no change, and only the list is said to be left out', async () => {
+  await saved('rulesets: [{ name: Main, bypass_actors: [] }, { name: Tags, enforcement: active }]\n');
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Tags')] });
+  github.state.viewer = { ...github.state.viewer, admin: false };
+  const comparison = new Comparison(github, () => undefined);
+
+  await comparison.compare('lunch/app', profile);
+  comparison.showOnlyDifferences.value = false;
+
+  expect(matches(comparison)).toEqual(['Rulesets | Tags | ruleset | whole']);
+  expect(comparison.state.value).toMatchObject({
+    warnings: [
+      'Skipped “Bypass list” of ruleset "Main": GitHub reports who can bypass "Main" only to those who can change it',
+    ],
+  });
+});
+
 test("the choice to show what needs no change stays for the next comparison, and Can't change hides it", async () => {
   await saved('repository:\n  has_wiki: true\n  has_issues: false\n');
   const comparison = new Comparison(new FakeGitHub(), () => undefined);
@@ -452,6 +469,9 @@ test('a note that skips a setting or an entry says which, and no other note does
     section: 'labels',
     key: 'bug',
   });
+  expect(
+    about({ section: 'rulesets', key: 'Main', field: 'bypass_actors', cause: 'refused', message: 'GitHub hides it' }),
+  ).toEqual({ section: 'rulesets', key: 'Main' });
   expect(
     about({ section: 'rulesets', message: 'Rulesets from above the repository are not reconciled' }),
   ).toBeUndefined();

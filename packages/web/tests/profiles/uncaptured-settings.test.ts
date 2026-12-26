@@ -1,7 +1,7 @@
 import { captureProfile, parseRepo } from '@repotted/core';
 import { expect, test } from 'vitest';
 
-import { answered, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeGitHub, liveRuleset } from '../../../core/tests/support/fake-github.js';
 import { uncapturedSettings } from '../../src/app/profiles/uncaptured-settings.js';
 
 const paymentMethodMissing = answered(
@@ -106,6 +106,17 @@ test('names a refused section by its title and a read of several settings by the
     needsAppPermission: true,
     installationSettingsUrl: null,
   });
+});
+
+test('names the bypass list once for all the rulesets GitHub hides it of', async () => {
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Tags')] });
+  github.state.viewer = { ...github.state.viewer, admin: false };
+
+  const { warnings } = await captureProfile(github, parseRepo('lunch/app'));
+
+  expect(uncapturedSettings(warnings, 'organization').groups).toEqual([
+    { settings: ['Bypass list'], reason: 'GitHub shows it only to repository admins.' },
+  ]);
 });
 
 test('names only what a profile of its owner type can hold', () => {

@@ -274,6 +274,10 @@ function skipReason(section: string, inactiveWhile: Warning['inactive_while'], m
         .join(' or ')}`;
 }
 
+export function entryFieldLabel(field: string): string {
+  return field === 'bypass_actors' ? 'Bypass list' : field.replaceAll('_', ' ');
+}
+
 /** A plan warning as the review shows it, naming each setting by its label rather than its profile key. */
 export function reviewNote({
   section,
@@ -293,7 +297,7 @@ export function reviewNote({
   const noun = entryNounByList[section];
   const where =
     noun !== undefined && key !== undefined
-      ? `${noun} "${key}"`
+      ? `${field === undefined ? '' : `“${entryFieldLabel(field)}” of `}${noun} "${key}"`
       : key === undefined
         ? sectionTitles[section]
         : `${quotedSettingLabels(section, field === undefined ? key : `${key}.${field}`)} in ${sectionTitles[section]}`;
@@ -312,7 +316,7 @@ export function linkedReviewNote(warning: Warning): LinkedReviewNote {
     text: reviewNote(warning),
     about:
       exclusion === undefined && cause !== undefined && section !== undefined && key !== undefined
-        ? { section, key: field === undefined ? key : `${key}.${field}` }
+        ? { section, key: field === undefined || entryNounByList[section] !== undefined ? key : `${key}.${field}` }
         : undefined,
   };
 }
@@ -715,8 +719,8 @@ export function reviewSections(
 }
 
 /**
- * Leaves out what the plan didn't read or said it skipped: a section or
- * setting a warning left out, and the settings of a section that is made or
+ * Leaves out what the plan didn't read or said it skipped: a section,
+ * setting or entry a warning left out, and the settings of a section that is made or
  * deleted whole.
  */
 export function matchSections(plan: Plan): MatchSection[] {
@@ -733,7 +737,10 @@ export function matchSections(plan: Plan): MatchSection[] {
     }
     let rows: MatchRow[] = [];
     if (Array.isArray(values)) {
-      const touched = new Set(changes.map((change) => change.entry?.name));
+      const touched = new Set([
+        ...changes.map((change) => change.entry?.name),
+        ...skips.flatMap((warning) => (warning.section === section ? [warning.key] : [])),
+      ]);
       rows = values.flatMap((entry: unknown): MatchRow[] => {
         const known = isRecord(entry) ? (entry['name'] ?? entry['key_prefix']) : undefined;
         return typeof known !== 'string' || touched.has(known) || (isRecord(entry) && entry['absent'] === true)
