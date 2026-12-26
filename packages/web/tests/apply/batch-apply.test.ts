@@ -75,7 +75,7 @@ test('a batch reviews each repository, writes nothing until asked, and then writ
   expect(writes(of('lunch/api'))).toEqual([]);
   expect(of('lunch/app').state.repository).toMatchObject({ has_wiki: false, has_projects: false });
   expect(await namesIn('/apply')).toEqual([]);
-  expect(confirm).toHaveBeenCalledExactlyOnceWith(2);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(1);
 });
 
 test('a change left out everywhere, in one repository, or a repository left out, stays unwritten', async () => {
@@ -203,6 +203,44 @@ test('a repository that changed since the review, or that GitHub refuses, is not
 
   await batch.reviewAgain();
   expect(statuses(batch)).toEqual(['lunch/app changes 1', 'lunch/api changes 1']);
+});
+
+test('how far an apply is counts the repositories its button does, and no other', async () => {
+  await saved('labels:\n  - name: bug\n    color: d73a4a\n');
+  const { github, of } = fleet('lunch/app', 'lunch/api', 'lunch/web', 'lunch/docs');
+  of('lunch/app').state.account = installedAccount({ administration: 'write', issues: 'write' }, [
+    'lunch/app',
+    'lunch/web',
+    'lunch/docs',
+  ]);
+  await github.request('POST', '/repos/lunch/docs/labels', { name: 'bug', color: 'd73a4a' });
+  of('lunch/web').fail('POST /repos/lunch/web/labels', answered(422, 'Validation Failed'), 1);
+  const batch = new BatchApply(github, () => undefined);
+  await batch.start(['lunch/app', 'lunch/api', 'lunch/web', 'lunch/docs'], profile);
+  expect(statuses(batch)).toEqual([
+    'lunch/app changes 1',
+    'lunch/api needs-access 1',
+    'lunch/web changes 1',
+    'lunch/docs in-line 0',
+  ]);
+  expect(batch.ready.value).toHaveLength(2);
+  const shown = new Set<string>();
+  batch.state.subscribe((state) => {
+    if (state.kind === 'applying') {
+      const { writes: isWriting, finished, total, checksTheRest } = state.progress;
+      shown.add(
+        `${isWriting ? 'writing' : 'checking'} ${finished} of ${total}${checksTheRest ? ', then the rest' : ''}`,
+      );
+    }
+  });
+
+  await batch.apply();
+
+  expect([...shown]).toEqual(['writing 0 of 2', 'writing 1 of 2', 'writing 2 of 2, then the rest', 'writing 2 of 2']);
+  const state = batch.state.value;
+  expect(
+    state.kind === 'applied' ? state.results.map((result) => `${result.repository} ${String(result.finished)}`) : [],
+  ).toEqual(['lunch/api false', 'lunch/web false', 'lunch/app true', 'lunch/docs true']);
 });
 
 test('a repository that could not be compared is its own failure, and the rest are reviewed', async () => {
@@ -362,7 +400,7 @@ test('a batch that moves on leaves the queue to say which repositories failed an
   app.hold();
   const writing = batch.apply();
   await vi.waitFor(() => {
-    expect(queue.progress.value?.repository).toBe('lunch/app');
+    expect(queue.progress.value?.current?.repository).toBe('lunch/app');
   });
   // The failure is the batch's to say while its page waits.
   expect(queued()).toEqual(['lunch/app writing']);

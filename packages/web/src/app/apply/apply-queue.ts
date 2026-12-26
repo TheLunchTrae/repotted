@@ -152,6 +152,15 @@ export interface ApplyQueueOptions {
   readonly onApplied: (repositories: number) => void;
 }
 
+/**
+ * Which applies count in how many repositories are applied to, by how many changes each writes. One that writes
+ * none only finds its repository already in line, so it counts only when every other does too.
+ */
+function countedAmong(changes: readonly number[]): (writtenChanges: number) => boolean {
+  const writesToSome = changes.some((count) => count > 0);
+  return (writtenChanges) => writtenChanges > 0 || !writesToSome;
+}
+
 function fileOf(id: string): string {
   return `${applyQueueFolder}/${id}.json`;
 }
@@ -205,7 +214,8 @@ export class ApplyQueue {
   readonly #options: ApplyQueueOptions;
   readonly #entries = signal<readonly Entry[]>([]);
   readonly #writing = signal<string | undefined>(undefined);
-  readonly #finished = signal<ReadonlySet<string>>(new Set());
+  /** By entry, how many changes its reviewed plan has. */
+  readonly #finished = signal<ReadonlyMap<string, number>>(new Map());
   readonly #running = signal(false);
   readonly #waiters = new Map<string, Waiter>();
   /**
@@ -213,8 +223,8 @@ export class ApplyQueue {
    * until the page has shown how they ended or lets them go.
    */
   readonly #watched = signal<ReadonlyMap<string, object>>(new Map());
-  /** How many entries each page waited for are written, which the page has yet to show. */
-  readonly #writtenUnshown = new Map<object, number>();
+  /** By page, the changes of each entry it waited for that is written, which the page has yet to show. */
+  readonly #writtenUnshown = new Map<object, readonly number[]>();
   /** Written, with files that stay until what they record is saved. */
   readonly #recording = new Set<string>();
   /**
@@ -228,7 +238,8 @@ export class ApplyQueue {
   readonly #lastAdded = new Map<string, number>();
   /** By repository, in lower case, the position of the entry written last since the app opened, whose record is the one that counts. */
   readonly #lastWritten = new Map<string, number>();
-  #finishedWithoutWaiter = 0;
+  /** The changes of each entry written that no page waits for, until they are confirmed. */
+  #finishedWithoutWaiter: readonly number[] = [];
   #added = 0;
 
   constructor(options: ApplyQueueOptions) {
@@ -257,16 +268,22 @@ export class ApplyQueue {
   /** True from the first entry it takes up until it has none left to write. */
   readonly running = computed(() => this.#running.value);
 
-  /** Of the entries taken up since it last had none: how many ended, written or not, and the one being written. */
+  /**
+   * Of the entries taken up since it last had none: how many ended, written or not, and the current one.
+   * The totals leave out those with nothing to write, unless none has anything.
+   */
   readonly progress = computed(() => {
     if (!this.#running.value) {
       return undefined;
     }
     const left = this.applies.value.filter((apply) => apply.status === 'waiting' || apply.status === 'writing');
+    const finishedChanges = [...this.#finished.value.values()];
+    const allChanges = [...finishedChanges, ...left.map((apply) => apply.changes)];
+    const isCounted = countedAmong(allChanges);
     return {
-      finished: this.#finished.value.size,
-      total: this.#finished.value.size + left.length,
-      repository: left.find((apply) => apply.status === 'writing')?.repository,
+      finished: finishedChanges.filter(isCounted).length,
+      total: allChanges.filter(isCounted).length,
+      current: left.find((apply) => apply.status === 'writing'),
     };
   });
 
@@ -464,7 +481,7 @@ export class ApplyQueue {
 
   /** How many entries are written before the first one the page waits for. */
   earlierThan(page: object): number {
-    const left = this.#entries.value.filter((entry) => entry.problem === undefined && !entry.held);
+    const left = this.#leftToWrite();
     return Math.max(
       left.findIndex((entry) => this.#watched.value.get(entry.id) === page),
       0,
@@ -493,7 +510,7 @@ export class ApplyQueue {
       this.#waiters.get(entry.id)?.reject(new Error('The page moved on before the apply was written.'));
       this.#waiters.delete(entry.id);
     }
-    this.#finishedWithoutWaiter += this.#writtenUnshown.get(page) ?? 0;
+    this.#finishedWithoutWaiter = [...this.#finishedWithoutWaiter, ...(this.#writtenUnshown.get(page) ?? [])];
     this.#writtenUnshown.delete(page);
     if (!this.#running.value) {
       this.#sayApplied();
@@ -510,9 +527,9 @@ export class ApplyQueue {
 
   #sayApplied(): void {
     const finishedWithoutWaiter = this.#finishedWithoutWaiter;
-    this.#finishedWithoutWaiter = 0;
-    if (finishedWithoutWaiter > 0) {
-      this.#options.onApplied(finishedWithoutWaiter);
+    this.#finishedWithoutWaiter = [];
+    if (finishedWithoutWaiter.length > 0) {
+      this.#options.onApplied(finishedWithoutWaiter.filter(countedAmong(finishedWithoutWaiter)).length);
     }
   }
 
@@ -527,7 +544,7 @@ export class ApplyQueue {
     if (entry?.problem?.kind !== 'failed') {
       return;
     }
-    this.#finished.value = new Set([...this.#finished.value].filter((other) => other !== id));
+    this.#finished.value = new Map([...this.#finished.value].filter(([other]) => other !== id));
     await this.#replace({ ...entry, problem: undefined });
     this.#run();
   }
@@ -599,8 +616,12 @@ export class ApplyQueue {
     );
   }
 
+  #leftToWrite(): readonly Entry[] {
+    return this.#entries.value.filter((entry) => entry.problem === undefined && !entry.held);
+  }
+
   #next(): Entry | undefined {
-    return this.#entries.value.find((entry) => entry.problem === undefined && !entry.held);
+    return this.#leftToWrite()[0];
   }
 
   #run(): void {
@@ -614,7 +635,7 @@ export class ApplyQueue {
       .then(() => {
         this.#running.value = false;
         this.#writing.value = undefined;
-        this.#finished.value = new Set();
+        this.#finished.value = new Map();
         this.#sayApplied();
         // One added as the last entry ended found the queue still running.
         this.#run();
@@ -630,7 +651,7 @@ export class ApplyQueue {
       await this.#options.profilesMoved();
       const entry = this.#next();
       if (entry !== undefined) {
-        await this.#write(entry, isFirst && this.progress.value?.total === 1);
+        await this.#write(entry, isFirst && this.#leftToWrite().length === 1);
         isFirst = false;
       }
     }
@@ -681,7 +702,7 @@ export class ApplyQueue {
       const recorded = written === undefined ? Promise.resolve(true) : this.#record(written);
       this.#recording.add(entry.id);
       this.#entries.value = this.#entries.value.filter((other) => other.id !== entry.id);
-      this.#finished.value = new Set([...this.#finished.value, entry.id]);
+      this.#finished.value = new Map([...this.#finished.value, [entry.id, entry.plan.changes.length]]);
       // The file goes once the record is saved, so an entry cut off before then is recorded by the next visit.
       recorded
         .then(async (saved) => {
@@ -706,9 +727,9 @@ export class ApplyQueue {
         });
       const page = this.#watched.value.get(entry.id);
       if (page === undefined) {
-        this.#finishedWithoutWaiter += 1;
+        this.#finishedWithoutWaiter = [...this.#finishedWithoutWaiter, entry.plan.changes.length];
       } else {
-        this.#writtenUnshown.set(page, (this.#writtenUnshown.get(page) ?? 0) + 1);
+        this.#writtenUnshown.set(page, [...(this.#writtenUnshown.get(page) ?? []), entry.plan.changes.length]);
       }
       this.#unwatch([entry.id]);
       waiter?.resolve({ applied, recorded });
@@ -741,7 +762,7 @@ export class ApplyQueue {
       }
       // Kept until a page that waits has shown it, so a page that moves on first loses nothing.
       const kept = this.#replace({ ...entry, hasBegun, problem: problemOf(entry, error) });
-      this.#finished.value = new Set([...this.#finished.value, entry.id]);
+      this.#finished.value = new Map([...this.#finished.value, [entry.id, entry.plan.changes.length]]);
       waiter?.reject(error);
       await kept;
     }

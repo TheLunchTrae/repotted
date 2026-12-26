@@ -5,7 +5,7 @@ import { LoadingLine, Spinner } from '../layout/loading.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ImportedNotice } from './imported-notice.js';
 
-import type { BatchApply, BatchMemberView } from '../../app/apply/batch-apply.js';
+import type { BatchApply, BatchMemberView, BatchProgress } from '../../app/apply/batch-apply.js';
 import { exclusionLabel, type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
 import { counted } from '../../app/counted.js';
 import type { Router } from '../../app/navigation/router.js';
@@ -165,6 +165,11 @@ function RepositoriesToChange({
   );
 }
 
+function progressText({ writes, finished, total, checksTheRest }: BatchProgress): string {
+  const done = `${writes ? 'Writing to GitHub' : 'Checking on GitHub'}: ${finished} of ${total} done`;
+  return checksTheRest ? `${done}. Checking those already in line…` : `${done}…`;
+}
+
 interface BatchProps {
   readonly batch: BatchApply;
   readonly router: Router;
@@ -258,7 +263,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                   : state.kind === 'applying'
                     ? earlierApplies > 0
                       ? waitingForEarlier(earlierApplies)
-                      : `Writing to GitHub: ${state.results.length} of ${state.total} done…`
+                      : progressText(state.progress)
                     : state.kind === 'failed'
                       ? "The batch couldn't be reviewed."
                       : state.kind === 'applied'
@@ -273,8 +278,8 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
             {state.kind === 'applying' && (
               <progress
                 class="batch-progress"
-                max={state.total}
-                value={state.results.length}
+                max={state.progress.total}
+                value={state.progress.finished}
                 aria-label="Repositories finished"
               />
             )}

@@ -285,7 +285,15 @@ test('an in-line batch can be marked as applied without writing settings', async
   expect(batch.ready.value).toEqual([]);
   expect(batch.canRecordWithoutChanges.value).toBe(true);
   expect(assignments.status('lunch/app')).toEqual({ kind: 'not-applied' });
+  const shown = new Set<string>();
+  batch.state.subscribe((state) => {
+    if (state.kind === 'applying') {
+      const { writes, finished, total } = state.progress;
+      shown.add(`${writes ? 'writing' : 'checking'} ${finished} of ${total}`);
+    }
+  });
   await batch.apply();
+  expect([...shown]).toEqual(['checking 0 of 2', 'checking 1 of 2', 'checking 2 of 2']);
 
   expect(batch.state.value).toMatchObject({ kind: 'applied', left: 0 });
   expect(names.map((name) => assignments.status(name))).toEqual([{ kind: 'current' }, { kind: 'current' }]);
