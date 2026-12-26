@@ -41,12 +41,14 @@ function QueuedRow({
       <strong>{apply.repository}</strong>
       <span class="muted small">
         {apply.profileName === '' ? '' : `${apply.profileName}: `}
-        {counted(apply.changes, 'change')}
+        {apply.changes > 0 ? counted(apply.changes, 'change') : 'Nothing to write'}
       </span>
       {apply.status === 'stale' || apply.status === 'failed' ? (
         <span class="problem small">{apply.message}</span>
       ) : (
-        <span class="muted small">{waitingStatus[apply.status]}</span>
+        <span class="muted small">
+          {apply.status === 'writing' && apply.changes === 0 ? 'Checking' : waitingStatus[apply.status]}
+        </span>
       )}
       {hasProblem && (
         <span class="queue-row-actions">
@@ -271,8 +273,10 @@ export function QueueStatus({
                   <strong>Applies to GitHub</strong>
                   {progress !== undefined && (
                     <span class="muted">
-                      {progress.repository === undefined ? 'Starting' : `Writing to ${progress.repository}`}. You can
-                      keep working, and a reload carries on from here.
+                      {progress.current === undefined
+                        ? 'Starting'
+                        : `${progress.current.changes > 0 ? 'Writing to' : 'Checking'} ${progress.current.repository}`}
+                      . You can keep working, and a reload carries on from here.
                     </span>
                   )}
                 </p>

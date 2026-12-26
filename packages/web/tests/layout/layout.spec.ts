@@ -1349,6 +1349,39 @@ test('a queued apply shows in the header away from its page and carries on after
   await expect(card).toHaveCount(0);
 });
 
+test('the page, its button, and the header count the same repositories, without those already in line', async ({
+  page,
+}) => {
+  const reviewBaseFor = async (...names: readonly string[]): Promise<void> => {
+    for (const name of names) {
+      await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+    }
+    await page.getByRole('combobox', { name: 'Apply a profile to them' }).selectOption({ label: 'base' });
+    await page.getByRole('button', { name: 'Review apply', exact: true }).click();
+  };
+  await page.goto('/');
+  await reviewBaseFor('lunch/api');
+  await page.getByRole('button', { name: 'Apply to 1 repository', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply now', exact: true }).click();
+  await expect(page.getByText('Applied to 1 repository.', { exact: true })).toBeVisible();
+
+  await reviewBaseFor('lunch/api', 'lunch/docs', 'lunch/infra');
+  await page.getByRole('button', { name: 'Apply to 2 repositories', exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
+  await page.getByRole('button', { name: 'Apply now', exact: true }).click();
+  await expect(page.getByText('Writing to GitHub: 0 of 2 done…', { exact: true })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Repotted', exact: true }).click();
+  const card = page.locator('.queue-menu > summary');
+  await expect(card).toContainText('1 of 2');
+  await card.click();
+  await expect(page.locator('.queue-row').filter({ hasText: 'lunch/api' })).toContainText('Nothing to write');
+  expect(await page.evaluate(elementsPastViewportEdges), 'the card fits').toEqual([]);
+
+  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
+  await expect(page.getByText('Applied to 2 repositories.', { exact: true })).toBeVisible();
+});
+
 test('closing the tab asks first while an apply is queued that the browser cannot keep', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'locks', { value: undefined });

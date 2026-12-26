@@ -289,8 +289,8 @@ the source changes.
 
 Pending page and lookup reads use `views/layout/loading.tsx`. Initial lists
 show decorative skeleton rows and one accessible status. A failed initial read
-keeps its error instead of drawing an empty state. Refreshes retain existing data. Batch progress uses completed
-repository counts from the apply state. Reduced motion stops spinner rotation.
+keeps its error instead of drawing an empty state. Refreshes retain existing data. Reduced motion stops spinner
+rotation.
 
 `views/layout/pending-button.tsx` owns pending button presentation. Pending
 buttons stay focusable, so focus isn't lost, but suppress activation.
@@ -593,7 +593,9 @@ profiles when the apply was written (`savedStateOf`, which leaves out changes
 still to be saved), so it can't replace a newer record. A file that an
 older version left with its plan is an apply cut off while it wrote, and is
 carried on as one. The header's card
-(`views/apply/queue-status.tsx`) shows the queue on every page. When the app
+(`views/apply/queue-status.tsx`) shows the queue on every page. Its count
+leaves out entries with nothing to write, unless no entry has anything, and
+so does the confirmation of applies no page waits for. When the app
 opens with entries left, it carries on by itself if the oldest was queued
 within 60 minutes, and otherwise waits for **Continue with N changes**, so
 that changes someone asked for long ago aren't written the moment they come
@@ -616,7 +618,10 @@ apply whose staged file lists `/built-in/<name>.yaml` in `extends`, which `Apply
 `/apply/<id>/batch`. Each member starts from the selected profile or its
 effective folder and own layers, and the batch has the same page-scoped
 lifetime as a single apply. The engine limits concurrent planning as it
-does for every batch.
+does for every batch. While it applies, `progress` counts the repositories
+the button named, the ones with changes to write. The others are still
+queued, to be checked and recorded, and show in the results without
+counting. When none has changes, it counts those being marked as applied.
 
 Repository folders keep optional `profiles` and `applyProfilesOnMove` fields
 alongside their membership in `repository-folders`. Omitted fields mean no

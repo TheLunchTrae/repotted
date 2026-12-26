@@ -112,10 +112,20 @@ export type BatchState =
     } & Named)
   | ({
       readonly kind: 'applying';
-      readonly total: number;
+      readonly progress: BatchProgress;
       readonly results: readonly BatchResult[];
     } & Named)
   | ({ readonly kind: 'applied'; readonly results: readonly BatchResult[]; readonly left: number } & Named);
+
+/** Of the repositories the apply writes to, or of those it marks as applied when none has changes to write. */
+export interface BatchProgress {
+  readonly writes: boolean;
+  /** How many ended, written or not. */
+  readonly finished: number;
+  readonly total: number;
+  /** All of those ended, while others of the batch, which have nothing to write, are still checked. */
+  readonly checksTheRest: boolean;
+}
 
 export interface ProfileAddition {
   readonly profile: string;
@@ -597,7 +607,26 @@ export class BatchApply {
     const turn = (this.#turn += 1);
     const results: BatchResult[] = [];
     const records: Promise<boolean>[] = [];
-    this.state.value = { kind: 'applying', profileName: profile, total: plan.plans.length, results };
+    const writes = this.ready.value.length > 0;
+    const countedStatus = writes ? 'changes' : 'in-line';
+    const countedRepositories = new Set(
+      state.members.filter((member) => member.status === countedStatus).map((member) => member.repository),
+    );
+    const showProgress = (): void => {
+      const finished = results.filter((result) => countedRepositories.has(result.repository)).length;
+      this.state.value = {
+        kind: 'applying',
+        profileName: profile,
+        progress: {
+          writes,
+          finished,
+          total: countedRepositories.size,
+          checksTheRest: finished === countedRepositories.size && results.length < plan.plans.length,
+        },
+        results: [...results],
+      };
+    };
+    showProgress();
     const recordOf = (member: BatchPlan['plans'][number]): AssignmentRecord | undefined => {
       const versions = state.appliedVersions.get(member.repository);
       const addition = state.additions.get(member.repository);
@@ -654,12 +683,7 @@ export class BatchApply {
           });
         }
         if (turn === this.#turn) {
-          this.state.value = {
-            kind: 'applying',
-            profileName: profile,
-            total: plan.plans.length,
-            results: [...results],
-          };
+          showProgress();
         }
       }
       if (turn !== this.#turn) {
@@ -691,7 +715,7 @@ export class BatchApply {
         results.every((result) => result.finished) &&
         saved.every((written) => written)
       ) {
-        this.#onApplied?.(results.length);
+        this.#onApplied?.(countedRepositories.size);
       }
       await shown;
     } catch (error) {

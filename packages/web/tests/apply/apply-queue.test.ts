@@ -136,7 +136,7 @@ test('queued plans are kept as files, written one repository at a time in order,
     expect(await namesIn('/queue')).toHaveLength(2);
     expect(statuses(queue)).toEqual(['lunch/app writing', 'lunch/api waiting']);
   });
-  expect(queue.progress.value).toEqual({ finished: 0, total: 2, repository: 'lunch/app' });
+  expect(queue.progress.value).toMatchObject({ finished: 0, total: 2, current: { repository: 'lunch/app' } });
   expect(writes(api)).toEqual([]);
   await app.release();
 
@@ -839,8 +839,8 @@ test('an apply that failed counts as done in how far the queue is', async () => 
   const page = {};
   const shown = new Set<string>();
   queue.progress.subscribe((progress) => {
-    if (progress?.repository !== undefined) {
-      shown.add(`${progress.repository}: ${progress.finished + 1} of ${progress.total}`);
+    if (progress?.current !== undefined) {
+      shown.add(`${progress.current.repository}: ${progress.finished + 1} of ${progress.total}`);
     }
   });
 
@@ -853,6 +853,39 @@ test('an apply that failed counts as done in how far the queue is', async () => 
   });
 
   expect([...shown]).toEqual(['lunch/app: 1 of 3', 'lunch/api: 2 of 3', 'lunch/web: 3 of 3']);
+});
+
+test('an apply with nothing to write counts in how far the queue is only when no other writes', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  const api = new FakeGitHub({}, 'lunch/api');
+  const web = new FakeGitHub({}, 'lunch/web');
+  const { queue, applied } = queueFor(new FakeFleet([app, api, web]));
+  await queue.add(await requestFor(app));
+  await queue.add(await requestFor(web));
+  await vi.waitFor(() => expect(queue.running.value).toBe(false));
+  const shown = new Set<string>();
+  queue.progress.subscribe((progress) => {
+    if (progress?.current !== undefined) {
+      shown.add(`${progress.current.repository}: ${progress.finished} of ${progress.total}`);
+    }
+  });
+  const applyAndLetGo = async (fakes: readonly FakeGitHub[]): Promise<void> => {
+    const confirmedBefore = applied.length;
+    const page = {};
+    for (const request of await Promise.all(fakes.map((fake) => requestFor(fake)))) {
+      queue.add(request, page).catch(() => undefined);
+    }
+    queue.letGo(page);
+    await vi.waitFor(() => expect(applied).toHaveLength(confirmedBefore + 1));
+  };
+
+  await applyAndLetGo([app, api, web]);
+  expect([...shown]).toEqual(['lunch/app: 0 of 1', 'lunch/api: 0 of 1', 'lunch/web: 1 of 1']);
+
+  shown.clear();
+  await applyAndLetGo([app, web]);
+  expect([...shown]).toEqual(['lunch/app: 0 of 2', 'lunch/web: 1 of 2']);
+  expect(applied).toEqual([1, 2]);
 });
 
 test('signing out discards everything the queue holds', async () => {
