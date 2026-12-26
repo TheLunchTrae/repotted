@@ -22,17 +22,26 @@ const env = {
 interface Browser {
   refreshes: () => number;
   revokeAccess: () => void;
+  /** GitHub renews the sign-in, and its answer stays on the way until the function this gives is called. */
+  holdNextRenewal: () => () => void;
+  /** Leaves the open pages, whose requests end with them unless they are kept alive, and opens a new one. */
+  reload: () => void;
 }
 
 function setup(): Browser {
   const jar = new Map<string, string>([['__Host-repotted-refresh', 'ghr_0']]);
-  const gitHub = { generation: 0, refusedOnce: false };
+  const gitHub = { generation: 0, refusedOnce: false, renewalOnItsWay: Promise.resolve() };
+  let pagesOpened = 1;
 
   const callWorker = async (path: string, init: RequestInit): Promise<Response> => {
     const headers = new Headers(init.headers);
+    const page = pagesOpened;
     headers.set('Origin', origin);
     headers.set('Cookie', [...jar].map(([name, value]) => `${name}=${value}`).join('; '));
     const response = await worker.fetch(new Request(`${origin}${path}`, { ...init, headers }), env);
+    if (page !== pagesOpened && init.keepalive !== true) {
+      return new Promise(() => undefined);
+    }
     for (const set of response.headers.getSetCookie()) {
       const [pair = ''] = set.split(';');
       const [name = '', value = ''] = pair.split('=');
@@ -67,18 +76,35 @@ function setup(): Browser {
     return Response.json({ login: 'octocat' });
   };
 
-  tokenRequest.mockImplementation((_url, init) => Promise.resolve(tokenEndpoint(init.body)));
+  tokenRequest.mockImplementation(async (_url, init) => {
+    const answer = tokenEndpoint(init.body);
+    const { renewalOnItsWay } = gitHub;
+    gitHub.renewalOnItsWay = Promise.resolve();
+    await renewalOnItsWay;
+    return answer;
+  });
   vi.stubGlobal('fetch', (input: string, init: RequestInit = {}): Promise<Response> =>
     input.startsWith('/') ? callWorker(input, init) : Promise.resolve(api(new Headers(init.headers))),
   );
 
-  const turns = new SerialQueue();
+  let turns = new SerialQueue();
   vi.stubGlobal('navigator', { locks: { request: (_name: string, work: () => Promise<unknown>) => turns.run(work) } });
 
   return {
     refreshes: () => gitHub.generation,
     revokeAccess: () => {
       gitHub.refusedOnce = true;
+    },
+    holdNextRenewal: () => {
+      const arrival = Promise.withResolvers<undefined>();
+      gitHub.renewalOnItsWay = arrival.promise;
+      return () => {
+        arrival.resolve(undefined);
+      };
+    },
+    reload: () => {
+      pagesOpened += 1;
+      turns = new SerialQueue();
     },
   };
 }
@@ -90,6 +116,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  tokenRequest.mockReset();
 });
 
 test('a second tab uses the first tab’s access token instead of revoking it', async () => {
@@ -142,4 +169,25 @@ test('after sign-out, no tab gets a token', async () => {
 
   expect(await first.accessToken()).toBeUndefined();
   expect(await second.accessToken()).toBeUndefined();
+});
+
+test('a page reloaded while the sign-in renews is still signed in', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] });
+  const browser = setup();
+  const letAnswerArrive = browser.holdNextRenewal();
+  new Session().accessToken().catch(() => undefined);
+  await vi.waitFor(() => {
+    expect(browser.refreshes()).toBe(1);
+  });
+
+  browser.reload();
+  const afterReload = new Session().fetchGitHub('/user');
+  await vi.waitFor(() => {
+    expect(tokenRequest).toHaveBeenCalledTimes(2);
+  });
+  letAnswerArrive();
+  await vi.advanceTimersByTimeAsync(1000);
+
+  expect((await afterReload)?.status).toBe(200);
+  expect(browser.refreshes()).toBe(1);
 });

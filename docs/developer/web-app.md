@@ -118,6 +118,14 @@ once. When GitHub's API refuses a tab's token anyway, the tab names that token
 to the Worker, which hands back a newer one if another tab already got it, or
 refreshes otherwise, and the tab tries once more.
 
+The lock goes with a page that is closed or reloaded while it refreshes, and its
+refresh token is spent by then. So the page sends the request with `keepalive`,
+which lets the browser store the new cookies all the same, and a page whose
+refresh token GitHub refused asks once more after a second, when those cookies
+have usually arrived. A sign-out in another tab during those seconds can be undone
+by those late cookies, since no lock holds it back. Nothing recovers a refresh whose answer is lost on the
+network: the user signs in again.
+
 Both token cookies are `HttpOnly`, `Secure`, `SameSite=Strict`, and named with
 the `__Host-` prefix, so the page's scripts can't read them and no subdomain or
 plain-HTTP page can set them. The refresh token's cookie lasts as long as the

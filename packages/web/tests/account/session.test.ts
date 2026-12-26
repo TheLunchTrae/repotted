@@ -12,6 +12,7 @@ function setup(): ReturnType<typeof vi.fn<typeof fetch>> {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -83,6 +84,22 @@ test('reads as signed out when the Worker answers 401, and throws when it is una
   await expect(session.accessToken()).rejects.toMatchObject({
     reason: { kind: 'sign-in-service-failed', status: 403 },
   });
+});
+
+test('asks once more a moment after GitHub refuses the refresh token, then reads as signed out', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  const worker = setup();
+  worker.mockImplementation(() =>
+    Promise.resolve(Response.json({ error: 'signed_out', gitHubAnswer: 'bad_refresh_token' }, { status: 401 })),
+  );
+
+  const token = new Session().accessToken();
+  await vi.advanceTimersByTimeAsync(999);
+  expect(worker).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+
+  expect(await token).toBeUndefined();
+  expect(worker).toHaveBeenCalledTimes(2);
 });
 
 test.each([
