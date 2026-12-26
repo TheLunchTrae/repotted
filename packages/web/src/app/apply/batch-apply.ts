@@ -117,7 +117,7 @@ export type BatchState =
     } & Named)
   | ({ readonly kind: 'applied'; readonly results: readonly BatchResult[]; readonly left: number } & Named);
 
-/** Of the repositories the apply writes to, or of those it marks as applied when none has changes to write. */
+/** Of the repositories the apply writes to, or of those already in line when none has changes to write. */
 export interface BatchProgress {
   readonly writes: boolean;
   /** How many ended, written or not. */
@@ -607,18 +607,16 @@ export class BatchApply {
     const turn = (this.#turn += 1);
     const results: BatchResult[] = [];
     const records: Promise<boolean>[] = [];
-    const writes = this.ready.value.length > 0;
-    const countedStatus = writes ? 'changes' : 'in-line';
-    const countedRepositories = new Set(
-      state.members.filter((member) => member.status === countedStatus).map((member) => member.repository),
-    );
+    const ready = this.ready.value;
+    const countedMembers = ready.length > 0 ? ready : state.members.filter((member) => member.status === 'in-line');
+    const countedRepositories = new Set(countedMembers.map((member) => member.repository));
     const showProgress = (): void => {
       const finished = results.filter((result) => countedRepositories.has(result.repository)).length;
       this.state.value = {
         kind: 'applying',
         profileName: profile,
         progress: {
-          writes,
+          writes: ready.length > 0,
           finished,
           total: countedRepositories.size,
           checksTheRest: finished === countedRepositories.size && results.length < plan.plans.length,

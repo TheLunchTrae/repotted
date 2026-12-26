@@ -228,13 +228,15 @@ test('how far an apply is counts the repositories its button does, and no other'
   batch.state.subscribe((state) => {
     if (state.kind === 'applying') {
       const { writes: isWriting, finished, total, checksTheRest } = state.progress;
-      shown.add(`${isWriting ? 'writing' : 'marking'} ${finished} of ${total}${checksTheRest ? ', checking' : ''}`);
+      shown.add(
+        `${isWriting ? 'writing' : 'checking'} ${finished} of ${total}${checksTheRest ? ', then the rest' : ''}`,
+      );
     }
   });
 
   await batch.apply();
 
-  expect([...shown]).toEqual(['writing 0 of 2', 'writing 1 of 2', 'writing 2 of 2, checking', 'writing 2 of 2']);
+  expect([...shown]).toEqual(['writing 0 of 2', 'writing 1 of 2', 'writing 2 of 2, then the rest', 'writing 2 of 2']);
   const state = batch.state.value;
   expect(
     state.kind === 'applied' ? state.results.map((result) => `${result.repository} ${String(result.finished)}`) : [],

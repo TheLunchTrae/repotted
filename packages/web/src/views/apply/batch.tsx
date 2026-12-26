@@ -165,7 +165,7 @@ function RepositoriesToChange({
 }
 
 function progressText({ writes, finished, total, checksTheRest }: BatchProgress): string {
-  const done = `${writes ? 'Writing to GitHub' : 'Marking as applied'}: ${finished} of ${total} done`;
+  const done = `${writes ? 'Writing to GitHub' : 'Checking on GitHub'}: ${finished} of ${total} done`;
   return checksTheRest ? `${done}. Checking those already in line…` : `${done}…`;
 }
 

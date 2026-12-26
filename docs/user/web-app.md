@@ -404,10 +404,11 @@ something wasn't written, the page stays and says why.
 
 You can keep working while the queue runs. On any other page, a card in the
 header shows how far the queue is, as in **Applying 2 of 5**. Click the card
-to see each repository and what it waits for. You can also start another
-apply: it joins the end of the queue, and its page says how many earlier
-applies it waits for. The earlier ones carry on, and the card or a
-confirmation says how they end.
+to see each repository and what it waits for. One with nothing to write is
+listed there and still checked, but isn't counted while others have changes.
+You can also start another apply: it joins the end of the queue, and its page
+says how many earlier applies it waits for. The earlier ones carry on, and the
+card or a confirmation says how they end.
 
 The queue is kept in this browser. One that gives the site no storage can't
 keep it, and asks before you close or reload the tab while the queue runs.
