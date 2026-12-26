@@ -292,6 +292,11 @@ show decorative skeleton rows and one accessible status. A failed initial read
 keeps its error instead of drawing an empty state. Refreshes retain existing data. Batch progress uses completed
 repository counts from the apply state. Reduced motion stops spinner rotation.
 
+`LoadingLine` shows one of the playful lines that
+`views/layout/loading-lines.ts` holds for a spot, drawn once per load. A screen
+reader hears the spot's plain `spokenStatus` instead. Text that carries a name,
+a count, or a warning stays plain, and so does text on or beside a control.
+
 `views/layout/pending-button.tsx` owns pending button presentation. Pending
 buttons stay focusable, so focus isn't lost, but suppress activation.
 `usePendingAction` locks one control during a shared profile operation, and

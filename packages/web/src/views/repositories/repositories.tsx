@@ -29,7 +29,8 @@ import {
 } from '../../app/repositories/sort-and-filters.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { FormDialog } from '../layout/form-dialog.js';
-import { Loading, LoadingList } from '../layout/loading.js';
+import { loadingTexts } from '../layout/loading-lines.js';
+import { Loading, LoadingLine, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
@@ -1307,9 +1308,17 @@ export function RepositoriesPage({
           <RefusedInstallationNotice key={installation.owner} installation={installation} />
         ))}
         <RepositoriesProblems repositories={repositories} />
-        {list === undefined && loading && <LoadingList>Reading your repositories…</LoadingList>}
+        {list === undefined && loading && (
+          <LoadingList>
+            <LoadingLine {...loadingTexts.repositories} />
+          </LoadingList>
+        )}
 
-        {list !== undefined && loading && <Loading>Refreshing your repositories…</Loading>}
+        {list !== undefined && loading && (
+          <Loading>
+            <LoadingLine {...loadingTexts.repositoriesRefresh} />
+          </Loading>
+        )}
         {list !== undefined && total === 0 && repositories.refusedInstallations.value.length === 0 && (
           <div class="empty">
             <h2>No repositories yet</h2>

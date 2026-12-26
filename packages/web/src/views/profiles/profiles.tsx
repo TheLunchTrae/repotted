@@ -14,7 +14,8 @@ import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { Link } from '../layout/link.js';
-import { Loading, LoadingList } from '../layout/loading.js';
+import { loadingTexts } from '../layout/loading-lines.js';
+import { Loading, LoadingLine, LoadingList } from '../layout/loading.js';
 import { useNotifications, useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
@@ -449,7 +450,9 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
         )}
       {editor?.repair.value !== undefined && <RepairProfile editor={editor} save={save} />}
       {editor?.loaded.value === false && editor.loadError.value === undefined && editor.repair.value === undefined && (
-        <Loading>Reading the profile…</Loading>
+        <Loading>
+          <LoadingLine {...loadingTexts.profile} />
+        </Loading>
       )}
       {editor?.loaded.value === true && (
         <ProfileSettings
@@ -727,12 +730,18 @@ export function ProfilesPage({
         <Banners profiles={profiles} />
 
         <CapturesUnderWay profiles={profiles} kind={undefined} />
-        {busy && profiles.hasList.value && total > 0 && <Loading>Updating profiles…</Loading>}
+        {busy && profiles.hasList.value && total > 0 && (
+          <Loading>
+            <LoadingLine {...loadingTexts.profilesUpdate} />
+          </Loading>
+        )}
         {!profiles.hasList.value ||
         (nothingToList &&
           (busy || profiles.listingError.value !== undefined || profiles.sync.value.status === 'failed')) ? (
           (busy || (profiles.listingError.value === undefined && profiles.sync.value.status !== 'failed')) && (
-            <LoadingList>Reading your profiles…</LoadingList>
+            <LoadingList>
+              <LoadingLine {...loadingTexts.profiles} />
+            </LoadingList>
           )
         ) : nothingToList ? (
           <div class="empty">
