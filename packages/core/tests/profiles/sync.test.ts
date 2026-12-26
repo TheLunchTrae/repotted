@@ -844,6 +844,12 @@ describe('a sync that pulls many profiles', () => {
       (answer): unknown => JSON.parse(JSON.stringify(answer).replaceAll('has_wiki', 'has_issues')),
     ],
     [
+      'is refused with a 401',
+      () => {
+        throw new GitHubError(401, 'Bad credentials');
+      },
+    ],
+    [
       'fails on GitHub',
       () => {
         throw new GitHubError(502, 'Bad Gateway');
@@ -869,6 +875,21 @@ describe('a sync that pulls many profiles', () => {
     expect(await profileTextsByPath(directory)).toEqual(github.files());
   });
 
+  test('stops at a sign-in that ended before the files were read, and leaves the folder as it was', async () => {
+    const github = new FakeGitRepository();
+    github.write(manyProfiles(30));
+    const directory = await folder();
+    const request: FakeGitRepository['request'] = (method, path, body) =>
+      path === '/graphql' || `${method} ${path}`.startsWith(blobRead)
+        ? Promise.reject(new GitHubError(401, 'Bad credentials'))
+        : github.request(method, path, body);
+
+    await expect(syncFolder({ request }, directory, { repository: 'lunch/config' })).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(await readdir(directory)).toEqual([]);
+  });
+
   test.each<[string, () => unknown, { status: number; rateLimited: boolean }]>([
     [
       'a secondary rate limit in the answer itself',
@@ -881,13 +902,6 @@ describe('a sync that pulls many profiles', () => {
         throw new GitHubError(403, 'You have exceeded a secondary rate limit.', { rateLimited: true });
       },
       { status: 403, rateLimited: true },
-    ],
-    [
-      'a refused sign-in',
-      () => {
-        throw new GitHubError(401, 'Bad credentials');
-      },
-      { status: 401, rateLimited: false },
     ],
   ])('stops at %s, and leaves the folder as it was', async (_, graphqlAnswer, expected) => {
     const github = new FakeGitRepository();
