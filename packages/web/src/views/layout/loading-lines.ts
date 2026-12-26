@@ -36,7 +36,7 @@ export const loadingTexts = {
     lines: [
       "Reading this repository's care label…",
       'Looking up how this one likes its settings…',
-      "Checking this repository's special care…",
+      "Checking this repository's care instructions…",
       "Digging up this repository's own settings…",
     ],
   },
@@ -45,7 +45,7 @@ export const loadingTexts = {
     lines: [
       'Digging up the differences…',
       'Checking what needs repotting…',
-      'Looking for settings to prune…',
+      'Checking the leaves for differences…',
       'Working out what to replant…',
       'Comparing the old pot with the new one…',
     ],
@@ -57,7 +57,7 @@ export const loadingTexts = {
       'Checking which pots need repotting…',
       'Comparing a whole shelf of repositories…',
       'Inspecting the greenhouse, row by row…',
-      'Looking for settings to prune in every pot…',
+      'Checking every pot for differences…',
     ],
   },
   comparison: {

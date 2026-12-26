@@ -1159,10 +1159,14 @@ test('a loading line stays the same for the whole load, and a screen reader hear
   await expect(status).toMatchAriaSnapshot(`- status: ${loadingTexts.repositories.spokenStatus}`);
 
   // The page draws itself again on either side of the phone breakpoint.
-  await page.setViewportSize({ width: 1000, height: 700 });
-  await expect(line).toHaveText(shown);
-  await page.setViewportSize({ width: 320, height: 568 });
-  await expect(line).toHaveText(shown);
+  for (const viewport of [
+    { width: 1000, height: 700 },
+    { width: 320, height: 568 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => new Promise((redrawn) => requestAnimationFrame(() => requestAnimationFrame(redrawn))));
+    await expect(line).toHaveText(shown);
+  }
   expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
 });
 
