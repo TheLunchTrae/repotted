@@ -1,4 +1,4 @@
-import { fromBase64, type GitHub, GitHubError, parseRepo, repoPath, toBase64 } from '@repotted/core';
+import { fromBase64, type GitHub, GitHubError, parseRepo, readBlob, repoPath, toBase64 } from '@repotted/core';
 import * as z from 'zod/mini';
 
 export interface RepositoryFile {
@@ -6,7 +6,7 @@ export interface RepositoryFile {
   readonly text: string;
 }
 
-const contents = z.object({ sha: z.string(), content: z.string() });
+const contents = z.object({ sha: z.string(), content: z.string(), encoding: z.string() });
 
 function contentsPath(repository: string, file: string): string {
   const encodedFile = file.split('/').map(encodeURIComponent).join('/');
@@ -29,7 +29,10 @@ export async function readRepositoryFile(
     throw error;
   }
   const found = contents.parse(answer);
-  return { sha: found.sha, text: new TextDecoder().decode(fromBase64(found.content)) };
+  // For a file over 1 MB GitHub sends no content, and "none" as its encoding.
+  const content =
+    found.encoding === 'base64' ? fromBase64(found.content) : await readBlob(github, parseRepo(repository), found.sha);
+  return { sha: found.sha, text: new TextDecoder().decode(content) };
 }
 
 /**

@@ -57,12 +57,18 @@ function placeOf(source: ProfilesSource): Place | undefined {
     : undefined;
 }
 
-/** A file that isn't an object of preferences is replaced by the next save. */
-function valuesIn(text: string | undefined): Record<string, unknown> {
-  try {
-    return saved.parse(JSON.parse(text ?? '{}'));
-  } catch {
+/** Throws for a file it can't read, since a save made over it as if it were empty would lose what it holds. */
+function valuesIn(text = ''): Record<string, unknown> {
+  if (text.trim() === '') {
     return {};
+  }
+  try {
+    return saved.parse(JSON.parse(text));
+  } catch (error) {
+    throw new Error(
+      `Repotted can't read ${preferencesFile}, which should hold one JSON object. Correct or delete it there, then try again.`,
+      { cause: error },
+    );
   }
 }
 
