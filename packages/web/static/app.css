@@ -1105,7 +1105,7 @@ summary::-webkit-details-marker {
 }
 
 .page-with-panel {
-  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 420px);
 }
 
 .page-body {
