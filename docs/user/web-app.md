@@ -868,15 +868,17 @@ folder, such as `definitions/ruleset/Branches/main.yaml`. One kept anywhere
 else shows under **Not in a folder**.
 
 Each ruleset in the **Rulesets** library is marked **Branch**, **Tag** or
-**Push** for what it applies to, or **No type** when it leaves that to each
-repository, only removes a ruleset, or has a type Repotted can't read. The
-buttons above the list show only the rulesets of one type, each with how many
-there are.
-**Pushes** and **No type** show once a ruleset has them. While one is chosen,
-the count says how many of the rulesets match, folders with none of them don't
-show, and **Select all** takes only what shows. Rulesets you selected before
-stay selected, and the panel names them. **All** brings back the whole list.
-The choice stays in this tab until you reload the page.
+**Push** for what it applies to. **No type** marks one that sets none, only
+removes a ruleset, or has a type Repotted can't read. A ruleset that sets no
+type keeps the one each repository's ruleset has, and is made for branches
+where the repository has no such ruleset. The buttons above the list show only
+the rulesets of one type, each with how many there are. **Pushes** and
+**No type** show once a ruleset has them. While one is chosen, the count says
+how many of the rulesets match, folders with none of them don't show, and
+**Select all** takes only what shows. Rulesets you selected before stay
+selected, and the panel names them. **All** brings back the whole list, and so
+does adding a ruleset or a folder that the chosen type would hide. The choice
+stays in this tab until you reload the page.
 
 ### Make a profile
 

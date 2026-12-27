@@ -310,6 +310,7 @@ function DeleteFolderDialog({
   const [deleting, deleteIt] = usePendingAction();
   const parent = parentFolder(folder.path);
   const place = shownFolder(parent);
+  const hasFoldersInIt = profiles.foldersIn(library).some((path) => parentFolder(path) === folder.path);
   return (
     <FormDialog
       dialog={dialog}
@@ -342,7 +343,7 @@ function DeleteFolderDialog({
       <p>
         {folder.empty
           ? 'Nothing is in it.'
-          : `Only the folder is deleted. Its ${nounsOf(library).nouns}${folder.folders.length > 0 ? ' and the folders in it' : ''} stay, ${place === '' ? 'outside any folder' : `in ${place}`}, and whatever uses them keeps working.`}
+          : `Only the folder is deleted. Its ${nounsOf(library).nouns}${hasFoldersInIt ? ' and the folders in it' : ''} stay, ${place === '' ? 'outside any folder' : `in ${place}`}, and whatever uses them keeps working.`}
       </p>
     </FormDialog>
   );

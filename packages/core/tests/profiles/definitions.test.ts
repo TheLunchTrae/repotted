@@ -254,6 +254,7 @@ test('a listed ruleset names its target, even with a problem, and not one it lea
     'no-list.yaml': 'kind: ruleset\nrulesets: Main\n',
     'no-target.yaml': 'kind: ruleset\nrulesets: [{ name: Main, target: branches }]\n',
     'profile.yaml': 'rulesets: [{ name: Main, target: branch }]\n',
+    'removed.yaml': 'kind: ruleset\nrulesets: [{ name: Main, target: branch, absent: true }]\n',
   };
   await mkdir(path.join(folder, 'targets'));
   for (const [name, text] of Object.entries(targets)) {
@@ -269,5 +270,6 @@ test('a listed ruleset names its target, even with a problem, and not one it lea
     ['no-list', undefined, false],
     ['no-target', undefined, false],
     ['profile', undefined, true],
+    ['removed', undefined, true],
   ]);
 });

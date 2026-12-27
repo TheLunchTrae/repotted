@@ -1300,7 +1300,7 @@ function rulesetTargetIn(definition: unknown): RulesetTarget | undefined {
   const entries: unknown[] = Array.isArray(rulesets) ? rulesets : [];
   const records = entries.filter(isRecord);
   const entry = records.find((record) => !isDraft(record)) ?? records[0];
-  return ruleset.shape.target.safeParse(entry?.['target']).data;
+  return entry?.['absent'] === true ? undefined : ruleset.shape.target.safeParse(entry?.['target']).data;
 }
 
 function repositoryNamedIn(value: unknown): string | undefined {

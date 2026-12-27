@@ -215,7 +215,7 @@ export function DefinitionsPage({
           <CapturesUnderWay profiles={profiles} kind={kind} />
           {profiles.hasList.value && !nothingToList && (
             <div class="toolbar">
-              {kind === 'ruleset' && (definitions.length > 0 || rulesetTypeShown !== undefined) && (
+              {kind === 'ruleset' && (
                 <RulesetTypeFilter
                   rulesets={definitions}
                   shownType={rulesetTypeShown}

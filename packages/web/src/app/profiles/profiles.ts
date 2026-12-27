@@ -543,15 +543,28 @@ export class Profiles {
 
   /** A library's definitions by folder; one kept outside the library's own folder is in no folder here. */
   libraryTree(kind: DefinitionKind): ProfileFolderNode {
-    return this.#treeOf(kind, '', kind === 'ruleset' ? this.rulesetTypeShown.value : undefined);
+    return this.#treeOf(kind, '', kind === 'ruleset' && this.rulesetTypeShown.value !== undefined);
   }
 
-  #treeOf(kind: DefinitionKind | undefined, search: string, rulesetType?: RulesetType): ProfileFolderNode {
+  #hasRulesetTypeShown(listing: ProfileListing): boolean {
+    const shown = this.rulesetTypeShown.value;
+    return shown === undefined || rulesetTypeOf(listing.ruleset_target) === shown;
+  }
+
+  /** What was just made has to be in the list it lands on. */
+  #showTypeOfRuleset(file: string): void {
+    const made = this.listings.value.find((listing) => listing.file === file);
+    if (made?.kind === 'ruleset' && !this.#hasRulesetTypeShown(made)) {
+      this.rulesetTypeShown.value = undefined;
+    }
+  }
+
+  #treeOf(kind: DefinitionKind | undefined, search: string, onlyRulesetTypeShown = false): ProfileFolderNode {
     const words = search.trim().toLowerCase();
     const listings = this.listings.value.filter((listing) => listing.kind === kind);
     const shown = listings.filter(
       (listing) =>
-        (rulesetType === undefined || rulesetTypeOf(listing.ruleset_target) === rulesetType) &&
+        (!onlyRulesetTypeShown || this.#hasRulesetTypeShown(listing)) &&
         `${shownFolder(folderOnPage(listing.folder, kind))}/${listing.name}`.toLowerCase().includes(words),
     );
     const folders = this.foldersIn(kind);
@@ -569,7 +582,7 @@ export class Profiles {
           .map(build)
           .filter(
             (folder) =>
-              folder.count > 0 || (rulesetType === undefined && shownFolder(folder.path).toLowerCase().includes(words)),
+              folder.count > 0 || (!onlyRulesetTypeShown && shownFolder(folder.path).toLowerCase().includes(words)),
           ),
         profiles: inChosenOrder(
           under.filter((listing) => folderOnPage(listing.folder, kind) === path),
@@ -1045,6 +1058,10 @@ export class Profiles {
     if (refused !== undefined) {
       return refused;
     }
+    // Its type isn't known until GitHub is read, and a list that changed by itself later would surprise.
+    if (profile.definitionKind === 'ruleset') {
+      this.rulesetTypeShown.value = undefined;
+    }
     const stopped = new AbortController();
     this.captures
       .start(
@@ -1111,6 +1128,7 @@ export class Profiles {
     try {
       const failure = await this.#create(file, asked);
       if (failure === undefined && opens && signal?.aborted !== true) {
+        this.#showTypeOfRuleset(file);
         await this.select(this.listings.value.find((listing) => listing.file === file));
       }
       return failure;
@@ -1550,6 +1568,13 @@ export class Profiles {
 
   /** Those already there are deselected with the rest, and the folder they went to opens, so they stay in view. */
   #showMovedInto(listings: readonly ProfileListing[], folder: string): void {
+    const alreadyThere = this.listings.value.filter((listing) => isInFolder(listing.folder, folder));
+    if (
+      libraryOf(folder) === 'ruleset' &&
+      ![...listings, ...alreadyThere].some((listing) => this.#hasRulesetTypeShown(listing))
+    ) {
+      this.rulesetTypeShown.value = undefined;
+    }
     this.#deselect(new Set(listings.map((listing) => listing.file)));
     this.#closedFolders.value = new Set([...this.#closedFolders.value].filter((path) => !isInFolder(folder, path)));
   }
@@ -2182,8 +2207,11 @@ export class Profiles {
         return messageOf(error);
       }
     });
-    if (failed === undefined && this.importing.value === importing) {
-      this.importing.value = undefined;
+    if (failed === undefined) {
+      this.#showTypeOfRuleset(this.#fileOf(name.trim(), folder));
+      if (this.importing.value === importing) {
+        this.importing.value = undefined;
+      }
     }
     return failed;
   }

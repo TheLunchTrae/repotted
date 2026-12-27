@@ -396,3 +396,38 @@ test('the ruleset type shown narrows the Rulesets library alone, with the folder
   kept.rulesetTypeShown.value = undefined;
   expect(drawn(kept.libraryTree('ruleset'))).toEqual(everything);
 });
+
+test('a ruleset or folder that the ruleset type shown would hide brings back every type once it is made', async () => {
+  const kept = new Profiles(new FakeGitRepository(), memory(), () => undefined);
+  await writeFiles({
+    'definitions/ruleset/Main.yaml': 'kind: ruleset\nrulesets: [{ name: Main, target: branch }]\n',
+    'definitions/ruleset/Tags.yaml': 'kind: ruleset\nrulesets: [{ name: Tags, target: tag }]\n',
+  });
+  await kept.refresh();
+
+  kept.rulesetTypeShown.value = 'tag';
+  expect(await kept.createFolder('ruleset', 'Releases', [listed(kept, 'Tags')])).toBeUndefined();
+  expect(kept.rulesetTypeShown.value).toBe('tag');
+  expect(await kept.createFolder('ruleset', 'Later')).toBeUndefined();
+  expect(kept.rulesetTypeShown.value).toBeUndefined();
+
+  kept.rulesetTypeShown.value = 'tag';
+  expect(await kept.move([listed(kept, 'Main')], 'definitions/ruleset/Releases')).toBeUndefined();
+  expect(kept.rulesetTypeShown.value).toBe('tag');
+
+  await createDefinition(kept, 'production', 'environment', 'production');
+  expect(kept.rulesetTypeShown.value).toBe('tag');
+  await createDefinition(kept, 'Develop', 'ruleset', 'Develop');
+  expect(kept.rulesetTypeShown.value).toBeUndefined();
+
+  kept.rulesetTypeShown.value = 'tag';
+  for (const [name, target, shown] of [
+    ['Beta', 'tag', 'tag'],
+    ['Hotfix', 'branch', undefined],
+  ] as const) {
+    const text = `kind: ruleset\nrulesets: [{ name: ${name}, target: ${target} }]\n`;
+    expect(await kept.startImport(`${name}.yaml`, text, 'ruleset')).toBeUndefined();
+    expect(await kept.saveImport(name, 'definitions/ruleset')).toBeUndefined();
+    expect(kept.rulesetTypeShown.value).toBe(shown);
+  }
+});
