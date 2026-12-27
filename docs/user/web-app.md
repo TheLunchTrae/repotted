@@ -246,7 +246,8 @@ in it has **Select all** beside its name, which turns into **Deselect all**
 once everything in it is selected, and **Deselect all**, beside **New
 folder** and in the panel, clears the whole selection. A repository is in
 one folder at most, and **No folder** takes it out. Folders show above the
-owners, in name order; click a folder's name to close or open it, and use
+owners, by name or in [an order of your own](#drag-folders); click a
+folder's name to close or open it, and use
 its **Edit** menu to rename or delete it. Deleting a folder puts its
 repositories back under their owners, and nothing changes on GitHub. A
 search looks in folders too, and a folder whose name matches shows
