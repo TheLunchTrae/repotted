@@ -1938,6 +1938,18 @@ test.describe('with a mouse', () => {
     await expect(page).toHaveURL(/\/environments$/u);
   });
 
+  test('profiles do not drag while they are being synced', async ({ page }) => {
+    await moveProfilesToGitHub(page);
+    await page.getByRole('link', { name: 'Profiles', exact: true }).click();
+    const base = rowNamed(page, 'base');
+    await expect(base).toHaveAttribute('draggable', 'true');
+    await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
+    await page.getByRole('button', { name: 'Sync', exact: true }).click();
+    await expect(base).toHaveAttribute('draggable', 'false');
+    await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
+    await expect(base).toHaveAttribute('draggable', 'true');
+  });
+
   test('a drop that is refused says why, and moves nothing', async ({ page }) => {
     await page.goto('/profiles');
     await dragOver(page, rowNamed(page, 'invalid'), page.getByRole('region', { name: 'teams', exact: true }), {

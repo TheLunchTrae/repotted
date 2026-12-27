@@ -111,7 +111,6 @@ interface FolderedRowProps {
   /** Others can still be dropped beside it. */
   readonly staysWhereItIs?: boolean;
   readonly dimmed?: boolean;
-  /** Its checkbox and what opens it. */
   readonly children: ComponentChildren;
 }
 

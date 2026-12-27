@@ -121,7 +121,8 @@ Selected ones go together here too. While a search or the type shown on the
 **Rulesets** page leaves some out, what you drop goes right beside the row you
 drop it next to, and those left out keep their order. If a drop can't be made,
 such as one of a profile that doesn't load, a message says why. A row marked
-**Moving…** can be dragged again once GitHub has the move.
+**Moving…** can be dragged again once GitHub has the move, and no row drags
+while your profiles are being synced after you open or refresh the page.
 
 Folders can't be dragged. They always show by name, and what is outside every
 folder does too.

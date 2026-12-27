@@ -551,7 +551,6 @@ export class Profiles {
     return shown === undefined || rulesetTypeOf(listing.ruleset_target) === shown;
   }
 
-  /** Whether the search or filter of its page, if any, leaves it in. */
   #isShown(listing: ProfileListing): boolean {
     return listing.kind === undefined
       ? `${shownFolder(folderOnPage(listing.folder, undefined))}/${listing.name}`
@@ -1420,8 +1419,8 @@ export class Profiles {
   /**
    * `into` is where files or a new folder go, and `changed` a folder there to
    * change, if any. A folder on its way holds back nothing that `takesATurn`
-   * after it, since it is there by then, and one order given to a folder
-   * holds back no other, which has the last word.
+   * after it, since it is there by then. Reorders don't hold each other back:
+   * the last one asked for wins.
    */
   #folderStillChanging({
     changed,

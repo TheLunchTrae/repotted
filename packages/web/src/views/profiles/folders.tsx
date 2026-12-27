@@ -120,12 +120,16 @@ export function ListingRow({
   readonly listing: ProfileListing;
   readonly profiles: Profiles;
   readonly drag: FolderedDrag | undefined;
-  /** What opens it. */
   readonly children: ComponentChildren;
 }): JSX.Element {
   const changing = profiles.backgroundChanges.changeTo(listing.file) !== undefined;
   return (
-    <FolderedRow rowKey={listing.file} name={listing.name} drag={drag} staysWhereItIs={changing}>
+    <FolderedRow
+      rowKey={listing.file}
+      name={listing.name}
+      drag={drag}
+      staysWhereItIs={changing || profiles.profileWorkUnderWay.value}
+    >
       <input
         class="select-box"
         type="checkbox"
