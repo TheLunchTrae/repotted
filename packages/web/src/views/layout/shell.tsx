@@ -9,12 +9,8 @@ import { definitionTypes } from '../../app/profiles/definition-types.js';
 import { Link } from './link.js';
 import { usePhone } from './phone.js';
 
-const pages = [
-  { path: '/', title: 'Repositories' },
-  { path: '/profiles', title: 'Profiles' },
-  ...definitionTypes,
-  { path: '/settings', title: 'Settings' },
-];
+const pages = [{ path: '/', title: 'Repositories' }, { path: '/profiles', title: 'Profiles' }, ...definitionTypes];
+const settingsPage = { path: '/settings', title: 'Settings' };
 
 export function useModal(): RefObject<HTMLDialogElement | null> {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -132,7 +128,7 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
       >
         {holdsPageLinks && (
           <nav class="menu-pages" aria-label="Pages">
-            {pages.map(({ path, title }) => (
+            {[...pages, settingsPage].map(({ path, title }) => (
               <Link key={path} class="menu-item" router={router} to={path} marksCurrentPage opensPage>
                 {title}
               </Link>
@@ -144,8 +140,8 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
           <span class="muted">Signed in with the Repotted App</span>
         </p>
         {!holdsPageLinks && (
-          <Link class="menu-item" router={router} to="/settings" opensPage>
-            Settings
+          <Link class="menu-item" router={router} to={settingsPage.path} marksCurrentPage opensPage>
+            {settingsPage.title}
           </Link>
         )}
         <a class="menu-item" href={repottedAppInstallUrl} target="_blank" rel="noreferrer">
@@ -185,14 +181,7 @@ export function Shell({ status, account, user, router, onSignOut, children }: Sh
         {!onPhone && (
           <nav aria-label="Pages">
             {pages.map(({ path, title }) => (
-              <Link
-                key={path}
-                class={path === '/settings' ? 'nav-link nav-link-end' : 'nav-link'}
-                router={router}
-                to={path}
-                marksCurrentPage
-                opensPage
-              >
+              <Link key={path} class="nav-link" router={router} to={path} marksCurrentPage opensPage>
                 {title}
               </Link>
             ))}

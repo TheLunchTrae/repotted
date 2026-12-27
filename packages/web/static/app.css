@@ -1105,7 +1105,8 @@ summary::-webkit-details-marker {
   font-weight: 500;
 }
 
-.account-menu > summary:hover {
+.account-menu > summary:hover,
+.account-menu:has(> .menu-panel > .menu-item[aria-current='page']) > summary {
   background: var(--tint);
 }
 
@@ -1700,10 +1701,6 @@ a.row {
 
 .found-config-name {
   overflow-wrap: anywhere;
-}
-
-.nav-link-end {
-  margin-inline-start: auto;
 }
 
 .code {
