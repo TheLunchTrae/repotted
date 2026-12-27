@@ -536,7 +536,9 @@ can't hide it. Line breaks at the end are left out, as `gh secret set` does.
 GitHub takes up to 48 KB a value, and **Apply** waits while one is longer.
 
 **Apply** asks first, and names each secret it sets and each it replaces.
-GitHub can't bring a replaced value back. The secrets are set last, after the
+GitHub can't bring a replaced value back. It also says when a value you entered
+isn't used, such as one for an environment you left out: that one is gone once
+the apply has finished. The secrets are set last, after the
 changes, since a new environment has to exist before it can hold one. If a
 secret was set, changed or deleted on GitHub after your review, Repotted leaves
 it alone and says so, and you decide whether to write yours anyway.
@@ -544,7 +546,8 @@ it alone and says so, and you decide whether to write yours anyway.
 **Repotted never keeps a value.** It stays in the open tab's memory, and your
 browser encrypts it for GitHub just before sending it. It is never saved in
 your browser, your profiles or a commit. **Review again** and **Back to
-edits** keep what you entered. It is gone once it is set, and when you discard
+edits** keep what you entered, and a value for an environment you leave out
+waits until you put the environment back. It is gone once it is set, and when you discard
 the apply, leave its page, which asks first, sign out, or close the tab.
 
 When GitHub refuses a secret, the changes and the other secrets stay written.
@@ -599,7 +602,8 @@ GitHub refused or couldn't be reached for, or a secret that wasn't set, while
 the tab still has its value. Once a newer apply sets the same secret, the older
 one no longer offers to. **Dismiss** removes the entry
 and leaves the repository as it is. Applying to the repository again
-replaces the entry, but [an update of a shared variable](#change-a-shared-variable)
+replaces the entry, or, when only secrets are left in it, takes over those that
+the new review lists. [An update of a shared variable](#change-a-shared-variable)
 replaces only an earlier update of that variable.
 
 Signing out discards the queue. If GitHub stops accepting your sign-in
@@ -983,7 +987,8 @@ here too.
   field is a checkbox for each repository that lists it. Those that lack it
   start selected, and the others say when theirs was set. One value goes to
   every repository you select. When there are many, **Select all** selects them
-  at once.
+  at once. Once you enter a value, **Review again** keeps your selection, even
+  if the secret was set or deleted meanwhile.
 - **Set in all 3** means that none lacks it. Click **Change** to replace it in
   the repositories you then select, and **Keep it as it is** to leave it alone
   after all.
@@ -1002,8 +1007,8 @@ repositories** counts it, and the question that follows names each secret it
 sets, and every repository in which it replaces a value. When a secret can't be
 set in one repository, the others still get theirs. The page says which one and
 why, and **Review again** keeps its value. If you have left the page by then,
-[the card in the header](#queued-applies) says so for each repository, and
-**Try again** works while the tab is open.
+[the card in the header](#queued-applies) says so for each repository as soon as
+it fails, and **Try again** works while the tab is open.
 
 ### Change settings once on several repositories
 

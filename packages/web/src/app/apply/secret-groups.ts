@@ -1,4 +1,4 @@
-import { changesWholeEntry, environmentKey, type NamedSecret, type Plan } from '@repotted/core';
+import { changesWholeEntry, environmentKey, type NamedSecret, type Plan, type SecretPlace } from '@repotted/core';
 
 import type { SecretValues } from './secret-values.js';
 
@@ -55,6 +55,27 @@ export function secretGroupsOf(
           ];
     },
   );
+}
+
+const environmentsLeftOut = 'environments/';
+
+/** Those a review lists, and those listed before it of an environment that is left out, which can be put back. */
+export function listedOrLeftOut(
+  listed: readonly SecretPlace[],
+  listedBefore: readonly SecretPlace[],
+  leftOut: readonly string[],
+): readonly SecretPlace[] {
+  const environments = new Set(
+    leftOut
+      .filter((key) => key.startsWith(environmentsLeftOut))
+      .map((key) => environmentKey(key.slice(environmentsLeftOut.length))),
+  );
+  return [
+    ...listed,
+    ...listedBefore.filter(
+      ({ environment }) => environment !== undefined && environments.has(environmentKey(environment)),
+    ),
+  ];
 }
 
 /** So a value typed before the review was made again is in view in it. */

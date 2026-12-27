@@ -19,6 +19,7 @@ import {
   resolveStagedApply,
   saveStagedEdits,
   secretLockReason,
+  type SecretPlace,
   StalePlanError,
 } from '@repotted/core';
 
@@ -49,7 +50,13 @@ import { type AppliedVersion, isSameList } from '../repositories/saved-assignmen
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue, partlyWritten } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
 import { SecretsNotSetError } from './queued-secrets.js';
-import { openWhereTyped, type ReviewedSecret, type SecretGroup, secretGroupsOf } from './secret-groups.js';
+import {
+  listedOrLeftOut,
+  openWhereTyped,
+  type ReviewedSecret,
+  type SecretGroup,
+  secretGroupsOf,
+} from './secret-groups.js';
 import { SecretValues } from './secret-values.js';
 
 export interface Reviewed extends PlanReview {
@@ -191,6 +198,8 @@ export class Apply {
   readonly imported = signal<ImportedEdits | undefined>(undefined);
   /** Typed on the review, and kept while the apply is: until they are queued, the apply is discarded, or the page is left. */
   readonly secretValues = new SecretValues();
+  /** By the last review, with those it left out for now. */
+  #listedSecrets: readonly SecretPlace[] = [];
 
   readonly #github: GitHub;
   readonly #onSignedOut: () => void;
@@ -247,6 +256,9 @@ export class Apply {
           .filter((secret) => secret.lockReason === undefined && this.secretValues.hasValueFor(secret))
       : [];
   });
+
+  /** Typed for no secret that applying sets now, such as one of an environment that is left out. */
+  readonly unusedSecretValues = computed(() => this.secretValues.countUnused(this.secretsToSet.value));
 
   /**
    * Not while GitHub would refuse a change, since the apply would stop there
@@ -678,6 +690,7 @@ export class Apply {
     this.editError.value = undefined;
     this.imported.value = undefined;
     this.secretValues.forgetAll();
+    this.#listedSecrets = [];
     this.#lastAppAccessRead = undefined;
     this.state.value = { kind: 'idle' };
     return file;
@@ -755,7 +768,12 @@ export class Apply {
 
   /** A value typed for a secret that the profiles no longer list goes. */
   #withTypedSecrets(review: Reviewed & Target & { readonly kind: 'reviewed' }): ApplyState {
-    this.secretValues.forgetAllBut(review.secretGroups.flatMap(({ secrets }) => secrets));
+    this.#listedSecrets = listedOrLeftOut(
+      review.secretGroups.flatMap(({ secrets }) => secrets),
+      this.#listedSecrets,
+      review.leftOut,
+    );
+    this.secretValues.forgetAllBut(this.#listedSecrets);
     return { ...review, secretGroups: openWhereTyped(review.secretGroups, this.secretValues) };
   }
 
@@ -786,6 +804,9 @@ export class Apply {
       if (turn === this.#turn) {
         this.#queue.giveBackSecretValues(this, () => this.secretValues);
         this.state.value = next.kind === 'reviewed' ? this.#withTypedSecrets(next) : next;
+        if (next.kind === 'applied') {
+          this.secretValues.forgetAll();
+        }
         if (kind === 'applying') {
           const shown = this.#queue.shownBy(this);
           if (next.kind === 'applied') {

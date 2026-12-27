@@ -10,6 +10,7 @@ import {
 } from '../../../core/tests/support/fake-github.js';
 import type { ApplyQueue } from '../../src/app/apply/apply-queue.js';
 import type { Apply } from '../../src/app/apply/apply.js';
+import { SecretValues } from '../../src/app/apply/secret-values.js';
 import { noAssignments } from '../../src/app/repositories/assignment-review.js';
 import { readFile, watchFiles, writeFile } from '../../src/engine/files.js';
 import { namesIn, writes } from '../support/applies.js';
@@ -500,16 +501,20 @@ test('signing out leaves nothing of the secrets, and another account’s are nev
   expect(github.writes).toHaveLength(3);
 });
 
-test('a new review of the repository takes the place of secrets left unset, and an apply that asks for none leaves them', async () => {
+test('a new apply takes the place of the secrets left unset that its review lists, and leaves the others with their values', async () => {
   const github = new FakeGitHub();
-  github.fail(putRepositorySecret, answered(422, 'Not now'), 1);
+  github.fail(/^PUT .*secrets\/(NPM_TOKEN|SIGNING_KEY)$/u, answered(422, 'Not now'), 2);
   const { apply, queue } = tabOn(github);
   await reviewOn(apply);
-  apply.secretValues.type(repositorySecret, 'token');
+  typeBoth(apply);
   await appliedWithoutPage(apply, queue);
-  expect(queue.holdsSecretValues.value).toBe(true);
+  expect(queue.applies.value).toMatchObject([{ secretsNotSet: 2 }]);
 
   await reviewOn(apply, 'repository:\n  has_projects: false\n');
+  await apply.apply();
+  expect(queue.applies.value).toMatchObject([{ secretsNotSet: 2, secretsToSet: 2, status: 'failed' }]);
+
+  await reviewOn(apply, 'repository:\n  has_projects: false\nsecrets: [{ name: npm_token }]\n');
   const state = apply.state.value;
   if (state.kind !== 'reviewed') {
     throw new Error('Expected a review');
@@ -521,13 +526,17 @@ test('a new review of the repository takes the place of secrets left unset, and 
     assignmentKey: undefined,
     record: undefined,
   };
+  // An update of a variable, which no page asked for values in.
   await queue.add(request);
-  expect(queue.holdsSecretValues.value).toBe(true);
+  expect(queue.applies.value).toMatchObject([{ secretsNotSet: 2 }]);
+  await queue.add({ ...request, secrets: { secrets: [], values: new SecretValues() } });
+  expect(queue.applies.value).toMatchObject([{ secretsNotSet: 1, secretsToSet: 1, status: 'failed' }]);
 
-  github.state.repository['has_projects'] = true;
-  await reviewOn(apply, 'repository:\n  has_projects: false\n');
-  await apply.apply();
-  expect(queue.applies.value).toEqual([]);
+  await queue.tryAgain(queue.applies.value[0]?.id ?? '');
+  await vi.waitFor(() => {
+    expect(queue.applies.value).toEqual([]);
+  });
+  expect(secretsWritten(github.calls).slice(2)).toEqual(['environments/production/secrets/SIGNING_KEY = key']);
   expect(queue.holdsSecretValues.value).toBe(false);
   expect(await namesIn('/queue')).toEqual([]);
 });

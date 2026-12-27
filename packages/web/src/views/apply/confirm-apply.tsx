@@ -24,13 +24,23 @@ function listed(secrets: readonly ReviewedSecret[]): string {
   return inWords(secrets.map(secretInWords));
 }
 
+export function unusedValuesInWords(unused: number): string {
+  return unused === 0 ? '' : `${counted(unused, 'value')} you entered ${unused === 1 ? "isn't" : "aren't"} used.`;
+}
+
+function UnusedValues({ amount }: { readonly amount: number }): JSX.Element | null {
+  return amount === 0 ? null : <p>{unusedValuesInWords(amount)}</p>;
+}
+
 /** For one repository. */
 export function WhatIsWritten({
   changes,
   secrets,
+  unusedValues,
 }: {
   readonly changes: number;
   readonly secrets: readonly ReviewedSecret[];
+  readonly unusedValues: number;
 }): JSX.Element {
   const replaced = secrets.filter((secret) => secret.state === 'set');
   return (
@@ -47,6 +57,7 @@ export function WhatIsWritten({
           Replaces {listed(replaced)}. GitHub can't bring the old {replaced.length === 1 ? 'value' : 'values'} back.
         </p>
       )}
+      <UnusedValues amount={unusedValues} />
     </>
   );
 }
@@ -72,9 +83,11 @@ function withRepositories(secrets: readonly SecretToSet[], mostNamed: number): s
 export function WhatIsWrittenToSeveral({
   hasChanges,
   secrets,
+  unusedValues,
 }: {
   readonly hasChanges: boolean;
   readonly secrets: readonly SecretToSet[];
+  readonly unusedValues: number;
 }): JSX.Element {
   const replaced = secrets.filter(({ secret }) => secret.state === 'set');
   const what = [
@@ -103,6 +116,7 @@ export function WhatIsWrittenToSeveral({
           <TextList items={withRepositories(replaced, replaced.length)} />
         </>
       )}
+      <UnusedValues amount={unusedValues} />
     </>
   );
 }

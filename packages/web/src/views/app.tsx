@@ -303,12 +303,13 @@ function SignedIn({
       window.removeEventListener('beforeunload', ask);
     };
   }, [profiles, repositories, creation, apply, batch, queue, keeping]);
-  // However the sign-in ended, no value outlasts it, and the queue keeps the names of the secrets left unset.
+  // However the sign-in ended, no value outlasts it. The queue keeps the names of the secrets left unset, which a
+  // page that closes would drop as shown.
   useEffect(
     () => () => {
+      run(queue.forgetSecretValues());
       run(apply.close());
       run(batch.close());
-      run(queue.forgetSecretValues());
     },
     [apply, batch, queue],
   );

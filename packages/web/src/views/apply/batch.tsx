@@ -31,7 +31,7 @@ import {
   CollapsibleSection,
   useCollapsedSections,
 } from './collapsible-section.js';
-import { ConfirmApply, WhatIsWrittenToSeveral } from './confirm-apply.js';
+import { ConfirmApply, unusedValuesInWords, WhatIsWrittenToSeveral } from './confirm-apply.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 import { ReviewSearch, unsearchedEntries } from './review-search.js';
 import { Count, RowsToNotice } from './section-counts.js';
@@ -237,7 +237,12 @@ function whatIsReady(batch: BatchApply): string {
   const secrets = batch.secrets.toSet.value.length;
   if (ready.length === 0) {
     const lacksSecrets = batch.secrets.list.value.some(({ repositories }) => repositories.some(lacksSecret));
-    return `No repository has changes that can be written${lacksSecrets ? ', but some lack a secret' : ''}.`;
+    return [
+      `No repository has changes that can be written${lacksSecrets ? ', but some lack a secret' : ''}.`,
+      unusedValuesInWords(batch.secrets.unusedValues.value),
+    ]
+      .join(' ')
+      .trim();
   }
   const repositories = counted(ready.length, 'repository', 'repositories');
   return `${
@@ -270,9 +275,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   const state = batch.state.value;
   const [confirming, setConfirming] = useState(false);
   const { secrets } = batch;
-  const collapsed = useCollapsedSections(
-    secrets.list.value.some((secret) => secrets.isAskedFor(secret)) ? [] : [secretsSection],
-  );
+  const collapsed = useCollapsedSections(secrets.startsOpen.value ? [] : [secretsSection]);
   const [search, setSearch] = useState('');
   const showEverything = (): void => {
     collapsed.startAfresh();
@@ -287,8 +290,8 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   );
   useLeaveQuestion(router, () => {
     const current = batch.state.peek();
-    // Once applying, the queue has the values it is to set, whatever page is open.
-    const withSecretValues = current.kind !== 'applying' && !secrets.values.isEmpty;
+    // Once applying, only what the queue didn't take to set.
+    const withSecretValues = !secrets.values.isEmpty;
     if (!batch.holdsOneOffEdits.peek()) {
       return withSecretValues
         ? {
@@ -315,6 +318,12 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
       <div class="page">
         <div class="page-body">
           <h1>Apply a profile to several repositories</h1>
+          {batch.leftProblemsToQueue.value && (
+            <p class="notice notice-drift" role="status">
+              The batch you left has ended, and something in it wasn't written. The card in the header says what, and
+              why.
+            </p>
+          )}
           <p>
             Select repositories on the Repositories page, then pick a profile and choose Review apply, or choose Change
             settings once.
@@ -646,6 +655,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
             <WhatIsWrittenToSeveral
               hasChanges={ready.some((member) => member.changes > 0)}
               secrets={secrets.toSet.value}
+              unusedValues={secrets.unusedValues.value}
             />
             {secrets.toSet.value.length > 0 && <p>Repositories it writes to:</p>}
             <RepositoriesToChange repositories={readyRepositories} />

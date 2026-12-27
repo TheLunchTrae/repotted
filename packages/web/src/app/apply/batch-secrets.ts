@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals';
 import type { SecretPlace } from '@repotted/core';
 
 import type { SecretsRequest } from './queued-secrets.js';
-import type { ReviewedSecret } from './secret-groups.js';
+import { listedOrLeftOut, type ReviewedSecret } from './secret-groups.js';
 import { secretPlaceKey, SecretValues, type ValuePlace, valuePlaceKey } from './secret-values.js';
 
 export interface SecretOfRepository {
@@ -25,6 +25,7 @@ interface ReviewedRepository {
   readonly repository: string;
   /** Undefined when the review doesn't say, as for one left out of the batch or that couldn't be compared. */
   readonly secrets: readonly ReviewedSecret[] | undefined;
+  readonly leftOut: readonly string[];
 }
 
 interface Choices {
@@ -75,11 +76,15 @@ export class BatchSecrets {
   readonly values = new SecretValues();
   readonly #secrets = signal<readonly BatchSecret[]>([]);
   readonly #choices = signal<ReadonlyMap<string, Choices>>(new Map());
-  /** By repository, what its last review that says so listed: one that is left out for now can be put back. */
+  readonly #startsOpen = signal(false);
+  /** By repository, what its last review that says so listed, with what is left out for now and can be put back. */
   #listed: ReadonlyMap<string, readonly SecretPlace[]> = new Map();
   #handedOver: readonly SecretToSet[] = [];
 
   readonly list = computed(() => this.#secrets.value);
+
+  /** Whether the review asked for a value as it was made, whatever is asked for since. */
+  readonly startsOpen = computed(() => this.#startsOpen.value);
 
   /** What applying sets now. Never a value: `values` has those. */
   readonly toSet = computed((): readonly SecretToSet[] =>
@@ -92,6 +97,9 @@ export class BatchSecrets {
         : [],
     ),
   );
+
+  /** Typed for nothing that applying sets now, such as one with no repository selected for it. */
+  readonly unusedValues = computed(() => this.values.countUnused(this.toSet.value.map(({ value }) => value)));
 
   readonly #repositoriesToSet = computed(() => Map.groupBy(this.toSet.value, ({ repository }) => repository));
 
@@ -136,12 +144,26 @@ export class BatchSecrets {
     return this.hasSeparateValues(secret) ? { name, environment, repository } : { name, environment };
   }
 
+  #holdsOneForAll({ name, environment }: BatchSecret): boolean {
+    return this.values.hasValueFor({ name, environment });
+  }
+
+  #holdsSeparateValues({ name, environment, repositories }: BatchSecret): boolean {
+    return repositories.some(({ repository }) => this.values.hasValueFor({ name, environment, repository }));
+  }
+
+  #holdsValue(secret: BatchSecret): boolean {
+    return this.#holdsOneForAll(secret) || this.#holdsSeparateValues(secret);
+  }
+
   /** Whether something is typed that the way of entering values now shown leaves unused. */
   holdsUnusedValues(secret: BatchSecret): boolean {
-    const { name, environment } = secret;
-    return this.hasSeparateValues(secret)
-      ? this.values.hasValueFor({ name, environment })
-      : secret.repositories.some(({ repository }) => this.values.hasValueFor({ name, environment, repository }));
+    return this.hasSeparateValues(secret) ? this.#holdsOneForAll(secret) : this.#holdsSeparateValues(secret);
+  }
+
+  /** Whether there is another way to enter values, or one to go back to. */
+  canSwitchHowEntered(secret: BatchSecret): boolean {
+    return secret.repositories.length > 1 || this.hasSeparateValues(secret) || this.holdsUnusedValues(secret);
   }
 
   select(secret: BatchSecret, repositories: readonly string[], isSelected: boolean): void {
@@ -173,7 +195,10 @@ export class BatchSecrets {
   review(repositories: readonly ReviewedRepository[]): void {
     this.#keepSelectionsOfTypedValues();
     this.#listed = new Map(
-      repositories.map(({ repository, secrets }) => [repository, secrets ?? this.#listed.get(repository) ?? []]),
+      repositories.map(({ repository, secrets, leftOut }) => {
+        const listedBefore = this.#listed.get(repository) ?? [];
+        return [repository, secrets === undefined ? listedBefore : listedOrLeftOut(secrets, listedBefore, leftOut)];
+      }),
     );
     const places = [...this.#listed].flatMap(([repository, listed]) =>
       listed.map(({ name, environment }) => ({ name, environment, repository })),
@@ -182,21 +207,19 @@ export class BatchSecrets {
     const listedKeys = new Set(places.map(secretPlaceKey));
     this.#choices.value = new Map([...this.#choices.peek()].filter(([key]) => listedKeys.has(key)));
     this.#secrets.value = batchSecretsOf(repositories);
+    this.#startsOpen.value = this.#secrets.peek().some((secret) => this.isAskedFor(secret));
   }
 
-  /** What is missing starts selected, and must stay so once a value is typed for it, even if GitHub has it by then. */
+  /** Whoever typed a value saw which repositories get it, so a review that finds one set or missing by then changes none. */
   #keepSelectionsOfTypedValues(): void {
-    const toSet = this.toSet.peek();
-    for (const secret of this.#secrets.peek()) {
-      const typedFor = toSet.filter(({ value }) => secretPlaceKey(value) === secret.key);
-      if (typedFor.length > 0) {
-        this.#choose(secret, { isBeingChanged: true });
-        this.select(
-          secret,
-          typedFor.map(({ repository }) => repository),
-          true,
-        );
-      }
+    for (const secret of this.#secrets.peek().filter((each) => this.#holdsValue(each))) {
+      this.#choose(secret, {
+        isBeingChanged: true,
+        selected: new Map([
+          ...this.#choicesFor(secret).selected,
+          ...secret.repositories.map((item) => [item.repository.toLowerCase(), this.isSelected(secret, item)] as const),
+        ]),
+      });
     }
   }
 
@@ -243,6 +266,7 @@ export class BatchSecrets {
     this.values.forgetAll();
     this.#secrets.value = [];
     this.#choices.value = new Map();
+    this.#startsOpen.value = false;
     this.#listed = new Map();
     this.#handedOver = [];
   }

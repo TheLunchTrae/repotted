@@ -233,6 +233,10 @@ function membersOf(plan: BatchPlan, assignments: ProfileAssignments): BatchMembe
   ];
 }
 
+function lostSignIn({ failures }: BatchPlan): boolean {
+  return failures.some(({ error }) => error.kind === 'signed_out');
+}
+
 /** What a batch keeps of its repositories between reviews. */
 interface MembersOfBatch {
   /** The repositories its apply gives all of their profiles, with their saved ownership. */
@@ -272,6 +276,7 @@ export class BatchApply {
   readonly #onApplied: ((repositories: number) => void) | undefined;
   /** Its page is gone, so the queue is what can say that something wasn't written. */
   #leftWhileApplying = false;
+  readonly #endedUnseen = signal(false);
   /** Counts what the state can go out of date by, so work that lands late changes nothing. */
   #turn = 0;
   #folder: string | undefined;
@@ -307,6 +312,11 @@ export class BatchApply {
         )
       : [];
   });
+
+  /** The last batch ended after its page was left, and the queue still says what wasn't written. */
+  readonly leftProblemsToQueue = computed(
+    () => this.#endedUnseen.value && this.#queue.applies.value.some(({ message }) => message !== undefined),
+  );
 
   /** Not while GitHub would refuse a value for its size. */
   readonly canApply = computed(() => this.ready.value.length > 0 && !this.secrets.hasProblem.value);
@@ -732,6 +742,7 @@ export class BatchApply {
         }
         if (turn === this.#turn) {
           showProgress();
+          this.#letGoOfProblemsIfLeft();
         }
       }
       const left = (await isBatch(folder)) ? (await readBatch(folder)).members.length : 0;
@@ -756,7 +767,8 @@ export class BatchApply {
         this.#takeBackSecretValues();
       }
       this.state.value = { kind: 'applied', profileName: profile, results: ordered, left };
-      const shown = this.#queue.shownBy(this);
+      // While the page has a value for what isn't set, the queue keeps the name, until another review shows it.
+      const shown = this.secrets.values.isEmpty ? this.#queue.shownBy(this) : undefined;
       if (isFinished && saved.every((written) => written)) {
         this.#onApplied?.(countedRepositories.size);
       }
@@ -778,10 +790,17 @@ export class BatchApply {
     }
   }
 
+  #letGoOfProblemsIfLeft(): void {
+    if (this.#leftWhileApplying) {
+      this.#queue.letGoOfProblems(this);
+    }
+  }
+
   /** A page that is gone can show no problem and hold no value, so the queue keeps both. */
   async #moveOnIfLeftWhileApplying(turn: number): Promise<void> {
     if (turn === this.#turn && this.#leftWhileApplying) {
       await this.#moveOn();
+      this.#endedUnseen.value = true;
     }
   }
 
@@ -814,12 +833,14 @@ export class BatchApply {
     if (this.#writing()) {
       this.#leftWhileApplying = true;
       this.secrets.forgetAll();
+      this.#queue.letGoOfProblems(this);
       return;
     }
     const folder = this.#forget();
-    if (folder !== undefined) {
-      await rm(dirname(folder), { recursive: true, force: true });
-    }
+    await Promise.all([
+      this.#queue.shownBy(this),
+      folder === undefined ? undefined : rm(dirname(folder), { recursive: true, force: true }),
+    ]);
   }
 
   /** Ends the work under way and empties the page. Says which folder held the batch, for whoever discards it. */
@@ -829,6 +850,7 @@ export class BatchApply {
     this.#folder = undefined;
     this.#forgetWhatWasEntered();
     this.#members = noMembers();
+    this.#endedUnseen.value = false;
     this.state.value = { kind: 'idle' };
     return folder;
   }
@@ -869,7 +891,7 @@ export class BatchApply {
     );
     const plan = await planBatch(this.#github, folder, earlier);
     checkAssignments();
-    if (plan.failures.some((failure) => failure.error.kind === 'signed_out')) {
+    if (lostSignIn(plan)) {
       this.#onSignedOut();
     }
     const appliedVersions = new Map<string, readonly AppliedVersion[]>();
@@ -956,6 +978,9 @@ export class BatchApply {
           this.secrets.review(next.members);
         }
         this.state.value = next;
+        if (next.kind === 'reviewed' && !lostSignIn(next.plan)) {
+          await this.#queue.shownBy(this);
+        }
       }
     } catch (error) {
       const message = failureMessage(error, this.#onSignedOut);

@@ -526,7 +526,9 @@ export class ApplyQueue {
           (other.held || other.problem !== undefined) &&
           (request.variableUpdate === undefined || supersedes(request.variableUpdate, other)),
       );
-    const replacedSecrets = request.secrets === undefined ? [] : this.#secretsLeftOf(entry.repository);
+    // The review showed what is left to set of these, and what it doesn't list stays for the person to see.
+    const secretsReviewedAgain = request.secrets === undefined ? [] : request.plan.secrets;
+    const withSecretsLeft = this.#secretsLeftOf(entry.repository);
     this.#entries.value = [...this.#entries.value.filter((other) => !replaced.includes(other)), entry];
     this.#lastAdded.set(entry.repository.toLowerCase(), entry.position);
     const outcome = new Promise<AppliedOutcome>((resolve, reject) => {
@@ -536,7 +538,7 @@ export class ApplyQueue {
     // Run whether or not the entry could be kept: the page that waits is told either way.
     Promise.all([
       this.#removeFilesOf(replaced.map((other) => other.id)),
-      this.#secrets.remove(replacedSecrets),
+      this.#secrets.takeOut(withSecretsLeft, secretsReviewedAgain),
       this.#keep(entry),
       request.secrets === undefined || request.secrets.secrets.length === 0
         ? undefined
@@ -656,6 +658,20 @@ export class ApplyQueue {
     }
   }
 
+  /** For a page that is gone while other applies it waits for are still written: these can be looked at now. */
+  letGoOfProblems(page: object): void {
+    const watched = this.#idsWatchedBy(page);
+    this.#unwatch(this.#idsWithProblem().filter((id) => watched.includes(id)));
+    this.#forgetValuesNoReviewTakesBack();
+  }
+
+  #idsWithProblem(): readonly string[] {
+    return [
+      ...this.#entries.value.filter(({ problem }) => problem !== undefined),
+      ...this.#secretsAfterChanges.value.filter(({ message }) => message !== undefined),
+    ].map(({ id }) => id);
+  }
+
   #idsWatchedBy(page: object): readonly string[] {
     return [...this.#watched.value].filter(([, watching]) => watching === page).map(([id]) => id);
   }
@@ -728,9 +744,11 @@ export class ApplyQueue {
     this.#run();
   }
 
-  /** For a sign-in that is gone, with all it had left to do in this tab. */
+  /** For a sign-in that is gone, with its pages. What they had yet to show, or to review again, is the next one's to show. */
   async forgetSecretValues(): Promise<void> {
-    await this.#secrets.forgetAllValues();
+    const forPages = this.#idsWithProblem().filter((id) => this.#watched.value.has(id));
+    this.#unwatch(forPages);
+    await this.#secrets.forgetAllValues(forPages);
   }
 
   /** For signing out. The changes of an entry being written finish; nothing else is kept or run. */

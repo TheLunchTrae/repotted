@@ -134,7 +134,7 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
         <span class="muted small">{secret.environment ?? 'Repository'}</span>
         {!canSelect && !isAskedFor && <span class="pill pill-remove">{first?.secret.lockReason}</span>}
         <span class="secret-row-actions">
-          {isAskedFor && repositories.length > 1 && (
+          {isAskedFor && secrets.canSwitchHowEntered(secret) && (
             <button
               class="button button-small"
               type="button"

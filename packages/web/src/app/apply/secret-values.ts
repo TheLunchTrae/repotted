@@ -55,7 +55,9 @@ export class SecretValues {
   readonly #keysWithValue = computed(() =>
     [...this.#typed.value()].flatMap(([key, typed]) => (valueIn(typed) === undefined ? [] : [key])).join('\n'),
   );
-  readonly #placesWithValue = computed((): ReadonlySet<string> => new Set(this.#keysWithValue.value.split('\n')));
+  readonly #placesWithValue = computed(
+    (): ReadonlySet<string> => new Set(this.#keysWithValue.value.split('\n').filter((key) => key !== '')),
+  );
 
   #keep(typedByPlace: ReadonlyMap<string, string>): void {
     this.#typed.value = () => typedByPlace;
@@ -77,6 +79,11 @@ export class SecretValues {
 
   hasValueFor(place: ValuePlace): boolean {
     return this.#placesWithValue.value.has(valuePlaceKey(place));
+  }
+
+  countUnused(used: readonly ValuePlace[]): number {
+    const usedKeys = new Set(used.map(valuePlaceKey));
+    return [...this.#placesWithValue.value].filter((key) => !usedKeys.has(key)).length;
   }
 
   problemWith(place: ValuePlace): string | undefined {

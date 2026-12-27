@@ -30,7 +30,7 @@ import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { AppliedProfiles } from './applied-profiles.js';
 import { ChangeRow } from './change-row.js';
 import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collapsible-section.js';
-import { ConfirmApply, WhatIsWritten } from './confirm-apply.js';
+import { ConfirmApply, unusedValuesInWords, WhatIsWritten } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 import { ReviewSearch, unsearchedEntries } from './review-search.js';
@@ -188,7 +188,12 @@ export function ApplyPage({
                     : state.kind === 'failed'
                       ? "The apply couldn't be reviewed. Review again once that is put right, or discard the apply."
                       : counts.changes + secretsToSet.length === 0
-                        ? nothingToApply(state.kind === 'reviewed' ? state.secretGroups : [])
+                        ? [
+                            nothingToApply(state.kind === 'reviewed' ? state.secretGroups : []),
+                            unusedValuesInWords(apply.unusedSecretValues.value),
+                          ]
+                            .join(' ')
+                            .trim()
                         : `Step 2 of 2: ${amountsToApply(counts, secretsToSet.length)}. Nothing is written until you apply.`}
             </p>
           </div>
@@ -478,7 +483,11 @@ export function ApplyPage({
               setConfirming(false);
             }}
           >
-            <WhatIsWritten changes={counts.changes} secrets={secretsToSet} />
+            <WhatIsWritten
+              changes={counts.changes}
+              secrets={secretsToSet}
+              unusedValues={apply.unusedSecretValues.value}
+            />
           </ConfirmApply>
         )}
         {state.kind !== 'editing' && (
