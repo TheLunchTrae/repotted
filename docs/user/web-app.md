@@ -260,8 +260,9 @@ repositories are deselected once they are in the folder; a repository's own
 **Folder** leaves the selection as it is. Each open folder with repositories
 in it has **Select all** beside its name, which turns into **Deselect all**
 once everything in it is selected, and **Deselect all**, beside **New
-folder** and in the panel, clears the whole selection, as closing that panel
-with its **×** does. A repository is in one folder at most, and **No folder** takes it out. Folders show above the
+folder** and in the panel, clears the whole selection. The panel's **×** does
+too, and also closes a repository you had open before. A repository is in
+one folder at most, and **No folder** takes it out. Folders show above the
 owners, by name or in [an order of your own](#drag-folders); click a
 folder's name to close or open it, and use
 its **Edit** menu to rename or delete it. Deleting a folder puts its
@@ -356,8 +357,7 @@ remembered by this browser alone, so changing them commits nothing.
 Click a repository to open its panel. **Open on GitHub** opens it there, and
 **Capture as a new profile** starts [a profile](#make-a-profile) that
 describes it. To close the panel, click the **×** in its corner, or the
-repository again. The list gets the whole page back, and the panel stays
-closed until you open a repository.
+repository again; [on a phone](#on-a-phone), tap **Repositories** at its top.
 
 ### Compare a repository with a profile
 

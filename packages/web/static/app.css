@@ -1513,6 +1513,11 @@ a.row {
   pointer-events: auto;
 }
 
+/* Clear of the close button when the keyboard scrolls to them. */
+.panel :is(a, button, input, select, summary):not(.panel-close) {
+  scroll-margin-top: 60px;
+}
+
 .panel-close:hover {
   background: var(--tint);
   color: var(--fg);

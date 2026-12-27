@@ -16,7 +16,7 @@ import { usePhone } from '../layout/phone.js';
 import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
-import { SidePanel } from '../layout/side-panel.js';
+import { focusRowOfClosedPanel, SidePanel } from '../layout/side-panel.js';
 import { useComputedFrom } from '../layout/use-computed-from.js';
 
 export type FolderDialog =
@@ -572,7 +572,7 @@ interface SelectedProps {
   readonly onDelete: () => void;
   readonly onMoved: (folder: string) => void;
   readonly onDeselectAll: () => void;
-  readonly onClose: () => void;
+  readonly pageHeading: RefObject<HTMLElement | null>;
   /** What only this library offers for those selected. */
   readonly children?: ComponentChildren;
 }
@@ -585,7 +585,7 @@ export function SelectedPanel({
   onDelete,
   onMoved,
   onDeselectAll,
-  onClose,
+  pageHeading,
   children,
 }: SelectedProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
@@ -602,7 +602,18 @@ export function SelectedPanel({
       : undefined;
   const [problem, setProblem] = useState<string | undefined>(undefined);
   return (
-    <SidePanel label={`Selected ${nouns}`} closeLabel="Deselect all and close" onClose={onClose}>
+    <SidePanel
+      label={`Selected ${nouns}`}
+      closeLabel="Deselect all and close"
+      onClose={() => {
+        profiles.selectForBatch(selection, false);
+        focusRowOfClosedPanel(
+          selection.map((listing) => listing.file),
+          '.select-box',
+          pageHeading,
+        );
+      }}
+    >
       <h2>{selection.length === 1 ? `1 ${noun} selected` : `${selection.length} ${nouns} selected`}</h2>
       <ul class="muted small selected-names">
         {selection.map((listing) => (

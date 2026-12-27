@@ -662,6 +662,7 @@ export class Repositories {
     return this.#openedName.value;
   }
 
+  /** Leaves the last hide's Undo in place, which then opens no other repository. */
   open(repository: Pick<Repository, 'full_name'> | undefined): void {
     this.#openedName.value = repository?.full_name;
     this.#justClosed = undefined;

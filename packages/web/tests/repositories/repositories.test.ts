@@ -790,6 +790,21 @@ test("a repository's own folder choice leaves the selection as it is", async () 
   expect(selected().sort()).toEqual(['acme/web', 'zeta/site']);
 });
 
+test('closing the opened repository keeps the Undo of a hide, which then leaves it closed', async () => {
+  const preferences = memory();
+  const repositories = await opened(new FakeGitHub({ account: account(everyone) }), preferences);
+  repositories.setShowHidden(true);
+  const web = listed(repositories, 'acme/web');
+  repositories.open(web);
+  repositories.hide([web]);
+
+  repositories.open(undefined);
+  expect(repositories.justHidden.value).toEqual(['acme/web']);
+  repositories.undoHide();
+  expect(preferences.kept['hidden-repositories']).toBeUndefined();
+  expect(repositories.openedName).toBeUndefined();
+});
+
 test('Undo after a hide leaves deselected a repository since moved out of the selection', async () => {
   const repositories = await opened(new FakeGitHub({ account: account(everyone) }));
   repositories.setShowHidden(true);

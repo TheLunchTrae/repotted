@@ -2616,10 +2616,12 @@ test.describe('with a mouse', () => {
     page,
   }) => {
     await page.goto('/');
+    await page.locator('summary', { hasText: 'Sort:' }).click();
+    await page.getByRole('radio', { name: 'Name, Z to A', exact: true }).check();
     await page.locator('button.row[data-repository="lunch/docs"]').click();
-    const chosen = page.getByRole('checkbox', { name: 'Select lunch/api', exact: true });
+    const chosen = page.getByRole('checkbox', { name: 'Select lunch/docs', exact: true });
     await chosen.check();
-    await page.getByRole('checkbox', { name: 'Select trae/dotfiles', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).check();
     await page
       .getByRole('complementary', { name: 'Selected repositories', exact: true })
       .getByRole('button', { name: 'Deselect all and close', exact: true })
@@ -2628,6 +2630,17 @@ test.describe('with a mouse', () => {
     await expect(page.locator('.select-box:checked')).toHaveCount(0);
     await expect(chosen).toBeFocused();
     await expect(chosen).toBeInViewport({ ratio: 1 });
+  });
+
+  test("closing the panel that comes back after a hide leaves the hide's Undo", async ({ page }) => {
+    await page.goto('/');
+    await page.locator('button.row[data-repository="lunch/docs"]').click();
+    await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).check();
+    await page.getByRole('button', { name: 'Hide from list', exact: true }).click();
+    await page.getByRole('button', { name: 'Close the panel', exact: true }).click();
+    await expect(page.locator('.panel')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '1 repository selected', exact: true })).toBeVisible();
   });
 
   test('closing the panel of a selected profile or definition deselects it', async ({ page }) => {

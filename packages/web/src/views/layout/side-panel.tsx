@@ -9,7 +9,7 @@ interface SidePanelProps {
   readonly children: ComponentChildren;
 }
 
-/** On a phone nothing sits beside the list, so its panels have their own ways out: Back, or Deselect all. */
+/** Without its close button on a phone, where a panel has Back, or follows the list with Deselect all. */
 export function SidePanel({ label, closeLabel, onClose, children }: SidePanelProps): JSX.Element {
   const phone = usePhone();
   return (
@@ -28,23 +28,18 @@ export function SidePanel({ label, closeLabel, onClose, children }: SidePanelPro
   );
 }
 
-/**
- * Puts the focus back in the list once its panel has closed: on the first of
- * the rows that is on the page, or on `otherwise`. The list scrolls only for
- * someone at the keyboard, who has to see where the focus is.
- */
+/** Scrolls the list only for someone at the keyboard, who has to see where the focus is. */
 export function focusRowOfClosedPanel(
   rowKeys: readonly string[],
   control: '.row' | '.select-box',
   otherwise: RefObject<HTMLElement | null>,
 ): void {
   requestAnimationFrame(() => {
+    const closed = new Set(rowKeys);
     const target =
-      rowKeys
-        .map((key) =>
-          document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"] > ${control}:not(:disabled)`),
-        )
-        .find((found) => found !== null) ?? otherwise.current;
+      [...document.querySelectorAll<HTMLElement>(`[data-row] > ${control}:not(:disabled)`)].find((found) =>
+        closed.has(found.parentElement?.dataset['row'] ?? ''),
+      ) ?? otherwise.current;
     target?.focus({ preventScroll: true });
     if (target?.matches(':focus-visible') === true) {
       target.scrollIntoView({ block: 'nearest' });

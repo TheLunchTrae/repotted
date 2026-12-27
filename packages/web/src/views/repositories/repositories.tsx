@@ -1457,7 +1457,7 @@ export function RepositoriesPage({
   const heading = useListReturn(details, phone, opened?.full_name);
   // Lets go of a repository opened before the selection too, whose panel would take the place of the closed one.
   const closeSelection = (): void => {
-    repositories.dropOpened();
+    repositories.open(undefined);
     repositories.deselectAll();
     focusRowOfClosedPanel(
       selected.map((repository) => repository.full_name),
