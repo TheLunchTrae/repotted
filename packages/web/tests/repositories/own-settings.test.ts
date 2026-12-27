@@ -322,6 +322,23 @@ describe('the editor of own settings', () => {
     expect(editor.loaded.value).toBe(true);
   });
 
+  test('are taken away whole, with unsaved changes, whatever the case of the name', async () => {
+    const { github, profiles, editor } = await opened({ [`profiles/${place}`]: geode });
+    const field = row(editor, added)?.field;
+    if (editor === undefined || field === undefined) {
+      throw new Error('The editor has no row for added patterns');
+    }
+    await editor.type(field, 'octo/other@*');
+
+    expect(await profiles.removeOwnSettings('Lunch/App', `${copy}/${place}`)).toBeUndefined();
+
+    await reachedGitHub(profiles);
+    expect(github.files()[`profiles/${place}`]).toBeUndefined();
+    expect(github.log()[0]).toBe('Delete own settings: lunch/app');
+    expect(profiles.unsaved.value.size).toBe(0);
+    expect(row(editor, added)?.value).toBeUndefined();
+  });
+
   test('commits those of a repository whose name starts with a dot, for every browser to read', async () => {
     const { github, profiles } = await opened();
     const file = `${copy}/${ownSettingsPath('lunch/.github')}`;

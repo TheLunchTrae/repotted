@@ -268,7 +268,6 @@ function SignedIn({
     run(assignments.check());
   }, [assignments, listings, savedAssignments, savedFolders]);
   const [repositoryToCapture, setRepositoryToCapture] = useState<string | undefined>(undefined);
-  const openingDefaults = useRef(false);
   useEffect(() => {
     const ask = (event: BeforeUnloadEvent): void => {
       if (
@@ -326,6 +325,9 @@ function SignedIn({
     }
     if (path !== '/batch') {
       run(batch.close());
+    }
+    if (path !== ownSettingsPage) {
+      ownSettingsOpenedFrom.current = '/';
     }
   }, [path, comparison, apply, batch]);
   useEffect(() => {
@@ -622,20 +624,13 @@ function SignedIn({
             assignments={assignments}
             defaults={defaults}
             onReviewDefaults={(repository) => {
-              // A second press while the first is starting would start a second apply over the first.
-              if (openingDefaults.current) {
-                return Promise.resolve();
-              }
-              openingDefaults.current = true;
-              return writeDefaultRepositorySettings()
-                .then(() => {
-                  applyStartedIn.current['/apply'] = '/settings';
-                  router.go('/apply');
-                  return apply.startReview(repository, [defaultRepositorySettingsFile]);
-                })
-                .finally(() => {
-                  openingDefaults.current = false;
-                });
+              applyStartedIn.current['/apply'] = '/settings';
+              router.go('/apply');
+              run(
+                writeDefaultRepositorySettings().then(() =>
+                  apply.startReview(repository, [defaultRepositorySettingsFile]),
+                ),
+              );
             }}
             onEditDefaults={(repository) => {
               ownSettingsOpenedFrom.current = '/settings';

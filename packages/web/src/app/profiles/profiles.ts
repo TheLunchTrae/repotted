@@ -32,6 +32,7 @@ import {
   ProfileError,
   repositoryOfOwnSettingsPath,
   resolveOwnSettings,
+  sameName,
   resolveProfilesTogether,
   stringifyProfile,
   syncFolder,
@@ -2578,7 +2579,9 @@ export class Profiles {
   }
 
   ownSettingsEditor(repository: string): ProfileEditor | undefined {
-    return this.#editors.value.find((editor) => editor.ownSettingsOf === repository);
+    return this.#editors.value.find(
+      ({ ownSettingsOf }) => ownSettingsOf !== undefined && sameName(ownSettingsOf, repository),
+    );
   }
 
   /** The file need not exist yet: the first save makes it. */

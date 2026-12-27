@@ -1671,7 +1671,8 @@ repository's own settings, including what you added from the Repositories page.
 The defaults come first, then any profiles the repository or its folder uses,
 and its own settings last. A later one wins, so the defaults leave alone what
 your profiles set. An apply from the Repositories page applies the profiles
-and own settings without the defaults.
+and own settings without the defaults, so with **Full section ownership** of
+rulesets it deletes the ones the defaults added.
 
 If a ruleset you add would refuse the commits that syncs make straight to the
 default branch, such as one that requires pull requests, the row names it. You

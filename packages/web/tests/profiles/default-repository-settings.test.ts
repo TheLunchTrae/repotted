@@ -238,7 +238,48 @@ rulesets:
     );
   });
 
+  test("a profile that can't be read is named without where the browser keeps it", async () => {
+    const { defaults } = await using({ 'bad.yaml': 'repository: [\n' }, ['bad.yaml']);
+
+    await defaults.check('lunch/app');
+
+    const state = defaults.state.value;
+    const message = state.kind === 'failed' ? state.message : state.kind;
+    expect(message).toContain('bad.yaml');
+    expect(message).not.toMatch(/\/(?:profiles|apply|built-in)\//u);
+  });
+
+  test("the review says that the defaults can't leave out what a missing profile would override", async () => {
+    const { defaults, apply } = await using({ 'base.yaml': '' }, ['base.yaml', 'gone.yaml']);
+    await defaults.check('lunch/app');
+
+    await apply.startReview('lunch/app', [defaultRepositorySettingsFile]);
+
+    const state = apply.state.value;
+    expect(state.kind === 'reviewed' ? state.warnings.map(({ text }) => text) : [state.kind]).toContain(
+      "gone isn't in your profiles, so this apply can't leave out what it would override.",
+    );
+  });
+
   test.each([
+    [
+      'names every branch',
+      '',
+      'rules: [{ type: pull_request }], conditions: { ref_name: { include: [refs/heads/**/*], exclude: [] } }',
+      ['Mine'],
+    ],
+    [
+      'names other branches',
+      '',
+      "rules: [{ type: pull_request }], conditions: { ref_name: { include: [refs/heads/release/*, 'refs/heads/t?'], exclude: [] } }",
+      [],
+    ],
+    [
+      'leaves it out with a pattern',
+      '',
+      "rules: [{ type: pull_request }], conditions: { ref_name: { include: ['~ALL'], exclude: ['refs/heads/tr*'] } }",
+      [],
+    ],
     [
       'requires pull requests there',
       '',

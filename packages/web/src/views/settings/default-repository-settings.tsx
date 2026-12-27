@@ -1,5 +1,5 @@
 import type { JSX } from 'preact';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import type { DefaultRepositorySettings } from '../../app/profiles/default-repository-settings.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
@@ -7,16 +7,14 @@ import type { RepositoryProfiles } from '../../app/repositories/repository-profi
 import { FormDialog } from '../layout/form-dialog.js';
 import { Loading } from '../layout/loading.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
-import { PendingButton, usePendingAction } from '../layout/pending-button.js';
+import { usePendingAction } from '../layout/pending-button.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
-
-const applyLabel = 'Apply default repository settings…';
 
 interface DefaultSettingsProps {
   readonly defaults: DefaultRepositorySettings;
   readonly repository: string;
-  readonly onReview: (repository: string) => Promise<void>;
+  readonly onReview: (repository: string) => void;
 }
 
 /** The offer of the default settings for the repository the profiles were just put in, until it is taken or put off. */
@@ -26,7 +24,6 @@ export function DefaultSettingsOffer({
   onReview,
   onDismiss,
 }: DefaultSettingsProps & { readonly onDismiss: () => void }): JSX.Element | null {
-  const [reviewing, review] = usePendingAction();
   const state = defaults.state.value;
   if (state.kind !== 'checked' || state.repository !== repository || state.changeCount === 0) {
     return null;
@@ -41,16 +38,15 @@ export function DefaultSettingsOffer({
         issues, projects, the wiki, discussions, and Pages. You review the changes before anything is applied.
       </p>
       <div class="notice-actions">
-        <PendingButton
-          pending={reviewing}
+        <button
           class="button button-primary"
           type="button"
           onClick={() => {
-            run(review(() => onReview(repository)));
+            onReview(repository);
           }}
         >
           Review changes…
-        </PendingButton>
+        </button>
         <button class="button button-quiet" type="button" onClick={onDismiss}>
           Not now
         </button>
@@ -74,12 +70,13 @@ function ResetDialog({
   readonly repository: string;
   readonly profiles: Profiles;
   readonly file: string;
-  readonly onClose: () => void;
+  readonly onClose: (reset: boolean) => void;
 }): JSX.Element {
   const dialog = useModal();
   const confirm = useProfileConfirmation(profiles);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [resetting, reset] = usePendingAction();
+  const wasReset = useRef(false);
   return (
     <FormDialog
       dialog={dialog}
@@ -98,12 +95,15 @@ function ResetDialog({
             setProblem(failure);
             if (failure === undefined) {
               confirm('Default repository settings reset.');
+              wasReset.current = true;
               dialog.current?.close();
             }
           }),
         );
       }}
-      onClose={onClose}
+      onClose={() => {
+        onClose(wasReset.current);
+      }}
     >
       <p>
         This removes everything in the own settings of <span class="mono">{repository}</span>, including what was added
@@ -125,8 +125,8 @@ export function DefaultSettingsRow({
   onReview,
   onEdit,
 }: DefaultSettingsRowProps): JSX.Element | null {
-  const [reviewing, review] = usePendingAction();
   const [askingToReset, setAskingToReset] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
   const state = defaults.state.value;
   if (state.kind === 'idle' || state.kind === 'none' || state.repository !== repository) {
     return null;
@@ -181,21 +181,21 @@ export function DefaultSettingsRow({
           ) : (
             state.kind === 'checked' &&
             state.changeCount > 0 && (
-              <PendingButton
-                pending={reviewing}
+              <button
                 class="button button-quiet"
                 type="button"
                 onClick={() => {
-                  run(review(() => onReview(repository)));
+                  onReview(repository);
                 }}
               >
-                {applyLabel}
-              </PendingButton>
+                Apply default repository settings…
+              </button>
             )
           )}
           <button
             class="button button-quiet"
             type="button"
+            ref={editButton}
             aria-label="Edit default repository settings"
             disabled={!profiles.listed.value}
             onClick={() => {
@@ -222,8 +222,14 @@ export function DefaultSettingsRow({
             repository={repository}
             profiles={profiles}
             file={assignments.ownSettingsFileOf(repository)}
-            onClose={() => {
+            onClose={(reset) => {
               setAskingToReset(false);
+              if (reset) {
+                // The button that had the keyboard goes with the changes.
+                requestAnimationFrame(() => {
+                  editButton.current?.focus();
+                });
+              }
             }}
           />
         )}

@@ -2131,6 +2131,13 @@ a.row {
   margin-top: 8px;
 }
 
+/* The longest label is wider than the row on the smallest phones. */
+.setting-choices .button {
+  padding-block: 6px;
+  line-height: 1.2;
+  white-space: normal;
+}
+
 .avatar {
   border-radius: 50%;
   background: var(--sunken);

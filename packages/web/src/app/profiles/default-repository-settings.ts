@@ -12,6 +12,7 @@ import {
 
 import { mkdir, rm } from '../../engine/files.js';
 import { dirname } from '../../engine/path.js';
+import { cleaned } from '../apply/apply.js';
 import { failureMessage } from '../failure.js';
 import {
   assignedProfilesAround,
@@ -66,13 +67,16 @@ export class DefaultRepositorySettings {
   async check(repository: string): Promise<void> {
     const turn = (this.#latestCheckTurn += 1);
     this.state.value = { kind: 'checking', repository };
+    const stagedFile = `/apply/${crypto.randomUUID()}/apply.yaml`;
     let next: DefaultsState;
     try {
       const answer = await this.#github.request('GET', repoPath(parseRepo(repository)));
       // Only an admin can read and change what they set, so no one else is offered them.
-      next = isPersonalWithAdminAccess(answer) ? await this.#compare(repository, answer) : { kind: 'none', repository };
+      next = isPersonalWithAdminAccess(answer)
+        ? await this.#compare(repository, answer, stagedFile)
+        : { kind: 'none', repository };
     } catch (error) {
-      next = { kind: 'failed', repository, message: failureMessage(error, this.#onSignedOut) };
+      next = { kind: 'failed', repository, message: cleaned(failureMessage(error, this.#onSignedOut), stagedFile) };
     }
     if (turn === this.#latestCheckTurn) {
       this.state.value = next;
@@ -80,17 +84,16 @@ export class DefaultRepositorySettings {
   }
 
   /** Plans what an apply of them would, so both find the same changes. */
-  async #compare(repository: string, onGitHub: unknown): Promise<DefaultsState> {
+  async #compare(repository: string, onGitHub: unknown, stagedFile: string): Promise<DefaultsState> {
     refuseUnreadableOwnSettings(this.#assignments, repository);
     await writeDefaultRepositorySettings();
     const files = withOwnSettings(this.#assignments, repository, [defaultRepositorySettingsFile]);
     const assignedProfiles = assignedProfilesAround(this.#assignments, repository, files);
-    const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
-    await mkdir(dirname(file), { recursive: true });
+    await mkdir(dirname(stagedFile), { recursive: true });
     try {
-      await createStagedApply(file, repository, files, []);
-      await editStagedApply(file, [{ assignedProfiles }]);
-      const { plan } = await planStagedApply(this.#github, file);
+      await createStagedApply(stagedFile, repository, files, []);
+      await editStagedApply(stagedFile, [{ assignedProfiles }]);
+      const { plan } = await planStagedApply(this.#github, stagedFile);
       const { profile } = await resolveProfilesTogether(assignedProfiles.length === 0 ? files : assignedProfiles);
       const branch = getIn(onGitHub, ['default_branch']);
       return {
@@ -103,7 +106,7 @@ export class DefaultRepositorySettings {
         rulesetsThatBlockSyncs: rulesetsThatBlockSyncs(profile, typeof branch === 'string' ? branch : undefined),
       };
     } finally {
-      await rm(dirname(file), { recursive: true, force: true });
+      await rm(dirname(stagedFile), { recursive: true, force: true });
     }
   }
 

@@ -139,7 +139,7 @@ interface SettingsProps {
   readonly keeping: Keeping;
   readonly assignments: RepositoryProfiles;
   readonly defaults: DefaultRepositorySettings;
-  readonly onReviewDefaults: (repository: string) => Promise<void>;
+  readonly onReviewDefaults: (repository: string) => void;
   readonly onEditDefaults: (repository: string) => void;
   readonly onSignOut: () => void;
 }

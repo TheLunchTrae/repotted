@@ -129,10 +129,13 @@ export function missingProfileNotes(
   files: readonly string[],
 ): LinkedReviewNote[] {
   const assigned = assignments.profilesOf(repository);
-  const places = files.map((file) => assigned.findIndex((path) => assignments.fileOf(path) === file));
+  // Repotted's defaults go under every profile the repository has, so any of them could override those.
+  const places = files.map((file) =>
+    isBuiltIn(file) ? undefined : assigned.findIndex((path) => assignments.fileOf(path) === file),
+  );
   return places.length > 0 && !places.includes(-1)
     ? assigned
-        .slice(Math.min(...places) + 1)
+        .slice(Math.min(...places.map((place) => (place === undefined ? 0 : place + 1))))
         .filter((path) => assignments.isMissing(path))
         .map((path) => ({
           text: `${profileName(path)} isn't in your ${nounsOfAssigned(partsOf([path], isVariablePath)).nouns}, so this apply can't leave out what it would override.`,

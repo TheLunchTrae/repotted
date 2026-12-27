@@ -2000,13 +2000,18 @@ test('the default repository settings are changed from Settings, applied with th
   const wiki = page.getByRole('listitem').filter({ hasText: 'repository.has_wiki' });
   await expect(wiki).toContainText("this repository's own settings set it, over Repotted defaults");
   await expect(page.getByRole('listitem').filter({ hasText: 'repository.has_issues' })).toContainText('Off');
-  await page.getByRole('button', { name: 'Discard apply', exact: true }).click();
+  const discard = page.getByRole('button', { name: 'Discard apply', exact: true });
+  if (!(await discard.isVisible())) {
+    await page.locator('.save-bar summary', { hasText: 'More' }).click();
+  }
+  await discard.click();
 
   await openPage(page, 'Settings');
   const reset = page.getByRole('button', { name: 'Reset default repository settings', exact: true });
   await reset.click();
   await page.getByRole('dialog').getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(reset).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit default repository settings', exact: true })).toBeFocused();
   await expect(page.getByText(/^\d+ changes to review\.$/u)).toBeVisible();
 });
 

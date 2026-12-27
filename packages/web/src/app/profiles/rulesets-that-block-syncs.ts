@@ -10,6 +10,18 @@ const rulesThatRefuseDirectCommits: ReadonlySet<string> = new Set([
   'workflows',
 ]);
 
+/** GitHub matches them with fnmatch, where only `**` reaches past a slash. */
+function matchesRef(pattern: string, ref: string): boolean {
+  const wildcards = new Map([
+    ['**/', '(?:.*/)?'],
+    ['**', '.*'],
+    ['*', '[^/]*'],
+    ['?', '[^/]'],
+  ]);
+  const source = pattern.replaceAll(/\*\*\/|\*\*|[$()*+.?[\\\]^{|}]/gu, (part) => wildcards.get(part) ?? `\\${part}`);
+  return new RegExp(`^${source}$`, 'u').test(ref);
+}
+
 function listAt(value: unknown, path: readonly string[]): readonly unknown[] {
   const list = getIn(value, path);
   return Array.isArray(list) ? list : [];
@@ -25,7 +37,8 @@ export function rulesetsThatBlockSyncs(
   defaultBranch: string | undefined,
 ): string[] {
   const isDefaultBranch = (pattern: unknown): boolean =>
-    pattern === '~DEFAULT_BRANCH' || (defaultBranch !== undefined && pattern === `refs/heads/${defaultBranch}`);
+    pattern === '~DEFAULT_BRANCH' ||
+    (typeof pattern === 'string' && defaultBranch !== undefined && matchesRef(pattern, `refs/heads/${defaultBranch}`));
   return rulesets.flatMap((ruleset) => {
     if (
       ruleset.absent === true ||

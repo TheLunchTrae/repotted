@@ -129,7 +129,8 @@ export function withoutProfileFolders(message: string): string {
     .replaceAll(`${builtInFolder}/`, '');
 }
 
-function cleaned(message: string, file: string): string {
+/** Also with `file`, the staged apply's own, named as what it is. */
+export function cleaned(message: string, file: string): string {
   return withoutProfileFolders(message.replaceAll(file, 'this apply'));
 }
 
