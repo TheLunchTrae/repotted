@@ -1,6 +1,6 @@
 import { getIn, isRecord, sectionsInShownOrder } from '@repotted/core';
 
-import { withEntryNames } from '../profile-editor/entry-names.js';
+import { entryNamesIn } from '../profile-editor/entry-names.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
 import { hasWords, searchWords, settingSearchText } from '../profile-editor/setting-search.js';
 import {
@@ -68,8 +68,17 @@ function entriesOf(
   });
 }
 
-function textOfEntry(entry: unknown): string {
-  return withEntryNames(JSON.stringify(entry));
+function textOfEntry(section: string, entry: unknown): string {
+  const text = JSON.stringify(entry);
+  return [text, entryNamesIn(section, text)].join(' ');
+}
+
+/** The fields a row changes that its key doesn't name. */
+function fieldsBehindRow(section: string, { key }: Row): readonly string[] {
+  if (section === 'environments' && /\bpolicy(?: removed)?$/u.test(key)) {
+    return ['deployment_branch_policy', 'branch_policies'];
+  }
+  return section === 'labels' && key === 'name' ? ['renamed_from'] : [];
 }
 
 /** What the profiles set at a place in a settings section, by its value and every name of each setting there. */
@@ -89,7 +98,13 @@ function textOfRow(review: SearchedReview, { section, title }: ReviewSection, ro
   if (entryNounByList[section] !== undefined) {
     const isWhole = 'now' in row ? row.wanted === 'Created' : !('kind' in row);
     const whole = isWhole ? entriesOf(review, section).find(({ name }) => name === row.label) : undefined;
-    return [withEntryNames(shown), whole === undefined ? '' : textOfEntry(whole.entry)].join(' ');
+    const fields = fieldsBehindRow(section, row);
+    return [
+      shown,
+      ...fields,
+      entryNamesIn(section, [row.key, ...fields, ...values].join('\n')),
+      whole === undefined ? '' : textOfEntry(section, whole.entry),
+    ].join(' ');
   }
   // A section made or deleted whole, as a Pages site is, takes every setting in it along.
   if (row.key === section) {
@@ -106,18 +121,26 @@ function textOfRow(review: SearchedReview, { section, title }: ReviewSection, ro
   return [shown, settingSearchText(row.key), addsPatterns ? settingSearchText(addedPatternsPath) : ''].join(' ');
 }
 
-/** The entry without the fields the plan skipped, and without its branch policies that have rows of their own. */
-function restOfEntry(review: SearchedReview, section: string, name: string, entry: unknown, labels: readonly string[]) {
-  const skippedFields = review.warnings.flatMap(({ skipped }) =>
-    skipped?.section === section && skipped.key === name ? [skipped.field] : [],
-  );
+/** The entry without the fields the plan changes or skipped, and without its branch policies that have rows of their own. */
+function restOfEntry(
+  review: SearchedReview,
+  section: string,
+  { name, entry }: { readonly name: string; readonly entry: unknown },
+  rows: readonly CompareRow[],
+): Readonly<Record<string, unknown>> {
+  const fieldsNotInRest = new Set([
+    ...review.warnings.flatMap(({ skipped }) =>
+      skipped?.section === section && skipped.key === name ? [skipped.field] : [],
+    ),
+    ...rows.filter((row) => row.label === name).flatMap((row) => [row.key, ...fieldsBehindRow(section, row)]),
+  ]);
   return Object.fromEntries(
     Object.entries(isRecord(entry) ? entry : {})
-      .filter(([field]) => !skippedFields.includes(field))
+      .filter(([field]) => !fieldsNotInRest.has(field))
       .map(([field, value]) => [
         field,
         field === 'branch_policies' && Array.isArray(value)
-          ? value.filter((policy) => !labels.includes(`${name}: ${nameOfEntry(policy) ?? ''}`))
+          ? value.filter((policy) => !rows.some((row) => row.label === `${name}: ${nameOfEntry(policy) ?? ''}`))
           : value,
       ]),
   );
@@ -145,17 +168,10 @@ function entriesWithoutRows(
         return [];
       }
       const isAbsent = isRecord(entry) && entry['absent'] === true;
-      const rest = restOfEntry(
-        review,
-        section,
-        name,
-        entry,
-        rows.map((row) => row.label),
-      );
       return [
         {
           row: { label: name, key: isAbsent ? `${noun} already removed` : `rest of this ${noun}`, value: undefined },
-          text: textOfEntry(rest),
+          text: textOfEntry(section, restOfEntry(review, section, { name, entry }, rows)),
         },
       ];
     });
@@ -173,7 +189,7 @@ function textOfNote(review: SearchedReview, { text, about, skipped }: LinkedRevi
       text,
       aboutText,
       ...entries.map(({ entry }) =>
-        textOfEntry(field === undefined ? entry : { [field]: getIn(entry, field.split('.')) }),
+        textOfEntry(section, field === undefined ? entry : { [field]: getIn(entry, field.split('.')) }),
       ),
     ].join(' ');
   }

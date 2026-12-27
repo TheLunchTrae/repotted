@@ -492,7 +492,7 @@ function RulesetForm({
           entry={entry}
           change={change}
           name="target"
-          label={entryFieldNames.conditions}
+          label={entryFieldNames.target}
           options={[
             ['Branches', 'branch'],
             ['Tags', 'tag'],
@@ -806,7 +806,7 @@ function LabelForm({
         description="A repository that has one of these names and not the label has it renamed, so issues and pull requests keep the label."
       >
         <LinesBox
-          label="Renamed from"
+          label={entryFieldNames.renamed_from}
           field="renamed-from"
           problem={problemIn('renamed-from')}
           lines={renamedFrom}

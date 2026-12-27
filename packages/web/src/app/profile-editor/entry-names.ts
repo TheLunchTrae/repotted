@@ -27,7 +27,7 @@ export const pullRequestFlags: readonly (readonly [string, string])[] = [
 
 /** What an entry's keys on GitHub are called here. */
 export const entryFieldNames = {
-  conditions: 'Applies to',
+  target: 'Applies to',
   bypass_actors: 'Bypass list',
   required_approving_review_count: 'Required approvals',
   strict_required_status_checks_policy: 'Require branches to be up to date before merging',
@@ -36,16 +36,53 @@ export const entryFieldNames = {
   prevent_self_review: 'Prevent self-review',
   can_admins_bypass: 'Allow administrators to bypass',
   deployment_branch_policy: 'Deployment branches',
+  branch_policies: 'Branch and tag patterns',
+  renamed_from: 'Renamed from',
   url_template: 'Target URL',
 } as const;
 
-const namesByKey = [
-  ...ruleKinds.map(([type, name]) => [type, name] as const),
-  ...pullRequestFlags,
-  ...Object.entries(entryFieldNames),
-].map(([key, name]) => ({ key: new RegExp(`\\b${key}\\b`, 'u'), name }));
+interface EntryName {
+  readonly pattern: RegExp;
+  readonly name: string;
+}
 
-/** The text, with the names of the keys and rules in it after it. */
-export function withEntryNames(text: string): string {
-  return [text, ...namesByKey.filter(({ key }) => key.test(text)).map(({ name }) => name)].join(' ');
+function namesOfFields(fields: Readonly<Record<string, string>>): readonly EntryName[] {
+  return Object.entries(fields).map(([field, name]) => ({
+    pattern: new RegExp(`"${field}":|(?:^|\\.)${field}(?:$|[.[])`, 'mu'),
+    name,
+  }));
+}
+
+const {
+  target,
+  bypass_actors,
+  required_approving_review_count,
+  strict_required_status_checks_policy,
+  renamed_from,
+  url_template,
+  ...environmentFields
+} = entryFieldNames;
+
+const namesBySection: Readonly<Record<string, readonly EntryName[]>> = {
+  rulesets: [
+    ...ruleKinds.map(([type, name]) => ({ pattern: new RegExp(`"type":"${type}"|\\[${type}\\]`, 'u'), name })),
+    ...namesOfFields({
+      ...Object.fromEntries(pullRequestFlags),
+      target,
+      bypass_actors,
+      required_approving_review_count,
+      strict_required_status_checks_policy,
+    }),
+  ],
+  environments: namesOfFields(environmentFields),
+  labels: namesOfFields({ renamed_from }),
+  autolinks: namesOfFields({ url_template }),
+};
+
+/** What the editor calls the fields and rules in `text`, which holds paths, each on a line, or JSON. */
+export function entryNamesIn(section: string, text: string): string {
+  return (namesBySection[section] ?? [])
+    .filter(({ pattern }) => pattern.test(text))
+    .map(({ name }) => name)
+    .join(' ');
 }

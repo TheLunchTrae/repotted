@@ -191,6 +191,30 @@ test('a branch policy being added is not also said to stay, and the rest of its 
 
   expect(searchReview(reviewed, 'release')?.amounts).toEqual({ ...nothingFound, differences: 1 });
   expect(keys(searchReview(reviewed, 'wait timer'))).toEqual(['unchanged rest of this environment']);
+  expect(searchReview(reviewed, 'deployment branches')?.amounts.differences).toBe(1);
+});
+
+test('a ruleset that applies to tags instead is found by the name of that choice', async () => {
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main')] });
+  const reviewed = await reviewOf({ rulesets: [{ ...main, target: 'tag', rules: [{ type: 'deletion' }] }] }, github);
+
+  expect(searchReview(reviewed, 'applies to')?.amounts).toMatchObject({ differences: 1, unchanged: 0 });
+});
+
+test('an entry named as a rule or a field is not taken for one', async () => {
+  const reviewed = await reviewOf({ labels: [{ name: 'needs update' }, { name: 'reviewers' }] });
+
+  expect(searchReview(reviewed, 'restrict updates')?.amounts).toEqual(nothingFound);
+  expect(searchReview(reviewed, 'required reviewers')?.amounts).toEqual(nothingFound);
+});
+
+test('a label being renamed is found by the field that renames it', async () => {
+  const github = new FakeGitHub({
+    labels: [{ id: 1, name: 'defect', color: 'd73a4a', description: null, default: false }],
+  });
+  const reviewed = await reviewOf({ labels: [{ name: 'bug', renamed_from: ['defect'] }] }, github);
+
+  expect(searchReview(reviewed, 'renamed from')?.amounts).toEqual({ ...nothingFound, differences: 1 });
 });
 
 test('added action patterns are found by their own name', async () => {
