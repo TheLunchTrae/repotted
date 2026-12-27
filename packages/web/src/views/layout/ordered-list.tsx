@@ -26,13 +26,13 @@ function rowsAbovePointer(list: HTMLOListElement | null, pointerY: number): numb
   }).length;
 }
 
-/** The arrows order the list everywhere. A mouse or trackpad can also drag its rows. */
 export function OrderedList({ items, off = false, onChange, onRemove }: Props): JSX.Element {
   const list = useRef<HTMLOListElement>(null);
   const [moved, setMoved] = useState('');
   const canDrag = useMediaQuery('(hover: hover) and (pointer: fine)') && items.length > 1;
   const [draggedKey, setDraggedKey] = useState<string | undefined>(undefined);
   const [rowsAboveDrop, setRowsAboveDrop] = useState<number | undefined>(undefined);
+  const rowFade = useRef(0);
   const draggedFrom = items.findIndex((item) => item.key === draggedKey);
   const place = (from: number, to: number): void => {
     setMoved(`${items[from]?.name ?? ''}, ${to + 1} of ${items.length}`);
@@ -41,6 +41,7 @@ export function OrderedList({ items, off = false, onChange, onRemove }: Props): 
     onChange(keys);
   };
   const endDrag = (): void => {
+    cancelAnimationFrame(rowFade.current);
     setDraggedKey(undefined);
     setRowsAboveDrop(undefined);
   };
@@ -77,7 +78,7 @@ export function OrderedList({ items, off = false, onChange, onRemove }: Props): 
   const rowClass = (index: number, missing: boolean): string =>
     [
       missing ? 'layer-missing' : '',
-      canDrag ? 'layer-draggable' : '',
+      canDrag && !off ? 'layer-draggable' : '',
       index === draggedFrom ? 'layer-dragged' : '',
       dropsBefore(index) ? 'layer-drop-before' : '',
       index === items.length - 1 && dropsBefore(items.length) ? 'layer-drop-after' : '',
@@ -106,12 +107,17 @@ export function OrderedList({ items, off = false, onChange, onRemove }: Props): 
             class={rowClass(index, missing)}
             draggable={canDrag && !off}
             onDragStart={(event) => {
+              // A press that slips a little on a button is still a click.
+              if (event.currentTarget.querySelector('button:active') !== null) {
+                event.preventDefault();
+                return;
+              }
               if (event.dataTransfer !== null) {
                 event.dataTransfer.effectAllowed = 'move';
                 event.dataTransfer.setData('text/plain', name);
               }
               // Once the browser has its picture of the row, which would otherwise show it already faded.
-              requestAnimationFrame(() => {
+              rowFade.current = requestAnimationFrame(() => {
                 setDraggedKey(key);
               });
             }}
