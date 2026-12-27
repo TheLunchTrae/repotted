@@ -232,6 +232,41 @@ test('an environment whose only branch policy is being added keeps no other to s
   expect(searchReview(reviewed, 'branch and tag patterns')?.amounts).toEqual({ ...nothingFound, differences: 1 });
 });
 
+test('an empty list that stays is found as unchanged while another field of its entry changes', async () => {
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main')] });
+  await applyPlan(
+    github,
+    await createPlan(github, parseRepo('lunch/app'), { environments: [{ name: 'production', wait_timer: 0 }] }),
+  );
+  const reviewed = await reviewOf(
+    {
+      rulesets: [{ name: 'Main', enforcement: 'disabled', bypass_actors: [] }],
+      environments: [{ name: 'production', wait_timer: 5, reviewers: [] }],
+    },
+    github,
+  );
+
+  expect(searchReview(reviewed, 'bypass list')?.amounts).toEqual({ ...nothingFound, unchanged: 1 });
+  expect(searchReview(reviewed, 'required reviewers')?.amounts).toEqual({ ...nothingFound, unchanged: 1 });
+});
+
+test('removing the last branch policy of an environment is not also said to change nothing', async () => {
+  const github = new FakeGitHub();
+  const environment = {
+    name: 'production',
+    deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+  };
+  await applyPlan(
+    github,
+    await createPlan(github, parseRepo('lunch/app'), {
+      environments: [{ ...environment, branch_policies: [{ name: 'main' }] }],
+    }),
+  );
+  const reviewed = await reviewOf({ environments: [{ ...environment, branch_policies: [] }] }, github);
+
+  expect(searchReview(reviewed, 'branch and tag patterns')?.amounts).toEqual({ ...nothingFound, differences: 1 });
+});
+
 test('a label being renamed is found by the field that renames it', async () => {
   const github = new FakeGitHub({
     labels: [{ id: 1, name: 'defect', color: 'd73a4a', description: null, default: false }],

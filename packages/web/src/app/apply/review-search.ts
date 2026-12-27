@@ -141,9 +141,12 @@ function restOfEntry(
       if (fieldsNotInRest.has(field)) {
         return [];
       }
-      const rest =
-        field === 'branch_policies' && Array.isArray(value) ? value.filter((policy) => !isLeftToRows(policy)) : value;
-      return Array.isArray(rest) && rest.length === 0 ? [] : [[field, rest]];
+      if (field !== 'branch_policies' || !Array.isArray(value)) {
+        return [[field, value]];
+      }
+      const unchangedPolicies = value.filter((policy) => !isLeftToRows(policy));
+      const policiesChange = rows.some((row) => row.label.startsWith(`${name}: `));
+      return unchangedPolicies.length === 0 && policiesChange ? [] : [[field, unchangedPolicies]];
     }),
   );
 }
