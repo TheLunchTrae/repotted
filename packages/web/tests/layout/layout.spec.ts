@@ -131,6 +131,11 @@ async function showRulesetType(page: Page, type: string): Promise<void> {
   await page.locator('.ruleset-type-filter label').filter({ hasText: type }).click();
 }
 
+async function saveVariable(page: Page, value: string): Promise<void> {
+  await page.getByRole('textbox', { name: 'Value', exact: true }).fill(value);
+  await page.getByRole('button', { name: 'Save definition', exact: true }).click();
+}
+
 const valueLikeSecret = `ghp_${'exampleValue'.repeat(6)}`;
 
 const screens: Readonly<Record<string, Screen>> = {
@@ -178,6 +183,11 @@ const screens: Readonly<Record<string, Screen>> = {
       await page.getByRole('button', { name: 'Add', exact: true }).click();
     },
     visibleOnceDrawn: (page) => page.getByText('Added CLOUDFLARE_ACCOUNT_ID to Work.', { exact: true }),
+  },
+  "where a shared variable's new value goes": {
+    path: '/variables?assigned-variables&definition=definitions%2Fvariable%2FAPPLE_TEAM_ID.yaml',
+    reachFromPath: (page) => saveVariable(page, '0123456789abcdef-'.repeat(12)),
+    visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Update APPLE_TEAM_ID in 1 repository?' }),
   },
   'shared variable that looks like a secret': {
     path: '/variables?definition=definitions%2Fvariable%2FAPP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID.yaml',
@@ -2929,6 +2939,36 @@ test('saving a profile offers to apply the change where the repositories get it'
   await saveBaseWithSettings(page, { Wiki: 'Off' });
   await dialog.getByRole('button', { name: 'Review apply', exact: true }).click();
   await expect(page).toHaveURL('/batch');
+});
+
+test("a shared variable's new value is written where it is selected, and the header's queue confirms it", async ({
+  page,
+}) => {
+  await page.goto('/variables?assigned-variables&definition=definitions%2Fvariable%2FAPPLE_TEAM_ID.yaml');
+  await page.getByRole('textbox', { name: 'Value', exact: true }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
+  await saveVariable(page, 'Z9Y8X7W6V5');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('status').filter({ hasText: 'Reading its values from GitHub…' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Not now', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Update repositories', exact: true })).toBeDisabled();
+
+  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
+  const app = dialog.getByRole('checkbox', { name: /^lunch\/app\s*Repository variable, from profile ios-app/u });
+  const infra = dialog.getByRole('checkbox', { name: /^lunch\/infra\s*Repository variable, from folder Work/u });
+  await expect(app).toBeFocused();
+  await expect(app).toBeChecked();
+  await expect(infra).not.toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: /a-preview-environment-with-a-long-name/u })).toBeDisabled();
+
+  await app.uncheck();
+  await expect(dialog.getByRole('heading', { name: 'Update APPLE_TEAM_ID?', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Update repositories', exact: true })).toBeDisabled();
+  await app.check();
+  await infra.check();
+  await dialog.getByRole('button', { name: 'Update 2 repositories', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Applied to 2 repositories.', { exact: true })).toBeVisible();
 });
 
 test('saved draft problems offer navigation without an ineffective Reset', async ({ page }) => {

@@ -8,6 +8,7 @@ import { ApplyQueue } from '../app/apply/apply-queue.js';
 import { Apply } from '../app/apply/apply.js';
 import { BatchApply } from '../app/apply/batch-apply.js';
 import { Comparison } from '../app/apply/comparison.js';
+import { VariableUpdate } from '../app/apply/variable-update.js';
 import { AddressedRepository, ownSettingsAddress, ownSettingsPage } from '../app/navigation/addressed-repository.js';
 import type { Router } from '../app/navigation/router.js';
 import { Notifications } from '../app/notifications.js';
@@ -46,6 +47,7 @@ import { DefinitionsPage } from './profiles/definitions.js';
 import { FoundConfig } from './profiles/found-config.js';
 import { SignOutQuestion } from './profiles/leave.js';
 import { ProfilesPage } from './profiles/profiles.js';
+import { VariableUpdateDialog } from './profiles/variable-update.js';
 import { OwnSettingsPage } from './repositories/own-settings.js';
 import { RepositoriesPage } from './repositories/repositories.js';
 import { SettingsPage } from './settings/settings.js';
@@ -103,6 +105,7 @@ function SignedIn({
     preview,
     reviewProfiles,
     applyAfterSave,
+    variableUpdate,
     variablesOnGitHub,
   } = useMemo(() => {
     const refusedWhileKeeping = (lists: SharedPreferences): void => {
@@ -192,6 +195,7 @@ function SignedIn({
       return undefined;
     };
     const listed = new Repositories(github, user, shared, preferences, refused, reviewProfiles, assigned.isVariable);
+    const updating = new VariableUpdate(github, refused, assigned, queued);
     return {
       repositories: listed,
       profiles: kept,
@@ -205,11 +209,15 @@ function SignedIn({
       preview: new BranchPreview(github, kept, refused),
       reviewProfiles,
       variablesOnGitHub: new VariablesOnGitHub(github, refused),
+      variableUpdate: updating,
       applyAfterSave: new ApplyAfterSave(assigned, shared, {
         repositoriesInView: () => listed.repositoriesBeforeSearch.peek(),
         canAsk: () => profilePagePaths.has(router.path.peek()),
         say: (confirmation) => {
           notifications.show(confirmation);
+        },
+        askWhereToUpdate: (variable) => {
+          run(updating.open(variable));
         },
       }),
     };
@@ -275,8 +283,9 @@ function SignedIn({
   useEffect(() => {
     if (!profilePagePaths.has(path)) {
       applyAfterSave.offer.value = undefined;
+      variableUpdate.close();
     }
-  }, [applyAfterSave, path]);
+  }, [applyAfterSave, variableUpdate, path]);
   // The page that waits for its apply says how far it is, so the header's card would say it twice.
   const waitingOnItsPage =
     (path === '/apply' && apply.state.value.kind === 'applying') ||
@@ -372,6 +381,12 @@ function SignedIn({
       setLeaving(true);
     } else {
       leave();
+    }
+  };
+  const reviewSaved = (names: readonly string[]): void => {
+    const problem = reviewProfiles(names, router.path.peek());
+    if (problem !== undefined) {
+      notifications.show({ message: problem, detail: 'When that finishes, review an apply from Repositories.' });
     }
   };
   // The account menu, where this is also said, closes with the question, so it is said on the page too.
@@ -619,15 +634,8 @@ function SignedIn({
           </div>
         )}
       </Shell>
-      <ApplyAfterSaveDialog
-        applyAfterSave={applyAfterSave}
-        onReview={(names) => {
-          const problem = reviewProfiles(names, router.path.peek());
-          if (problem !== undefined) {
-            notifications.show({ message: problem, detail: 'When that finishes, review an apply from Repositories.' });
-          }
-        }}
-      />
+      <ApplyAfterSaveDialog applyAfterSave={applyAfterSave} onReview={reviewSaved} />
+      <VariableUpdateDialog update={variableUpdate} onReview={reviewSaved} />
       <Toasts notifications={notifications} />
     </NotificationContext.Provider>
   );

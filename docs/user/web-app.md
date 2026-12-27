@@ -670,6 +670,9 @@ out of a profile: it stays on GitHub as it is, unless the repository has full
 ownership of its section. **Save as draft** never asks, since a draft doesn't
 apply.
 
+A new value for a shared variable has a shorter way:
+[you confirm it once](#change-a-shared-variable).
+
 #### Own whole sections
 
 In **Edit**, choose **Full section ownership** to keep ownership for this
@@ -1039,8 +1042,40 @@ skips it. A name such as `APP_TOKEN` only gets a hint. When your
 profiles are kept in a public repository, the library, a variable's page, and
 the **New variable** form say that anyone can see the values.
 
-Changing a shared variable changes nothing on GitHub until you review an apply
-to the repositories that use it.
+#### Change a shared variable
+
+When you save a new value for a shared variable, Repotted reads the variable
+from GitHub in each repository that gets it, and asks once where to update it.
+There is a row for each repository's own variable and for each environment, with
+the value GitHub has now and the new one. Select the rows to write, and click
+**Update N repositories**. Only that variable is written, and every other
+setting stays as it is.
+
+- A row starts selected when GitHub has the value from before the save, or the
+  one Repotted last applied.
+- It starts deselected when GitHub has a value Repotted didn't set, or
+  doesn't have the variable yet. Select it to replace or add the value.
+- One that can't be read or written, such as for a permission the Repotted App
+  lacks, says why and can't be selected.
+
+Below the rows, the dialog names the places that already have the new value,
+and those that stay as they are because another value wins there: one of the
+repository's own settings, of a later profile, or typed beside the link. An
+environment that isn't on GitHub yet isn't made from here: **Review apply**
+opens the usual review for its repository. A repository that uses a profile or
+variable that is missing is named too, since what it gets isn't known.
+
+The updates join the [queue](#queued-applies) as other applies do, and carry on
+after a reload. If a value changed on GitHub since the dialog showed it, that
+repository gets nothing written, and the card in the header says so. A
+repository that was up to date before the save is up to date again once all of
+its rows are written. If you leave a row out, or something else was still to be
+applied, it keeps showing that its variables or profiles changed. **Not now**
+writes nothing and leaves that note on every repository.
+
+Hidden repositories aren't listed. Changing a variable's name, or anything else
+besides its value, offers [the usual review](#when-a-profile-changes) instead.
+A variable you rename or delete stays on GitHub under its old name.
 
 ### Make a profile
 

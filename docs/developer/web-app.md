@@ -827,6 +827,26 @@ notice. It reads every repository, not only those in view, so
 about those in view. The question names repositories once and is not kept:
 repositories own their profiles, so a profile's page has no list of them.
 
+A save that changes only a shared variable's value (`changedValueOf` in
+`variable-reach.ts`) opens a `VariableUpdate` (`src/app/apply/variable-update.ts`)
+instead. `reachOf` works out from the files each repository uses where the
+variable gives the value that wins, and where another one does.
+`VariableUpdate` makes one staged apply for each repository, which holds only
+one-off edits with the variable in those places, and plans them as a batch:
+the plans tell GitHub's values, what lacks a permission, and which environments
+would have to be made first. The staged applies end there. Each repository with
+a place selected goes to the apply queue with the changes for those places and
+the edits that give them, and no page waits for it, so the queue plans it again
+from those edits, and says how it ends.
+
+A one-off edit doesn't count as applying the profiles, so a finished update
+records through `recordNothingToApply`, as the queue's `compared` record. That
+sets the versions compared at the save, only over the record they were compared
+with, and leaves ownership alone. It is given only when each place of the
+repository has the new value afterwards, and the repository would have been up
+to date with an earlier value in its place: the one before the save, or the one
+GitHub has. The second covers a value corrected after **Not now**.
+
 `Apply` uses saved ownership when its source list matches the assignment;
 an explicit ownership argument overrides it for that apply. `BatchApply`
 writes each assignment's ownership to its own staged file before planning.

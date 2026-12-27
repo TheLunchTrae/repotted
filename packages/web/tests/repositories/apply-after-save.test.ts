@@ -33,6 +33,9 @@ async function open(
     repositoriesInView: () => inView.map((name) => ({ full_name: name })),
     canAsk: () => page.canAsk,
     say: (confirmation) => said.push(confirmation),
+    askWhereToUpdate: () => {
+      throw new Error('Only a shared variable asks this.');
+    },
   });
   return {
     applyAfterSave,
@@ -56,7 +59,7 @@ async function open(
       saves.mockClear();
     },
     save: async (name: string, text: string) => {
-      const before = await applyAfterSave.readRepositories();
+      const before = await applyAfterSave.readBeforeSave(`${folder}/${name}`);
       await writeFile(`${folder}/${name}`, text);
       listings.value = await listProfiles(folder);
       await applyAfterSave.offerApply(name.replace('.yaml', ''), before);

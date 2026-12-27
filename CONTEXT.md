@@ -18,7 +18,9 @@
 - **Variable**: a GitHub Actions variable, a name and a value that workflows
   read, of a repository or of one of its environments. It isn't hidden, so it is
   never a secret. A **shared variable** is one in a file of its own that profiles
-  and environments reference, so its value changes in one place.
+  and environments reference, so its value changes in one place. Saving a new
+  value offers a **variable update**, which writes that variable alone in the
+  places selected.
 - **Full section ownership**: an explicit apply choice that makes the complete
   resolved combination the desired set for selected list sections: autolinks,
   Actions policies, rulesets, environments, variables, or labels. It removes unlisted

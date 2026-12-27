@@ -189,9 +189,9 @@ export function tagsFor(profilePaths: readonly string[]): ReadonlyMap<string, st
 
 const versionsOfResolvedProfiles = new WeakMap<object, string>();
 
-type ResolvedProfile = Awaited<ReturnType<typeof resolveProfile>>;
+export type ResolvedProfile = Awaited<ReturnType<typeof resolveProfile>>;
 
-async function versionOf({ profile }: Pick<ResolvedProfile, 'profile'>): Promise<string> {
+export async function versionOf({ profile }: Pick<ResolvedProfile, 'profile'>): Promise<string> {
   const version = versionsOfResolvedProfiles.get(profile) ?? (await hexDigest('SHA-256', stringifyProfile(profile)));
   versionsOfResolvedProfiles.set(profile, version);
   return version;
@@ -496,6 +496,11 @@ export class RepositoryProfiles implements ProfileAssignments {
     );
   }
 
+  /** Whether the repository was last applied with its profiles as they are assigned now, each at the version given. */
+  wasAppliedAt(repository: string, versions: ReadonlyMap<string, string>): boolean {
+    return this.#statusWith(repository, { versions, variables: new Map(), unresolvable: new Set() }).kind === 'current';
+  }
+
   #statusWith(repository: string, { versions, unresolvable }: ReadProfiles): AssignmentStatus {
     const assignment = { ...this.assignment(repository), profiles: this.profilesOf(repository) };
     const authoritative = this.authoritativeOf(repository);
@@ -693,11 +698,11 @@ export class RepositoryProfiles implements ProfileAssignments {
    * Counts the versions compared as applied, for repositories they give
    * nothing new to write. One whose record changed since then keeps it.
    */
-  async recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<void> {
+  recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<boolean> {
     if (comparedByRepository.size === 0) {
-      return;
+      return Promise.resolve(true);
     }
-    await this.#preferences.save(
+    return this.#preferences.save(
       repositoryProfilesKey,
       (saved) => {
         const all = assignmentsIn(saved);

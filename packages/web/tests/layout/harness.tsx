@@ -6,7 +6,8 @@
 // asks which one holds the profiles. `?queued-applies` starts it with an apply
 // queued two hours ago, which the header then waits to be asked to continue.
 // `?assigned-variables` gives lunch/mobile and its folder shared variables, and
-// lets the App read the ones that are only on GitHub.
+// lets the App read the ones that are only on GitHub. lunch/infra has another
+// value for one of them there, and lunch/app uses it in environments too.
 
 import type { GitHub } from '@repotted/core';
 import { render } from 'preact';
@@ -97,7 +98,7 @@ const fakes = names.map((name) => {
       ownerType: name.startsWith('trae/') ? 'User' : 'Organization',
       variables: assignsVariables
         ? [
-            { name: 'APPLE_TEAM_ID', value: 'A1B2C3D4E5' },
+            { name: 'APPLE_TEAM_ID', value: name === 'lunch/infra' ? 'Q1W2E3R4T5' : 'A1B2C3D4E5' },
             { name: 'A_VARIABLE_SOMEONE_ADDED_ON_GITHUB_ITSELF', value: `sha256-${'0123456789abcdef'.repeat(20)}` },
           ]
         : [],
@@ -286,6 +287,18 @@ if (assignsVariables) {
     '/profiles/browser/definitions/variable/CLOUDFLARE_ACCOUNT_ID.yaml',
     'kind: variable\nvariables: [{ name: CLOUDFLARE_ACCOUNT_ID, value: 0123456789abcdef0123456789abcdef }]\n',
   );
+  await writeFile(
+    '/profiles/browser/ios-app.yaml',
+    [
+      'references:',
+      '  variables: [definitions/variable/APPLE_TEAM_ID.yaml]',
+      '  environments: [definitions/environment/app-store.yaml]',
+      'environments:',
+      '  - name: a-preview-environment-with-a-long-name',
+      '    references: { variables: [definitions/variable/APPLE_TEAM_ID.yaml] }',
+      '',
+    ].join('\n'),
+  );
   await writeFile('/profiles/browser/node-service.yaml', 'variables: [{ name: NODE_VERSION, value: "26" }]\n');
   const library = 'definitions/variable';
   localStorage.setItem(
@@ -307,6 +320,7 @@ if (assignsVariables) {
     'repotted:repository-profiles',
     JSON.stringify({
       'lunch/mobile': { profiles: [`${library}/CLOUDFLARE_ACCOUNT_ID.yaml`, `${library}/GONE.yaml`] },
+      'lunch/app': { profiles: ['ios-app.yaml'] },
       'lunch/api': { profiles: [`${library}/CLOUDFLARE_ACCOUNT_ID.yaml`], applied: [] },
     }),
   );

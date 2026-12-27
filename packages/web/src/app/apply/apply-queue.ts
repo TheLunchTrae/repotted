@@ -35,18 +35,18 @@ import { applyQueueFolder } from '../storage/kept-files.js';
 /** A queue older than this waits to be asked for, rather than carrying on by itself when the app opens. */
 export const resumeWindowMs = 60 * 60 * 1000;
 
+const savedVersions = z.array(z.object({ profile: z.string(), version: z.string() }));
+
 const savedRecord = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('applied'),
-    versions: z.array(z.object({ profile: z.string(), version: z.string() })),
-    notify: z.boolean(),
-  }),
+  z.object({ kind: z.literal('applied'), versions: savedVersions, notify: z.boolean() }),
+  /** The repository was up to date but for what the apply writes, so it is at these versions afterwards. */
+  z.object({ kind: z.literal('compared'), applied: savedVersions, versions: savedVersions }),
   z.object({
     kind: z.literal('added'),
     profile: z.string(),
     version: z.optional(z.string()),
     /** The versions of the repository's own settings that applied with it. */
-    ownSettings: z.optional(z.array(z.object({ profile: z.string(), version: z.string() }))),
+    ownSettings: z.optional(savedVersions),
     notify: z.boolean(),
   }),
 ]);
@@ -771,6 +771,9 @@ export class ApplyQueue {
   /** With `onlyOverSavedState`, a repository whose saved profiles are no longer that is left as it is, which counts as saved. */
   async #record({ record, repository, authoritative }: WrittenApply, onlyOverSavedState?: string): Promise<boolean> {
     const { assignments } = this.#options;
+    if (record.kind === 'compared') {
+      return assignments.recordNothingToApply(new Map([[repository.toLowerCase(), record]])).catch(() => false);
+    }
     const condition = onlyOverSavedState === undefined ? [] : [onlyOverSavedState];
     try {
       return await (record.kind === 'applied'
