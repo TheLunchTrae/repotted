@@ -2614,6 +2614,60 @@ select.field {
   bottom: -2px;
 }
 
+.folder {
+  position: relative;
+}
+
+.folder-heading[draggable='true'] {
+  position: relative;
+}
+
+/* In the space before the heading, shown under the pointer alone. */
+.folder-grip {
+  position: absolute;
+  inset-block: 0 8px;
+  inset-inline-start: -11px;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  opacity: 0;
+  cursor: grab;
+}
+
+.folder-heading:hover > .folder-grip {
+  opacity: 1;
+}
+
+.folder-dragged {
+  opacity: 0.5;
+}
+
+.folder-drop-before::after,
+.folder-drop-after::after {
+  position: absolute;
+  inset-inline: 0;
+  border-top: 3px solid var(--rail);
+  border-radius: 2px;
+  content: '';
+}
+
+/* In the middle of the space between two folders. */
+.folder-drop-before::after {
+  top: -11.5px;
+}
+
+.folder-drop-after::after {
+  bottom: -11.5px;
+}
+
+.folder .folder-drop-before::after {
+  top: -7.5px;
+}
+
+.folder .folder-drop-after::after {
+  bottom: -7.5px;
+}
+
 .folder-drop {
   border-radius: var(--panel-radius);
   outline: 3px solid var(--rail);
@@ -3616,7 +3670,8 @@ select.field {
 }
 
 .layer-grip,
-.row-grip::before {
+.row-grip::before,
+.folder-grip::before {
   content: '';
   width: 8px;
   height: 14px;

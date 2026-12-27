@@ -5,6 +5,8 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { libraryFolder } from '../../app/profiles/definition-types.js';
 import { folderOnPage, nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
+import { basename } from '../../engine/path.js';
+import { FolderHeading, type FolderOrderDrag, FolderSection, useFolderOrderDrag } from '../layout/folder-order.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { type FolderedDrag, FolderedRow, useFolderedDrag, useTakesDrop } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
@@ -27,6 +29,12 @@ export type FolderDialog =
   | {
       readonly kind: 'reorder-folder';
       readonly library: DefinitionKind | undefined;
+      readonly folder: ProfileFolderNode;
+    }
+  | {
+      readonly kind: 'reorder-folders';
+      readonly library: DefinitionKind | undefined;
+      /** One of them. */
       readonly folder: ProfileFolderNode;
     }
   | {
@@ -69,9 +77,24 @@ interface ListProps {
   readonly row: (listing: ProfileListing, drag: FolderedDrag | undefined) => JSX.Element;
 }
 
-interface FolderSectionProps extends ListProps {
+interface NodeProps extends ListProps {
   readonly node: ProfileFolderNode;
   readonly drag: FolderedDrag | undefined;
+}
+
+interface ListedFolderProps extends NodeProps {
+  readonly folderDrag: FolderOrderDrag | undefined;
+}
+
+/** Waits for a drop to be made, and says why when it can't be. */
+function useRefusalNotice(): (made: Promise<string | undefined>, refused: string) => Promise<void> {
+  const notifications = useNotifications();
+  return async (made, refused) => {
+    const problem = await made;
+    if (problem !== undefined) {
+      notifications?.show({ message: refused, detail: problem });
+    }
+  };
 }
 
 function useListingDrag(
@@ -81,14 +104,9 @@ function useListingDrag(
 ): FolderedDrag | undefined {
   const notifications = useNotifications();
   const confirm = useProfileConfirmation(profiles);
-  const rules = useMemo(() => {
-    const change = async (made: Promise<string | undefined>, refused: string): Promise<void> => {
-      const problem = await made;
-      if (problem !== undefined) {
-        notifications?.show({ message: refused, detail: problem });
-      }
-    };
-    return {
+  const tellRefusal = useRefusalNotice();
+  const rules = useMemo(
+    () => ({
       keyOf: (listing: ProfileListing) => listing.file,
       draggedWith: (file: string) => profiles.draggedWith(library, file),
       dropOnFolder: (folder: string, dragged: readonly ProfileListing[]) => profiles.dropOnFolder(folder, dragged),
@@ -98,16 +116,17 @@ function useListingDrag(
         const moved = profiles.move(dragged, folder, () => {
           confirm(movedMessage(library));
         });
-        run(change(moved, 'Nothing was moved.'));
+        run(tellRefusal(moved, 'Nothing was moved.'));
       },
       onReorder: (folder: string, order: readonly ProfileListing[]) => {
         const reordered = profiles.reorder(folder, order, () => {
           confirm('Order saved.');
         });
-        run(change(reordered, 'The order is as it was.'));
+        run(tellRefusal(reordered, 'The order is as it was.'));
       },
-    };
-  }, [library, profiles, notifications]);
+    }),
+    [library, profiles, notifications],
+  );
   return useFolderedDrag(rules, hasFolders);
 }
 
@@ -145,7 +164,24 @@ export function ListingRow({
   );
 }
 
-function FolderSection({ node, drag, ...list }: FolderSectionProps): JSX.Element {
+function useFolderDrag(profiles: Profiles): FolderOrderDrag | undefined {
+  const confirm = useProfileConfirmation(profiles);
+  const tellRefusal = useRefusalNotice();
+  return useFolderOrderDrag({
+    orderAround: (folder) => {
+      const { byName, chosen } = profiles.folderOrderIn(parentFolder(folder));
+      return chosen ?? byName;
+    },
+    onReorder: (folder, order) => {
+      const reordered = profiles.reorderFolders(parentFolder(folder), order, () => {
+        confirm('Folder order saved.');
+      });
+      run(tellRefusal(reordered, 'The order is as it was.'));
+    },
+  });
+}
+
+function ListedFolder({ node, drag, folderDrag, ...list }: ListedFolderProps): JSX.Element {
   const { library, profiles, searching, onDialog, row } = list;
   const phone = usePhone();
   const name = shownFolder(node.path);
@@ -159,11 +195,15 @@ function FolderSection({ node, drag, ...list }: FolderSectionProps): JSX.Element
       : undefined;
   const changing = profiles.backgroundChanges.changeToFolder(node.path);
   const Title = name.includes('/') ? 'h3' : 'h2';
-  const takesDrop = useTakesDrop(drag, node.path);
   const { nouns } = nounsOf(library);
+  const canBeReordered = profiles.folderOrderIn(parentFolder(node.path)).byName.length > 1;
   return (
-    <section class={takesDrop ? 'folder folder-drop' : 'folder'} aria-label={name} data-folder={node.path}>
-      <div class="folder-heading">
+    <FolderSection folder={node.path} label={name} rowDrag={drag} folderDrag={folderDrag}>
+      <FolderHeading
+        folder={node.path}
+        name={name}
+        drag={canBeReordered && !profiles.profileWorkUnderWay.value ? folderDrag : undefined}
+      >
         <Title class="folder-title">
           <FolderToggle
             name={node.name}
@@ -201,6 +241,16 @@ function FolderSection({ node, drag, ...list }: FolderSectionProps): JSX.Element
                   },
                 ]
               : []),
+            ...(canBeReordered
+              ? [
+                  {
+                    label: 'Reorder folders',
+                    onPick: () => {
+                      onDialog({ kind: 'reorder-folders', library, folder: node });
+                    },
+                  },
+                ]
+              : []),
             {
               label: 'Delete folder',
               onPick: () => {
@@ -209,11 +259,11 @@ function FolderSection({ node, drag, ...list }: FolderSectionProps): JSX.Element
             },
           ]}
         />
-      </div>
+      </FolderHeading>
       {node.open && (
         <div class="folder-body">
           {node.folders.map((folder) => (
-            <FolderSection key={folder.path} node={folder} drag={drag} {...list} />
+            <ListedFolder key={folder.path} node={folder} drag={drag} folderDrag={folderDrag} {...list} />
           ))}
           {node.profiles.length > 0 && (
             <ul class="rows profile-rows">{node.profiles.map((listing) => row(listing, drag))}</ul>
@@ -227,12 +277,12 @@ function FolderSection({ node, drag, ...list }: FolderSectionProps): JSX.Element
           )}
         </div>
       )}
-    </section>
+    </FolderSection>
   );
 }
 
 /** While something in a folder is dragged, it is there for the drop even with nothing in it. */
-function NotInAFolder({ node, library, profiles, row, drag }: FolderSectionProps): JSX.Element | null {
+function NotInAFolder({ node, library, profiles, row, drag }: NodeProps): JSX.Element | null {
   const takesDrop = useTakesDrop(drag, node.path);
   const offered = useComputedFrom(() => {
     const dragged = drag?.draggedKeys.value;
@@ -261,10 +311,11 @@ function NotInAFolder({ node, library, profiles, row, drag }: FolderSectionProps
 
 export function FolderedList({ tree, ...list }: ListProps & { readonly tree: ProfileFolderNode }): JSX.Element {
   const drag = useListingDrag(list.library, list.profiles, tree.folders.length > 0);
+  const folderDrag = useFolderDrag(list.profiles);
   return (
     <div class="groups">
       {tree.folders.map((folder) => (
-        <FolderSection key={folder.path} node={folder} drag={drag} {...list} />
+        <ListedFolder key={folder.path} node={folder} drag={drag} folderDrag={folderDrag} {...list} />
       ))}
       <NotInAFolder node={tree} drag={drag} {...list} />
     </div>
@@ -380,7 +431,7 @@ function ReorderFolderDialog({
   const itemOf = (listing: ProfileListing): ReorderItem => ({ key: listing.file, name: listing.name });
   return (
     <ReorderDialog
-      folderName={shownFolder(folder.path)}
+      whatIsReordered={shownFolder(folder.path)}
       byName={byName.map(itemOf)}
       chosen={chosen?.map(itemOf)}
       note={
@@ -400,6 +451,34 @@ function ReorderFolderDialog({
           },
         );
       }}
+      onClose={() => {
+        onClose(folder.path);
+      }}
+    />
+  );
+}
+
+function ReorderFoldersDialog({
+  profiles,
+  dialog: { folder, library },
+  onClose,
+}: FolderDialogProps<'reorder-folders'>): JSX.Element {
+  const confirm = useProfileConfirmation(profiles);
+  const parent = parentFolder(folder.path);
+  const { byName, chosen } = profiles.folderOrderIn(parent);
+  const itemOf = (path: string): ReorderItem => ({ key: path, name: basename(path) });
+  return (
+    <ReorderDialog
+      whatIsReordered={parent === libraryFolder(library) ? 'folders' : `folders in ${shownFolder(parent)}`}
+      byName={byName.map(itemOf)}
+      chosen={chosen?.map(itemOf)}
+      note="This is only how the list shows. What is in the folders stays as it is."
+      disabled={profiles.profileWorkUnderWay.value}
+      onSave={(paths) =>
+        profiles.reorderFolders(parent, paths, () => {
+          confirm('Folder order saved.');
+        })
+      }
       onClose={() => {
         onClose(folder.path);
       }}
@@ -477,6 +556,8 @@ export function FolderDialogs({ profiles, dialog, focusFolder, onClose }: Folder
     <DeleteFolderDialog profiles={profiles} dialog={dialog} onClose={close} />
   ) : dialog.kind === 'reorder-folder' ? (
     <ReorderFolderDialog profiles={profiles} dialog={dialog} onClose={close} />
+  ) : dialog.kind === 'reorder-folders' ? (
+    <ReorderFoldersDialog profiles={profiles} dialog={dialog} onClose={close} />
   ) : (
     <FolderNameDialog profiles={profiles} dialog={dialog} onClose={close} />
   );

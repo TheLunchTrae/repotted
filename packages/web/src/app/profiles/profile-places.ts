@@ -5,6 +5,7 @@ import { definitionTypes } from './definition-types.js';
 import {
   folderAfterMove,
   type FolderMove,
+  type FolderPositions,
   foldersWithFiles,
   type SavedFolder,
   savedFoldersIn,
@@ -29,6 +30,9 @@ export interface ChangeToPlaces {
   readonly folder?: FolderMove;
   readonly newFolder?: string;
   readonly ordered?: SavedFolder;
+  readonly positions?: FolderPositions;
+  /** Kept from now on though no file may be in them, for what is saved of them. */
+  readonly foldersToSave?: readonly string[];
 }
 
 /** From the profiles folder. */
@@ -72,16 +76,20 @@ function byListedPlace(left: ProfileListing, right: ProfileListing): number {
 
 export function placesAfter(
   { listings, savedFolders }: Places,
-  { folderOfFile, folder, newFolder, ordered }: ChangeToPlaces,
+  { folderOfFile, folder, newFolder, ordered, positions, foldersToSave = [] }: ChangeToPlaces,
 ): Places {
   const placed = listings.map((listing) => {
     const goesTo = folderOfFile.get(listing.file);
     return goesTo === undefined ? listing : { ...listing, folder: goesTo };
   });
-  const added = [...(newFolder === undefined ? [] : [newFolder]), ...foldersEmptied(listings, placed, folder)];
+  const added = [
+    ...(newFolder === undefined ? [] : [newFolder]),
+    ...foldersEmptied(listings, placed, folder),
+    ...foldersToSave,
+  ];
   return {
     listings: folderOfFile.size === 0 ? placed : placed.toSorted(byListedPlace),
-    savedFolders: savedFoldersIn(withSavedFolders(savedFolders, { added, move: folder, ordered })),
+    savedFolders: savedFoldersIn(withSavedFolders(savedFolders, { added, move: folder, ordered, positions })),
   };
 }
 

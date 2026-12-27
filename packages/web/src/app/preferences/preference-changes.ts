@@ -1,7 +1,8 @@
 import { type ConfigChange, isDeepEqual, sameName } from '@repotted/core';
 import * as z from 'zod/mini';
 
-import { profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
+import { byPosition } from '../chosen-order.js';
+import { folderOrderChange, profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
 import { type IsVariable, isVariablePath } from '../repositories/assigned-variables.js';
 import { isSameList, repositoryProfilesKey } from '../repositories/saved-assignments.js';
 import {
@@ -24,6 +25,8 @@ export interface Folder {
   readonly repositories: readonly string[];
   /** Whether the order of its repositories was chosen, and so is how they are listed. */
   readonly ordered?: boolean;
+  /** Its place in the list, once the folders were put in order. */
+  readonly position?: number;
   readonly profiles?: readonly string[];
   readonly applyProfilesOnMove?: boolean;
 }
@@ -32,6 +35,7 @@ export const savedRepositoryFolder = z.object({
   name: z.string(),
   repositories: z.array(z.string()),
   ordered: z.catch(z.optional(z.boolean()), undefined),
+  position: z.catch(z.optional(z.number()), undefined),
   profiles: z.optional(z.array(z.string())),
   applyProfilesOnMove: z.optional(z.boolean()),
 });
@@ -61,6 +65,7 @@ export function foldersIn(value: unknown): readonly Folder[] {
       name: folder.name,
       repositories,
       ...(folder.ordered === true ? { ordered: true } : {}),
+      ...(folder.position === undefined ? {} : { position: folder.position }),
       ...(folder.profiles === undefined ? {} : { profiles: [...new Set(folder.profiles)] }),
       ...(folder.applyProfilesOnMove === undefined ? {} : { applyProfilesOnMove: folder.applyProfilesOnMove }),
     });
@@ -163,6 +168,27 @@ function isReordered(before: Folder, after: Folder): boolean {
   );
 }
 
+/** A folder made, renamed or deleted leaves the others at their places, so only a new order counts. */
+function folderOrderChanges(
+  before: readonly Folder[],
+  after: readonly Folder[],
+  renamedTo: ReadonlyMap<Folder, Folder>,
+): ConfigChange[] {
+  const isNewOrder = before.some((folderBefore) => {
+    const folderAfter = renamedTo.get(folderBefore) ?? after.find((other) => sameName(other.name, folderBefore.name));
+    return folderAfter !== undefined && folderAfter.position !== folderBefore.position;
+  });
+  const order = after.filter(({ position }) => position !== undefined).toSorted(byPosition);
+  return isNewOrder
+    ? [
+        folderOrderChange(
+          'folders',
+          order.map(({ name }) => name),
+        ),
+      ]
+    : [];
+}
+
 /** A folder deleted takes its profiles with it, so its profiles get no line. */
 function folderProfileChanges(
   before: readonly Folder[],
@@ -222,6 +248,7 @@ function folderChanges(beforeValue: unknown, afterValue: unknown, isVariable: Is
         ? [folderChange('Reorder', folderAfter.name)]
         : [];
     }),
+    ...folderOrderChanges(before, after, renamedTo),
     ...folderProfileChanges(before, after, renamedTo, isVariable),
   ];
   const currentName = (name: string): string => newNameByOldName.get(name.toLowerCase()) ?? name;

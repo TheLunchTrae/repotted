@@ -462,9 +462,13 @@ A profile folder is a real subfolder of the profiles folder, and a reference
 is a path from the profile's own folder. A library's folders are those in
 `definitions/<kind>`, which `libraryFolder` names and `shownFolder` leaves out
 of what the page shows. Neither the listing nor Git has an empty folder, so
-the shared preference `profile-folders`, a list of `{ path, order? }`, keeps each
+the shared preference `profile-folders`, a list of `{ path, order?, position? }`, keeps each
 folder made in the app, each one that a move or a delete emptied, and the order
-chosen for one with `Profiles.reorder`.
+chosen for one with `Profiles.reorder`. A `position`, from
+`Profiles.reorderFolders`, is a folder's place among those with the same
+parent. It is on the folder itself, as in `repository-folders`, so it follows a
+rename and goes with a delete; folders without one come last, by name. So
+putting folders in order saves each of them, and each stays when it is empty.
 `Profiles.foldersIn` joins it with the folders that have files, for a library
 or for profiles. `Profiles.createFolder`, `Profiles.move`,
 `Profiles.renameFolder` and `Profiles.deleteFolder` make one plan of file

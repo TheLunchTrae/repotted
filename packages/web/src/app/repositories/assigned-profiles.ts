@@ -154,7 +154,7 @@ function afterMove<Item>(
 }
 
 /** The same settings with each moved profile named by its new path, in what was applied too, so a move asks for no new apply. */
-function valuesAfterMove(values: Values, { files, savedFolders, folder, ordered }: ProfilesMove): Values {
+function valuesAfterMove(values: Values, { files, savedFolders, folder, ordered, positions }: ProfilesMove): Values {
   const pathsAfterMove = (paths: readonly string[]): string[] =>
     afterMove(
       paths,
@@ -198,7 +198,12 @@ function valuesAfterMove(values: Values, { files, savedFolders, folder, ordered 
           ),
         }
       : {}),
-    [profileFoldersKey]: withSavedFolders(values[profileFoldersKey], { added: savedFolders, move: folder, ordered }),
+    [profileFoldersKey]: withSavedFolders(values[profileFoldersKey], {
+      added: savedFolders,
+      move: folder,
+      ordered,
+      positions,
+    }),
   };
 }
 

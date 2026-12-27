@@ -31,7 +31,8 @@ export function OrderedList({ items, off = false, onChange, onRemove }: Props): 
   };
   const drag = useRowDrag({
     // Off the list, it still goes to the nearest place in it.
-    placeAt: (key, event) => (indexOf(key) === -1 ? undefined : rowsAbovePointer(list.current, event.clientY)),
+    placeAt: (key, event) =>
+      indexOf(key) === -1 ? undefined : rowsAbovePointer(list.current?.children ?? [], event.clientY),
     onDrop: (key, rowsAbove) => {
       const from = indexOf(key);
       const to = rowsAbove > from ? rowsAbove - 1 : rowsAbove;

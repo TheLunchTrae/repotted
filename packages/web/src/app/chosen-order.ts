@@ -62,3 +62,13 @@ export function orderAfterDrop<Item>({
     rowBelow === undefined ? order.findIndex((item) => item === lastRow) + 1 : order.indexOf(rowBelow),
   );
 }
+
+interface Positioned {
+  /** From 1, among those listed with it; without one it follows those that have one. */
+  readonly position?: number | undefined;
+}
+
+export function byPosition(left: Positioned | undefined, right: Positioned | undefined): number {
+  const [leftPosition, rightPosition] = [left?.position ?? Infinity, right?.position ?? Infinity];
+  return leftPosition === rightPosition ? 0 : leftPosition - rightPosition;
+}

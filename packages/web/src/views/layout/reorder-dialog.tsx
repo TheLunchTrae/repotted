@@ -13,7 +13,8 @@ export interface ReorderItem {
 }
 
 interface Props {
-  readonly folderName: string;
+  /** As its heading says after Reorder. */
+  readonly whatIsReordered: string;
   readonly byName: readonly ReorderItem[];
   /** The same items in the order chosen earlier, if one was. */
   readonly chosen: readonly ReorderItem[] | undefined;
@@ -26,7 +27,7 @@ interface Props {
 }
 
 export function ReorderDialog({
-  folderName,
+  whatIsReordered,
   byName,
   chosen,
   note,
@@ -53,7 +54,7 @@ export function ReorderDialog({
   return (
     <FormDialog
       dialog={dialog}
-      heading={`Reorder ${folderName}`}
+      heading={`Reorder ${whatIsReordered}`}
       submitLabel="Save order"
       submitDisabled={!isChanged || disabled}
       pending={saving}

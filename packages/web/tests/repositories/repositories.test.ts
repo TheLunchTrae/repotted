@@ -1373,6 +1373,36 @@ test('repositories already in a folder keep their places when more are moved in,
   ]);
 });
 
+test('folders are listed in the order chosen for them, with later ones last, until they are sorted by name again', async () => {
+  const work = { name: 'Work', repositories: ['trae/app', 'trae/blog'], profiles: ['base.yaml'] };
+  const browser = memory({
+    'repository-folders': [work, { name: 'Archive', repositories: [] }, { name: 'Personal', repositories: [] }],
+  });
+  const repositories = await opened(new FakeGitHub({ account: varied }), browser);
+  const listedFolders = (): string[] => repositories.folders.value.map(({ name }) => name);
+  expect(repositories.folderOrder.value).toEqual({ byName: ['Archive', 'Personal', 'Work'], chosen: undefined });
+
+  expect(await repositories.reorderFolders(['Work', 'Archive', 'Personal'])).toBe(true);
+  expect(browser.kept['repository-folders']).toEqual([
+    { name: 'Archive', repositories: [], position: 2 },
+    { name: 'Personal', repositories: [], position: 3 },
+    { ...work, position: 1 },
+  ]);
+  expect(repositories.createFolder('Clients')).toBeUndefined();
+  expect(repositories.createFolder('Beta')).toBeUndefined();
+  expect(repositories.renameFolder('Archive', 'Old')).toBeUndefined();
+  expect(listedFolders()).toEqual(['Work', 'Old', 'Personal', 'Beta', 'Clients']);
+  expect(repositories.folderNames.value).toEqual(listedFolders());
+
+  repositories.deleteFolder('Old');
+  repositories.setSortOrder('name-descending');
+  expect(listedFolders()).toEqual(['Work', 'Personal', 'Beta', 'Clients']);
+
+  expect(await repositories.reorderFolders(undefined)).toBe(true);
+  expect(listedFolders()).toEqual(['Beta', 'Clients', 'Personal', 'Work']);
+  expect(browser.kept['repository-folders']).toContainEqual(work);
+});
+
 test('a dragged repository takes the selected ones along when it is one of them', async () => {
   const repositories = await opened(new FakeGitHub({ account: varied }), memory());
   const [app, blog, api] = several(repositories, 'trae/app', 'trae/blog', 'acme/api');
