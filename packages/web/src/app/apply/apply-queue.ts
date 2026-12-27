@@ -272,8 +272,6 @@ export class ApplyQueue {
   /** By entry, how many changes and secrets it was to write. */
   readonly #finished = signal<ReadonlyMap<string, number>>(new Map());
   readonly #running = signal(false);
-  /** Resolves once the queue has nothing left to write. */
-  #drained: Promise<unknown> = Promise.resolve();
   readonly #waiters = new Map<string, Waiter>();
   /**
    * The entries a page waits for, each with its page, from when they are added
@@ -906,8 +904,8 @@ export class ApplyQueue {
     }
     this.#running.value = true;
     // An entry's failure is kept with the entry, so nothing is left to say of one here.
-    this.#drained = this.#drain().catch(() => undefined);
-    this.#drained
+    this.#drain()
+      .catch(() => undefined)
       .then(() => {
         this.#running.value = false;
         this.#writing.value = undefined;
@@ -926,30 +924,43 @@ export class ApplyQueue {
     while (this.#hasNext()) {
       const again = this.#nextToSetSecretsAgain();
       if (again !== undefined) {
-        await this.#setSecretsAgain(again);
+        await this.#takeTurn((secretsTried) => this.#setSecretsAgain(again, secretsTried));
         isFirst = false;
         continue;
       }
       await this.#options.profilesMoved();
       const entry = this.#next();
       if (entry !== undefined) {
-        await this.#write(entry, isFirst && this.#leftToWrite().length === 1);
+        const isOnlyApply = isFirst && this.#leftToWrite().length === 1;
+        await this.#takeTurn((secretsTried) => this.#write(entry, isOnlyApply, secretsTried));
         isFirst = false;
       }
     }
   }
 
-  async #write(entry: Entry, isOnlyApply: boolean): Promise<void> {
+  /** The turn is given when all of its apply's secrets have been tried, so what it records can go in one commit. */
+  async #takeTurn(turn: (secretsTried: Promise<unknown>) => Promise<void>): Promise<void> {
+    const secretsTried = Promise.withResolvers<undefined>();
+    try {
+      await turn(secretsTried.promise);
+    } finally {
+      secretsTried.resolve(undefined);
+    }
+  }
+
+  async #write(entry: Entry, isOnlyApply: boolean, secretsTried: Promise<unknown>): Promise<void> {
     this.#writing.value = entry.id;
     const waiter = this.#waiters.get(entry.id);
     this.#waiters.delete(entry.id);
-    const writes = writesOf(this.#queued(entry));
-    const outcome = await this.#writeChanges(entry, isOnlyApply, writes, waiter);
+    const queued = this.#queued(entry);
+    const writes = writesOf(queued);
+    const recordAfter = queued.fillersToSet > 0 ? secretsTried : undefined;
+    const outcome = await this.#writeChanges(entry, { isOnlyApply, writes, waiter, recordAfter });
     if (outcome === undefined) {
       return;
     }
     try {
-      const notAllSet = await this.#setSecrets(entry.id, writes);
+      const notAllSet = await this.#setSecrets(entry.id, writes, secretsTried);
       if (notAllSet !== undefined) {
         throw new SecretsNotSetError(notAllSet, this.#secrets.whyNotSet(notAllSet));
       }
@@ -968,9 +979,9 @@ export class ApplyQueue {
   }
 
   /** Answers with what is left of the apply when some aren't set. Throws only GitHub's refusal of the sign-in, once what that ends is put away. */
-  async #setSecrets(id: string, writes: number): Promise<SecretsOfApply | undefined> {
+  async #setSecrets(id: string, writes: number, secretsTried: Promise<unknown>): Promise<SecretsOfApply | undefined> {
     try {
-      await this.#secrets.write(id, this.#drained);
+      await this.#secrets.write(id, secretsTried);
     } catch (error) {
       await this.#signInEnded(error);
       throw error;
@@ -981,12 +992,12 @@ export class ApplyQueue {
     return this.#secrets.of(id);
   }
 
-  async #setSecretsAgain(id: string): Promise<void> {
+  async #setSecretsAgain(id: string, secretsTried: Promise<unknown>): Promise<void> {
     this.#writing.value = id;
     const again = this.#secrets.of(id);
     const writes = again === undefined ? 0 : this.#secrets.toSetOf(again).length;
     try {
-      if ((await this.#setSecrets(id, writes)) === undefined) {
+      if ((await this.#setSecrets(id, writes, secretsTried)) === undefined) {
         this.#finishedWithoutWaiter = [...this.#finishedWithoutWaiter, writes];
       }
     } catch {
@@ -997,9 +1008,17 @@ export class ApplyQueue {
   /** Writes the entry's changes and records them. Answers undefined when that failed, which is then kept with the entry. */
   async #writeChanges(
     entry: Entry,
-    isOnlyApply: boolean,
-    writes: number,
-    waiter: Waiter | undefined,
+    {
+      isOnlyApply,
+      writes,
+      waiter,
+      recordAfter,
+    }: {
+      readonly isOnlyApply: boolean;
+      readonly writes: number;
+      readonly waiter: Waiter | undefined;
+      readonly recordAfter: Promise<unknown> | undefined;
+    },
   ): Promise<AppliedOutcome | undefined> {
     try {
       // Kept before GitHub is asked for anything, so an entry that is cut off is known to have begun.
@@ -1039,14 +1058,9 @@ export class ApplyQueue {
       // What an earlier apply of the repository has yet to record is behind what this one wrote.
       this.#lastWritten.set(repository, entry.position);
       const earlierDropped = this.#dropUnrecorded([repository], { alsoNotYetTried: true }).catch(() => undefined);
-      // What is recorded of the filler values still to be set goes in the same commit.
-      const commitAfter = this.#secrets.hasFillersToSet ? this.#drained : undefined;
-      this.#options.assignments.fillers.forgetThoseGone(
-        entry.repository,
-        { secrets: entry.plan.secrets, changes: applied },
-        commitAfter,
-      );
-      const recorded = written === undefined ? Promise.resolve(true) : this.#record(written, { commitAfter });
+      this.#options.assignments.fillers.forgetThoseSetSince(entry.repository, entry.plan.secrets, recordAfter);
+      const recorded =
+        written === undefined ? Promise.resolve(true) : this.#record(written, { commitAfter: recordAfter });
       this.#recording.add(entry.id);
       this.#entries.value = this.#entries.value.filter((other) => other.id !== entry.id);
       // The file goes once the record is saved, so an entry cut off before then is recorded by the next visit.

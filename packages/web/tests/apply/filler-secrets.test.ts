@@ -1,5 +1,5 @@
 import { computed, signal } from '@preact/signals';
-import { type GitHub, GitHubError, type Plan } from '@repotted/core';
+import { type GitHub, GitHubError } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
@@ -188,6 +188,43 @@ test('filler chosen for a secret that someone sets before its turn is not writte
   expect(saved()).not.toHaveProperty(fillerSecretsKey);
   expect([tab.apply.secretValues.isEmpty, tab.apply.canApply.value]).toEqual([true, false]);
   await allKept(tab);
+});
+
+test('an apply’s record waits for its own filler, and not for another apply in the queue', async () => {
+  const { open, github, config, saved } = await world(onlyToken);
+  const reached = Promise.withResolvers<undefined>();
+  const heldBack = Promise.withResolvers<undefined>();
+  const tab = await open({
+    request: async (method, path, body) => {
+      if (`${method} ${path}` === `PUT /repos/${web}/actions/secrets/NPM_TOKEN`) {
+        reached.resolve(undefined);
+        await heldBack.promise;
+      }
+      return github.request(method, path, body);
+    },
+  });
+  await assign(tab, [app]);
+  await tab.batch.startFromProfiles([{ repository: app, files: ['/profiles/ios.yaml'] }]);
+  await tab.apply.startReview(web, ['/profiles/ios.yaml']);
+  const commitsBefore = config.commits.size;
+  tab.batch.secrets.values.useFillerFor(repositorySecret, true);
+  tab.apply.secretValues.useFillerFor(repositorySecret, true);
+
+  const batchApplied = tab.batch.apply();
+  const otherApplied = tab.apply.apply();
+  await reached.promise;
+  await batchApplied;
+
+  expect(tab.batch.state.value.kind).toBe('applied');
+  expect(tab.queue.running.value).toBe(true);
+  expect(Object.keys(record(saved()[fillerSecretsKey]))).toEqual([app]);
+  expect(record(record(saved()['repository-profiles'])[app])['applied']).toHaveLength(1);
+  expect(config.commits.size).toBe(commitsBefore + 1);
+
+  heldBack.resolve(undefined);
+  await otherApplied;
+  await allKept(tab);
+  expect(Object.keys(record(saved()[fillerSecretsKey]))).toEqual([app, web]);
 });
 
 test('without its page, a secret that kept its value is only something to dismiss', async () => {
@@ -457,8 +494,8 @@ function selectedFor(batch: BatchApply, name: string): string[] {
   return secret.repositories.filter((item) => batch.secrets.isSelected(secret, item)).map((item) => item.repository);
 }
 
-test('a batch writes filler where the secret is missing, never over a value, and commits all its records at once', async () => {
-  const { open, fakes, config, saved } = await world(textWithSecrets, {
+test('a batch writes filler where the secret is missing, never over a value, and records each', async () => {
+  const { open, fakes, saved } = await world(textWithSecrets, {
     secrets: [{ name: 'NPM_TOKEN', updated_at }],
   });
   const tab = await open();
@@ -466,7 +503,6 @@ test('a batch writes filler where the secret is missing, never over a value, and
   const { batch } = tab;
   await reviewBatchOn(batch, [app, api, web]);
   await batch.startFromProfiles([app, api, web].map((repository) => ({ repository, files: ['/profiles/ios.yaml'] })));
-  const commitsBefore = config.commits.size;
   const token = secretOf(batch, 'NPM_TOKEN');
   batch.secrets.select(token, [app], true);
   batch.secrets.values.useFillerFor(repositorySecret, true);
@@ -491,7 +527,6 @@ test('a batch writes filler where the secret is missing, never over a value, and
   await vi.waitFor(() => {
     expect(tab.preferences.savesToGitHub.value).toBeUndefined();
   });
-  expect(config.commits.size).toBe(commitsBefore + 1);
   expect(saved()[fillerSecretsKey]).toEqual({ [api]: [{ name: 'NPM_TOKEN', setAt: timeOf(fakes[1]) }] });
 
   // What wasn't written is still chosen, for that repository alone.
@@ -518,18 +553,18 @@ test('without filler, what was selected to be replaced is selected again', async
   expect(batch.secrets.toSet.value).toEqual([]);
 });
 
-test('an apply drops the records of the repository that its review found gone, and asks GitHub nothing more for it', async () => {
+test('an apply drops the record of a secret that its review found set since', async () => {
   const { open, saved, fakes } = await world(onlyToken);
   const tab = await open();
   await tab.review();
   tab.apply.secretValues.useFillerFor(repositorySecret, true);
   await tab.apply.apply();
   await allKept(tab);
-  fakes[0].state.secrets = [];
+  fakes[0].state.secrets = [{ name: 'NPM_TOKEN', updated_at: '2026-12-24T10:00:00Z' }];
   await writeFiles({ 'ios.yaml': `repository: { has_wiki: false }\n${onlyToken}` }, '/profiles');
 
   await tab.review();
-  expect(reviewed(tab)).toMatchObject([{ state: 'missing', holdsFiller: false }]);
+  expect(reviewed(tab)).toMatchObject([{ state: 'set', holdsFiller: false }]);
   expect(saved()).toHaveProperty(fillerSecretsKey);
   await tab.apply.apply();
   await allKept(tab);
@@ -537,14 +572,51 @@ test('an apply drops the records of the repository that its review found gone, a
   expect(saved()).not.toHaveProperty(fillerSecretsKey);
 });
 
+test('an apply reviewed before the filler was written leaves the record of it', async () => {
+  const { open, saved } = await world(onlyToken);
+  const [reviewedEarlier, elsewhere] = [await open(), await open()];
+  await elsewhere.review();
+  await writeFiles({ 'no-wiki.yaml': `repository: { has_wiki: false }\n${onlyToken}` }, '/profiles');
+  await reviewedEarlier.apply.startReview(app, ['/profiles/no-wiki.yaml']);
+  expect(reviewed(reviewedEarlier)).toMatchObject([{ state: 'missing' }]);
+  // Else the apply reviewed earlier would be refused for the profile that this one adds.
+  elsewhere.apply.addToRepositoryProfiles.value = false;
+  elsewhere.apply.secretValues.useFillerFor(repositorySecret, true);
+  await elsewhere.apply.apply();
+  await allKept(elsewhere);
+  expect(saved()).toHaveProperty(fillerSecretsKey);
+
+  await reviewedEarlier.preferences.reload();
+  await reviewedEarlier.apply.apply();
+  await allKept(reviewedEarlier);
+
+  expect(reviewedEarlier.apply.state.value).toMatchObject({ kind: 'applied', changes: 1 });
+  expect(saved()).toHaveProperty(fillerSecretsKey);
+});
+
+test('a record that a sync brings once the review is shown marks the secret in it', async () => {
+  const { open } = await world(onlyToken, { secrets: [{ name: 'NPM_TOKEN', updated_at }] });
+  const [tab, elsewhere] = [await open(), await open()];
+  await tab.review();
+  await reviewBatchOn(tab.batch, [app, api], onlyToken);
+  expect(reviewed(tab)).toMatchObject([{ holdsFiller: false }]);
+  expect(selectedFor(tab.batch, 'NPM_TOKEN')).toEqual([api]);
+
+  await elsewhere.assignments.fillers.record(app, { name: 'NPM_TOKEN', setAt: updated_at }).saved;
+  await tab.preferences.reload();
+
+  expect(reviewed(tab)).toMatchObject([{ holdsFiller: true }]);
+  expect(selectedFor(tab.batch, 'NPM_TOKEN')).toEqual([api, app]);
+});
+
 test('a comparison says that a secret holds filler, which is no difference and no match', async () => {
   const { github } = await world(onlyToken, { secrets: [{ name: 'NPM_TOKEN', updated_at }] });
-  const fillers = new FillerSecrets(
-    store({ [fillerSecretsKey]: { [app]: [{ name: 'npm_token', setAt: updated_at }] } }),
-  );
+  const fillers = new FillerSecrets(store());
   const comparison = new Comparison(github, () => undefined, fillers);
 
   await comparison.compare(app, { file: '/profiles/ios.yaml', name: 'ios', folder: '/profiles' });
+  expect(comparison.counts.value).toMatchObject({ matches: 1, fillerSecrets: 0 });
+  fillers.record(app, { name: 'npm_token', setAt: updated_at });
 
   expect(comparison.counts.value).toMatchObject({ differences: 0, matches: 0, missingSecrets: 0, fillerSecrets: 1 });
   expect(comparison.shown.value.flatMap(({ matches }) => matches)).toMatchObject([
@@ -576,44 +648,37 @@ test('an older record made late, as by a visit after a closed tab, leaves the ne
   expect(preferences.kept).toEqual({ [fillerSecretsKey]: { [app]: [{ name: 'NPM_TOKEN', setAt: later }] } });
 });
 
-test('what an apply finds replaced, missing or deleted with its environment is dropped, and nothing else is', () => {
+test('of what an apply finds, only a later time drops a record', () => {
   const at = (setAt: string, name: string, environment?: string) => ({ name, environment, setAt });
   const preferences = store({
     [fillerSecretsKey]: {
       [app]: [
-        at(now, 'REPLACED'),
-        at(now, 'MISSING'),
+        at(now, 'SET_SINCE'),
+        at(now, 'MISSING_THEN'),
         at(now, 'STILL_FILLER'),
         at(later, 'FILLED_SINCE'),
         at(now, 'NOT_LISTED'),
-        at(now, 'NPM_TOKEN', 'Staging'),
+        at(now, 'SET_SINCE', 'staging'),
       ],
-      [api]: [at(now, 'REPLACED')],
+      [api]: [at(now, 'SET_SINCE')],
     },
   });
-  const found: Pick<Plan, 'secrets' | 'changes'> = {
-    secrets: [
-      { name: 'REPLACED', state: 'set', updated_at: later },
-      { name: 'MISSING', state: 'missing' },
-      { name: 'STILL_FILLER', state: 'set', updated_at: now },
-      { name: 'FILLED_SINCE', state: 'set', updated_at: earlier },
-    ],
-    changes: [
-      {
-        section: 'environments',
-        action: 'delete',
-        target: 'environment "staging"',
-        entry: { name: 'staging' },
-        fields: [],
-        request: { method: 'DELETE', path: '/repos/lunch/app/environments/staging' },
-      },
-    ],
-  };
 
-  new FillerSecrets(preferences).forgetThoseGone(app, found);
+  new FillerSecrets(preferences).forgetThoseSetSince(app, [
+    { name: 'SET_SINCE', state: 'set', updated_at: later },
+    { name: 'MISSING_THEN', state: 'missing' },
+    { name: 'STILL_FILLER', state: 'set', updated_at: now },
+    { name: 'FILLED_SINCE', state: 'set', updated_at: earlier },
+  ]);
 
   const left = record(preferences.kept[fillerSecretsKey]);
-  expect(left[app]).toMatchObject([{ name: 'STILL_FILLER' }, { name: 'FILLED_SINCE' }, { name: 'NOT_LISTED' }]);
+  expect(left[app]).toEqual([
+    at(now, 'MISSING_THEN'),
+    at(now, 'STILL_FILLER'),
+    at(later, 'FILLED_SINCE'),
+    at(now, 'NOT_LISTED'),
+    at(now, 'SET_SINCE', 'staging'),
+  ]);
   expect(left[api]).toHaveLength(1);
 });
 

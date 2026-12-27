@@ -1,12 +1,5 @@
 import { computed } from '@preact/signals';
-import {
-  changesWholeEntry,
-  type ConfigChange,
-  environmentKey,
-  type NamedSecret,
-  type Plan,
-  type SecretPlace,
-} from '@repotted/core';
+import type { ConfigChange, NamedSecret, SecretPlace } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { secretInWords, secretPlaceKey } from '../apply/secret-values.js';
@@ -89,19 +82,18 @@ export interface FillerRecords {
   ) => { readonly isKept: boolean; readonly saved: Promise<boolean> };
   /** For a secret that was given a real value, which could be in the same second as the filler. */
   forget: (repository: string, place: SecretPlace, commitAfter?: Promise<unknown>) => void;
-  /** Goes by what an apply's plan found and changed, so it asks GitHub nothing. */
-  forgetThoseGone: (
-    repository: string,
-    found: Pick<Plan, 'secrets' | 'changes'>,
-    commitAfter?: Promise<unknown>,
-  ) => void;
+  /**
+   * Goes by what an apply's plan found, so it asks GitHub nothing. Only a later time says that a record is out of date:
+   * a secret that the plan found missing can have been given filler since.
+   */
+  forgetThoseSetSince: (repository: string, found: readonly NamedSecret[], commitAfter?: Promise<unknown>) => void;
 }
 
 export const noFillerRecords: FillerRecords = {
   holds: () => false,
   record: () => ({ isKept: true, saved: Promise.resolve(true) }),
   forget: () => undefined,
-  forgetThoseGone: () => undefined,
+  forgetThoseSetSince: () => undefined,
 };
 
 export class FillerSecrets implements FillerRecords {
@@ -139,29 +131,14 @@ export class FillerSecrets implements FillerRecords {
     this.#drop(repository, isAt(place), commitAfter);
   }
 
-  forgetThoseGone(
-    repository: string,
-    { secrets, changes }: Pick<Plan, 'secrets' | 'changes'>,
-    commitAfter?: Promise<unknown>,
-  ): void {
-    const deletedEnvironments = new Set(
-      changes.flatMap((change) =>
-        change.section === 'environments' && change.action === 'delete' && changesWholeEntry(change)
-          ? [environmentKey(change.entry.name)]
-          : [],
-      ),
-    );
+  forgetThoseSetSince(repository: string, found: readonly NamedSecret[], commitAfter?: Promise<unknown>): void {
     this.#drop(
       repository,
-      (filler) => {
-        const found = secrets.find((secret) => isAt(secret)(filler));
-        return (
-          found?.state === 'missing' ||
-          // A later record is of a write that the plan hasn't seen.
-          (found?.state === 'set' && Date.parse(filler.setAt) < Date.parse(found.updated_at)) ||
-          (filler.environment !== undefined && deletedEnvironments.has(environmentKey(filler.environment)))
-        );
-      },
+      (filler) =>
+        found.some(
+          (secret) =>
+            secret.state === 'set' && isAt(secret)(filler) && Date.parse(filler.setAt) < Date.parse(secret.updated_at),
+        ),
       commitAfter,
     );
   }

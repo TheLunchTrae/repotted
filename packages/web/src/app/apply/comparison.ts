@@ -732,7 +732,9 @@ export function reviewSections(
 
 function secretRows(secrets: Plan['secrets'], holdsFiller: (secret: NamedSecret) => boolean): MatchRow[] {
   return secrets.map((secret) => ({
-    secret: holdsFiller(secret) ? 'filler' : secret.state,
+    get secret() {
+      return holdsFiller(secret) ? 'filler' : secret.state;
+    },
     label: secret.name,
     key: secret.environment === undefined ? 'secret' : `secret in ${secret.environment}`,
     value:

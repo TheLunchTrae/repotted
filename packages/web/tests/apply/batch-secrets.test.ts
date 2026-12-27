@@ -452,6 +452,20 @@ test('once a value is typed, a review again selects no repository that showed as
   expect(selectedFor(batch, repositorySecret)).toEqual([api]);
 });
 
+test('a repository selected to get filler isn’t selected to have a value replaced once a review finds one', async () => {
+  const { github, of } = fleetOf([{}, {}]);
+  const { batch } = tabOn(github);
+  await reviewBatchOn(batch, [app, api], onlySecrets);
+  batch.secrets.values.useFillerFor(repositorySecret, true);
+  of(app).state.secrets.push({ name: 'NPM_TOKEN', updated_at });
+  await batch.reviewAgain();
+  expect(selectedFor(batch, repositorySecret)).toEqual([api]);
+
+  batch.secrets.values.useFillerFor(repositorySecret, false);
+  batch.secrets.values.type(repositorySecret, 'token');
+  expect(selectedFor(batch, repositorySecret)).toEqual([api]);
+});
+
 test('a batch left while it applies leaves what fails to the queue, with its value, to be tried again', async () => {
   const held = new GitHubWithHeldRequests({}, web);
   const refusing = new FakeGitHub({}, app).fail(/^PUT .*NPM_TOKEN$/u, answered(422, 'Validation Failed'), 1);
@@ -973,7 +987,7 @@ test('filler on a batch goes where the secret is missing, and says why it goes n
   expect(labeled('Use a filler value for now: NPM_TOKEN in lunch/web')).toBeUndefined();
 });
 
-test('one press gives filler to everything missing in a batch that has no value typed', async () => {
+test('one press gives filler to what is missing and selected in a batch and has no value typed', async () => {
   const { github } = fleetOf([{}, {}]);
   const { batch, press, labeled, check } = await batchPage(github, { repositories: [app, api] });
   const given = (): string[] =>
@@ -981,7 +995,7 @@ test('one press gives filler to everything missing in a batch that has no value 
   batch.secrets.values.type(repositorySecret, 'token');
   await press('Separate values: SIGNING_KEY for production');
   await check('SIGNING_KEY for production in lunch/api, missing', false);
-  await press('Use filler values for the rest');
+  await press('Use filler values for 1 missing secret');
 
   expect(given()).toEqual([
     'SIGNING_KEY in lunch/app: true',

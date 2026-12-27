@@ -88,6 +88,23 @@ test('secrets are set after the changes and the record, each sealed with its own
   });
 });
 
+test('GitHub is asked whether a secret is as reviewed right before it is written, with the key at hand', async () => {
+  const github = new FakeGitHub();
+  const { apply } = tabOn(github);
+  await reviewOn(apply, 'secrets: [{ name: NPM_TOKEN }]\n');
+  apply.secretValues.type(repositorySecret, 'token');
+  const callsOfReview = github.calls.length;
+
+  await apply.apply();
+
+  const calls = github.calls.slice(callsOfReview).map(({ method, path }) => `${method} ${path.split('?')[0]}`);
+  expect(calls.slice(-3)).toEqual([
+    'GET /repos/lunch/app/actions/secrets/public-key',
+    'GET /repos/lunch/app/actions/secrets',
+    putRepositorySecret,
+  ]);
+});
+
 test('several lines are written as typed, without the line breaks at the end', async () => {
   const github = new FakeGitHub();
   const { apply } = tabOn(github);

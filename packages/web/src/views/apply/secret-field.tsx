@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 
 import { fillerValue, type SecretValues, type ValuePlace, valuePlaceInWords } from '../../app/apply/secret-values.js';
+import { counted } from '../../app/counted.js';
 import { rowsToGrowTo } from '../profile-editor/entry-fields.js';
 
 function canMask(): boolean {
@@ -48,6 +49,7 @@ export function SecretField({
   const typed = values.typedFor(place);
   const isFiller = values.usesFillerFor(place);
   const usesFiller = offersFiller && isFiller;
+  const isKeptFromFiller = values.hasValueFor(place) && !isFiller;
   const problem =
     isFiller && !offersFiller
       ? 'This is the filler value, which Repotted only sets where a secret is missing. Enter the real one.'
@@ -89,7 +91,7 @@ export function SecretField({
             <input
               type="checkbox"
               checked={usesFiller}
-              disabled={typed !== '' && !usesFiller}
+              disabled={isKeptFromFiller}
               aria-label={`Use a filler value for now: ${valuePlaceInWords(place)}`}
               aria-describedby={`${id}-filler`}
               onChange={(event) => {
@@ -103,6 +105,11 @@ export function SecretField({
       {usesFiller && (
         <p id={`${id}-filler`} class="muted small">
           Sets <span class="mono">{fillerValue}</span> until you enter the real value.
+        </p>
+      )}
+      {offersFiller && !disabled && isKeptFromFiller && (
+        <p id={`${id}-filler`} class="muted small">
+          To use a filler value instead, clear the field first.
         </p>
       )}
       <p id={`${id}-problem`} class="problem small" role="alert">
@@ -125,7 +132,7 @@ export function FillerRisk(): JSX.Element {
   );
 }
 
-/** One press for every missing secret that has no value typed for it, once there are several. */
+/** One press for the missing secrets that have no value typed for them, once there are several. */
 export function FillerForAllMissing({
   places,
   values,
@@ -150,11 +157,7 @@ export function FillerForAllMissing({
         }
       }}
     >
-      {!fills
-        ? 'Stop using filler values'
-        : withoutValue.length === places.length
-          ? 'Use filler values for all missing secrets'
-          : 'Use filler values for the rest'}
+      {fills ? `Use filler values for ${counted(withoutValue.length, 'missing secret')}` : 'Stop using filler values'}
     </button>
   );
 }

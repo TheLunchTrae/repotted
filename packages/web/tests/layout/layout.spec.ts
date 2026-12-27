@@ -208,7 +208,7 @@ const screens: Readonly<Record<string, Screen>> = {
     reachFromPath: async (page) => {
       await reviewSecretsOfSeveral(page);
       await page.getByRole('button', { name: `Separate values: ${longestSecret}`, exact: true }).click();
-      await page.getByRole('button', { name: 'Use filler values for all missing secrets', exact: true }).click();
+      await page.getByRole('button', { name: /^Use filler values for \d+ missing secrets?$/u }).click();
     },
     visibleOnceDrawn: (page) => page.getByText('Filler value in 1', { exact: true }),
   },

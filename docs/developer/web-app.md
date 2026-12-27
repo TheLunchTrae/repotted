@@ -1085,7 +1085,8 @@ a reload, and for a batch too. Extend it with any new path a value takes.
   a separate one names it, so both ways keep what is typed in them. A selection
   that nobody made follows what GitHub lacks. Once a value is typed for the row,
   the next review keeps every repository in it as it showed, selected or not,
-  except one that couldn't be selected, which was nobody's choice.
+  except one that couldn't be selected, which was nobody's choice, and one that
+  was to get filler, which is selected only while it lacks the secret.
   `handOver` gives the queue a holder for each repository, each with its own
   copy of a value for all, and drops the page's. `takeBack`
   puts back what wasn't written, and leaves only those repositories selected.
@@ -1102,10 +1103,11 @@ a reload, and for a batch too. Extend it with any new path a value takes.
   secrets are written. An older version of the app can't read it as an apply,
   and removes it.
 
-For each secret, the queue reads the place's list once more. One that isn't as
-the review saw it is left alone until the person tries again, unless an earlier
-write got no answer, since the change may then be that write. It then reads the
-place's key, seals the value, keeps `mayBeWritten` in the file, and sends it.
+For each secret, the queue reads the place's key, and then its list once more,
+last, so that little time is left for someone to set it unseen. One that isn't
+as the review saw it is left alone until the person tries again, unless an
+earlier write got no answer, since the change may then be that write. It then
+seals the value, keeps `mayBeWritten` in the file, and sends it.
 That mark is how a later visit knows that a write was cut off, and says neither
 that the secret is set nor that it isn't. A secret that fails keeps its value
 and doesn't stop the others, except after a rate limit. The changes are written
@@ -1148,6 +1150,8 @@ The secrets file marks such a secret with `filler`, which holds no value, so a
 later visit writes it: with the entry, or by itself when the changes are
 written, unless an hour has passed or the sign-in ended, when it waits for
 **Try again**. An older version of the app drops the mark, and asks for a value.
+The version before this one, opened over a queue file left behind, also drops a
+record of filler that wasn't saved yet, so that secret shows as set.
 A write cut off before GitHub's time of it was read can't be told from someone
 else's, so the visit says so and writes nothing.
 
@@ -1155,17 +1159,24 @@ GitHub never says what a secret holds. So the queue reads the secret's
 `updated_at` back after the write, and `filler-secrets.ts` records it by
 repository, environment and name under the shared key `filler-secrets`. A secret
 holds filler while its `updated_at` is the recorded one, which `fillers.holds`
-answers for the reviews, a comparison and the default settings' row. The
-repository's panel reads nothing from GitHub, so it doesn't say. The times are to
-the second, so a real value that the app writes drops the record by itself,
-rather than by its time. An apply also drops the records of its repository that
-its plan shows to be out of date (`forgetThoseGone`), since a review alone
-commits nothing. A repository that no longer exists keeps its records, as it
-keeps its assignment: GitHub answers for it as for one the App can't see.
+answers for the reviews, a comparison and the default settings' row, each time
+they are drawn, since a sync can bring a record later. The repository's panel
+reads nothing from GitHub, so it doesn't say. The times are to the second, so a
+real value that the app writes drops the record by itself, rather than by its
+time. Someone else who sets the same secret in the moment between the last look
+and the write, or between the write and reading its time, isn't noticed.
 
-While the queue has filler to write, `commitAfter` holds the records of its
-applies until it has drained, so a batch makes one commit. Until that is saved,
-the secrets file keeps the record in `fillersToRecord`, for the next visit.
+An apply drops a record when its plan found the secret set at a later time
+(`forgetThoseSetSince`), since a review alone commits nothing. A secret that the
+plan found missing keeps its record: the filler may have been written since the
+review, and a record never shows for a secret that is gone or was set again.
+For the same reason, the records of a deleted environment or repository stay.
+
+An apply with filler commits its records once its own secrets have been tried
+(`commitAfter`), so what it applied and what it filled go in one commit. It
+waits for no other apply, though records that wait together still share a
+commit. Until that is saved, the secrets file keeps the record in
+`fillersToRecord`, for the next visit.
 
 #### Sealing a value
 

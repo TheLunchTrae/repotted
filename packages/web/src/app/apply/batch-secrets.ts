@@ -187,8 +187,12 @@ export class BatchSecrets {
     return repositories.some(({ repository }) => this.values.hasValueFor({ name, environment, repository }));
   }
 
-  #holdsValue(secret: BatchSecret): boolean {
-    return this.#holdsOneForAll(secret) || this.#holdsSeparateValues(secret);
+  #holdsTypedValue({ name, environment, repositories }: BatchSecret): boolean {
+    const places = [
+      { name, environment },
+      ...repositories.map(({ repository }) => ({ name, environment, repository })),
+    ];
+    return places.some((place) => this.values.hasValueFor(place) && !this.values.usesFillerFor(place));
   }
 
   /** Whether something is typed that the way of entering values now shown leaves unused. */
@@ -256,16 +260,19 @@ export class BatchSecrets {
 
   /**
    * Whoever typed a value saw which repositories get it, so a review that finds one set or missing by then changes none.
-   * One that couldn't be selected was nobody's choice, so it starts afresh once it can be.
+   * One that couldn't be selected was nobody's choice, so it starts afresh once it can be. So does one that was to get
+   * filler, which was selected for lacking the secret and not to have a value replaced.
    */
   #keepSelectionsOfTypedValues(): void {
-    for (const secret of this.#secrets.peek().filter((each) => this.#holdsValue(each))) {
+    for (const secret of this.#secrets.peek().filter((each) => this.#holdsTypedValue(each))) {
       this.#choose(secret, {
         isBeingChanged: true,
         selected: new Map([
           ...this.#choicesFor(secret).selected,
           ...secret.repositories
-            .filter(canBeSelected)
+            .filter(
+              (item) => canBeSelected(item) && !this.values.usesFillerFor(this.valuePlaceOf(secret, item.repository)),
+            )
             .map((item) => [item.repository.toLowerCase(), this.#isChosen(secret, item)] as const),
         ]),
       });

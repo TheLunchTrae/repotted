@@ -6,7 +6,7 @@ import type { SecretValues } from './secret-values.js';
 /** A secret a review can ask for, with why GitHub would refuse a value for now. */
 export type ReviewedSecret = NamedSecret & {
   readonly lockReason: string | undefined;
-  /** Set, but only to the filler value. */
+  /** Set, but only to the filler value, by the records as they are when this is read: a sync can bring them later. */
   readonly holdsFiller: boolean;
 };
 
@@ -73,7 +73,13 @@ export function secretGroupsOf(
     (environment): SecretGroup[] => {
       const secrets = plan.secrets
         .filter((secret) => secret.environment === environment)
-        .map((secret) => ({ ...secret, lockReason: lockReasonOf(secret), holdsFiller: holdsFiller(secret) }));
+        .map((secret) => ({
+          ...secret,
+          lockReason: lockReasonOf(secret),
+          get holdsFiller() {
+            return holdsFiller(secret);
+          },
+        }));
       return secrets.length === 0
         ? []
         : [

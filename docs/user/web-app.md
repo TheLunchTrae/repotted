@@ -569,9 +569,11 @@ When you apply to several repositories, the review asks for each secret
 
 When you don't have a missing secret's value yet, select **Use a filler value
 for now** beside its field. The apply then sets the secret to
-`REPOTTED_FILLER_REPLACE_ME`. When several are missing, **Use filler values for
-all missing secrets** does it for each one that you haven't typed a value for,
-and **Stop using filler values** undoes that.
+`REPOTTED_FILLER_REPLACE_ME`. To use one after you entered a value, clear the
+field first. When several are missing, a button such as **Use filler values for
+3 missing secrets** does it for all of those at once, and **Stop using filler
+values** undoes that. It counts only the secrets that you may set and haven't
+entered a value for, and in a batch only those with a repository selected.
 
 A workflow that checks for an empty secret stops early when it is missing, but
 carries on when it holds a filler value. Leaving the field empty is the safer
@@ -579,14 +581,17 @@ choice: the secret stays **Missing**, and later reviews ask for it again.
 
 Filler never replaces a value. It is offered only for a missing secret, and if
 someone sets the secret before the apply gets to it, that value stays and the
-page says so. To replace filler, enter the real value in a later review.
+page says so. If someone sets it at the very moment that the filler is written,
+the page says that the secret may need its value again. To replace filler,
+enter the real value in a later review.
 
 GitHub doesn't say what a secret holds, so Repotted records which ones it gave
 filler, with the time that GitHub gives for the write. The record is kept
 [with your folders](#repositories), and holds the names of the repository, the
 environment and the secret, and never a value. The secret shows **Filler
-value** until GitHub gives another time, which means that someone has set it. If Repotted can't read the time or keep the record, it says so, and
-the secret shows as set.
+value** until GitHub gives another time, which means that someone has set it.
+If Repotted can't read the time or keep the record, it says so, and the secret
+shows as set.
 
 ### Queued applies
 

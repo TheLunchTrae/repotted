@@ -222,10 +222,6 @@ export class QueuedSecrets {
     );
   }
 
-  get hasFillersToSet(): boolean {
-    return this.applies.value.some((apply) => this.toSetOf(apply).some(({ filler }) => filler === true));
-  }
-
   /** Whether something in it can be set only once the person enters its value again. */
   lacksValues(apply: SecretsOfApply): boolean {
     return this.#withoutValue(apply).length > 0;
@@ -350,6 +346,8 @@ export class QueuedSecrets {
     const repo = parseRepo(applyOfSecret.repository);
     let asked = false;
     try {
+      const publicKey = await readSecretsPublicKey(github, repo, secret);
+      // Read last, so that little time is left for someone else to set it unseen before the write.
       const live = await this.#readSetAt(applyOfSecret, secret);
       if ('reason' in live) {
         return { kind: 'refused', reason: live.reason };
@@ -362,7 +360,6 @@ export class QueuedSecrets {
       if (setAt !== secret.reviewedSetAt && !secret.mayBeWritten) {
         return { kind: 'changed-since-review', setAt };
       }
-      const publicKey = await readSecretsPublicKey(github, repo, secret);
       const valueStillHeld = (): string | undefined => this.#valuesByApply.get(id)?.valueFor(secret);
       const value = valueStillHeld();
       if (value === undefined) {

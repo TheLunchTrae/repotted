@@ -64,7 +64,7 @@ async function reviewPage(
     const [button] = page.body.all((node) => node.localName === 'button' && node.text.startsWith('Apply'));
     return button?.attributes.get('disabled') === 'true';
   };
-  return { ...page, apply, queue, router, status, applyIsOff };
+  return { ...page, apply, queue, router, fillers, status, applyIsOff };
 }
 
 test('the review asks for what is missing, and for what is set only on Change', async () => {
@@ -304,10 +304,16 @@ test('filler is offered for each missing secret alone, and it and a typed value 
   expect(body.text.split('A workflow that checks for an empty secret stops early')).toHaveLength(2);
   expect(labeled('Use a filler value for now: NPM_TOKEN')).toBeUndefined();
 
+  const whyOff = 'To use a filler value instead, clear the field first.';
   await type('SIGNING_KEY for production', 'key');
   expect(isOff(box)).toBe(true);
-  await type('SIGNING_KEY for production', '');
+  const [reason] = body.all((node) => node.localName === 'p' && node.text === whyOff);
+  for (const described of [box, fields()[0]]) {
+    expect(described?.attributes.get('aria-describedby')?.split(' ')).toContain(reason?.attributes.get('id'));
+  }
+  await type('SIGNING_KEY for production', '\n');
   expect(isOff(box)).toBe(false);
+  expect(body.text).not.toContain(whyOff);
 
   box?.fire('change', { currentTarget: { checked: true } });
   await pageDrawn();
@@ -333,19 +339,31 @@ test('filler is offered for each missing secret alone, and it and a typed value 
   expect(status()).toContain('2 changes and 2 secrets to set, 1 with a filler value.');
 });
 
+test('the press that gives filler counts only the secrets it can', async () => {
+  const github = new FakeGitHub({
+    account: installedAccount({ administration: 'write', environments: 'read', secrets: 'write' }),
+    environments: [liveEnvironment('production')],
+  });
+  const text = textWithSecrets.replace('- name: NPM_TOKEN', '- name: NPM_TOKEN\n  - name: DEPLOY_URL');
+  const { press, apply } = await reviewPage(github, { text });
+
+  await press('Use filler values for 2 missing secrets');
+  expect(apply.secretsToSet.value.map(({ name }) => name)).toEqual(['NPM_TOKEN', 'DEPLOY_URL']);
+});
+
 test('one press gives filler to every missing secret without a value, and another takes it back', async () => {
   const text = textWithSecrets.replace('- name: NPM_TOKEN', '- name: NPM_TOKEN\n  - name: DEPLOY_URL');
   const { press, type, labeled, body, apply } = await reviewPage(new FakeGitHub(), { text });
   const withFiller = (): string[] =>
     apply.secretsToSet.value.filter(({ getsFiller }) => getsFiller).map(({ name }) => name);
 
-  await press('Use filler values for all missing secrets');
+  await press('Use filler values for 3 missing secrets');
   expect(withFiller()).toEqual(['SIGNING_KEY', 'NPM_TOKEN', 'DEPLOY_URL']);
   await press('Stop using filler values');
   expect(withFiller()).toEqual([]);
 
   await type('NPM_TOKEN', 'token');
-  await press('Use filler values for the rest');
+  await press('Use filler values for 2 missing secrets');
   expect(withFiller()).toEqual(['SIGNING_KEY', 'DEPLOY_URL']);
   expect(apply.secretValues.valueFor(repositorySecret)).toBe('token');
   expect(labeled('Use a filler value for now: NPM_TOKEN')?.attributes.get('disabled')).toBe('true');
@@ -369,6 +387,18 @@ test('a secret that holds filler asks for its real value, like a missing one, an
   );
   await type('NPM_TOKEN', 'token');
   expect(status()).toContain('1 secret to set. ');
+});
+
+test('a record of filler that arrives while the review is shown changes what the page says', async () => {
+  const github = new FakeGitHub({ secrets: [{ name: 'NPM_TOKEN', updated_at }] });
+  const { body, fillers, status } = await reviewPage(github, { text: 'secrets: [{ name: NPM_TOKEN }]\n' });
+  expect(body.text).toContain('Repository secrets 1 set');
+
+  fillers.record('lunch/app', { name: 'NPM_TOKEN', setAt: updated_at });
+  await pageDrawn();
+
+  expect(body.text).toContain('Repository secrets 1 filler value');
+  expect(status()).toContain('but 1 secret holds a filler value.');
 });
 
 test('the question before an apply names the secrets that get filler apart', () => {
