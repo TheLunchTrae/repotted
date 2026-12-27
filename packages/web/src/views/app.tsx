@@ -194,7 +194,7 @@ function SignedIn({
       router.go(review.path);
       return undefined;
     };
-    const listed = new Repositories(github, user, shared, preferences, refused, reviewProfiles, assigned.isVariable);
+    const listed = new Repositories(github, user, shared, preferences, refused, reviewProfiles, assigned);
     const updating = new VariableUpdate(github, refused, assigned, queued);
     return {
       repositories: listed,

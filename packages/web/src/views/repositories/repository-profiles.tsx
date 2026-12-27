@@ -382,11 +382,18 @@ interface EditDialogProps {
   readonly repository: Repository;
   readonly assignments: RepositoryProfiles;
   readonly profiles: Profiles;
+  readonly onSave: (profiles: readonly string[], authoritative: readonly AuthoritativeSection[]) => void;
   readonly onClose: () => void;
 }
 
 /** Saving changes the list alone: nothing is applied until an apply is reviewed. */
-export function EditProfilesDialog({ repository, assignments, profiles, onClose }: EditDialogProps): JSX.Element {
+export function EditProfilesDialog({
+  repository,
+  assignments,
+  profiles,
+  onSave,
+  onClose,
+}: EditDialogProps): JSX.Element {
   const dialog = useModal();
   const [list, setList] = useState(() => assignments.partsOf(assignments.ownProfilesOf(repository.full_name)).profiles);
   const [authoritative, setAuthoritative] = useState<readonly AuthoritativeSection[]>(() =>
@@ -402,7 +409,7 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
       <form
         method="dialog"
         onSubmit={() => {
-          assignments.setProfiles(repository.full_name, list, authoritative);
+          onSave(list, authoritative);
         }}
       >
         <div>

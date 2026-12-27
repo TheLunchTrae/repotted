@@ -210,10 +210,18 @@ To set aside a repository you no longer use, open its panel and click
 **Hide from list**, or select several and click **Hide from list** in the
 panel for the selected repositories. Hiding deselects them, and **Undo** in the
 note above the list brings them back. **Show hidden**, beside the count,
-shows the hidden repositories among the rest, marked **Hidden**; open one
-and click **Show in list** to bring it back for good. If a search matches
-only hidden repositories, or every repository is hidden, the list says so
-and offers **Show hidden**.
+shows the hidden repositories among the rest, marked **Hidden**; open one,
+or select several, and click **Show in list** to bring them back for good. If
+a search or a filter matches only hidden repositories, or every repository is
+hidden, the list says so and offers **Show hidden**.
+
+A repository archived on GitHub starts out hidden, including one archived
+after you first saw it here. It is listed when it's in a folder, or has
+profiles or settings of its own, unless you hide it. To list any other, click
+**Show hidden** and then **Show in list** as above. Repotted remembers the ones
+you show, and keeps one listed when you take it out of its folder, delete the
+folder, or take off its profiles in its panel. If you delete the last profile
+or the own settings that kept one listed, it can be hidden again.
 
 The **Sort** button, beside **Filter** and named for the order in use,
 orders the repositories in each folder and under each owner by **Name, A to
@@ -323,9 +331,9 @@ read, a notice asks you to review the moved repositories from their panels
 once that finishes.
 
 When your profiles are kept in a GitHub repository, the owners and
-repositories you hid, and your folders, are kept there too, in
-`.repotted-preferences.json` beside the profiles, so they follow you to any
-browser you sign in on. Each change is committed straight to the repository,
+repositories you hid, the archived ones you show, and your folders, are kept
+there too, in `.repotted-preferences.json` beside the profiles, so they follow
+you to any browser you sign in on. Each change is committed straight to the repository,
 with a message that says what changed, such as `Hide repository: octo/app`,
 `Move repositories to folder Work: octo/app, octo/api` or
 `Apply profile base to repositories: octo/app, octo/api`, and

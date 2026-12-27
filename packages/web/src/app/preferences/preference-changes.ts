@@ -4,7 +4,7 @@ import * as z from 'zod/mini';
 import { byPosition } from '../chosen-order.js';
 import { folderOrderChange, profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
 import { type IsVariable, isVariablePath } from '../repositories/assigned-variables.js';
-import { isSameList, repositoryProfilesKey } from '../repositories/saved-assignments.js';
+import { assignmentsIn, isSameList, repositoryProfilesKey } from '../repositories/saved-assignments.js';
 import {
   addProfileListChanges,
   addProfileSettingChange,
@@ -17,6 +17,8 @@ import { readableItems } from './readable-entries.js';
 
 export const hiddenOwnersKey = 'hidden-repository-owners';
 export const hiddenRepositoriesKey = 'hidden-repositories';
+/** Archived repositories are hidden unless something says otherwise, as being in this list does. */
+export const shownArchivedRepositoriesKey = 'shown-archived-repositories';
 export const repositoryFoldersKey = 'repository-folders';
 
 /** Its repositories are by `owner/name`, in the order they were put in, or in the one chosen for them. */
@@ -83,6 +85,8 @@ function hiddenChanges(before: unknown, after: unknown, noun: string, nouns: str
   ];
 }
 
+type Values = Readonly<Record<string, unknown>>;
+
 function sharedRepositoriesInLowerCase(folder: Folder, other: Folder): readonly string[] {
   const inOther = new Set(other.repositories.map((name) => name.toLowerCase()));
   return folder.repositories.map((name) => name.toLowerCase()).filter((name) => inOther.has(name));
@@ -142,6 +146,25 @@ export function folderByLowerCaseRepository(
     }
   }
   return filed;
+}
+
+/** One whose folder or profiles kept it listed was never hidden, so it is kept listed rather than shown. */
+function shownArchivedChanges(before: Values, after: Values): ConfigChange[] {
+  const filed = folderByLowerCaseRepository(foldersIn(before[repositoryFoldersKey]));
+  const assigned = assignmentsIn(before[repositoryProfilesKey]);
+  const hidden = new Set(namesIn(before[hiddenRepositoriesKey]).map((name) => name.toLowerCase()));
+  return hiddenChanges(
+    after[shownArchivedRepositoriesKey],
+    before[shownArchivedRepositoriesKey],
+    'repository',
+    'repositories',
+  ).map((change) =>
+    change.action === 'Show' &&
+    (filed.has(change.name.toLowerCase()) || change.name.toLowerCase() in assigned) &&
+    !hidden.has(change.name.toLowerCase())
+      ? { ...change, action: 'Keep', nounQualifier: 'listed' }
+      : change,
+  );
 }
 
 function describeFolderProfiles(changes: ProfileChanges, folderBefore: Folder | undefined, folderAfter: Folder): void {
@@ -270,6 +293,7 @@ function folderChanges(beforeValue: unknown, afterValue: unknown, isVariable: Is
 
 const preferenceLabels: Readonly<Record<string, string>> = {
   [hiddenRepositoriesKey]: 'hidden repositories',
+  [shownArchivedRepositoriesKey]: 'shown archived repositories',
   [hiddenOwnersKey]: 'hidden owners',
   [repositoryFoldersKey]: 'folders',
   [profileFoldersKey]: 'profile folders',
@@ -297,19 +321,24 @@ function changesOf(key: string, before: unknown, after: unknown, isVariable: IsV
 
 /** What saving `after` over `before` changes, for the commit's message. */
 export function preferenceChanges(
-  before: Readonly<Record<string, unknown>>,
-  after: Readonly<Record<string, unknown>>,
+  before: Values,
+  after: Values,
   isVariable: IsVariable = isVariablePath,
 ): ConfigChange[] {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].toSorted();
-  return keys.flatMap((key): ConfigChange[] => {
+  const changes = keys.flatMap((key): ConfigChange[] => {
     if (isDeepEqual(before[key], after[key])) {
       return [];
     }
-    const described = changesOf(key, before[key], after[key], isVariable);
+    const described =
+      key === shownArchivedRepositoriesKey
+        ? shownArchivedChanges(before, after)
+        : changesOf(key, before[key], after[key], isVariable);
     // Such as a list put in another order, or a key this version doesn't know.
     return described.length > 0
       ? described
       : [{ action: 'Update', noun: 'preference', nouns: 'preferences', name: preferenceLabels[key] ?? key }];
   });
+  // Showing or hiding an archived repository can change both lists that say so.
+  return [...new Map(changes.map((change) => [JSON.stringify(change), change])).values()];
 }

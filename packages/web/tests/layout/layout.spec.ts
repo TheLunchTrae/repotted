@@ -1947,6 +1947,45 @@ function repositoryRow(page: Page, name: string): Locator {
   return page.getByRole('listitem').filter({ has: page.locator(`button.row[data-repository="${name}"]`) });
 }
 
+test('an archived repository is listed once it is shown or given a profile, and stays listed without it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?archived-hidden');
+  const archived = page.getByRole('checkbox', { name: 'Select trae/claude-plugins', exact: true });
+  const showHidden = page.getByRole('checkbox', { name: /^Show hidden/u });
+  await showHidden.check();
+  await archived.check();
+  await page.getByRole('button', { name: 'Show in list', exact: true }).click();
+  await showHidden.click();
+  await expect(showHidden).toHaveCount(0);
+  await page.getByRole('button', { name: 'Hide from list', exact: true }).click();
+  await expect(archived).toHaveCount(0);
+
+  await page.evaluate(() => {
+    localStorage.removeItem('repotted:hidden-repositories');
+  });
+  await page.goto('/?archived-hidden');
+  await showHidden.check();
+  await expect(archived).toBeVisible();
+  await repositoryRow(page, 'trae/claude-plugins').click();
+  const editProfiles = page.getByRole('button', { name: 'Edit the profiles of trae/claude-plugins', exact: true });
+  const dialog = page.getByRole('dialog');
+  await editProfiles.click();
+  await dialog.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await showHidden.click();
+  await expect(showHidden).toHaveCount(0);
+  await expect(archived).toBeVisible();
+
+  await editProfiles.click();
+  await dialog.getByRole('button', { name: 'Remove base', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(archived).toBeVisible();
+});
+
 test('a touch screen drags no repository', async ({ page }) => {
   await keepFolders(page, [
     { name: 'Empty', repositories: [] },

@@ -19,6 +19,7 @@ import {
   hiddenRepositoriesKey,
   namesIn,
   repositoryFoldersKey,
+  shownArchivedRepositoriesKey,
 } from '../preferences/preference-changes.js';
 import type { Preferences } from '../preferences/preferences.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
@@ -162,10 +163,21 @@ function inFolderOrder(repositories: readonly Repository[], folder: Folder): rea
   );
 }
 
+function lowerCaseNamesIn(value: unknown): ReadonlySet<string> {
+  return new Set(namesIn(value).map((name) => name.toLowerCase()));
+}
+
 /** Undefined deletes the key. */
 function kept(list: readonly string[]): readonly string[] | undefined {
   return list.length > 0 ? list : undefined;
 }
+
+interface WhatIsAssigned {
+  readonly isVariable: IsVariable;
+  readonly wasSetUp: (repository: string) => boolean;
+}
+
+const nothingAssigned: WhatIsAssigned = { isVariable: isVariablePath, wasSetUp: () => false };
 
 export class Repositories {
   readonly loading = signal(false);
@@ -191,17 +203,27 @@ export class Repositories {
   readonly #onSignedOut: () => void;
   /** Says why when no review can start now. */
   readonly #onReviewProfiles: (repositories: readonly string[]) => string | undefined;
-  /** Tells the two apart in a folder's list. */
-  readonly isVariable: IsVariable;
+  readonly #assigned: WhatIsAssigned;
   readonly #hiddenOwners = computed(() => namesIn(this.preferences.read(hiddenOwnersKey)));
-  readonly #hiddenNames = computed<ReadonlySet<string>>(
-    () => new Set(namesIn(this.preferences.read(hiddenRepositoriesKey)).map((name) => name.toLowerCase())),
-  );
   /** In the order chosen for them, if any, with those made since after them, by name. */
   readonly #folders = computed<readonly Folder[]>(() =>
     foldersIn(this.preferences.read(repositoryFoldersKey)).toSorted(byPosition),
   );
   readonly #folderByLowerCaseRepository = computed(() => folderByLowerCaseRepository(this.#folders.value));
+  readonly #archived = computed(() => (this.list.value?.repositories ?? []).filter(({ archived }) => archived));
+  /** In lower case, those the user hid and every archived one that nothing saved gives a reason to list. */
+  readonly #hiddenNames = computed<ReadonlySet<string>>(() => {
+    const shownArchived = lowerCaseNamesIn(this.preferences.read(shownArchivedRepositoriesKey));
+    const hiddenByDefault = this.#archived.value
+      .filter(
+        (repository) =>
+          !shownArchived.has(repository.full_name.toLowerCase()) &&
+          this.folderOf(repository) === undefined &&
+          !this.#assigned.wasSetUp(repository.full_name),
+      )
+      .map((repository) => repository.full_name.toLowerCase());
+    return new Set([...lowerCaseNamesIn(this.preferences.read(hiddenRepositoriesKey)), ...hiddenByDefault]);
+  });
   /** Kept in this browser alone, so opening or closing a folder commits nothing. */
   readonly #closedFolders = signal<readonly string[]>([]);
   /** Kept in this browser alone, as how the list is viewed rather than how it is organized. */
@@ -222,7 +244,7 @@ export class Repositories {
     browser: Preferences,
     onSignedOut: () => void,
     onReviewProfiles: (repositories: readonly string[]) => string | undefined = () => undefined,
-    isVariable: IsVariable = isVariablePath,
+    assigned: WhatIsAssigned = nothingAssigned,
   ) {
     this.#github = github;
     this.#user = user;
@@ -233,7 +255,12 @@ export class Repositories {
     this.filters.value = filtersIn(browser.read(filtersKey));
     this.#onSignedOut = onSignedOut;
     this.#onReviewProfiles = onReviewProfiles;
-    this.isVariable = isVariable;
+    this.#assigned = assigned;
+  }
+
+  /** Tells a variable from a profile in a folder's list. */
+  get isVariable(): IsVariable {
+    return this.#assigned.isVariable;
   }
 
   isHidden(repository: Repository): boolean {
@@ -663,10 +690,10 @@ export class Repositories {
     const hiding = repositories.filter((repository) => !this.isHidden(repository));
     const adding = hiding.map((repository) => repository.full_name);
     this.preferences.update(hiddenRepositoriesKey, (current) => {
-      const hidden = namesIn(current);
-      const have = new Set(hidden.map((name) => name.toLowerCase()));
-      return kept([...hidden, ...adding.filter((name) => !have.has(name.toLowerCase()))]);
+      const have = lowerCaseNamesIn(current);
+      return kept([...namesIn(current), ...adding.filter((name) => !have.has(name.toLowerCase()))]);
     });
+    this.#forgetShownArchived(hiding);
     this.justHidden.value = hiding.map((repository) => repository.full_name);
     this.#justDeselected = repositories
       .map((repository) => repository.full_name)
@@ -680,7 +707,37 @@ export class Repositories {
     this.preferences.update(hiddenRepositoriesKey, (current) =>
       kept(namesIn(current).filter((name) => !showing.has(name.toLowerCase()))),
     );
+    this.#keepArchivedListed(
+      this.#archived.value.filter((repository) => showing.has(repository.full_name.toLowerCase())),
+    );
     this.#clearJustHidden();
+  }
+
+  /** For a change that can take an archived repository out of its folder or off its profiles, which alone kept it listed. */
+  withoutHidingArchived(change: () => void): void {
+    const listedBefore = this.#archived.value.filter((repository) => !this.isHidden(repository));
+    change();
+    this.#keepArchivedListed(listedBefore);
+  }
+
+  #keepArchivedListed(repositories: readonly Repository[]): void {
+    const adding = repositories.filter((repository) => this.isHidden(repository)).map(({ full_name }) => full_name);
+    if (adding.length > 0) {
+      this.preferences.update(shownArchivedRepositoriesKey, (current) => {
+        const have = lowerCaseNamesIn(current);
+        return [...namesIn(current), ...adding.filter((name) => !have.has(name.toLowerCase()))];
+      });
+    }
+  }
+
+  #forgetShownArchived(repositories: readonly Repository[]): void {
+    const forgetting = new Set(repositories.map((repository) => repository.full_name.toLowerCase()));
+    const isForgotten = (name: string): boolean => forgetting.has(name.toLowerCase());
+    if (namesIn(this.preferences.read(shownArchivedRepositoriesKey)).some(isForgotten)) {
+      this.preferences.update(shownArchivedRepositoriesKey, (current) =>
+        kept(namesIn(current).filter((name) => !isForgotten(name))),
+      );
+    }
   }
 
   undoHide(): void {
@@ -967,7 +1024,9 @@ export class Repositories {
   }
 
   deleteFolder(name: string): void {
-    this.#updateFolders((folders) => folders.filter((folder) => !sameName(folder.name, name)));
+    this.withoutHidingArchived(() => {
+      this.#updateFolders((folders) => folders.filter((folder) => !sameName(folder.name, name)));
+    });
     this.#updateClosed((closed) => closed.filter((folder) => !sameName(folder, name)));
     const picked = this.#moveTarget.value;
     if (picked?.kind === 'folder' && sameName(picked.name, name)) {
@@ -986,7 +1045,9 @@ export class Repositories {
     const entering = moving.filter(
       (repository) => target?.repositories.some((filed) => sameName(filed, repository)) !== true,
     );
-    this.#updateFolders((folders) => withMoved(folders, moving, name));
+    this.withoutHidingArchived(() => {
+      this.#updateFolders((folders) => withMoved(folders, moving, name));
+    });
     if (deselect) {
       this.#deselect(repositories);
     }

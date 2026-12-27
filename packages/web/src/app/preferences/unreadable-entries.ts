@@ -8,6 +8,7 @@ import {
   hiddenRepositoriesKey,
   repositoryFoldersKey,
   savedRepositoryFolder,
+  shownArchivedRepositoriesKey,
 } from './preference-changes.js';
 
 type Values = Readonly<Record<string, unknown>>;
@@ -15,6 +16,7 @@ type Values = Readonly<Record<string, unknown>>;
 const listItems: ReadonlyMap<string, z.ZodMiniType> = new Map<string, z.ZodMiniType>([
   [hiddenOwnersKey, z.string()],
   [hiddenRepositoriesKey, z.string()],
+  [shownArchivedRepositoriesKey, z.string()],
   [repositoryFoldersKey, savedRepositoryFolder],
   [profileFoldersKey, savedFolder],
 ]);
