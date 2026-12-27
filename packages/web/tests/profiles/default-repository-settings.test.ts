@@ -232,10 +232,10 @@ rulesets:
 
     await defaults.check('lunch/app');
 
-    expect(defaults.state.value).toMatchObject({
-      kind: 'failed',
-      message: expect.stringContaining("The own settings of lunch/app can't be read"),
-    });
+    const state = defaults.state.value;
+    expect(state.kind === 'failed' ? state.message : state.kind).toContain(
+      "The own settings of lunch/app can't be read",
+    );
   });
 
   test.each([
