@@ -290,8 +290,10 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   );
   useLeaveQuestion(router, () => {
     const current = batch.state.peek();
-    // Once applying, only what the queue didn't take to set.
     const withSecretValues = !secrets.values.isEmpty;
+    if (withSecretValues && current.kind === 'applying') {
+      return { kind: 'unused-secret-values' };
+    }
     if (!batch.holdsOneOffEdits.peek()) {
       return withSecretValues
         ? {

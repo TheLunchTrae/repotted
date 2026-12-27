@@ -548,7 +548,9 @@ browser encrypts it for GitHub just before sending it. It is never saved in
 your browser, your profiles or a commit. **Review again** and **Back to
 edits** keep what you entered, and a value for an environment you leave out
 waits until you put the environment back. It is gone once it is set, and when you discard
-the apply, leave its page, which asks first, sign out, or close the tab.
+the apply, leave its page, which asks first, sign out, or close the tab. If you
+leave while the apply is writing, it goes on with the values it uses, and only
+the others are discarded.
 
 When GitHub refuses a secret, the changes and the other secrets stay written.
 The page says which one wasn't set and why, with its value still in the field.

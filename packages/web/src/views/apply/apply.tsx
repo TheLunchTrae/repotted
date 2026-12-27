@@ -100,6 +100,9 @@ export function ApplyPage({
       return undefined;
     }
     const withSecretValues = !apply.secretValues.isEmpty;
+    if (withSecretValues && current.kind === 'applying') {
+      return { kind: 'unused-secret-values' };
+    }
     return apply.holdsOneOffEdits.peek()
       ? {
           kind: 'one-off-edits',

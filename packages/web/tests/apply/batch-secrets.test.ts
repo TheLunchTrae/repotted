@@ -13,6 +13,7 @@ import type { BatchSecret } from '../../src/app/apply/batch-secrets.js';
 import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
+import { readFile } from '../../src/engine/files.js';
 import { BatchPage } from '../../src/views/apply/batch.js';
 import { WhatIsWrittenToSeveral } from '../../src/views/apply/confirm-apply.js';
 import { LeaveQuestionDialog } from '../../src/views/layout/leave-question.js';
@@ -243,6 +244,22 @@ test('a repository whose secrets or changes GitHub would refuse can’t be selec
   expect(fakes.map((fake) => writes(fake).length)).toEqual([1, 2, 0]);
 });
 
+test('once the App may set a secret in a repository, a value typed before then is selected for it', async () => {
+  const permissions = { administration: 'write', secrets: 'write' };
+  const account = installedAccount(permissions, [app]);
+  const { github, set } = fleetOf([{ account }, { account }]);
+  const { batch } = tabOn(github);
+  await reviewBatchOn(batch, [app, api], onlySecrets);
+  batch.secrets.values.type(repositorySecret, 'token');
+  expect(selectedFor(batch, repositorySecret)).toEqual([app]);
+
+  Object.assign(account, installedAccount(permissions, [app, api]));
+  await batch.reviewAgain();
+  expect(selectedFor(batch, repositorySecret)).toEqual([app, api]);
+  await batch.apply();
+  expect(set(api)).toEqual(['actions/secrets/NPM_TOKEN = token']);
+});
+
 test('a secret one repository doesn’t get leaves the others alone, and comes back to be applied again there alone', async () => {
   const { github, set, of } = fleetOf([{}, {}, {}]);
   of(api).fail(/^PUT .*NPM_TOKEN$/u, answered(422, 'Validation Failed'), 1);
@@ -271,6 +288,29 @@ test('a secret one repository doesn’t get leaves the others alone, and comes b
   await batch.apply();
   expect(set(api).slice(-1)).toEqual(['actions/secrets/NPM_TOKEN = token']);
   expect(batch.secrets.values.isEmpty).toBe(true);
+});
+
+test('a secret that wasn’t set keeps its name on file until a review compares its repository', async () => {
+  const { github, of } = fleetOf([{}, {}]);
+  for (const name of [app, api]) {
+    of(name).fail(/^PUT .*NPM_TOKEN$/u, answered(422, 'Validation Failed'), 1);
+  }
+  const { batch } = tabOn(github);
+  await reviewBatchOn(batch, [app, api], onlySecrets);
+  batch.secrets.values.type(repositorySecret, 'token');
+  await batch.apply();
+  expect(await namesIn('/queue')).toHaveLength(2);
+
+  of(app).fail('GET /repos/lunch/app', answered(502, 'Bad gateway'), 1);
+  await batch.reviewAgain();
+  expect(batch.members.value.map(({ status }) => status)).toEqual(['in-line', 'failed']);
+  const [kept, ...others] = await namesIn('/queue');
+  expect(others).toEqual([]);
+  expect(JSON.parse(await readFile(`/queue/${kept ?? ''}`, 'utf8'))).toMatchObject({ repository: app });
+
+  await batch.reviewAgain();
+  expect(await namesIn('/queue')).toEqual([]);
+  expect(selectedFor(batch, repositorySecret)).toEqual([app, api]);
 });
 
 test('discarding a batch after a secret failed leaves nothing of it for the card or the next visit', async () => {
@@ -351,6 +391,23 @@ test('a value typed for an environment that is left out waits for it, uncounted 
   expect(set(app)).toEqual(['environments/production/secrets/SIGNING_KEY = app key']);
   expect(of(api).calls.filter(({ path }) => path.includes('SIGNING_KEY'))).toEqual([]);
   expect(batch.state.value).toMatchObject({ kind: 'applied', left: 0 });
+  expect(secrets.values.isEmpty).toBe(true);
+});
+
+test('keeping a secret as it is also drops a value typed where the environment is left out', async () => {
+  const isSet = { environments: [liveEnvironment('production', { secrets: [{ name: 'SIGNING_KEY', updated_at }] })] };
+  const { github } = fleetOf([structuredClone(isSet), structuredClone(isSet)]);
+  const { batch } = tabOn(github);
+  await reviewBatchOn(batch, [app, api]);
+  const { secrets } = batch;
+  secrets.startChanging(secretOf(batch, environmentSecret));
+  secrets.separateValues(secretOf(batch, environmentSecret), true);
+  secrets.values.type({ ...environmentSecret, repository: app }, 'app key');
+  await batch.leaveOut(app, 'environments/production', true);
+  expect(secrets.unusedValues.value).toBe(1);
+
+  secrets.keepAsSet(secretOf(batch, environmentSecret));
+
   expect(secrets.values.isEmpty).toBe(true);
 });
 
@@ -678,7 +735,7 @@ test('leaving a batch with a typed value asks first, before the apply and after 
 
 test('leaving while the batch applies asks about a value the queue didn’t take', async () => {
   const held = new GitHubWithHeldRequests({}, app);
-  const { batch, type, check, router } = await batchPage(new FakeFleet([held, new FakeGitHub({}, api)]), {
+  const { body, batch, type, check, router } = await batchPage(new FakeFleet([held, new FakeGitHub({}, api)]), {
     repositories: [app, api],
   });
   await type('NPM_TOKEN', 'token');
@@ -688,7 +745,9 @@ test('leaving while the batch applies asks about a value the queue didn’t take
   held.hold();
   const applying = batch.apply();
   router.go('/');
-  expect(router.leaving.value?.question).toEqual({ kind: 'secret-values', repositories: [] });
+  expect(router.leaving.value?.question).toEqual({ kind: 'unused-secret-values' });
+  await pageDrawn();
+  expect(body.text).toContain('The apply goes on if you leave, with the values it does use.');
   router.stay();
   await held.release();
   await applying;
@@ -729,6 +788,29 @@ test('the page of a batch that was left and failed says where to look', async ()
   await queue.dismiss(queue.applies.value[0]?.id ?? '');
   await pageDrawn();
   expect(body.text).not.toContain(said);
+});
+
+test('the page of a batch that was left doesn’t take an earlier problem of another repository for its own', async () => {
+  const permissions = { administration: 'write', secrets: 'write' };
+  const account = installedAccount(permissions, [app, web]);
+  const { github, of } = fleetOf([{ account }, { account }, { account }]);
+  of(web).fail(/^PUT .*NPM_TOKEN$/u, answered(422, 'Validation Failed'), 1);
+  const { batch, queue } = tabOn(github);
+  const applyAndLeave = async (repositories: readonly string[]): Promise<void> => {
+    await reviewBatchOn(batch, repositories, onlySecrets);
+    batch.secrets.values.type(repositorySecret, 'token');
+    const applying = batch.apply();
+    await batch.close();
+    await applying;
+  };
+  await applyAndLeave([web]);
+  expect(batch.leftProblemsToQueue.value).toBe(true);
+
+  // GitHub would refuse a value for api, so the batch ends without it, and nothing of it is in the card.
+  await applyAndLeave([app, api]);
+
+  expect(queue.applies.value.map(({ repository }) => repository)).toEqual([web]);
+  expect(batch.leftProblemsToQueue.value).toBe(false);
 });
 
 test.each([

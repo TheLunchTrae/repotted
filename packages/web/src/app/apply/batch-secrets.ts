@@ -42,6 +42,10 @@ export function lacksSecret({ secret }: SecretOfRepository): boolean {
   return secret.state === 'missing';
 }
 
+export function canBeSelected({ secret }: SecretOfRepository): boolean {
+  return secret.lockReason === undefined;
+}
+
 function batchSecretsOf(repositories: readonly ReviewedRepository[]): readonly BatchSecret[] {
   const byPlace = Map.groupBy(
     repositories.flatMap(({ repository, secrets = [] }) => secrets.map((secret) => ({ repository, secret }))),
@@ -134,7 +138,7 @@ export class BatchSecrets {
 
   isSelected(batchSecret: BatchSecret, item: SecretOfRepository): boolean {
     return (
-      item.secret.lockReason === undefined &&
+      canBeSelected(item) &&
       (this.#choicesFor(batchSecret).selected.get(item.repository.toLowerCase()) ?? lacksSecret(item))
     );
   }
@@ -183,9 +187,10 @@ export class BatchSecrets {
   }
 
   keepAsSet(secret: BatchSecret): void {
-    const { name, environment, key, repositories } = secret;
+    const { name, environment, key } = secret;
     this.values.forget({ name, environment });
-    for (const { repository } of repositories) {
+    // Also those with the environment left out, whose fields are out of reach.
+    for (const repository of this.#listed.keys()) {
       this.values.forget({ name, environment, repository });
     }
     this.#choices.value = new Map([...this.#choices.peek()].filter(([other]) => other !== key));
@@ -210,14 +215,19 @@ export class BatchSecrets {
     this.#startsOpen.value = this.#secrets.peek().some((secret) => this.isAskedFor(secret));
   }
 
-  /** Whoever typed a value saw which repositories get it, so a review that finds one set or missing by then changes none. */
+  /**
+   * Whoever typed a value saw which repositories get it, so a review that finds one set or missing by then changes none.
+   * One that couldn't be selected was nobody's choice, so it starts afresh once it can be.
+   */
   #keepSelectionsOfTypedValues(): void {
     for (const secret of this.#secrets.peek().filter((each) => this.#holdsValue(each))) {
       this.#choose(secret, {
         isBeingChanged: true,
         selected: new Map([
           ...this.#choicesFor(secret).selected,
-          ...secret.repositories.map((item) => [item.repository.toLowerCase(), this.isSelected(secret, item)] as const),
+          ...secret.repositories
+            .filter(canBeSelected)
+            .map((item) => [item.repository.toLowerCase(), this.isSelected(secret, item)] as const),
         ]),
       });
     }

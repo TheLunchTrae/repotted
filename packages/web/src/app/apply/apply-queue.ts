@@ -616,11 +616,17 @@ export class ApplyQueue {
     );
   }
 
-  /** For a page that shows how the entries it waited for ended, so nothing is left of them to say here. */
-  async shownBy(page: object): Promise<void> {
+  /**
+   * For a page that shows how the entries it waited for ended, so nothing is left of them to say here. With
+   * `repositories`, it shows no more than what is left of theirs.
+   */
+  async shownBy(page: object, repositories?: readonly string[]): Promise<void> {
     this.#writtenUnshown.delete(page);
     // A file that can't be removed shows its problem again after a reload, which is all that is lost.
-    const ids = this.#idsWatchedBy(page);
+    const ids = this.#idsWatchedBy(page).filter((id) => {
+      const repository = this.#repositoryOf(id);
+      return repositories === undefined || (repository !== undefined && repositories.includes(repository));
+    });
     await Promise.all([
       this.#remove(this.#entries.value.filter(({ id, problem }) => ids.includes(id) && problem !== undefined)),
       this.#removeSecretsLeft(ids),
@@ -670,6 +676,10 @@ export class ApplyQueue {
       ...this.#entries.value.filter(({ problem }) => problem !== undefined),
       ...this.#secretsAfterChanges.value.filter(({ message }) => message !== undefined),
     ].map(({ id }) => id);
+  }
+
+  #repositoryOf(id: string): string | undefined {
+    return (this.#entries.value.find((entry) => entry.id === id) ?? this.#secrets.of(id))?.repository;
   }
 
   #idsWatchedBy(page: object): readonly string[] {

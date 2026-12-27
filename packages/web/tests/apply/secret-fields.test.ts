@@ -16,8 +16,10 @@ import { QueueStatus } from '../../src/views/apply/queue-status.js';
 import { LeaveQuestionDialog } from '../../src/views/layout/leave-question.js';
 import { draw, pageDrawn } from '../support/drawn-page.js';
 import { browser } from '../support/fake-browser.js';
+import { GitHubWithHeldRequests } from '../support/held-github.js';
 import { memory } from '../support/preferences.js';
 import { writeFiles } from '../support/profile-files.js';
+import { secretsWritten } from '../support/sealed-box.js';
 import { environmentSecret, repositorySecret, reviewOn, tabOn, textWithSecrets } from '../support/secret-review.js';
 import { signedInApp } from '../support/signed-in-app.js';
 
@@ -205,6 +207,25 @@ test('leaving with a typed value asks first, and staying keeps it', async () => 
   expect(router.path.value).toBe('/apply');
   expect(apply.secretValues.valueFor(repositorySecret)).toBe('token');
   expect(body.text).not.toContain('token');
+});
+
+test('leaving while the apply writes asks only about the values it doesn’t use', async () => {
+  const github = new GitHubWithHeldRequests();
+  const { apply, body, router, type } = await reviewPage(github);
+  await type('NPM_TOKEN', 'token');
+  await type('SIGNING_KEY for production', 'key');
+  await apply.leaveOut('environments/production', true);
+  github.hold();
+  const applying = apply.apply();
+
+  router.go('/');
+  expect(router.leaving.value?.question).toEqual({ kind: 'unused-secret-values' });
+  await pageDrawn();
+  expect(body.text).toContain('The apply goes on if you leave, with the values it does use.');
+  router.stay();
+  await github.release();
+  await applying;
+  expect(secretsWritten(github.calls)).toEqual(['actions/secrets/NPM_TOKEN = token']);
 });
 
 test('a value typed for an environment that is left out waits for it, uncounted and unwritten', async () => {

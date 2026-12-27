@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef } from 'preact/hooks';
 import {
   type BatchSecret,
   type BatchSecrets,
+  canBeSelected,
   lacksSecret,
   type SecretOfRepository,
 } from '../../app/apply/batch-secrets.js';
@@ -69,7 +70,7 @@ function RepositoryChoice({ item, secret, secrets }: RowProps & { readonly item:
 }
 
 function SelectAll({ secret, secrets }: RowProps): JSX.Element | null {
-  const selectable = secret.repositories.filter((item) => item.secret.lockReason === undefined);
+  const selectable = secret.repositories.filter(canBeSelected);
   if (selectable.length < manyRepositories) {
     return null;
   }
@@ -121,7 +122,7 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
     </>
   );
   const isAnySelected = repositories.some((item) => secrets.isSelected(secret, item));
-  const canSelect = repositories.some((item) => item.secret.lockReason === undefined);
+  const isAnySelectable = repositories.some(canBeSelected);
   return (
     <li class="secret-row" ref={row}>
       <div class="secret-row-head">
@@ -132,7 +133,7 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
             : `Set in ${repositories.length === 1 ? (first?.repository ?? '') : `all ${repositories.length}`}`}
         </span>
         <span class="muted small">{secret.environment ?? 'Repository'}</span>
-        {!canSelect && !isAskedFor && <span class="pill pill-remove">{first?.secret.lockReason}</span>}
+        {!isAnySelectable && !isAskedFor && <span class="pill pill-remove">{first?.secret.lockReason}</span>}
         <span class="secret-row-actions">
           {isAskedFor && secrets.canSwitchHowEntered(secret) && (
             <button
@@ -152,7 +153,7 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
               class="button button-small"
               type="button"
               aria-label={isAskedFor ? `Keep it as it is: ${inWords}` : `Change ${inWords}`}
-              disabled={!canSelect && !isAskedFor}
+              disabled={!isAnySelectable && !isAskedFor}
               onClick={() => {
                 if (isAskedFor) {
                   secrets.keepAsSet(secret);
@@ -174,7 +175,7 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
               id={id}
               place={{ name: secret.name, environment: secret.environment }}
               values={secrets.values}
-              disabled={!canSelect}
+              disabled={!isAnySelectable}
               describedBy={`${id}-state`}
             />
           )}
@@ -185,7 +186,9 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
                 : "The separate values you entered aren't used while there is one for all. Separate values brings them back."}
             </p>
           )}
-          {canSelect && !isAnySelected && <p class="muted small">Select where to set it. Nothing is selected yet.</p>}
+          {isAnySelectable && !isAnySelected && (
+            <p class="muted small">Select where to set it. Nothing is selected yet.</p>
+          )}
           <SelectAll secret={secret} secrets={secrets} />
           <ul
             class={`secret-repositories${hasSeparateValues ? ' secret-repositories-with-fields' : ''}`}
@@ -222,7 +225,7 @@ export function BatchSecretFields({
   readonly secrets: BatchSecrets;
   readonly shown: readonly BatchSecret[];
 }): JSX.Element {
-  const isLocked = shown.some(({ repositories }) => repositories.some(({ secret }) => secret.lockReason !== undefined));
+  const isLocked = !shown.every(({ repositories }) => repositories.every(canBeSelected));
   return (
     <>
       <p class="muted small">

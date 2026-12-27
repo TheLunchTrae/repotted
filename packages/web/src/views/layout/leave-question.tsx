@@ -45,6 +45,16 @@ function Wording({ question }: { readonly question: LeaveQuestion }): JSX.Elemen
           </p>
         </>
       );
+    case 'unused-secret-values':
+      return (
+        <>
+          <h2 id="leave-question-heading">Discard the secret values this apply doesn't use?</h2>
+          <p>
+            The apply goes on if you leave, with the values it does use. Repotted never keeps values, so leaving this
+            page discards the rest.
+          </p>
+        </>
+      );
     case 'new-profile':
       return (
         <>

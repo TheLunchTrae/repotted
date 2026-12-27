@@ -37,6 +37,8 @@ export type LeaveQuestion =
       readonly withSecretValues?: boolean;
     }
   | { readonly kind: 'secret-values'; readonly repositories: readonly string[] }
+  /** While an apply sets the others, which it does with its page gone too. */
+  | { readonly kind: 'unused-secret-values' }
   | { readonly kind: 'new-profile'; readonly name: string }
   | { readonly kind: 'import'; readonly name: string };
 

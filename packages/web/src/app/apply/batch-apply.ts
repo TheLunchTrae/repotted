@@ -276,7 +276,8 @@ export class BatchApply {
   readonly #onApplied: ((repositories: number) => void) | undefined;
   /** Its page is gone, so the queue is what can say that something wasn't written. */
   #leftWhileApplying = false;
-  readonly #endedUnseen = signal(false);
+  /** The repositories whose apply failed in the last batch that ended after its page was left. */
+  readonly #failedUnseen = signal<ReadonlySet<string>>(new Set());
   /** Counts what the state can go out of date by, so work that lands late changes nothing. */
   #turn = 0;
   #folder: string | undefined;
@@ -314,8 +315,10 @@ export class BatchApply {
   });
 
   /** The last batch ended after its page was left, and the queue still says what wasn't written. */
-  readonly leftProblemsToQueue = computed(
-    () => this.#endedUnseen.value && this.#queue.applies.value.some(({ message }) => message !== undefined),
+  readonly leftProblemsToQueue = computed(() =>
+    this.#queue.applies.value.some(
+      ({ repository, message }) => message !== undefined && this.#failedUnseen.value.has(repository),
+    ),
   );
 
   /** Not while GitHub would refuse a value for its size. */
@@ -665,6 +668,7 @@ export class BatchApply {
     const turn = (this.#turn += 1);
     const results: BatchResult[] = [];
     const records: Promise<boolean>[] = [];
+    const failed = new Set<string>();
     this.#leftWhileApplying = false;
     // Read before the queue takes the values over, since a value alone can make a repository ready.
     const ready = this.ready.value;
@@ -728,6 +732,7 @@ export class BatchApply {
         if (settled === undefined) {
           results.push({ repository, finished: false, said: 'Not written: GitHub would refuse one of its changes.' });
         } else if ('error' in settled) {
+          failed.add(repository);
           results.push(failureOf(repository, settled.error));
         } else {
           records.push(settled.outcome.recorded);
@@ -754,7 +759,7 @@ export class BatchApply {
       const isFinished = left === 0 && results.length > 0 && results.every((result) => result.finished);
       const saved = await Promise.all(records);
       if (!isFinished) {
-        await this.#moveOnIfLeftWhileApplying(turn);
+        await this.#moveOnIfLeftWhileApplying(turn, failed);
       }
       if (turn !== this.#turn) {
         // The page moved on, so this batch's files have no more use.
@@ -774,7 +779,7 @@ export class BatchApply {
       }
       await shown;
     } catch (error) {
-      await this.#moveOnIfLeftWhileApplying(turn);
+      await this.#moveOnIfLeftWhileApplying(turn, failed);
       if (turn !== this.#turn) {
         await rm(dirname(folder), { recursive: true, force: true });
         return;
@@ -797,10 +802,10 @@ export class BatchApply {
   }
 
   /** A page that is gone can show no problem and hold no value, so the queue keeps both. */
-  async #moveOnIfLeftWhileApplying(turn: number): Promise<void> {
+  async #moveOnIfLeftWhileApplying(turn: number, failed: ReadonlySet<string>): Promise<void> {
     if (turn === this.#turn && this.#leftWhileApplying) {
       await this.#moveOn();
-      this.#endedUnseen.value = true;
+      this.#failedUnseen.value = failed;
     }
   }
 
@@ -850,7 +855,7 @@ export class BatchApply {
     this.#folder = undefined;
     this.#forgetWhatWasEntered();
     this.#members = noMembers();
-    this.#endedUnseen.value = false;
+    this.#failedUnseen.value = new Set();
     this.state.value = { kind: 'idle' };
     return folder;
   }
@@ -979,7 +984,10 @@ export class BatchApply {
         }
         this.state.value = next;
         if (next.kind === 'reviewed' && !lostSignIn(next.plan)) {
-          await this.#queue.shownBy(this);
+          await this.#queue.shownBy(
+            this,
+            next.plan.plans.map(({ repository }) => repository),
+          );
         }
       }
     } catch (error) {

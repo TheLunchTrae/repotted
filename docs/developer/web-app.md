@@ -821,7 +821,8 @@ already in line. A batch that is left while it applies moves on when something i
 didn't finish, as a single apply does, so the queue says what failed. It doesn't
 wait for the last repository to say so: `letGoOfProblems` gives the header's card
 each problem as it comes. Whoever comes back to the page finds it empty once the
-batch ends, with a line that points to the card (`leftProblemsToQueue`).
+batch ends, with a line that points to the card (`leftProblemsToQueue`) while the
+card has a problem of a repository whose apply failed in that batch.
 
 Repository folders keep optional `profiles` and `applyProfilesOnMove` fields
 alongside their membership in `repository-folders`. Omitted fields mean no
@@ -1078,7 +1079,8 @@ a reload, and for a batch too. Extend it with any new path a value takes.
   for all or one for each. A value for all has no `repository` in its place, and
   a separate one names it, so both ways keep what is typed in them. A selection
   that nobody made follows what GitHub lacks. Once a value is typed for the row,
-  the next review keeps every repository in it as it showed, selected or not.
+  the next review keeps every repository in it as it showed, selected or not,
+  except one that couldn't be selected, which was nobody's choice.
   `handOver` gives the queue a holder for each repository, each with its own
   copy of a value for all, and drops the page's. `takeBack`
   puts back what wasn't written, and leaves only those repositories selected.
@@ -1104,9 +1106,10 @@ that the secret is set nor that it isn't. A secret that fails keeps its value
 and doesn't stop the others, except after a rate limit. The changes are written
 by then, so an entry whose secrets fail ends with a `SecretsNotSetError`, not an
 `ApplyError`. The page of a single apply reviews what is left, and a batch says
-it in its results and keeps the value for **Review again**. Until that review is
-shown, or the page is left, the queue keeps the names, out of the card, in case
-the sign-in or the tab ends first. A page that was left while it applied moves
+it in its results and keeps the value for **Review again**. Until a review of
+that repository is shown, or the page is left, the queue keeps the names, out of
+the card, in case the sign-in or the tab ends first. A batch review that couldn't
+compare the repository doesn't count (`shownBy`). A page that was left while it applied moves
 on, so the values and the problem stay with the queue. A
 secret that is set also leaves the repository's earlier applies, where another
 try would write the older value over it.
