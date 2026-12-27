@@ -2709,6 +2709,10 @@ async function keepFolders(page: Page, folders: readonly object[], closed: reado
   await page.reload();
 }
 
+function rowNamed(page: Page, name: string): Locator {
+  return page.locator('.selectable-row').filter({ has: page.getByText(name, { exact: true }) });
+}
+
 function repositoryRow(page: Page, name: string): Locator {
   return page.getByRole('listitem').filter({ has: page.locator(`button.row[data-repository="${name}"]`) });
 }
@@ -2931,10 +2935,6 @@ test("a long name from a repository's folder stays beside its number", async ({ 
   });
   expect(indent).toBeGreaterThan(30);
 });
-
-function rowNamed(page: Page, name: string): Locator {
-  return page.locator('.selectable-row').filter({ has: page.getByText(name, { exact: true }) });
-}
 
 test.describe('with a mouse', () => {
   test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
