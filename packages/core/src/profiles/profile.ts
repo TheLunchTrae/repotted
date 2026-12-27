@@ -1290,7 +1290,7 @@ export interface ProfileListing {
   readonly owner_type: OwnerType | null;
   /** The repository whose own settings the file holds, even when it doesn't resolve. */
   readonly repository?: string | undefined;
-  /** What a reusable ruleset covers, even when it doesn't resolve; left out when the file names none that can be read. */
+  /** What a reusable ruleset covers, even when it doesn't resolve; left out when it names none that can be read, or only removes the ruleset. */
   readonly ruleset_target?: RulesetTarget | undefined;
 }
 
