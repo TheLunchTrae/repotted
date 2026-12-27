@@ -657,6 +657,17 @@ reopen a form the user closed.
 `createPlan` over the resolved profile, shown as rows by section, with
 `lockChanges` marking what the account's access can't change.
 
+`review-search.ts` searches a review, or each one of a batch, for the page to
+show in place of the whole. It never touches the plan or what is left out. An
+answer that nothing matching is being changed has to be true, so a row is
+found by more than it shows: a setting by all that the profile editor's search
+finds it by, a rule by its name in the editor (`ruleset-rules.ts`), and an
+entry that is created or unchanged by everything the profile sets in it. For
+that, `reviewOfPlan` keeps the profiles' settings (`desired`) and what needs
+no change (`matching`) beside the differences. When an entry changes only in
+part, a match in the rest of it shows as **No change**. A plan knows only the
+name of an entry it removes, and the page says that when nothing matches.
+
 `CollapsibleSection` (`views/apply/collapsible-section.tsx`) draws each section
 of a comparison, a review, and a batch, with a heading that collapses it. The
 page keeps which are collapsed in `useCollapsedSections`, for as long as it is

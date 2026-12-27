@@ -20,7 +20,7 @@ import {
 import { dirname } from '../../engine/path.js';
 import { failureMessage } from '../failure.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
-import { searchableText, searchWords } from '../profile-editor/setting-search.js';
+import { hasWords, searchWords } from '../profile-editor/setting-search.js';
 import { profileName, profileNameBeside } from '../repositories/repository-profiles.js';
 
 type Change = Plan['changes'][number];
@@ -154,8 +154,8 @@ export const entryNounByList: Readonly<Record<string, string>> = Object.fromEntr
 
 const fields = settingSections.flatMap((section) => section.groups.flatMap((group) => group.fields));
 
-const allowedPatternsPath = 'actions.selected_actions.patterns_allowed';
-const addedPatternsPath = 'actions.selected_actions.additional_patterns_allowed';
+export const allowedPatternsPath = 'actions.selected_actions.patterns_allowed';
+export const addedPatternsPath = 'actions.selected_actions.additional_patterns_allowed';
 
 /** A plan has no row of its own for added patterns, only for the list they join. */
 const fieldsWithRows = fields.filter((field) => field.path.join('.') !== addedPatternsPath);
@@ -309,12 +309,15 @@ export function reviewNote({
 export interface LinkedReviewNote {
   readonly text: string;
   readonly about: { readonly section: string; readonly key: string } | undefined;
+  /** The section the note says was skipped whole, so the review can't tell what in it would change. */
+  readonly skippedSection?: string | undefined;
 }
 
 export function linkedReviewNote(warning: Warning): LinkedReviewNote {
   const { section, key, field, cause, exclusion } = warning;
   return {
     text: reviewNote(warning),
+    skippedSection: exclusion === undefined && cause !== undefined && key === undefined ? section : undefined,
     about:
       exclusion === undefined && cause !== undefined && section !== undefined && key !== undefined
         ? { section, key: field === undefined || entryNounByList[section] !== undefined ? key : `${key}.${field}` }
@@ -669,26 +672,10 @@ export interface PlanReview {
   readonly warnings: readonly LinkedReviewNote[];
   /** What the profiles set and the plan skips for another setting or profile, which the review shows in its sections. */
   readonly skippedSettings: readonly SkippedSettingRow[];
-}
-
-export function reviewOfPlan(
-  plan: Plan,
-  locks: ReadonlyMap<number, string>,
-  exclusions: readonly RowExclusion[],
-  own?: OwnSettingSources,
-  overridden: readonly OverriddenSetting[] = [],
-): PlanReview {
-  const sections = compareSections(plan, locks, exclusions, own);
-  const { skipped, notes } = reviewOfWarnings(plan, sections);
-  return {
-    sections,
-    skippedDrafts: plan.skipped.map(draftNote),
-    warnings: notes,
-    skippedSettings: [
-      ...skipped,
-      ...overridden.map((setting) => overriddenRow(setting, own?.files.includes(setting.overridden_by) === true)),
-    ],
-  };
+  /** What the profiles set that needs no change, which the review lists only for a search. */
+  readonly matching: readonly MatchSection[];
+  /** What the profiles set together, without what the apply leaves out. */
+  readonly desired: Plan['desired'];
 }
 
 export interface ReviewSection {
@@ -777,6 +764,28 @@ export function matchSections(plan: Plan): MatchSection[] {
   });
 }
 
+export function reviewOfPlan(
+  plan: Plan,
+  locks: ReadonlyMap<number, string>,
+  exclusions: readonly RowExclusion[],
+  own?: OwnSettingSources,
+  overridden: readonly OverriddenSetting[] = [],
+): PlanReview {
+  const sections = compareSections(plan, locks, exclusions, own);
+  const { skipped, notes } = reviewOfWarnings(plan, sections);
+  return {
+    sections,
+    matching: matchSections(plan),
+    desired: plan.desired,
+    skippedDrafts: plan.skipped.map(draftNote),
+    warnings: notes,
+    skippedSettings: [
+      ...skipped,
+      ...overridden.map((setting) => overriddenRow(setting, own?.files.includes(setting.overridden_by) === true)),
+    ],
+  };
+}
+
 /**
  * Comparing only reads from GitHub. One comparison counts at a time, so a
  * slower one never replaces a later one's result.
@@ -816,10 +825,8 @@ export class Comparison {
     const words = searchWords(this.search.value);
     const locked = this.showOnlyLockedDifferences.value;
     const matching = this.showOnlyDifferences.value || locked ? [] : state.matching;
-    const found = (title: string, row: { label: string; key: string }): boolean => {
-      const text = searchableText(`${title} ${row.label} ${row.key}`);
-      return words.every((word) => text.includes(word));
-    };
+    const found = (title: string, row: { label: string; key: string }): boolean =>
+      hasWords([title, row.label, row.key], words);
     return sectionsInShownOrder
       .map((section): ShownSection => {
         const title = sectionTitles[section];

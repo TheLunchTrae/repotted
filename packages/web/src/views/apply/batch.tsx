@@ -7,6 +7,7 @@ import { ImportedNotice } from './imported-notice.js';
 
 import type { BatchApply, BatchMemberView, BatchProgress } from '../../app/apply/batch-apply.js';
 import { exclusionLabel, type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
+import { foundAnything, type FoundInReview, searchAnswer, searchBatch } from '../../app/apply/review-search.js';
 import { counted } from '../../app/counted.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
@@ -30,7 +31,9 @@ import {
 } from './collapsible-section.js';
 import { ConfirmApply } from './confirm-apply.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
+import { ReviewSearch, unsearchedEntries } from './review-search.js';
 import { Count, RowsToNotice } from './section-counts.js';
+import { UnchangedRow } from './unchanged-row.js';
 
 function statusOf(member: BatchMemberView): { readonly text: string; readonly tone: string } {
   switch (member.status) {
@@ -60,6 +63,8 @@ interface MemberProps {
   readonly onEdit: ((about: About) => void) | undefined;
   readonly editDisabled: boolean;
   readonly collapsed: CollapsedSections;
+  /** What a search finds in the repository; undefined without one. */
+  readonly found: FoundInReview | undefined;
 }
 
 function Member({
@@ -70,11 +75,16 @@ function Member({
   onEdit,
   editDisabled,
   collapsed,
+  found,
 }: MemberProps): JSX.Element {
   const variables = assignments.shownVariablesOf(member.repository);
   const { nouns } = nounsOfAssigned(partsOf(member.profiles, (name) => variables.includes(name)));
   const status = statusOf(member);
   const out = member.status === 'left-out';
+  const searching = found !== undefined;
+  const sections = found?.sections ?? reviewSections(member.sections, member.skippedSettings);
+  const shownLeftOut = found?.leftOut ?? member.leftOut;
+  const unchanged = found?.sections.flatMap((section) => section.unchanged) ?? [];
   return (
     <CollapsibleSection
       name={member.repository}
@@ -88,7 +98,8 @@ function Member({
           <Count amount={member.leftOut.length} one="left out" many="left out" />
         </>
       }
-      open={collapsed.isOpen(member.repository)}
+      open={searching || collapsed.isOpen(member.repository)}
+      disabled={searching}
       onToggle={() => {
         collapsed.toggle(member.repository);
       }}
@@ -138,9 +149,9 @@ function Member({
         <ReviewNotes class="muted small" notes={member.warnings} onEdit={onEdit} editDisabled={editDisabled} />
       )}
       <SkippedDrafts drafts={member.skippedDrafts} />
-      {(member.sections.length > 0 || member.skippedSettings.length > 0) && (
+      {sections.length > 0 && (
         <ul class="rows" role="list">
-          {reviewSections(member.sections, member.skippedSettings).flatMap((section) =>
+          {sections.flatMap((section) =>
             section.rows.map((row) =>
               row.kind === 'skipped' ? (
                 <SkippedSetting
@@ -164,12 +175,15 @@ function Member({
               ),
             ),
           )}
+          {unchanged.map((row) => (
+            <UnchangedRow key={`unchanged ${row.label} ${row.key}`} row={row} />
+          ))}
         </ul>
       )}
-      {member.leftOut.length > 0 && (
+      {shownLeftOut.length > 0 && (
         <p class="muted small">
           Left out here:{' '}
-          {member.leftOut.map((key) => (
+          {shownLeftOut.map((key) => (
             <span key={key} class="left-out-key">
               <span>{exclusionLabel(key)}</span>{' '}
               <button
@@ -229,6 +243,11 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   const state = batch.state.value;
   const [confirming, setConfirming] = useState(false);
   const collapsed = useCollapsedSections();
+  const [search, setSearch] = useState('');
+  const showEverything = (): void => {
+    collapsed.expandEverything();
+    setSearch('');
+  };
   // A review note's Edit goes back to the edits at what it names, as a new object each time, so the same note goes again.
   const [editing, setEditing] = useState<{ readonly about: About } | undefined>(undefined);
   const editor = batch.editor.value;
@@ -272,6 +291,16 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   const readyRepositories = ready.map((member) => member.repository);
   const reviewingOrApplying = state.kind === 'reviewing' || state.kind === 'applying';
   const members = batch.members.value;
+  const searched = members.filter((member) => member.status !== 'left-out' && member.status !== 'failed');
+  const found = searchBatch(searched, search);
+  const searching = found !== undefined;
+  const shownMembers = members.filter((member) => {
+    const foundHere = found?.byRepository.get(member.repository);
+    return foundHere === undefined || foundAnything(foundHere.amounts);
+  });
+  const shownChanges = batch.changes.value.filter(({ key }) => !searching || found.leaveOutKeys.has(key));
+  const shownLeftOut = batch.leftOut.value.filter((key) => !searching || found.leaveOutKeys.has(key));
+  const notSearched = members.length - searched.length;
   const refused = state.kind === 'reviewed' ? state.refused : [];
   const leftOutReasons = state.kind === 'reviewed' ? state.leftOutReasons : [];
   const discard = (
@@ -417,23 +446,51 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                 </p>
               </div>
             )}
-            <CollapseAll
-              sections={[
-                ...(editor === undefined ? [allRepositories] : []),
-                ...members.map((member) => member.repository),
-              ]}
-              collapsed={collapsed}
-            />
-            {editor === undefined && (
+            {searched.length > 0 && (
+              <ReviewSearch
+                search={search}
+                onSearch={setSearch}
+                answer={
+                  found === undefined
+                    ? undefined
+                    : searchAnswer(
+                        search,
+                        found.amounts,
+                        ` in ${counted(found.repositoriesWithDifferences, 'repository', 'repositories')}`,
+                      )
+                }
+                foundAnything={found !== undefined && foundAnything(found.amounts)}
+                notSearched={[
+                  ...(notSearched === 0
+                    ? []
+                    : [
+                        `${counted(notSearched, 'repository is', 'repositories are')} not searched: left out of this batch, or not compared.`,
+                      ]),
+                  ...(found?.holdsUnsearchedEntries === true && found.amounts.differences === 0
+                    ? [unsearchedEntries]
+                    : []),
+                ]}
+              >
+                <CollapseAll
+                  sections={[
+                    ...(editor === undefined ? [allRepositories] : []),
+                    ...members.map((member) => member.repository),
+                  ]}
+                  collapsed={collapsed}
+                />
+              </ReviewSearch>
+            )}
+            {editor === undefined && (!searching || shownChanges.length + shownLeftOut.length > 0) && (
               <CollapsibleSection
                 name={allRepositories}
                 summary={
                   <>
-                    <Count amount={batch.changes.value.length} one="setting or entry" many="settings and entries" />
-                    <Count amount={batch.leftOut.value.length} one="left out" many="left out" />
+                    <Count amount={shownChanges.length} one="setting or entry" many="settings and entries" />
+                    <Count amount={shownLeftOut.length} one="left out" many="left out" />
                   </>
                 }
-                open={collapsed.isOpen(allRepositories)}
+                open={searching || collapsed.isOpen(allRepositories)}
+                disabled={searching}
                 onToggle={() => {
                   collapsed.toggle(allRepositories);
                 }}
@@ -443,9 +500,9 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                   until access is granted. Leaving a change out everywhere leaves it out of every repository's apply;
                   the profile keeps it.
                 </p>
-                {batch.changes.value.length > 0 && (
+                {shownChanges.length > 0 && (
                   <ul class="rows" role="list">
-                    {batch.changes.value.map((change) => (
+                    {shownChanges.map((change) => (
                       <li key={change.key} class="compare-row">
                         <strong class="compare-what">{change.label}</strong>
                         <div class="compare-values muted">
@@ -474,9 +531,9 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                     ))}
                   </ul>
                 )}
-                {batch.leftOut.value.length > 0 && (
+                {shownLeftOut.length > 0 && (
                   <ul class="rows" role="list" aria-label="Left out">
-                    {batch.leftOut.value.map((key) => (
+                    {shownLeftOut.map((key) => (
                       <li key={key} class="compare-row">
                         <strong class="compare-what">{exclusionLabel(key)}</strong>
                         <span class="compare-values muted">Left out</span>
@@ -498,11 +555,12 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
               </CollapsibleSection>
             )}
             <div class="groups">
-              {members.map((member) => (
+              {shownMembers.map((member) => (
                 <Member
                   key={member.repository}
                   member={member}
                   collapsed={collapsed}
+                  found={found?.byRepository.get(member.repository)}
                   batch={batch}
                   assignments={assignments}
                   reviewingOrApplying={reviewingOrApplying}
@@ -512,7 +570,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                       ? undefined
                       : (about) => {
                           setEditing({ about });
-                          collapsed.expandEverything();
+                          showEverything();
                           run(batch.backToEdits());
                         }
                   }
@@ -526,7 +584,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
           <ConfirmApply
             heading={`Apply to ${counted(ready.length, 'repository', 'repositories')}?`}
             onApply={() => {
-              run(batch.apply().then(collapsed.expandEverything));
+              run(batch.apply().then(showEverything));
             }}
             onClose={() => {
               setConfirming(false);
@@ -573,7 +631,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                       disabled={reviewingOrApplying || !batch.canEdit.value}
                       onClick={() => {
                         setEditing(undefined);
-                        collapsed.expandEverything();
+                        showEverything();
                         run(batch.backToEdits());
                       }}
                     >
@@ -586,7 +644,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                     type="button"
                     disabled={reviewingOrApplying || !batch.canReviewAgain.value}
                     onClick={() => {
-                      collapsed.expandEverything();
+                      showEverything();
                       run(reviewAgain(() => batch.reviewAgain()));
                     }}
                   >
