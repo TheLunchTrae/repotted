@@ -93,7 +93,7 @@ export function ActionSearchBox({ editor, search }: ActionSearchProps): JSX.Elem
             <li key={found.repository} class="found-action">
               <span>
                 <a
-                  class="link found-action-link"
+                  class="link link-in-text found-action-link"
                   href={`https://github.com/${found.repository}`}
                   target="_blank"
                   rel="noreferrer"

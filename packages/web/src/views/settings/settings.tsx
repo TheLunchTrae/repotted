@@ -104,7 +104,11 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
           />
           <span>
             Add the {count === 1 ? 'profile' : `${count} profiles`} from{' '}
-            {source.kind === 'browser' ? 'this browser' : source.kind === 'folder' ? source.name : source.repository}
+            {source.kind === 'browser' ? (
+              'this browser'
+            ) : (
+              <span class="mono">{source.kind === 'folder' ? source.name : source.repository}</span>
+            )}
           </span>
         </label>
       )}
@@ -437,7 +441,11 @@ export function SettingsPage({
                             />
                             <span>
                               Add the {count === 1 ? 'profile' : `${count} profiles`} from{' '}
-                              {source.kind === 'browser' ? 'this browser' : source.repository}
+                              {source.kind === 'browser' ? (
+                                'this browser'
+                              ) : (
+                                <span class="mono">{source.repository}</span>
+                              )}
                             </span>
                           </label>
                         )}

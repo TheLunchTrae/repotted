@@ -1029,17 +1029,23 @@ function EntryForm({ editor, row, entry, onBack, goTo, single }: EntryFormProps)
           </button>
         )}
         <span class="muted small">
-          {row.source === undefined
-            ? 'New, not saved yet.'
-            : row.inDraft === 'new'
-              ? 'New in the draft. It applies once you save.'
-              : row.inDraft === 'changed'
-                ? 'Changed in the draft. It applies once you save.'
-                : row.source === 'here'
-                  ? single === true
-                    ? 'Set in this definition.'
-                    : `Set in ${editor.placeInProse}.`
-                  : `From ${row.source}. Changing it here overrides it.`}
+          {row.source === undefined ? (
+            'New, not saved yet.'
+          ) : row.inDraft === 'new' ? (
+            'New in the draft. It applies once you save.'
+          ) : row.inDraft === 'changed' ? (
+            'Changed in the draft. It applies once you save.'
+          ) : row.source === 'here' ? (
+            single === true ? (
+              'Set in this definition.'
+            ) : (
+              `Set in ${editor.placeInProse}.`
+            )
+          ) : (
+            <>
+              From <span class="mono">{row.source}</span>. Changing it here overrides it.
+            </>
+          )}
         </span>
         {row.unsaved && row.savedName !== undefined && (
           <button
@@ -1398,7 +1404,9 @@ export function Entries({ editor, list: kind, goTo, single }: EntriesProps): JSX
                     </span>
                   )}
                   {row.source !== 'here' && row.source !== undefined && (
-                    <span class="muted small">From {row.source}</span>
+                    <span class="muted small">
+                      From <span class="mono">{row.source}</span>
+                    </span>
                   )}
                 </button>
                 {canBePutBack(row) && (

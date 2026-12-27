@@ -273,9 +273,14 @@ export function QueueStatus({
                   <strong>Applies to GitHub</strong>
                   {progress !== undefined && (
                     <span class="muted">
-                      {progress.current === undefined
-                        ? 'Starting'
-                        : `${progress.current.changes > 0 ? 'Writing to' : 'Checking'} ${progress.current.repository}`}
+                      {progress.current === undefined ? (
+                        'Starting'
+                      ) : (
+                        <>
+                          {progress.current.changes > 0 ? 'Writing to' : 'Checking'}{' '}
+                          <span class="mono">{progress.current.repository}</span>
+                        </>
+                      )}
                       . You can keep working, and a reload carries on from here.
                     </span>
                   )}

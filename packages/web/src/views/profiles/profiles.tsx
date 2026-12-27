@@ -58,7 +58,7 @@ export function CapturesUnderWay({
         .filter(({ profile }) => profile.definitionKind === kind)
         .map(({ id, repository, profile }) => (
           <Loading key={id}>
-            Capturing {repository} as {profile.name.trim()}…
+            Capturing <span class="mono">{repository}</span> as {profile.name.trim()}…
           </Loading>
         ))}
     </>
@@ -753,7 +753,13 @@ export function ProfilesPage({
             ) : source.kind === 'repository' ? (
               <p>
                 <span class="mono">{source.repository}</span> has no profiles
-                {source.path === '' ? '' : ` in ${source.path}`} yet.
+                {source.path !== '' && (
+                  <>
+                    {' '}
+                    in <span class="mono">{source.path}</span>
+                  </>
+                )}{' '}
+                yet.
               </p>
             ) : (
               <>

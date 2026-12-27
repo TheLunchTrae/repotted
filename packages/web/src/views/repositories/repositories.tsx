@@ -444,9 +444,15 @@ function FolderNameDialog({ repositories, dialog: asked, onClose }: FolderNamePr
               setPutIn(event.currentTarget.checked);
             }}
           />
-          {moving.length === 1
-            ? `Put ${moving[0]?.full_name} in it`
-            : `Put the ${moving.length} selected repositories in it`}
+          <span>
+            {moving.length === 1 ? (
+              <>
+                Put <span class="mono">{moving[0]?.full_name}</span> in it
+              </>
+            ) : (
+              `Put the ${moving.length} selected repositories in it`
+            )}
+          </span>
         </label>
       )}
     </FormDialog>

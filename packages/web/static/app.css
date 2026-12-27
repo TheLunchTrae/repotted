@@ -1452,10 +1452,10 @@ a.row {
 
   .panel-back::before {
     content: '';
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border: solid currentColor;
-    border-width: 0 0 2px 2px;
+    border-width: 0 0 1.5px 1.5px;
     rotate: 45deg;
   }
 
@@ -1762,6 +1762,10 @@ a.row {
   gap: 8px;
   margin: 0;
   padding: 0 4px;
+}
+
+.back-link {
+  min-height: 28px;
 }
 
 .back-link::before {
@@ -3174,7 +3178,7 @@ select.field {
   border: 1px solid rgb(0 0 0 / 0.14);
   border-radius: 999px;
   background: var(--tint);
-  font-size: var(--text-detail);
+  font-size: var(--text-mark);
   font-weight: 500;
   white-space: nowrap;
 }

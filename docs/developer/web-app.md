@@ -212,6 +212,7 @@ three weights: 400, 500, and 700.
 | Heading inside a section (`h3`), folder, or owner | `--text-body`, 700                                            |
 | Name of a setting, change, or choice (`strong`)   | `--text-body`, 700                                            |
 | Name that opens its row (`.row-name`)             | `--text-body`, 500, with no underline                         |
+| Button, tab, or page in the header                | `--text-body`, 500; `--text-detail` where small               |
 | Label of a field or a set of choices              | `--text-body`, 500                                            |
 | Body text                                         | `--text-body`, 400                                            |
 | Details, notes, and problems (`.small`)           | `--text-detail`, 400                                          |
@@ -226,8 +227,11 @@ three weights: 400, 500, and 700.
   asks for.
 - `.mono` is for what GitHub or a file holds letter for letter: names of
   repositories, branches, and files, paths, setting keys, patterns, and code.
-  What Repotted's user names, such as a profile, folder, or ruleset, is in the
-  sans font, and in `strong` inside a sentence.
+  It has one weight, 400, so repository names in a list are lighter than other
+  names there. The names of everything else, such as a profile, folder,
+  ruleset, or topic, are in the sans font, and in `strong` inside a sentence. A
+  sentence passed around as a plain string, such as a toast or a dialog's
+  heading, is in one font throughout.
 - The Repotted name, the sign-in page's title, symbols drawn as text, and
   fields on a touch screen, which need 16px, have sizes of their own.
 

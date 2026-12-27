@@ -187,17 +187,23 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
             {row.ownerTag !== undefined && <span class="pill pill-owner">{row.ownerTag} only</span>}
           </span>
           <span class="muted small">
-            {row.valueShownIsFromDraft
-              ? `In the draft${managed ? '' : ': not managed'}. Applies now: ${describeValue(field, row.applied)}.`
-              : !managed
-                ? editor.ownSettingsOf === undefined
-                  ? 'Not managed: each repository keeps its own.'
-                  : 'Not managed: GitHub keeps what it has.'
-                : row.source === 'here'
-                  ? `Set in ${here}.`
-                  : row.source === undefined
-                    ? `Set in ${here}, not saved yet.`
-                    : `From ${row.source}.`}
+            {row.valueShownIsFromDraft ? (
+              `In the draft${managed ? '' : ': not managed'}. Applies now: ${describeValue(field, row.applied)}.`
+            ) : !managed ? (
+              editor.ownSettingsOf === undefined ? (
+                'Not managed: each repository keeps its own.'
+              ) : (
+                'Not managed: GitHub keeps what it has.'
+              )
+            ) : row.source === 'here' ? (
+              `Set in ${here}.`
+            ) : row.source === undefined ? (
+              `Set in ${here}, not saved yet.`
+            ) : (
+              <>
+                From <span class="mono">{row.source}</span>.
+              </>
+            )}
             {row.unsaved && managed && row.source !== undefined && ' Not saved yet.'}
             {row.greyedOutOnGitHubWhile !== undefined &&
               ` Off on GitHub with ${row.greyedOutOnGitHubWhile.field.label} set to ${describeValue(row.greyedOutOnGitHubWhile.field, row.greyedOutOnGitHubWhile.value)}.`}

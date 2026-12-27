@@ -127,7 +127,11 @@ function Row({ row, base }: { readonly row: PreviewRow; readonly base: string })
       <span class="compare-what">
         <strong>{row.label}</strong>
         <span class="mono small muted">{row.key}</span>
-        {row.fromOtherFile !== undefined && <span class="muted small">From {row.fromOtherFile}</span>}
+        {row.fromOtherFile !== undefined && (
+          <span class="muted small">
+            From <span class="mono">{row.fromOtherFile}</span>
+          </span>
+        )}
       </span>
       <span class="compare-values">
         <span class="visually-hidden">
