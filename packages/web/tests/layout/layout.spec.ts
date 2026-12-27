@@ -1997,29 +1997,29 @@ test.describe('with a mouse', () => {
   });
 
   test('a reusable definition is dragged into a folder inside another, and out of every folder', async ({ page }) => {
-    await page.goto('/environments');
+    await page.goto('/actions-policies');
     await newFolder(page, 'live/europe');
     const live = page.getByRole('region', { name: 'live', exact: true });
     const europe = page.getByRole('region', { name: 'live/europe', exact: true });
-    const production = rowNamed(page, 'production');
-    await dragOver(page, production, europe, { x: 120, y: 10 });
+    const approved = rowNamed(page, 'Approved');
+    await dragOver(page, approved, europe, { x: 120, y: 10 });
     await expect(europe).toHaveClass(/folder-drop/u);
     await expect(live).not.toHaveClass(/folder-drop/u);
     await page.mouse.up();
-    await expect(europe.getByRole('listitem')).toContainText(['production']);
+    await expect(europe.getByRole('listitem')).toContainText(['Approved']);
     await expect(page.getByText('Not in a folder', { exact: true })).toHaveCount(0);
 
-    await dragOver(page, production, live.getByRole('button', { name: /^live/u }), { x: 20, y: 10 });
+    await dragOver(page, approved, live.getByRole('button', { name: /^live/u }), { x: 20, y: 10 });
     await expect(live).toHaveClass(/folder-drop/u);
     await page.mouse.up();
     await expect(europe.getByRole('listitem')).toHaveCount(0);
-    await expect(live.getByRole('listitem')).toContainText(['production']);
+    await expect(live.getByRole('listitem')).toContainText(['Approved']);
 
-    await dragOver(page, production, page.getByText('Drop environments here'), { x: 120, y: 10 });
+    await dragOver(page, approved, page.getByText('Drop Actions policies here'), { x: 120, y: 10 });
     await page.mouse.up();
     await expect(live.getByRole('listitem')).toHaveCount(0);
-    await expect(page.locator('.no-folder').getByRole('listitem')).toContainText(['production']);
-    await expect(page).toHaveURL(/\/environments$/u);
+    await expect(page.locator('.no-folder').getByRole('listitem')).toContainText(['Approved']);
+    await expect(page).toHaveURL(/\/actions-policies$/u);
   });
 
   test('profiles do not drag while they are being synced', async ({ page }) => {
