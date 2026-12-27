@@ -10,6 +10,8 @@
 // on GitHub. lunch/infra has another value for one of them there, and lunch/app
 // uses it in environments too.
 // `?config-limits` keeps the config repository from having rulesets, and the App from reading its Pages site.
+// `?secrets-to-enter` gives lunch/infra a profile that lists secrets, one of them
+// set, and an earlier visit that closed before it set the longest-named one.
 // `?archived-hidden` leaves its archived repository out of the list, as it is until someone shows it.
 
 import type { GitHub } from '@repotted/core';
@@ -63,6 +65,7 @@ const repositories = names.map((name, index) => {
 });
 const longSecretName = 'APP_STORE_CONNECT_DISTRIBUTION_CERTIFICATE_PASSWORD';
 const assignsVariables = new URLSearchParams(location.search).has('assigned-variables');
+const asksForSecrets = new URLSearchParams(location.search).has('secrets-to-enter');
 const account: FakeAccount = {
   login: 'trae',
   // One long word, as a name or login can be, which the account menu has to wrap.
@@ -79,6 +82,7 @@ const account: FakeAccount = {
         contents: 'write',
         metadata: 'read',
         ...(assignsVariables ? { actions_variables: 'write' } : {}),
+        ...(asksForSecrets ? { secrets: 'write', environments: 'write' } : {}),
       },
       repositories: repositories.filter((item) => item.full_name.startsWith('lunch/')),
     },
@@ -102,6 +106,7 @@ const fakes = names.map((name) => {
     {
       account,
       labels,
+      secrets: asksForSecrets ? [{ name: 'NPM_TOKEN', updated_at: '2026-10-04T12:00:00Z' }] : [],
       ownerType: name.startsWith('trae/') ? 'User' : 'Organization',
       variables: assignsVariables
         ? [
@@ -358,6 +363,37 @@ if (assignsVariables) {
       'lunch/mobile': { profiles: [`${library}/CLOUDFLARE_ACCOUNT_ID.yaml`, `${library}/GONE.yaml`] },
       'lunch/app': { profiles: ['ios-app.yaml'] },
       'lunch/api': { profiles: [`${library}/CLOUDFLARE_ACCOUNT_ID.yaml`], applied: [] },
+    }),
+  );
+}
+if (asksForSecrets) {
+  await writeFile(
+    '/profiles/browser/release.yaml',
+    [
+      'repository: { has_wiki: false }',
+      'secrets: [{ name: NPM_TOKEN }]',
+      `environments: [{ name: a-production-environment-with-a-long-name, secrets: [{ name: ${longSecretName} }] }]`,
+      '',
+    ].join('\n'),
+  );
+  localStorage.setItem(
+    'repotted:repository-profiles',
+    JSON.stringify({ 'lunch/infra': { profiles: ['release.yaml'] } }),
+  );
+  await mkdir('/queue', { recursive: true });
+  await writeFile(
+    '/queue/closed.secrets.json',
+    JSON.stringify({
+      account: account.login,
+      repository: 'lunch/infra',
+      profileName: 'release',
+      position: 1,
+      changes: 2,
+      secretsSet: 0,
+      signInLost: false,
+      secrets: [
+        { name: longSecretName, environment: 'a-production-environment-with-a-long-name', mayBeWritten: false },
+      ],
     }),
   );
 }

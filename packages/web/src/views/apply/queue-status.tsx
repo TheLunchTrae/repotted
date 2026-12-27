@@ -17,6 +17,22 @@ import { BackgroundWorkStatus } from '../profiles/background-work-status.js';
 import { SavesStatus } from '../profiles/saves-status.js';
 import { ListSavesStatus } from '../repositories/list-saves-status.js';
 
+/** What the row's apply writes, or what is written of it already. */
+function amountsInWords({ changes, changesWritten, secretsToSet, secretsSet }: QueuedApply): string {
+  if (changesWritten) {
+    return [
+      ...(changes > 0 ? [`${counted(changes, 'change')} written`] : []),
+      ...(secretsSet > 0 ? [`${counted(secretsSet, 'secret')} set`] : []),
+    ].join(', ');
+  }
+  return changes + secretsToSet === 0
+    ? 'Nothing to write'
+    : [
+        ...(changes > 0 ? [counted(changes, 'change')] : []),
+        ...(secretsToSet > 0 ? [counted(secretsToSet, 'secret')] : []),
+      ].join(' and ');
+}
+
 const waitingStatus: Readonly<Record<'waiting' | 'writing' | 'held', string>> = {
   waiting: 'Waiting',
   writing: 'Writing',
@@ -28,29 +44,35 @@ function QueuedRow({
   queue,
   router,
   onAct,
+  onEnterValues,
 }: {
   readonly apply: QueuedApply;
   readonly queue: ApplyQueue;
   readonly router: Router;
+  readonly onEnterValues: (repository: string) => void;
   /** Before a button that goes away with what it does. */
   readonly onAct: () => void;
 }): JSX.Element {
-  const hasProblem = apply.status === 'stale' || apply.status === 'failed';
   return (
     <li class="queue-row">
       <strong class="mono">{apply.repository}</strong>
       <span class="muted small">
-        {apply.profileName === '' ? '' : `${apply.profileName}: `}
-        {apply.changes > 0 ? counted(apply.changes, 'change') : 'Nothing to write'}
+        {[apply.profileName, amountsInWords(apply)].filter((text) => text !== '').join(': ')}
       </span>
-      {apply.status === 'stale' || apply.status === 'failed' ? (
+      {apply.status === 'stale' || apply.status === 'failed' || apply.status === 'values-gone' ? (
         <span class="problem small">{apply.message}</span>
       ) : (
         <span class="muted small">
-          {apply.status === 'writing' && apply.changes === 0 ? 'Checking' : waitingStatus[apply.status]}
+          {apply.status !== 'writing'
+            ? waitingStatus[apply.status]
+            : apply.changesWritten
+              ? 'Setting secrets'
+              : apply.changes + apply.secretsToSet === 0
+                ? 'Checking'
+                : waitingStatus.writing}
         </span>
       )}
-      {hasProblem && (
+      {apply.message !== undefined && (
         <span class="queue-row-actions">
           {apply.status === 'failed' && (
             <button
@@ -65,9 +87,23 @@ function QueuedRow({
               Try again
             </button>
           )}
-          <Link class="button button-quiet button-small" router={router} to={repositoryAddress(apply.repository)}>
-            Open repository
-          </Link>
+          {apply.status === 'values-gone' ? (
+            <button
+              class="button button-small"
+              type="button"
+              aria-label={`${apply.secretsNotSet === 1 ? 'Enter value' : 'Enter values'}: ${apply.repository}`}
+              onClick={() => {
+                onAct();
+                onEnterValues(apply.repository);
+              }}
+            >
+              {apply.secretsNotSet === 1 ? 'Enter value' : 'Enter values'}
+            </button>
+          ) : (
+            <Link class="button button-quiet button-small" router={router} to={repositoryAddress(apply.repository)}>
+              Open repository
+            </Link>
+          )}
           <button
             class="button button-quiet button-small"
             type="button"
@@ -108,6 +144,8 @@ interface QueueStatusProps {
   readonly hidesApplies: boolean;
   /** Whether this browser still has the profiles after a reload. */
   readonly keepsFiles: boolean;
+  /** For secrets whose values went with an earlier visit: opens a review of the repository, which asks for them. */
+  readonly onEnterValues: (repository: string) => void;
 }
 
 /**
@@ -123,6 +161,7 @@ export function QueueStatus({
   router,
   hidesApplies,
   keepsFiles,
+  onEnterValues,
 }: QueueStatusProps): JSX.Element | null {
   const menu = useDismissibleMenu();
   // A small phone's bar has room for a word or two beside the wordmark and the account.
@@ -139,7 +178,8 @@ export function QueueStatus({
     (profiles.savingToGitHub.value ? (saves?.changes.length ?? 0) : 0) +
     (savingList ? (listSaves?.changes.length ?? 0) : 0) +
     movesUnderWay.value.length;
-  const unfinishedApplies = applies.filter((apply) => apply.status === 'stale' || apply.status === 'failed').length;
+  const unfinishedApplies = applies.filter((apply) => apply.message !== undefined && !apply.changesWritten).length;
+  const secretsNotSet = applies.reduce((sum, apply) => sum + apply.secretsNotSet, 0);
   const unsavedChanges =
     moves.value.length -
     movesUnderWay.value.length +
@@ -149,7 +189,7 @@ export function QueueStatus({
   const capturing = capturesUnderWay.value.length > 0;
   const working = progress !== undefined || (held === undefined && (saving || capturing));
   const unfinishedCaptures = captures.value.length - capturesUnderWay.value.length;
-  const problems = unfinishedApplies + unsavedChanges + unfinishedCaptures;
+  const problems = unfinishedApplies + secretsNotSet + unsavedChanges + unfinishedCaptures;
   const [problemNoun, problemNounPlural, problemOutcome] =
     problems === unfinishedApplies
       ? (['apply', 'applies', 'not finished'] as const)
@@ -157,7 +197,9 @@ export function QueueStatus({
         ? (['change', 'changes', 'not saved'] as const)
         : problems === unfinishedCaptures
           ? (['capture', 'captures', 'not finished'] as const)
-          : (['item', 'items', 'not finished'] as const);
+          : problems === secretsNotSet
+            ? (['secret', 'secrets', 'not set'] as const)
+            : (['item', 'items', 'not finished'] as const);
   const heldAmount =
     held === undefined
       ? ''
@@ -194,7 +236,7 @@ export function QueueStatus({
             : problems > 0
               ? [
                   [String(problems), false],
-                  [` ${problems === 1 ? problemNoun : problemNounPlural}`, true],
+                  [` ${problems === 1 ? problemNoun : problemNounPlural}`, problems !== secretsNotSet],
                   [` ${problemOutcome}`, false],
                 ]
               : // Queued a moment ago, before its turn comes.
@@ -277,11 +319,14 @@ export function QueueStatus({
                         'Starting'
                       ) : (
                         <>
-                          {progress.current.changes > 0 ? 'Writing to' : 'Checking'}{' '}
+                          {progress.current.changes + progress.current.secretsToSet > 0 ? 'Writing to' : 'Checking'}{' '}
                           <span class="mono">{progress.current.repository}</span>
                         </>
                       )}
-                      . You can keep working, and a reload carries on from here.
+                      .{' '}
+                      {queue.holdsSecretValues.value
+                        ? "You can keep working in this tab. Repotted doesn't keep the values of secrets, so closing it loses those still to set."
+                        : 'You can keep working, and a reload carries on from here.'}
                     </span>
                   )}
                 </p>
@@ -329,7 +374,14 @@ export function QueueStatus({
                 )}
                 <ul class="queue-list">
                   {applies.map((apply) => (
-                    <QueuedRow key={apply.id} apply={apply} queue={queue} router={router} onAct={closePanel} />
+                    <QueuedRow
+                      key={apply.id}
+                      apply={apply}
+                      queue={queue}
+                      router={router}
+                      onAct={closePanel}
+                      onEnterValues={onEnterValues}
+                    />
                   ))}
                 </ul>
               </section>

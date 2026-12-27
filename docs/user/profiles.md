@@ -365,8 +365,10 @@ environments:
 **Never put a secret's value in a profile.** Anyone who can read your profiles
 could read it, and Git would keep it. GitHub never gives out a secret's value
 either, so Repotted can say that a secret is set, and when it was last
-updated, but not what it holds. Set a missing one on GitHub or with the GitHub
-CLI, which asks for the value:
+updated, but not what it holds. The web app
+[asks for the value](web-app.md#enter-the-values-of-secrets) when you review an
+apply. You can also set a missing one on GitHub, or with the GitHub CLI, which
+asks for the value too:
 
 ```sh
 gh secret set NPM_TOKEN --repo octo-org/app
@@ -374,7 +376,8 @@ gh secret set ASC_API_KEY --repo octo-org/app --env app-store
 ```
 
 A missing secret is a note in the plan, not a change. A repository that lacks
-one still matches its profile. Repotted never sets, changes or deletes a secret:
+one still matches its profile. Repotted sets a secret only when you enter its
+value in the web app, and never deletes one:
 there is no `absent: true` for one, and taking a name out of a profile leaves
 the secret on GitHub. Deleting a whole environment does delete its secrets.
 

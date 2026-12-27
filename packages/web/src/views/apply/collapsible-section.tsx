@@ -5,27 +5,25 @@ export interface CollapsedSections {
   readonly isOpen: (section: string) => boolean;
   readonly toggle: (section: string) => void;
   readonly setEach: (sections: readonly string[], open: boolean) => void;
-  /** For when another review takes this one's place, so nothing new in it starts out of view. */
-  readonly expandEverything: () => void;
+  /** For when another review takes this one's place, so nothing new in it that matters starts out of view. */
+  readonly startAfresh: () => void;
 }
 
 /** Kept by the page, since its sections go while a review is read again. */
-export function useCollapsedSections(): CollapsedSections {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+export function useCollapsedSections(startCollapsed: readonly string[] = []): CollapsedSections {
+  const [openBySection, setOpenBySection] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const isOpen = (section: string): boolean => openBySection.get(section) ?? !startCollapsed.includes(section);
   const setEach = (sections: readonly string[], open: boolean): void => {
-    setCollapsed(
-      (before) =>
-        new Set(open ? [...before].filter((section) => !sections.includes(section)) : [...before, ...sections]),
-    );
+    setOpenBySection((before) => new Map([...before, ...sections.map((section) => [section, open] as const)]));
   };
   return {
-    isOpen: (section) => !collapsed.has(section),
+    isOpen,
     toggle: (section) => {
-      setEach([section], collapsed.has(section));
+      setEach([section], !isOpen(section));
     },
     setEach,
-    expandEverything: () => {
-      setCollapsed(new Set());
+    startAfresh: () => {
+      setOpenBySection(new Map());
     },
   };
 }

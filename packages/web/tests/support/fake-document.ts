@@ -99,6 +99,10 @@ export class FakeNode {
     return undefined;
   }
 
+  contains(node: FakeNode | null): boolean {
+    return node !== null && (node === this || this.contains(node.parentNode));
+  }
+
   /** Finds by an element's name alone, and nothing for any other selector. */
   querySelector(name: string): FakeNode | null {
     return this.all((element) => element.localName === name)[0] ?? null;
@@ -118,6 +122,7 @@ export function stubDocument(): FakeNode {
     ...listeners,
     body,
     activeElement: null,
+    querySelector: () => null,
     createElementNS: (_namespace: string, name: string) => new FakeNode(name),
     createTextNode: (text: string) => new FakeNode('#text', text),
   });

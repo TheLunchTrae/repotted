@@ -148,7 +148,31 @@ async function saveVariable(page: Page, value: string): Promise<void> {
 
 const valueLikeSecret = `ghp_${'exampleValue'.repeat(6)}`;
 
+const longestSecretName = 'APP_STORE_CONNECT_DISTRIBUTION_CERTIFICATE_PASSWORD';
+const longestSecret = `${longestSecretName} for a-production-environment-with-a-long-name`;
+
+/** From the header's card, which asks again for the value that an earlier visit closed with. */
+async function enterSecretAgain(page: Page): Promise<void> {
+  await page.locator('.queue-menu > summary').click();
+  await page.getByRole('button', { name: 'Enter value: lunch/infra', exact: true }).click();
+  await page.getByRole('textbox', { name: longestSecret, exact: true }).fill('a made-up value\nof two lines');
+}
+
 const screens: Readonly<Record<string, Screen>> = {
+  'a secret an earlier visit left unset': {
+    path: '/?secrets-to-enter',
+    reachFromPath: (page) => page.locator('.queue-menu > summary').click(),
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Enter value: lunch/infra', exact: true }),
+  },
+  'apply review that asks for secrets': {
+    path: '/?secrets-to-enter',
+    reachFromPath: async (page) => {
+      await enterSecretAgain(page);
+      await page.getByRole('button', { name: /^Repository secrets/u }).click();
+      await page.getByRole('button', { name: 'Change NPM_TOKEN', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('textbox', { name: 'NPM_TOKEN', exact: true }),
+  },
   'queued applies waiting to continue': {
     path: '/?queued-applies',
     reachFromPath: (page) => page.locator('.queue-menu > summary').click(),
@@ -1982,6 +2006,44 @@ test('a saved profile gives way to the list while GitHub still answers', async (
   await expect(page.locator('.queue-menu > summary')).toHaveAccessibleName('Saving 1 change');
   await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
   await expect(page.locator('.queue-menu')).toHaveCount(0);
+});
+
+test('a secret entered again is masked, is asked about before it is left, and is set by the apply', async ({
+  page,
+}) => {
+  await page.goto('/?secrets-to-enter');
+  await expect(page.locator('.queue-menu > summary')).toHaveAccessibleName('1 secret not set');
+  await enterSecretAgain(page);
+  const field = page.getByRole('textbox', { name: longestSecret, exact: true });
+  const masking = (): Promise<string> =>
+    field.evaluate((element) => getComputedStyle(element).getPropertyValue('-webkit-text-security'));
+  expect(await masking()).toBe('disc');
+  await page.getByRole('button', { name: /^Show the value for/u }).click();
+  expect(await masking()).toBe('none');
+  await page.getByRole('button', { name: /^Repository secrets/u }).click();
+  await page.getByRole('button', { name: 'Change NPM_TOKEN', exact: true }).press('Enter');
+  await expect(page.getByRole('textbox', { name: 'NPM_TOKEN', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Keep it as it is: NPM_TOKEN', exact: true }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Change NPM_TOKEN', exact: true })).toBeFocused();
+
+  await page.getByRole('link', { name: 'Back to repositories', exact: true }).click();
+  const question = page.getByRole('dialog', { name: 'Discard the secret values you entered?', exact: true });
+  await question.getByRole('button', { name: 'Stay', exact: true }).click();
+  const more = page.locator('.save-bar summary', { hasText: 'More' });
+  if (await more.isVisible()) {
+    await more.click();
+  }
+  await page.getByRole('button', { name: 'Review again', exact: true }).click();
+  await expect(field).toHaveValue('a made-up value\nof two lines');
+
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Apply to lunch/infra?', exact: true });
+  await expect(confirmation).toContainText(`sets ${longestSecret}`);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await confirmation.getByRole('button', { name: 'Apply now', exact: true }).click();
+  await expect(page.locator('.toasts')).toContainText('Applied to 1 repository.');
+  await expect(page.locator('.queue-menu')).toHaveCount(0);
+  await expect.poll(() => keptFilesUnder(page, '/queue/')).toBe(0);
 });
 
 test('a batch keeps its reviewed action width while applying', async ({ page }) => {

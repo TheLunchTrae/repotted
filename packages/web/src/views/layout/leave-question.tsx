@@ -30,6 +30,18 @@ function Wording({ question }: { readonly question: LeaveQuestion }): JSX.Elemen
           <p>
             Your one-off edits to {repositoriesNamed(question.repositories)} aren't saved to a profile. Leaving this
             page discards them with the apply.
+            {question.withSecretValues === true &&
+              ' It also discards the secret values you entered, which Repotted never keeps.'}
+          </p>
+        </>
+      );
+    case 'secret-values':
+      return (
+        <>
+          <h2 id="leave-question-heading">Discard the secret values you entered?</h2>
+          <p>
+            What you entered for {repositoriesNamed([question.repository])} isn't set on GitHub yet. Repotted never
+            keeps values, so leaving this page discards them with the apply.
           </p>
         </>
       );

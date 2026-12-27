@@ -13,7 +13,7 @@ import {
 } from '../../src/app/apply/review-search.js';
 import { writeFiles } from '../support/profile-files.js';
 
-const nothingFound = { differences: 0, needAccess: 0, unchanged: 0, notApplied: 0, leftOut: 0, notes: 0 };
+const nothingFound = { differences: 0, needAccess: 0, unchanged: 0, notApplied: 0, leftOut: 0, notes: 0, secrets: 0 };
 
 const profile = {
   repository: { has_wiki: false, has_projects: true },

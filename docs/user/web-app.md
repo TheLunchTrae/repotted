@@ -509,9 +509,50 @@ Once you click **Apply now**, the apply is [queued](#queued-applies): it
 goes on if you leave the page, and carries on if the tab closes.
 
 An in-progress apply lasts only while this flow is open. Leaving the page
-or reloading discards its one-off edits and exclusions; starting again
+or reloading discards its one-off edits, its exclusions and the values you
+entered for [secrets](#enter-the-values-of-secrets); starting again
 opens a fresh apply. Profile changes you explicitly saved to the profile
 stay saved. Writes already under way finish even if you leave the page.
+
+#### Enter the values of secrets
+
+When the repository's profiles list the names of [secrets](profiles.md#secrets),
+the review ends with them: **Secrets for** each environment, and **Repository
+secrets**. A profile holds only the names, so this is where you give a value.
+
+- A secret GitHub doesn't have is marked **Missing**, and its field is open.
+  None of an environment's secrets has a value yet when the apply creates it.
+- One that is set shows the date it was last set, since GitHub never gives out
+  its value. Click **Change** to replace it, and **Keep it as it is** to leave
+  it alone after all. Sections in which every secret is set start collapsed.
+
+You never have to fill one in. An empty field changes nothing on GitHub, and
+the rest applies without it. A value is enough for an apply on its own: with
+nothing else to change, **Apply** takes the place of **Record as applied**.
+
+A field takes several lines, so you can paste a whole private key. Dots hide
+what you type until you click **Show**. The review says so if your browser
+can't hide it. Line breaks at the end are left out, as `gh secret set` does.
+GitHub takes up to 48 KB a value, and **Apply** waits while one is longer.
+
+**Apply** asks first, and names each secret it sets and each it replaces.
+GitHub can't bring a replaced value back. The secrets are set last, after the
+changes, since a new environment has to exist before it can hold one. If a
+secret was set, changed or deleted on GitHub after your review, Repotted leaves
+it alone and says so, and you decide whether to write yours anyway.
+
+**Repotted never keeps a value.** It stays in the open tab's memory, and your
+browser encrypts it for GitHub just before sending it. It is never saved in
+your browser, your profiles or a commit. **Review again** and **Back to
+edits** keep what you entered. It is gone once it is set, and when you discard
+the apply, leave its page, which asks first, sign out, or close the tab.
+
+When GitHub refuses a secret, the changes and the other secrets stay written.
+The page says which one wasn't set and why, with its value still in the field.
+A field is off, with the reason, when the Repotted App or you may not set that
+secret; the rest still applies. [Applying to several
+repositories](#apply-a-profile-to-several-repositories) doesn't ask for secrets
+yet.
 
 ### Queued applies
 
@@ -537,6 +578,13 @@ each repository on GitHub first, as it does for any apply, and writes only
 the changes you reviewed that are still needed. If a repository needs
 anything else by then, nothing more is written to it.
 
+The values of [secrets](#enter-the-values-of-secrets) are the exception, since
+Repotted doesn't keep them. The tab asks before it closes while one is still to
+be set. If it closes anyway, the changes carry on at your next visit, and the
+card then says which secrets weren't set, as in **1 secret not set**. Click
+**Enter value** to review the repository again and enter it, or **Dismiss** to
+leave it.
+
 When more than an hour has passed since you clicked **Apply now**, Repotted
 writes nothing by itself. The header shows **Continue with N changes**
 instead, or **N waiting** on a phone: click it to see the repositories and
@@ -546,14 +594,16 @@ drop them and leave the repositories as they are.
 A repository that couldn't be finished after a reload stays in the card,
 with why, and the card turns red. **Open repository** goes to it, where you
 can review an apply again. **Try again** writes what is left of a change
-GitHub refused or couldn't be reached for, and **Dismiss** removes the entry
+GitHub refused or couldn't be reached for, or a secret that wasn't set, while
+the tab still has its value. **Dismiss** removes the entry
 and leaves the repository as it is. Applying to the repository again
 replaces the entry, but [an update of a shared variable](#change-a-shared-variable)
 replaces only an earlier update of that variable.
 
 Signing out discards the queue. If GitHub stops accepting your sign-in
 while the queue runs, what is left waits, and the header offers to continue
-once you sign in again. The card then says that the sign-in stopped the
+once you sign in again. The values of secrets don't outlast a sign-in, so you
+enter those again. The card then says that the sign-in stopped the
 queue.
 
 ### Saves to GitHub

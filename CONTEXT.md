@@ -24,7 +24,9 @@
 - **Secret name**: the name of a GitHub Actions secret that a repository or one
   of its environments needs. A profile lists names and never values, and a plan
   says whether each is **set** or **missing** on GitHub. A missing secret is not
-  a change or drift, and no apply sets, changes or deletes one.
+  a change or drift. The web app's review asks for a **value**, which is held in
+  the open tab alone, never saved, and set after the apply's changes. No apply
+  deletes a secret.
 - **Full section ownership**: an explicit apply choice that makes the complete
   resolved combination the desired set for selected list sections: autolinks,
   Actions policies, rulesets, environments, variables, or labels. It removes unlisted

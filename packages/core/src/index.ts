@@ -11,7 +11,7 @@ export type { FoundGitHubApp } from './github/apps.js';
 export { withReadLimit } from './github/reads.js';
 export { applyPlan, ApplyError, resumeApply, StalePlanError } from './plan/apply.js';
 export { captureProfile } from './plan/capture.js';
-export { sections as sectionsInShownOrder } from './plan/change.js';
+export { changesWholeEntry, sections as sectionsInShownOrder } from './plan/change.js';
 export { createPlan, OwnerMismatchError, skippedDrafts } from './plan/plan.js';
 export { describeFailure, describeSkipped, describeWarning, failureReason, formatPlan } from './plan/format.js';
 export { parsePlan } from './plan/saved-plan.js';
@@ -59,8 +59,17 @@ export type { AppAccess } from './github/permissions.js';
 export { permissionsMissingForProfilePart } from './plan/part-permissions.js';
 export { readRepositoryVariables } from './plan/sections/variables.js';
 export {
+  readSecrets,
+  readSecretsPublicKey,
+  secretLockReason,
+  SecretWriteError,
+  writeSealedSecret,
+} from './plan/sections/secrets.js';
+export type { NamedSecret, SecretPlace } from './plan/sections/secrets.js';
+export {
   definitionKind,
   definitionSectionOf,
+  environmentKey,
   listSectionEntries,
   listSections,
   policyActorTypes,

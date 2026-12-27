@@ -717,8 +717,8 @@ of a comparison, a review, and a batch, with a heading that collapses it. The
 page keeps which are collapsed in `useCollapsedSections`, for as long as it is
 open and nowhere else, so leaving a change out doesn't open them again. What
 puts another review in its place, such as **Review again** or an apply that
-found the repository changed, calls `expandEverything`, so what is new in it
-is in view. A heading counts rows as differences,
+found the repository changed, calls `startAfresh`, so what is new in it
+is in view. Only a group of secrets that are all set starts collapsed. A heading counts rows as differences,
 since the page's total counts changes and one change can take several rows.
 A batch's **All repositories** counts the settings and entries it lists, each
 of which can be several differences in several repositories.
@@ -1043,6 +1043,65 @@ save has reported back.
 
 The profiles belong to the browser, not to the signed-in account, as a
 folder on disk does for the CLI.
+
+### The values of secrets
+
+A review asks for a value of each secret the profiles list, and the promise is
+that **a typed value is never saved**: not in a kept file, a staged apply, a
+plan, a commit, a log, an error, a toast, an address or JSON.
+`tests/apply/secret-leaks.test.ts` types one and looks for it, plain and
+encoded, in all of those, through a success, refusals, lost answers, a sign-out and
+a reload. Extend it with any new path a value takes.
+
+- `secret-values.ts` holds what is typed, by secret and place, in a private
+  field behind a function, so JSON, a string, a structured clone, and the
+  dependencies of a computed signal show nothing. One holder has a value at a
+  time: `Apply.secretValues` while the review is open, then the queue, which
+  `takeFrom` moves it to. A page that reviews again after a failure gets it
+  back (`giveBackSecretValues`).
+- `secret-groups.ts` makes the review's groups from `Plan.secrets`, and
+  `views/apply/secret-fields.tsx` draws them. The field is a `<textarea>`, since a
+  password field drops line breaks, masked with `-webkit-text-security`.
+  `autocomplete="off"` asks the browser not to remember or restore its text.
+- `queued-secrets.ts` sets them, once the queue has written the entry's changes
+  and started its record. An entry with secrets has a second file,
+  `<id>.secrets.json`, with their names and places, and whether each was set,
+  and when, as the review saw it. It stands apart from the entry's own file,
+  since that one changes hands between the plan and the record while the
+  secrets are written. An older version of the app can't read it as an apply,
+  and removes it.
+
+For each secret, the queue reads the place's list once more. One that isn't as
+the review saw it is left alone until the person tries again, unless an earlier
+write got no answer, since the change may then be that write. It then reads the
+place's key, seals the value, keeps `mayBeWritten` in the file, and sends it.
+That mark is how a later visit knows that a write was cut off, and says neither
+that the secret is set nor that it isn't. A secret that fails keeps its value
+and doesn't stop the others, except after a rate limit. The changes are written
+by then, so an entry whose secrets fail ends with a `SecretsNotSetError`, not an
+`ApplyError`, and the page reviews what is left. A page that was left before that
+review is shown moves on, so the values and the problem stay with the queue.
+
+Names without their entry read as an apply whose changes are written, so the
+names are removed before the entry wherever both go, and with an entry that
+can't be read.
+
+A value goes when it is written, when its entry is dismissed or replaced by
+another review of the repository, and when an entry is out of date with no page
+to review it again. `forgetSecretValues` drops them all when the sign-in ends,
+however it does: the signed-in shell calls it as it goes. A later visit finds
+the names without values, and the header's card asks for them again. The page
+asks before it closes while any value is held.
+
+GitHub takes a value only as libsodium's sealed box, which no browser has.
+`sealed-box.ts` makes one from Noble's X25519, BLAKE2b and XSalsa20-Poly1305
+(`@noble/curves`, `@noble/hashes`, `@noble/ciphers`). `libsodium-wrappers` is
+many times the size, and its fast form needs the
+[Content Security Policy](#headers) loosened for WebAssembly. The test holds an
+answer that libsodium made. It is part of `app.js`, of which it is about 18 KB
+of 400 KB compressed. Loaded only when a value is written, it could fail to load
+once the changes are on GitHub, and a browser may remember a failed `import()`
+until the page is reloaded, which would lose the values.
 
 ## Headers
 

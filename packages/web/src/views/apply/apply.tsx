@@ -14,6 +14,8 @@ import {
   sectionTitles,
 } from '../../app/apply/comparison.js';
 import { foundAnything, type FoundSection, searchAnswer, searchReview } from '../../app/apply/review-search.js';
+import type { SecretGroup } from '../../app/apply/secret-groups.js';
+import { counted } from '../../app/counted.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
@@ -28,10 +30,11 @@ import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { AppliedProfiles } from './applied-profiles.js';
 import { ChangeRow } from './change-row.js';
 import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collapsible-section.js';
-import { ConfirmApply } from './confirm-apply.js';
+import { ConfirmApply, WhatIsWritten } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 import { ReviewSearch, unsearchedEntries } from './review-search.js';
+import { SecretFields, SecretGroupCounts } from './secret-fields.js';
 import { SectionCounts, UnchangedCounts } from './section-counts.js';
 import { UnchangedRow } from './unchanged-row.js';
 
@@ -51,6 +54,23 @@ export function waitingForEarlier(earlier: number): string {
   return `Waiting for ${earlier === 1 ? '1 earlier apply' : `${earlier} earlier applies`} to finish. Then this one is written.`;
 }
 
+function nothingToApply(secretGroups: readonly SecretGroup[]): string {
+  const missing = secretGroups.flatMap(({ secrets }) => secrets).filter(({ state }) => state === 'missing').length;
+  return `Step 2 of 2: nothing to apply. The repository already has what this apply sets${
+    missing === 0 ? '' : `, but ${counted(missing, 'secret is', 'secrets are')} missing`
+  }.`;
+}
+
+function amountsToApply(counts: { readonly changes: number; readonly locked: number }, secrets: number): string {
+  const secretsToSet = `${counted(secrets, 'secret')} to set`;
+  if (counts.changes === 0) {
+    return secretsToSet;
+  }
+  const changes = counted(counts.changes, 'change');
+  const locked = counts.locked === 0 ? '' : `, ${counts.locked} that GitHub would refuse`;
+  return `${changes}${locked}${secrets === 0 ? '' : `${locked === '' ? '' : ','} and ${secretsToSet}`}`;
+}
+
 export function ApplyPage({
   apply,
   repositories,
@@ -64,22 +84,32 @@ export function ApplyPage({
   const [reviewing, review] = usePendingAction();
   const state = apply.state.value;
   const [confirming, setConfirming] = useState(false);
-  const collapsed = useCollapsedSections();
+  const collapsed = useCollapsedSections(
+    state.kind === 'reviewed'
+      ? state.secretGroups.filter((group) => !group.startsOpen).map((group) => group.section)
+      : [],
+  );
   const [search, setSearch] = useState('');
   const showEverything = (): void => {
-    collapsed.expandEverything();
+    collapsed.startAfresh();
     setSearch('');
   };
   useLeaveQuestion(router, () => {
     const current = apply.state.peek();
-    if (current.kind === 'idle' || !apply.holdsOneOffEdits.peek()) {
+    if (current.kind === 'idle') {
       return undefined;
     }
-    return {
-      kind: 'one-off-edits',
-      repositories: [current.repository],
-      savable: current.kind === 'editing' && current.hasProfileToSaveTo && !current.builtIn,
-    };
+    const withSecretValues = !apply.secretValues.isEmpty;
+    return apply.holdsOneOffEdits.peek()
+      ? {
+          kind: 'one-off-edits',
+          repositories: [current.repository],
+          savable: current.kind === 'editing' && current.hasProfileToSaveTo && !current.builtIn,
+          withSecretValues,
+        }
+      : withSecretValues
+        ? { kind: 'secret-values', repository: current.repository }
+        : undefined;
   });
   const editor = apply.editor.value;
   // A review note's Edit goes back to the edits at what it names, as a new object each time, so the same note goes again.
@@ -113,6 +143,8 @@ export function ApplyPage({
   const sections: readonly (ReviewSection & Partial<FoundSection>)[] =
     state.kind === 'reviewed' ? (found?.sections ?? reviewSections(state.sections, state.skippedSettings)) : [];
   const leftOut = state.kind === 'reviewed' ? (found?.leftOut ?? state.leftOut) : [];
+  const secretGroups = state.kind === 'reviewed' ? (found?.secretGroups ?? state.secretGroups) : [];
+  const secretsToSet = apply.secretsToSet.value;
   const working = state.kind === 'reviewing' || state.kind === 'applying';
   const discard = (
     <button
@@ -155,11 +187,9 @@ export function ApplyPage({
                       : 'Writing to GitHub…'
                     : state.kind === 'failed'
                       ? "The apply couldn't be reviewed. Review again once that is put right, or discard the apply."
-                      : counts.changes === 0
-                        ? 'Step 2 of 2: nothing to apply. The repository already has what this apply sets.'
-                        : `Step 2 of 2: ${counts.changes === 1 ? '1 change' : `${counts.changes} changes`}${
-                            counts.locked === 0 ? '' : `, ${counts.locked} that GitHub would refuse`
-                          }. Nothing is written until you apply.`}
+                      : counts.changes + secretsToSet.length === 0
+                        ? nothingToApply(state.kind === 'reviewed' ? state.secretGroups : [])
+                        : `Step 2 of 2: ${amountsToApply(counts, secretsToSet.length)}. Nothing is written until you apply.`}
             </p>
           </div>
         </div>
@@ -319,7 +349,11 @@ export function ApplyPage({
                 )}
               </div>
             )}
-            {(searching || sections.length > 0 || leftOut.length > 0 || state.matching.length > 0) && (
+            {(searching ||
+              sections.length > 0 ||
+              leftOut.length > 0 ||
+              state.matching.length > 0 ||
+              secretGroups.length > 0) && (
               <ReviewSearch
                 search={search}
                 onSearch={setSearch}
@@ -333,6 +367,7 @@ export function ApplyPage({
                   sections={[
                     ...sections.map((section) => section.section),
                     ...(leftOut.length > 0 ? [leftOutSection] : []),
+                    ...secretGroups.map((group) => group.section),
                   ]}
                   collapsed={collapsed}
                 />
@@ -415,6 +450,20 @@ export function ApplyPage({
                   </ul>
                 </CollapsibleSection>
               )}
+              {secretGroups.map((group) => (
+                <CollapsibleSection
+                  key={group.section}
+                  name={group.title}
+                  summary={<SecretGroupCounts group={group} values={apply.secretValues} />}
+                  open={searching || collapsed.isOpen(group.section)}
+                  disabled={searching}
+                  onToggle={() => {
+                    collapsed.toggle(group.section);
+                  }}
+                >
+                  <SecretFields group={group} values={apply.secretValues} appAccess={state.appAccess} />
+                </CollapsibleSection>
+              ))}
             </div>
           </>
         )}
@@ -429,11 +478,7 @@ export function ApplyPage({
               setConfirming(false);
             }}
           >
-            <p>
-              This writes {counts.changes === 1 ? 'the 1 change' : `the ${counts.changes} changes`} you reviewed to the
-              repository on GitHub. Repotted checks the repository first, and writes nothing if it changed since the
-              review.
-            </p>
+            <WhatIsWritten changes={counts.changes} secrets={secretsToSet} />
           </ConfirmApply>
         )}
         {state.kind !== 'editing' && (

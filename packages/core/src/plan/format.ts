@@ -1,5 +1,5 @@
 import { GitHubError } from '../github/client.js';
-import { type Lock, requiredPermission } from '../github/permissions.js';
+import { type Lock, permissionMissingFor } from '../github/permissions.js';
 import { listSectionEntries, isListSection } from '../profiles/schema.js';
 import type { ApplyError } from './apply.js';
 import type { Section, Warning } from './change.js';
@@ -85,14 +85,8 @@ export function formatPlan(plan: Plan, locks: readonly Lock[] = []): string {
   return lines.join('\n');
 }
 
-/** Undefined when GitHub refused for another reason, such as a rate limit or an organization's policy. */
 function missingPermission({ cause, failed }: ApplyError): string | undefined {
-  return cause instanceof GitHubError &&
-    cause.status === 403 &&
-    !cause.rateLimited &&
-    /not accessible by/iu.test(cause.message)
-    ? requiredPermission(failed.request.method, failed.request.path)
-    : undefined;
+  return permissionMissingFor(cause, failed.request.method, failed.request.path);
 }
 
 /**

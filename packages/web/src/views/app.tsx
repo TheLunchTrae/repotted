@@ -9,7 +9,12 @@ import { Apply } from '../app/apply/apply.js';
 import { BatchApply } from '../app/apply/batch-apply.js';
 import { Comparison } from '../app/apply/comparison.js';
 import { VariableUpdate } from '../app/apply/variable-update.js';
-import { AddressedRepository, ownSettingsAddress, ownSettingsPage } from '../app/navigation/addressed-repository.js';
+import {
+  AddressedRepository,
+  ownSettingsAddress,
+  ownSettingsPage,
+  repositoryAddress,
+} from '../app/navigation/addressed-repository.js';
 import type { Router } from '../app/navigation/router.js';
 import { Notifications } from '../app/notifications.js';
 import { repositoryFoldersKey } from '../app/preferences/preference-changes.js';
@@ -32,6 +37,7 @@ import { RepositoryProfiles } from '../app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../app/repositories/saved-assignments.js';
 import { VariablesOnGitHub } from '../app/repositories/variables-on-github.js';
 import type { Keeping } from '../app/storage/kept-files.js';
+import { until } from '../app/until.js';
 import { SignIn } from './account/sign-in.js';
 import { ApplyPage } from './apply/apply.js';
 import { BatchPage } from './apply/batch.js';
@@ -277,6 +283,8 @@ function SignedIn({
     const ask = (event: BeforeUnloadEvent): void => {
       if (
         profiles.unsaved.value.size > 0 ||
+        !apply.secretValues.isEmpty ||
+        queue.holdsSecretValues.value ||
         apply.editor.value?.dirty.value === true ||
         batch.editor.value?.dirty.value === true ||
         profiles.backgroundChanges.underWay.value.length > 0 ||
@@ -294,6 +302,14 @@ function SignedIn({
       window.removeEventListener('beforeunload', ask);
     };
   }, [profiles, repositories, creation, apply, batch, queue, keeping]);
+  // However the sign-in ended, no value outlasts it.
+  useEffect(
+    () => () => {
+      apply.secretValues.forgetAll();
+      run(queue.forgetSecretValues());
+    },
+    [apply, queue],
+  );
   const path = router.path.value;
   useEffect(() => {
     if (!profilePagePaths.has(path)) {
@@ -408,6 +424,21 @@ function SignedIn({
       notifications.show({ message: problem, detail: 'When that finishes, review an apply from Repositories.' });
     }
   };
+  const enterSecretValues = async (repository: string): Promise<void> => {
+    // The card is there as soon as the app opens, before the profiles are read.
+    await until(() => assignments.areProfilesListed.value);
+    if (assignments.profilesOf(repository).length === 0) {
+      // It was applied with a profile the repository doesn't use, which only the person can pick again.
+      router.go(repositoryAddress(repository));
+      return;
+    }
+    router.go('/apply', {
+      onLeave: () => {
+        run(reviewAssignedProfiles([repository], assignments, apply, batch).work);
+        applyStartedIn.current['/apply'] = '/';
+      },
+    });
+  };
   // The account menu, where this is also said, closes with the question, so it is said on the page too.
   const signOutProblem =
     signOutBlockedWhileWriting && isWriting()
@@ -425,6 +456,9 @@ function SignedIn({
               router={router}
               hidesApplies={waitingOnItsPage}
               keepsFiles={keeping.value === 'keeping'}
+              onEnterValues={(repository) => {
+                run(enterSecretValues(repository));
+              }}
             />
             <SyncButton
               profiles={profiles}

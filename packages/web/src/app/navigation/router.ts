@@ -34,7 +34,9 @@ export type LeaveQuestion =
       readonly repositories: readonly string[];
       /** Whether **Save edits to profile** can keep them. */
       readonly savable: boolean;
+      readonly withSecretValues?: boolean;
     }
+  | { readonly kind: 'secret-values'; readonly repository: string }
   | { readonly kind: 'new-profile'; readonly name: string }
   | { readonly kind: 'import'; readonly name: string };
 

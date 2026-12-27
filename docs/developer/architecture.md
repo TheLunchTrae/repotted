@@ -312,7 +312,8 @@ doesn't make a plan stale, and everything that asks whether a repository is in
 line goes by `changes`. `parsePlan` reads a plan saved without the list as one
 with none. `formatPlan` prints the missing ones as `gh secret set` commands. The
 CLI and the MCP server take no value, since a shell's history or an
-agent's transcript would keep it.
+agent's transcript would keep it. Only the [web app](web-app.md#the-values-of-secrets)
+does.
 
 ### Only what the profile names
 
@@ -678,7 +679,7 @@ metadata. It selects one exact name, or an environment's in any case, and
 refuses a missing or ambiguous target, an unavailable read, and environment
 protection the owner type can't have, instead of saving a weaker or empty
 definition. The planners keep live fields a definition leaves out, and never
-write an environment's secrets. They read its secrets' names, and read or write
+change an environment's secrets. They read its secrets' names, and read or write
 its variables, only when the profile lists some for it.
 
 An environment entry, in a profile or a definition, can hold

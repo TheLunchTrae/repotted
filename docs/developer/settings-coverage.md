@@ -143,8 +143,15 @@ some for it. `capture` reads none, and `captureDefinition` one by name.
 `/environments/{name}/secrets` an environment's, each with its name and dates.
 GitHub never gives out a value. The lists give 100 at once, as others do.
 `plan/sections/secrets.ts` reads them, only for a place whose entries name some
-and, for an environment, only once it exists. A profile holds names alone, a plan
-says which are set, and nothing writes a secret. `capture` reads none.
+and, for an environment, only once it exists. A profile holds names alone, and a plan
+says which are set but never changes one. `capture` reads none.
+
+A write is a `PUT` to `/secrets/{name}` of either place. It takes the value only
+sealed with the place's own key, from `/secrets/public-key`, and the key's ID.
+`readSecretsPublicKey` and `writeSealedSecret` there send both, and never see
+the value: only the [web app](web-app.md#the-values-of-secrets) has one to seal.
+A `SecretWriteError` names the secret and its place, and drops the request that
+GitHub's client keeps with its errors.
 
 ### `labels`
 
@@ -264,10 +271,10 @@ permission the App doesn't have yet needs it added to the App and to
 - Actions: read, to list environments, read the cache storage limit, and read
   the OIDC subject claim; write, to set the OIDC subject claim.
 - Variables: read and write, for a repository's variables.
-- Environments: read and write, for an environment's variables and to list its
-  secrets. Listing the environments stays on Actions.
-- Secrets: read, to list a repository's secrets; write, which no code uses yet. See
-  [The GitHub App](github-app.md#register-the-app).
+- Environments: read and write, for an environment's variables and to list and
+  set its secrets. Listing the environments stays on Actions.
+- Secrets: read, to list a repository's secrets; write, to set one whose value is
+  entered in the web app. See [The GitHub App](github-app.md#register-the-app).
 - Contents: read and write, to sync profiles with a config repository.
 - Pages: read and write.
 - Custom properties: read and write.

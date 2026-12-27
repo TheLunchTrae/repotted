@@ -398,6 +398,11 @@ body:has(dialog[open]) .toasts {
   max-width: 34rem;
 }
 
+/* A password field would drop the line breaks of a key. */
+.field-masked {
+  -webkit-text-security: disc;
+}
+
 .field::placeholder {
   color: var(--muted);
   opacity: 1;
@@ -2937,6 +2942,41 @@ select.field {
   align-items: center;
   gap: 6px 16px;
   padding: 10px 14px;
+}
+
+.secret-row {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.secret-row-head,
+.secret-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.secret-row-head > .button {
+  margin-inline-start: auto;
+}
+
+.secret-field {
+  flex-wrap: nowrap;
+  align-items: start;
+}
+
+.secret-field > .field {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 28rem;
+}
+
+.secret-field > .button {
+  flex: none;
 }
 
 /* A setting the apply skips, greyed out under the setting that turns it off. */
