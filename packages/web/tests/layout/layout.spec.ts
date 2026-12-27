@@ -659,10 +659,13 @@ test('a move and a delete go on behind the page, and say so on the rows and in t
   await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
-  const website = page.getByRole('checkbox', { name: 'Select teams/website', exact: true });
-  await website.check();
+  await page.getByRole('checkbox', { name: 'Select teams/website', exact: true }).check();
   await newFolder(page, 'Shared');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  const shared = page.getByRole('region', { name: 'Shared', exact: true });
+  await expect(shared).toContainText('Creating…');
+  await expect(shared.getByRole('button', { name: /^Shared/u })).toBeFocused();
+  const website = shared.getByRole('checkbox', { name: 'Select Shared/website', exact: true });
   await expect(website).toBeDisabled();
   await expect(website).not.toBeChecked();
   await expect(page.locator('button.row[data-profile$="website.yaml"]')).toContainText('Moving…');
@@ -689,7 +692,7 @@ test('a move and a delete go on behind the page, and say so on the rows and in t
   await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
   await expect(card).toHaveCount(0);
   await expect(base).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Shared', exact: true }).getByText('website')).toBeVisible();
+  await expect(shared.getByText('website')).toBeVisible();
 });
 
 test('a profile picked to duplicate is followed when it moves, and asked for again when it is deleted', async ({

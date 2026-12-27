@@ -3,7 +3,7 @@ import type { JSX, RefObject } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 
 import { libraryFolder } from '../../app/profiles/definition-types.js';
-import { libraryOf, nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
+import { nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { FormDialog } from '../layout/form-dialog.js';
@@ -194,11 +194,7 @@ function FolderNameDialog({
     setProblem(failure);
     if (failure === undefined) {
       const container = renaming === undefined ? libraryFolder(library) : parentFolder(renaming.path);
-      const named = [container, trimmed].filter((part) => part !== '').join('/');
-      // A folder that GitHub is still to get isn't on the page yet.
-      landed.current = profiles.foldersIn(asked.kind === 'rename-folder' ? libraryOf(named) : library).includes(named)
-        ? named
-        : (renaming?.path ?? named);
+      landed.current = [container, trimmed].filter((part) => part !== '').join('/');
       dialog.current?.close();
     }
   };
