@@ -713,11 +713,12 @@ export class Repositories {
     this.#clearJustHidden();
   }
 
-  /** For a change that can take an archived repository out of its folder or off its profiles, which alone kept it listed. */
-  withoutHidingArchived(change: () => void): void {
+  /** For a change that can take an archived repository out of its folder or off its profiles or variables, which alone kept it listed. */
+  withoutHidingArchived<Result>(change: () => Result): Result {
     const listedBefore = this.#archived.value.filter((repository) => !this.isHidden(repository));
-    change();
+    const result = change();
     this.#keepArchivedListed(listedBefore);
+    return result;
   }
 
   #keepArchivedListed(repositories: readonly Repository[]): void {

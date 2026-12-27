@@ -217,11 +217,12 @@ hidden, the list says so and offers **Show hidden**.
 
 A repository archived on GitHub starts out hidden, including one archived
 after you first saw it here. It is listed when it's in a folder, or has
-profiles or settings of its own, unless you hide it. To list any other, click
-**Show hidden** and then **Show in list** as above. Repotted remembers the ones
-you show, and keeps one listed when you take it out of its folder, delete the
-folder, or take off its profiles in its panel. If you delete the last profile
-or the own settings that kept one listed, it can be hidden again.
+profiles, variables or settings of its own, unless you hide it. To list any
+other, click **Show hidden** and then **Show in list** as above. Repotted
+remembers the ones you show, and keeps one listed when you take it out of its
+folder, delete the folder, or take off its profiles or variables in its panel.
+If you delete the last profile or shared variable, or the own settings, that
+kept one listed, it can be hidden again.
 
 The **Sort** button, beside **Filter** and named for the order in use,
 orders the repositories in each folder and under each owner by **Name, A to

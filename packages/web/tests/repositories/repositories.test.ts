@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { type GitHub, GitHubError } from '@repotted/core';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -7,6 +8,7 @@ import { hiddenOwnersKey } from '../../src/app/preferences/preference-changes.js
 import type { BrowserPreferences } from '../../src/app/preferences/preferences.js';
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { refreshPause, Repositories, type Repository } from '../../src/app/repositories/repositories.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { memory } from '../support/preferences.js';
 
 const user = { login: 'Trae', name: null };
@@ -1268,6 +1270,26 @@ test('an archived repository in a folder or given profiles is listed, unless it 
   );
   await withProfiles.load();
   expect(names(withProfiles)).toContain('trae/old');
+});
+
+test('an archived repository with only a shared variable is listed, and stays listed once that is taken off', async () => {
+  const variable = 'definitions/variable/TEAM.yaml';
+  const browser = memory({ 'repository-profiles': { 'trae/old': { profiles: [variable] } } });
+  const github = new FakeGitHub({ account: varied });
+  const preferences = inBrowser(github, browser);
+  const assignments = new RepositoryProfiles(preferences, {
+    listings: signal([]),
+    listed: signal(true),
+    folder: signal('/profiles'),
+  });
+  const repositories = new Repositories(github, user, preferences, browser, () => undefined, undefined, assignments);
+  await repositories.load();
+  expect(names(repositories)).toContain('trae/old');
+
+  expect(await repositories.withoutHidingArchived(() => assignments.setVariables('trae/old', []))).toBe(true);
+
+  expect(names(repositories)).toContain('trae/old');
+  expect(browser.kept).toEqual({ 'shown-archived-repositories': ['trae/old'] });
 });
 
 test('an archived repository taken out of its folder, or whose folder is deleted, stays listed', async () => {
