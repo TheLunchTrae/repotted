@@ -237,6 +237,7 @@ export function FolderProfilesDialog({
             profiles={profiles}
             assignments={assignments}
             list={settings.layers.value}
+            off={saving !== undefined}
             onChange={(layers) => {
               settings.layers.value = layers;
             }}

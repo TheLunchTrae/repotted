@@ -269,11 +269,13 @@ export function ProfileLayers({
   profiles,
   assignments,
   list,
+  off = false,
   onChange,
 }: {
   readonly profiles: Profiles;
   readonly assignments: RepositoryProfiles;
   readonly list: readonly string[];
+  readonly off?: boolean;
   readonly onChange: (list: readonly string[]) => void;
 }): JSX.Element {
   const choices = assignableProfiles(profiles).filter((profilePath) => !list.includes(profilePath));
@@ -300,6 +302,7 @@ export function ProfileLayers({
               ),
             };
           })}
+          off={off}
           onChange={onChange}
           onRemove={(profilePath) => {
             onChange(list.filter((other) => other !== profilePath));
