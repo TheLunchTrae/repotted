@@ -14,13 +14,7 @@ import { dirname, resolve } from '../../engine/path.js';
 import { isEntry } from '../profile-editor/entry-forms.js';
 import { isSameVariable, variablesOf } from '../profile-editor/variables.js';
 import { assignmentKey, ownSettingsFilesOf } from './assignment-review.js';
-import {
-  type ComparedVersions,
-  profileName,
-  type RepositoryProfiles,
-  type ResolvedProfile,
-  versionOf,
-} from './repository-profiles.js';
+import { type RepositoryProfiles, type ResolvedProfile, shownProfileName, versionOf } from './repository-profiles.js';
 import type { AppliedVersion } from './saved-assignments.js';
 
 export interface ChangedValue {
@@ -38,20 +32,25 @@ export interface VariablePlace {
 export interface ReachedPlace extends VariablePlace {
   /** The folder or profile that gives the repository the variable. Undefined when it is assigned to the repository itself. */
   readonly broughtBy: string | undefined;
+  /** Whether what gives the variable there was last applied while the variable had `value`. */
+  readonly wasLastAppliedWith: (value: string) => Promise<boolean>;
 }
 
 export interface OverriddenPlace extends VariablePlace {
-  /** The profile whose value wins there. Undefined for the repository's own settings. */
+  /** What wins over the shared variable there. Undefined for the repository's own settings. */
   readonly from: string | undefined;
+  readonly effect: 'gives-another-value' | 'removes-variable' | 'leaves-variable-out';
 }
 
 export interface ReachedRepository {
   readonly repository: string;
+  /** GitHub refuses every change to it. */
+  readonly isArchived: boolean;
   readonly places: readonly ReachedPlace[];
-  /** The repository's profiles as they were compared, which must still be so when its variables are written. */
+  /** The repository's profiles as they were at the save, which must still be so when its variables are written. */
   readonly assignmentKey: string;
-  /** What to record once each place has the new value. Undefined unless the repository was up to date with `value` in its place. */
-  readonly recordWhenLastAppliedWith: (value: string) => Promise<ComparedVersions | undefined>;
+  /** The versions of the repository's profiles as they were at the save, but with `value` for the variable. */
+  readonly versionsWith: (value: string) => Promise<readonly AppliedVersion[]>;
 }
 
 /** A shared variable whose value was saved, with every place in view that gets it. */
@@ -60,6 +59,8 @@ export interface SavedVariable extends ChangedValue {
   readonly overridden: readonly OverriddenPlace[];
   /** Repositories that use it beside a profile or variable that is missing or can't be read, so what they get isn't known. */
   readonly unknown: readonly string[];
+  /** How many repositories out of view use it. */
+  readonly hiddenRepositories: number;
 }
 
 /** Undefined when a save changed anything besides the value of the variable that a file shares, its name included. */
@@ -166,11 +167,28 @@ export async function areUsingVariable(
   return uses.includes(true);
 }
 
+function effectOn(
+  { profile }: Pick<ResolvedProfile, 'profile'>,
+  name: string,
+  environment: string | undefined,
+): OverriddenPlace['effect'] {
+  const holder =
+    environment === undefined ? profile : profile.environments?.find((entry) => sameName(entry.name, environment));
+  if (holder !== undefined && 'absent' in holder && holder.absent === true) {
+    return 'removes-variable';
+  }
+  const entry = holder?.variables?.find((item) => isSameVariable(item.name, name));
+  return entry === undefined
+    ? 'leaves-variable-out'
+    : entry.absent === true
+      ? 'removes-variable'
+      : 'gives-another-value';
+}
+
 interface RepositoryAsSaved {
   readonly repository: string;
+  readonly isArchived: boolean;
   readonly layered: LayeredSettings;
-  readonly versions: readonly AppliedVersion[];
-  readonly applied: readonly AppliedVersion[] | undefined;
   readonly folderBringingVariable: string | undefined;
 }
 
@@ -178,7 +196,7 @@ interface RepositoryAsSaved {
 export async function reachOf(
   { name }: ChangedValue,
   variableFile: string,
-  { repository, layered, versions, applied, folderBringingVariable }: RepositoryAsSaved,
+  { repository, isArchived, layered, folderBringingVariable }: RepositoryAsSaved,
   assignments: RepositoryProfiles,
 ): Promise<{ readonly reached: ReachedRepository | undefined; readonly overridden: readonly OverriddenPlace[] }> {
   const layers = [...layered.layers];
@@ -192,49 +210,62 @@ export async function reachOf(
     [...usesByFile.values()].flat().map((use) => [settingKeyOf(use, name), use.environment]),
   );
   const ownSettings = ownSettingsFilesOf(assignments, repository);
+  const pathOf = (file: string): string => assignments.pathOf(file) ?? file;
+  const versionWith = async (file: string, resolved: ResolvedProfile, value: string): Promise<AppliedVersion> => ({
+    profile: pathOf(file),
+    version: await versionOf({ profile: profileWithValue(resolved, variableFile, { name, value }) }),
+  });
   const broughtBy = (file: string): string | undefined => {
     if (file === variableFile) {
       return folderBringingVariable === undefined ? undefined : `folder ${folderBringingVariable}`;
     }
-    return ownSettings.includes(file) ? 'its own settings' : `profile ${profileName(file)}`;
+    return ownSettings.includes(file) ? 'its own settings' : `profile ${shownProfileName(pathOf(file))}`;
   };
   const places: ReachedPlace[] = [];
   const overridden: OverriddenPlace[] = [];
   for (const [key, environment] of environmentByKey) {
     const [winner = variableFile] = layers.findLast(([, settings]) => settings.has(key)) ?? [];
-    if (usesByFile.get(winner)?.some((use) => use.givesValue && settingKeyOf(use, name) === key) === true) {
-      places.push({ repository, environment, broughtBy: broughtBy(winner) });
+    const resolved = resolvedByFile.get(winner);
+    if (
+      resolved !== undefined &&
+      usesByFile.get(winner)?.some((use) => use.givesValue && settingKeyOf(use, name) === key) === true
+    ) {
+      places.push({
+        repository,
+        environment,
+        broughtBy: broughtBy(winner),
+        wasLastAppliedWith: async (value) => {
+          const { profile, version } = await versionWith(winner, resolved, value);
+          return (
+            assignments
+              .assignment(repository)
+              ?.applied?.some((applied) => applied.profile === profile && applied.version === version) === true
+          );
+        },
+      });
     } else {
+      const winningPath = pathOf(winner);
       overridden.push({
         repository,
         environment,
-        from: ownSettings.includes(winner) ? undefined : profileName(winner),
+        from: ownSettings.includes(winner)
+          ? undefined
+          : `${assignments.isVariable(winningPath) ? 'the shared variable ' : ''}${shownProfileName(winningPath)}`,
+        effect: resolved === undefined ? 'leaves-variable-out' : effectOn(resolved, name, environment),
       });
     }
   }
-  const recordWhenLastAppliedWith = async (value: string): Promise<ComparedVersions | undefined> => {
-    const versionsWithValue = await Promise.all(
-      [...resolvedByFile].map(
-        async ([file, resolved]) =>
-          [
-            assignments.pathOf(file) ?? file,
-            await versionOf({ profile: profileWithValue(resolved, variableFile, { name, value }) }),
-          ] as const,
-      ),
-    );
-    return applied !== undefined && assignments.wasAppliedAt(repository, new Map(versionsWithValue))
-      ? { applied, versions }
-      : undefined;
-  };
   return {
     reached:
       places.length === 0
         ? undefined
         : {
             repository,
+            isArchived,
             places: places.toSorted((one, other) => (one.environment ?? '').localeCompare(other.environment ?? '')),
             assignmentKey: assignmentKey(assignments, repository),
-            recordWhenLastAppliedWith,
+            versionsWith: (value) =>
+              Promise.all([...resolvedByFile].map(([file, resolved]) => versionWith(file, resolved, value))),
           },
     overridden,
   };

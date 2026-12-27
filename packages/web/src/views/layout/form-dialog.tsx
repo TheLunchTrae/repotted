@@ -9,7 +9,7 @@ interface FormDialogProps {
   readonly dialog: RefObject<HTMLDialogElement | null>;
   readonly heading: string;
   readonly children: ComponentChildren;
-  /** Where the keyboard is as the dialog opens, by default its first field. On Cancel, Enter never submits by itself. */
+  /** Where the keyboard is as the dialog opens, by default its first field. On Cancel, Enter submits only on the button that does. */
   readonly startsOn?: 'cancel' | 'submit';
   readonly cancelLabel?: string;
   /** Undefined when closing is the only answer. */
@@ -57,7 +57,15 @@ export function FormDialog({
       }}
       onClose={onClose}
     >
-      <form method="dialog" onSubmit={onSubmit}>
+      <form
+        method="dialog"
+        onSubmit={onSubmit}
+        onKeyDown={(event) => {
+          if (startsOn === 'cancel' && event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+            event.preventDefault();
+          }
+        }}
+      >
         <h2 id={headingId}>{heading}</h2>
         {children}
         <ProblemNotice>{problem}</ProblemNotice>

@@ -1,14 +1,15 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect } from 'preact/hooks';
 
 import type { PlaceToUpdate, VariableUpdate, VariableUpdateState } from '../../app/apply/variable-update.js';
 import { counted } from '../../app/counted.js';
+import { hiddenInWords } from '../../app/repositories/apply-after-save.js';
 import type { OverriddenPlace, SavedVariable, VariablePlace } from '../../app/repositories/variable-reach.js';
 import { Check } from '../layout/check.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { Loading } from '../layout/loading.js';
+import { useNotifications } from '../layout/notifications.js';
 import { useModal } from '../layout/shell.js';
-import { valueForRow } from './variable-summary.js';
+import { differOnlyPastRow, mostCharactersInRow, valueForRow } from './variable-summary.js';
 
 function PlaceName({ repository, environment }: VariablePlace): JSX.Element {
   return (
@@ -44,27 +45,40 @@ function OverriddenPlaces({ places }: { readonly places: readonly OverriddenPlac
   if (only === undefined) {
     return null;
   }
-  return others.length === 0 ? (
+  if (others.length > 0) {
+    return (
+      <p class="small muted">
+        Something else wins over this variable in <PlaceNames places={places} />, so they stay as they are.
+      </p>
+    );
+  }
+  const winner = only.from === undefined ? "the repository's own settings" : <strong>{only.from}</strong>;
+  return (
     <p class="small muted">
-      <PlaceNames places={places} /> gets its value from{' '}
-      {only.from === undefined ? "the repository's own settings" : <strong>{only.from}</strong>}, so it stays as it is.
-    </p>
-  ) : (
-    <p class="small muted">
-      <PlaceNames places={places} /> get another value that wins over this one, so they stay as they are.
+      <PlaceNames places={places} />{' '}
+      {only.effect === 'gives-another-value' ? (
+        <>gets its value from {winner}</>
+      ) : (
+        <>
+          doesn't get this variable, which is {only.effect === 'removes-variable' ? 'removed' : 'left out'} by {winner}
+        </>
+      )}
+      , so it stays as it is.
     </p>
   );
 }
 
-function noteOn({ valueOnGitHub, isAsLastApplied, problem }: PlaceToUpdate): JSX.Element | null {
+function noteOn({ valueOnGitHub, hasEarlierValue, problem }: PlaceToUpdate): JSX.Element | null {
   if (problem !== undefined) {
     return <span class="problem small">Can't be updated. {problem}</span>;
   }
   if (valueOnGitHub === undefined) {
     return <span class="muted small">Not on GitHub yet. Select it to add it.</span>;
   }
-  return isAsLastApplied ? null : (
-    <span class="problem small">GitHub has a value Repotted didn't set. Select it to replace that value.</span>
+  return hasEarlierValue ? null : (
+    <span class="problem small">
+      GitHub has a different value than before this save. Select it to replace that value.
+    </span>
   );
 }
 
@@ -107,6 +121,11 @@ function PlaceRow({
                 <span class="compare-wanted">{valueForRow(newValue)}</span>
               </span>
             )}
+            {valueOnGitHub !== undefined && differOnlyPastRow(valueOnGitHub, newValue) && (
+              <span class="muted small">
+                Both start with the same {mostCharactersInRow} characters, and differ after those.
+              </span>
+            )}
             {noteOn(place)}
           </>
         }
@@ -117,7 +136,7 @@ function PlaceRow({
 
 function PlacesRead({
   update,
-  variable: { to: newValue, overridden, unknown },
+  variable: { to: newValue, overridden, unknown, hiddenRepositories },
   onReview,
 }: {
   readonly update: VariableUpdate;
@@ -128,6 +147,7 @@ function PlacesRead({
   const toUpdate = update.placesToUpdate.value;
   const upToDate = update.placesUpToDate.value;
   const needingReview = update.placesNeedingReview.value;
+  const hasSelected = update.repositoriesSelected.value > 0;
   return (
     <>
       {toUpdate.length > 0 && (
@@ -153,12 +173,16 @@ function PlacesRead({
           which value {unknown.length === 1 ? 'it gets' : 'they get'}.
         </p>
       )}
+      {hiddenRepositories > 0 && <p class="small muted">{hiddenInWords(hiddenRepositories, true)}</p>}
       {needingReview.length > 0 && (
         <div class="variable-update-review">
           <p class="small muted">
             <PlaceNames places={needingReview} />{' '}
             {needingReview.length === 1 ? "isn't on GitHub yet, so it needs" : "aren't on GitHub yet, so they need"} a
             review.
+            {onReview !== undefined &&
+              hasSelected &&
+              " Review apply closes this question, and the selected rows aren't updated."}
           </p>
           {onReview !== undefined && (
             <button class="button button-small" type="button" onClick={onReview}>
@@ -184,17 +208,13 @@ function UpdateQuestion({
   readonly onReview: (repositories: readonly string[]) => void;
 }): JSX.Element {
   const dialog = useModal();
+  const notifications = useNotifications();
   const { name } = state.variable;
-  const isReading = state.kind === 'reading';
+  const isReading = state.kind !== 'read';
   const canUpdate = update.placesToUpdate.value.some((place) => place.problem === undefined);
   const needingReview = update.placesNeedingReview.value;
   const selected = update.repositoriesSelected.value;
   const repositories = selected === 0 ? 'repositories' : counted(selected, 'repository', 'repositories');
-  useEffect(() => {
-    if (!isReading && canUpdate) {
-      dialog.current?.querySelector<HTMLInputElement>('input:enabled')?.focus();
-    }
-  }, [dialog, isReading, canUpdate]);
   const review = (): void => {
     onReview([...new Set(needingReview.map(({ repository }) => repository))]);
   };
@@ -223,10 +243,18 @@ function UpdateQuestion({
       }}
     >
       <p class="visually-hidden" role="status">
-        {!isReading && !canUpdate && state.problem === undefined && 'Nothing can be updated from here.'}
+        {!isReading &&
+          state.problem === undefined &&
+          (canUpdate
+            ? 'The values on GitHub are read. Choose where to write the new one.'
+            : 'Nothing can be updated from here.')}
       </p>
       {isReading ? (
-        <Loading>Reading its values from GitHub…</Loading>
+        <Loading>
+          {state.kind === 'waiting'
+            ? 'Waiting for earlier applies to these repositories to finish…'
+            : 'Reading its values from GitHub…'}
+        </Loading>
       ) : (
         <PlacesRead
           update={update}
@@ -235,6 +263,12 @@ function UpdateQuestion({
             canUpdate
               ? () => {
                   dialog.current?.close();
+                  if (selected > 0) {
+                    notifications?.show({
+                      message: `${name} wasn't updated in ${repositories}.`,
+                      detail: 'Leaving for the review wrote nothing to GitHub.',
+                    });
+                  }
                   review();
                 }
               : undefined

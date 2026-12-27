@@ -2956,9 +2956,9 @@ test("a shared variable's new value is written where it is selected, and the hea
   await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
   const app = dialog.getByRole('checkbox', { name: /^lunch\/app\s*Repository variable, from profile ios-app/u });
   const infra = dialog.getByRole('checkbox', { name: /^lunch\/infra\s*Repository variable, from folder Work/u });
-  await expect(app).toBeFocused();
   await expect(app).toBeChecked();
   await expect(infra).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Not now', exact: true })).toBeFocused();
   await expect(dialog.getByRole('checkbox', { name: /a-preview-environment-with-a-long-name/u })).toBeDisabled();
 
   await app.uncheck();
@@ -2966,8 +2966,11 @@ test("a shared variable's new value is written where it is selected, and the hea
   await expect(dialog.getByRole('button', { name: 'Update repositories', exact: true })).toBeDisabled();
   await app.check();
   await infra.check();
+  await infra.press('Enter');
+  await expect(infra).toBeFocused();
   await dialog.getByRole('button', { name: 'Update 2 repositories', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^APPLE_TEAM_ID/u })).toBeFocused();
   await expect(page.getByText('Applied to 2 repositories.', { exact: true })).toBeVisible();
 });
 

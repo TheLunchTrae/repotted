@@ -45,7 +45,7 @@ export interface ProfileAssignments {
     notify?: boolean,
     onlyOverSavedState?: string,
   ): Promise<boolean>;
-  /** Leaves a repository whose record is no longer the one its versions were compared with as it is. */
+  /** Leaves a repository as it is when what was last applied to it isn't what its versions were compared with. */
   recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<boolean>;
 }
 

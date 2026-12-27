@@ -30,7 +30,8 @@ async function open(
   const said: Confirmation[] = [];
   const page = { canAsk: true };
   const applyAfterSave = new ApplyAfterSave(assignments, preferences, {
-    repositoriesInView: () => inView.map((name) => ({ full_name: name })),
+    onceRepositoriesListed: () =>
+      Promise.resolve({ inView: inView.map((name) => ({ full_name: name, archived: false })), hidden: [] }),
     canAsk: () => page.canAsk,
     say: (confirmation) => said.push(confirmation),
     askWhereToUpdate: () => {

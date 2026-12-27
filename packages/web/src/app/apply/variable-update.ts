@@ -9,6 +9,7 @@ import {
   type Plan,
   planBatch,
   sameName,
+  variableKey,
 } from '@repotted/core';
 
 import { mkdir, rm } from '../../engine/files.js';
@@ -16,7 +17,8 @@ import { messageOf } from '../failure.js';
 import type { ProfileAssignments } from '../repositories/assignment-review.js';
 import type { ComparedVersions } from '../repositories/repository-profiles.js';
 import type { ReachedPlace, ReachedRepository, SavedVariable, VariablePlace } from '../repositories/variable-reach.js';
-import type { ApplyQueue } from './apply-queue.js';
+import { until } from '../until.js';
+import type { ApplyQueue, VariableUpdateScope } from './apply-queue.js';
 
 type Change = Plan['changes'][number];
 
@@ -28,8 +30,8 @@ export interface PlaceToUpdate extends ReachedPlace {
   /** Undefined when the place can't be written, which `problem` then explains. */
   readonly change: Change | undefined;
   readonly problem: string | undefined;
-  /** GitHub has the value that Repotted last applied. */
-  readonly isAsLastApplied: boolean;
+  /** GitHub has the value from before the save, or the one Repotted last applied. */
+  readonly hasEarlierValue: boolean;
 }
 
 interface ReadRepository {
@@ -40,11 +42,13 @@ interface ReadRepository {
   /** Those in an environment that GitHub doesn't have yet, which only a review makes. */
   readonly needsReview: readonly VariablePlace[];
   readonly upToDate: readonly VariablePlace[];
-  /** Once every place has the new value. Undefined when something else was still to be applied before the save. */
-  readonly record: ComparedVersions | undefined;
+  /** To record once every place has the new value. */
+  readonly record: ComparedVersions;
 }
 
 export type VariableUpdateState =
+  /** For applies of its repositories that are still to be written, which can change the values to read. */
+  | { readonly kind: 'waiting'; readonly variable: SavedVariable }
   | { readonly kind: 'reading'; readonly variable: SavedVariable }
   | {
       readonly kind: 'read';
@@ -69,6 +73,15 @@ function settingOnlyThe(
     ...(environments.length > 0 ? { environments } : {}),
   };
 }
+
+function scopeOf({ name }: SavedVariable, { places }: ReachedRepository): VariableUpdateScope {
+  return { variable: variableKey(name), places: places.map(({ environment = '' }) => environment.toLowerCase()) };
+}
+
+const inTheWay = {
+  held: 'An earlier apply to this repository is waiting. Continue or discard it in the header first.',
+  failed: 'An earlier apply to this repository failed. Try it again or dismiss it in the header first.',
+} as const;
 
 function isAboutEnvironment({ environment }: VariablePlace, name: string | undefined): boolean {
   return environment !== undefined && name !== undefined && sameName(environment, name);
@@ -117,6 +130,23 @@ function valueReplacedBy(change: Change | undefined): string | undefined {
   return typeof from === 'string' ? from : undefined;
 }
 
+async function placeToUpdate(
+  place: ReachedPlace,
+  found: Extract<FoundPlace, { readonly change: unknown }>,
+  { from }: SavedVariable,
+): Promise<PlaceToUpdate> {
+  const valueOnGitHub = valueReplacedBy(found.change);
+  return {
+    ...place,
+    id: `${place.repository}/${place.environment ?? ''}`,
+    valueOnGitHub,
+    change: found.change,
+    problem: found.kind === 'cannot-write' ? found.problem : undefined,
+    hasEarlierValue:
+      valueOnGitHub !== undefined && (valueOnGitHub === from || (await place.wasLastAppliedWith(valueOnGitHub))),
+  };
+}
+
 /** Each place the new value of a shared variable reaches, read from GitHub, to write that variable alone where it is selected. */
 export class VariableUpdate {
   readonly state = signal<VariableUpdateState | undefined>(undefined);
@@ -156,9 +186,18 @@ export class VariableUpdate {
   }
 
   async open(variable: SavedVariable): Promise<void> {
+    this.selected.value = new Set();
+    const names = variable.repositories.map(({ repository }) => repository);
+    if (this.#queue.isToWriteTo(names)) {
+      const waiting: VariableUpdateState = { kind: 'waiting', variable };
+      this.state.value = waiting;
+      await until(() => this.state.value !== waiting || !this.#queue.isToWriteTo(names));
+      if (this.state.peek() !== waiting) {
+        return;
+      }
+    }
     const reading: VariableUpdateState = { kind: 'reading', variable };
     this.state.value = reading;
-    this.selected.value = new Set();
     const read = await this.#read(variable).then(
       (repositories) => ({ repositories, problem: undefined }),
       (error: unknown) => ({ repositories: [], problem: messageOf(error) }),
@@ -168,8 +207,8 @@ export class VariableUpdate {
     }
     this.selected.value = new Set(
       read.repositories.flatMap(({ toUpdate }) =>
-        toUpdate.flatMap(({ id, change, problem, isAsLastApplied }) =>
-          change !== undefined && problem === undefined && isAsLastApplied ? [id] : [],
+        toUpdate.flatMap(({ id, change, problem, hasEarlierValue }) =>
+          change !== undefined && problem === undefined && hasEarlierValue ? [id] : [],
         ),
       ),
     );
@@ -178,7 +217,7 @@ export class VariableUpdate {
       .recordNothingToApply(
         new Map(
           read.repositories.flatMap(({ reached, toUpdate, needsReview, record }) =>
-            record !== undefined && toUpdate.length === 0 && needsReview.length === 0
+            toUpdate.length === 0 && needsReview.length === 0
               ? [[reached.repository.toLowerCase(), record] as const]
               : [],
           ),
@@ -194,6 +233,7 @@ export class VariableUpdate {
   /**
    * Queues one apply for each repository with a place selected. No page waits
    * for them, so the header's card and the queue's confirmation say how they end.
+   * The question stays until its dialog closes, which gives the keyboard back its place.
    */
   update(): void {
     const state = this.state.peek();
@@ -219,9 +259,14 @@ export class VariableUpdate {
               },
               assignmentKey: reached.assignmentKey,
               record:
-                record !== undefined && chosen.length === toUpdate.length && needsReview.length === 0
-                  ? { kind: 'compared', applied: [...record.applied], versions: [...record.versions] }
+                chosen.length === toUpdate.length && needsReview.length === 0
+                  ? {
+                      kind: 'compared',
+                      appliedBefore: record.appliedBefore.map((versions) => [...versions]),
+                      versions: [...record.versions],
+                    }
                   : undefined,
+              variableUpdate: scopeOf(variable, reached),
             },
             this,
           )
@@ -229,7 +274,6 @@ export class VariableUpdate {
       }
     }
     this.#queue.letGo(this);
-    this.close();
   }
 
   async #read(variable: SavedVariable): Promise<readonly ReadRepository[]> {
@@ -262,51 +306,44 @@ export class VariableUpdate {
   ): Promise<ReadRepository> {
     const planned = plans.find((member) => sameName(member.repository, reached.repository));
     const failure = failures.find((member) => sameName(member.repository, reached.repository));
-    const found = reached.places.map((place) => ({
-      place,
-      found:
+    const queued = this.#queue.inTheWayOf(reached.repository, scopeOf(variable, reached));
+    const findIn = (place: ReachedPlace): FoundPlace => {
+      const at: FoundPlace =
         planned === undefined
-          ? ({
+          ? {
               kind: 'cannot-write',
               change: undefined,
               problem: `Couldn't read it from GitHub: ${failure?.error.message ?? 'no answer'}`,
-            } as const)
-          : findPlace(place, planned),
-    }));
-    const values = new Set([variable.from]);
-    for (const { found: at } of found) {
-      const value = 'change' in at ? valueReplacedBy(at.change) : undefined;
-      if (value !== undefined) {
-        values.add(value);
+            }
+          : findPlace(place, planned);
+      const change = 'change' in at ? at.change : undefined;
+      if (reached.isArchived && at.kind !== 'up-to-date') {
+        return { kind: 'cannot-write', change, problem: 'This repository is archived.' };
       }
-    }
-    const lastAppliedWith = await Promise.all(
-      [...values].map(async (value) => ({ value, record: await reached.recordWhenLastAppliedWith(value) })),
+      return queued !== undefined && at.kind === 'can-write'
+        ? { kind: 'cannot-write', change, problem: inTheWay[queued] }
+        : at;
+    };
+    const found = reached.places.map((place) => ({ place, found: findIn(place) }));
+    const toUpdate = await Promise.all(
+      found.flatMap(({ place, found: at }) =>
+        at.kind === 'can-write' || at.kind === 'cannot-write' ? [placeToUpdate(place, at, variable)] : [],
+      ),
     );
-    const lastApplied = lastAppliedWith.find(({ record }) => record !== undefined);
+    const earlierValues = new Set([
+      variable.from,
+      ...toUpdate.flatMap(({ valueOnGitHub }) => (valueOnGitHub === undefined ? [] : [valueOnGitHub])),
+    ]);
     return {
       reached,
       changes: planned?.changes ?? [],
-      toUpdate: found.flatMap(({ place, found: at }): PlaceToUpdate[] => {
-        if (at.kind !== 'can-write' && at.kind !== 'cannot-write') {
-          return [];
-        }
-        const valueOnGitHub = valueReplacedBy(at.change);
-        return [
-          {
-            ...place,
-            id: `${place.repository}/${place.environment ?? ''}`,
-            valueOnGitHub,
-            change: at.change,
-            problem: at.kind === 'cannot-write' ? at.problem : undefined,
-            isAsLastApplied:
-              valueOnGitHub !== undefined && (valueOnGitHub === variable.from || valueOnGitHub === lastApplied?.value),
-          },
-        ];
-      }),
+      toUpdate,
       needsReview: found.flatMap(({ place, found: at }) => (at.kind === 'needs-review' ? [place] : [])),
       upToDate: found.flatMap(({ place, found: at }) => (at.kind === 'up-to-date' ? [place] : [])),
-      record: lastApplied?.record,
+      record: {
+        appliedBefore: await Promise.all([...earlierValues].map((value) => reached.versionsWith(value))),
+        versions: await reached.versionsWith(variable.to),
+      },
     };
   }
 }

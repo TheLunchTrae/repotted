@@ -492,7 +492,8 @@ with why, and the card turns red. **Open repository** goes to it, where you
 can review an apply again. **Try again** writes what is left of a change
 GitHub refused or couldn't be reached for, and **Dismiss** removes the entry
 and leaves the repository as it is. Applying to the repository again
-replaces the entry.
+replaces the entry, but [an update of a shared variable](#change-a-shared-variable)
+replaces only an earlier update of that variable.
 
 Signing out discards the queue. If GitHub stops accepting your sign-in
 while the queue runs, what is left waits, and the header offers to continue
@@ -1053,17 +1054,26 @@ setting stays as it is.
 
 - A row starts selected when GitHub has the value from before the save, or the
   one Repotted last applied.
-- It starts deselected when GitHub has a value Repotted didn't set, or
-  doesn't have the variable yet. Select it to replace or add the value.
-- One that can't be read or written, such as for a permission the Repotted App
-  lacks, says why and can't be selected.
+- It starts deselected when GitHub has another value, or doesn't have the
+  variable yet. Select it to replace or add the value.
+- One that can't be read or written says why and can't be selected: for
+  instance, the Repotted App lacks a permission, or the repository is archived.
+- So does one in a repository whose earlier apply failed or waits for you to
+  continue it, since the update would leave that apply out of date. Settle it in
+  the header's card first. An earlier update of the same variable isn't in the
+  way, because the new one replaces it.
+
+If applies to these repositories are still under way, the dialog waits for them
+before it reads the values.
 
 Below the rows, the dialog names the places that already have the new value,
-and those that stay as they are because another value wins there: one of the
-repository's own settings, of a later profile, or typed beside the link. An
+and those that stay as they are because something else wins there: the
+repository's own settings, a later profile, or a value typed beside the link. An
 environment that isn't on GitHub yet isn't made from here: **Review apply**
-opens the usual review for its repository. A repository that uses a profile or
-variable that is missing is named too, since what it gets isn't known.
+opens the usual review for its repository, and closes the dialog without
+updating the rows you selected. A repository that uses a profile or
+variable that is missing is named too, since what it gets isn't known, and
+hidden repositories that use the variable are counted.
 
 The updates join the [queue](#queued-applies) as other applies do, and carry on
 after a reload. If a value changed on GitHub since the dialog showed it, that
@@ -1073,8 +1083,7 @@ its rows are written. If you leave a row out, or something else was still to be
 applied, it keeps showing that its variables or profiles changed. **Not now**
 writes nothing and leaves that note on every repository.
 
-Hidden repositories aren't listed. Changing a variable's name, or anything else
-besides its value, offers [the usual review](#when-a-profile-changes) instead.
+Changing a variable's name, or anything else besides its value, offers [the usual review](#when-a-profile-changes) instead.
 A variable you rename or delete stays on GitHub under its old name.
 
 ### Make a profile

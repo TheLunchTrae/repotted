@@ -1291,6 +1291,24 @@ test('the repositories before a search leave out hidden ones and those of hidden
   expect(shown()).toEqual(['Acme/api', 'acme/web', 'trae/dotfiles']);
 });
 
+test('those listed come once the first list is read, apart from the hidden ones, and not at all when it cannot be', async () => {
+  const preferences = memory({ 'hidden-repository-owners': ['zeta'], 'hidden-repositories': ['Acme/api'] });
+  const github = new FakeGitHub({ account: account(everyone) });
+  const repositories = new Repositories(github, user, inBrowser(github, preferences), preferences, () => undefined);
+  const loading = repositories.load();
+  const listing = repositories.onceListed();
+  await loading;
+  const namesOf = (those: readonly { readonly full_name: string }[] | undefined): string[] =>
+    (those ?? []).map((repository) => repository.full_name).toSorted();
+
+  const found = await listing;
+  expect(namesOf(found?.inView)).toEqual(['acme/web', 'trae/dotfiles']);
+  expect(namesOf(found?.hidden)).toEqual(['Acme/api', 'zeta/site']);
+
+  const failing = await opened(new FakeGitHub().fail(/./u, answered(500, 'Server Error')));
+  expect(await failing.onceListed()).toBeUndefined();
+});
+
 test('a folder lists its repositories in the order chosen, under the default sort alone', async () => {
   const browser = memory({
     'repository-folders': [

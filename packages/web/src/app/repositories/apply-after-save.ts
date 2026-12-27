@@ -10,10 +10,11 @@ import {
 } from '@repotted/core';
 
 import { exclusionLabel } from '../apply/comparison.js';
+import { counted } from '../counted.js';
 import type { Confirmation } from '../notifications.js';
 import { foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
 import { ownSettingsFilesOf } from './assignment-review.js';
-import type { Repository } from './repositories.js';
+import type { RepositoriesListed } from './repositories.js';
 import {
   type ComparedVersions,
   type PreferenceStore,
@@ -84,17 +85,60 @@ function givesSomethingToApply(before: SettingsByKey, after: SettingsByKey, full
   );
 }
 
-function keptInWords(kept: readonly KeptSetting[]): string {
-  const [first] = kept;
-  if (first === undefined) {
-    return '';
+/** The first of them, and how many more there are. */
+function firstInWords<Item>(items: readonly Item[], inWords: (item: Item) => string): readonly string[] {
+  const [first, ...others] = items;
+  return first === undefined
+    ? []
+    : [`${inWords(first)}${others.length === 0 ? '' : `, and ${others.length} more like it`}.`];
+}
+
+function keptInWords({ repository, setting, from }: KeptSetting): string {
+  return `${repository} gets “${setting}” from ${from ?? 'its own settings'}`;
+}
+
+function overriddenInWords(name: string, { repository, environment, from, effect }: OverriddenPlace): string {
+  const place = environment === undefined ? repository : `${repository}'s environment ${environment}`;
+  const winner = from ?? 'its own settings';
+  return effect === 'gives-another-value'
+    ? `${place} gets “${name}” from ${winner}`
+    : `${place} doesn't get “${name}”, which is ${effect === 'removes-variable' ? 'removed' : 'left out'} by ${winner}`;
+}
+
+/** `besideOthers` when repositories in view that use the variable were named before. */
+export function hiddenInWords(hiddenRepositories: number, besideOthers: boolean): string {
+  const isOne = hiddenRepositories === 1;
+  return `${counted(hiddenRepositories, 'hidden repository', 'hidden repositories')} ${isOne ? 'uses' : 'use'} it${besideOthers ? ' too' : ''} and ${isOne ? "isn't" : "aren't"} updated.`;
+}
+
+/** For a new value with no place in view to write it. Undefined when nothing uses the variable. */
+function whyNothingIsUpdated(
+  profileName: string,
+  { name, overridden, unknown, hiddenRepositories }: SavedVariable,
+): Confirmation | undefined {
+  const detail = [
+    ...firstInWords(overridden, (place) => overriddenInWords(name, place)),
+    ...firstInWords(
+      unknown,
+      (repository) => `${repository} uses something missing or unreadable, so what it gets isn't known`,
+    ),
+    ...(hiddenRepositories === 0 ? [] : [hiddenInWords(hiddenRepositories, false)]),
+  ].join(' ');
+  if (detail === '') {
+    return undefined;
   }
-  const more = kept.length - 1;
-  return `${first.repository} gets “${first.setting}” from ${first.from ?? 'its own settings'}${more === 0 ? '' : `, and ${more} more like it`}.`;
+  return {
+    message:
+      unknown.length === 0 && hiddenRepositories === 0
+        ? `${profileName} saved. There's nothing new to apply.`
+        : `${profileName} saved. Nothing was updated on GitHub.`,
+    detail,
+  };
 }
 
 export interface ApplyAfterSavePage {
-  readonly repositoriesInView: () => readonly Pick<Repository, 'full_name'>[];
+  /** Undefined when they can't be listed. */
+  readonly onceRepositoriesListed: () => Promise<RepositoriesListed | undefined>;
   /** Not once the page was left, where a question about the save would interrupt something else. */
   readonly canAsk: () => boolean;
   readonly say: (confirmation: Confirmation) => void;
@@ -148,64 +192,88 @@ export class ApplyAfterSave {
    */
   async offerApply(profileName: string, before: BeforeSave): Promise<void> {
     const after = await this.#readRepositories();
-    const { repositories, kept, nothingToApply } = this.#changesBetween(before.repositories, after);
     const changedValue = changedValueOf(before.saved, await readableProfile(before.file));
-    const variable = changedValue === undefined ? undefined : await this.#whereItGoes(changedValue, before.file, after);
+    const listed = await this.#page.onceRepositoriesListed();
+    const { repositories, kept, nothingToApply } = this.#changesBetween(before.repositories, after, listed);
+    const variable =
+      changedValue === undefined || listed === undefined
+        ? undefined
+        : await this.#whereItGoes(changedValue, before.file, listed);
     // Saving it can wait on GitHub, which the question doesn't.
     this.#assignments.recordNothingToApply(nothingToApply).catch(() => undefined);
     if (!this.#page.canAsk()) {
       return;
     }
-    if (variable !== undefined && variable.repositories.length > 0) {
-      this.#page.askWhereToUpdate(variable);
+    if (changedValue !== undefined && listed === undefined) {
+      this.#page.say({
+        message: `${profileName} saved. Nothing was updated on GitHub.`,
+        detail:
+          "Repotted couldn't list your repositories, so it can't tell where the new value goes. Sync, then review an apply from Repositories.",
+      });
       return;
     }
-    if (variable === undefined && repositories.length > 0) {
+    if (variable !== undefined) {
+      const confirmation = whyNothingIsUpdated(profileName, variable);
+      if (variable.repositories.length > 0) {
+        this.#page.askWhereToUpdate(variable);
+      } else if (confirmation !== undefined) {
+        this.#page.say(confirmation);
+      }
+      return;
+    }
+    if (repositories.length > 0) {
       this.offer.value = { profileName, repositories, kept };
-      return;
-    }
-    const keptSettings =
-      variable?.overridden.map(({ repository, environment, from }): KeptSetting => ({
-        repository: environment === undefined ? repository : `${repository}'s environment ${environment}`,
-        setting: variable.name,
-        from,
-      })) ?? kept;
-    if (keptSettings.length > 0) {
+    } else if (kept.length > 0) {
       this.#page.say({
         message: `${profileName} saved. There's nothing new to apply.`,
-        detail: keptInWords(keptSettings),
+        detail: firstInWords(kept, keptInWords).join(' '),
       });
     }
   }
 
-  #namesInView(): ReadonlyMap<string, string> {
-    return new Map(
-      this.#page.repositoriesInView().map((repository) => [repository.full_name.toLowerCase(), repository.full_name]),
-    );
-  }
-
-  async #whereItGoes(changed: ChangedValue, file: string, after: SettingsByRepository): Promise<SavedVariable> {
-    const names = this.#namesInView();
+  async #whereItGoes(
+    changed: ChangedValue,
+    file: string,
+    { inView, hidden }: RepositoriesListed,
+  ): Promise<SavedVariable> {
+    // Read again, since the list can bring in what each repository uses.
+    const settingsByRepository = await this.#readRepositories();
+    const listedInView = new Map(inView.map((listed) => [listed.full_name.toLowerCase(), listed]));
+    const namesHidden = new Set(hidden.map((listed) => listed.full_name.toLowerCase()));
     const repositories: ReachedRepository[] = [];
     const overridden: OverriddenPlace[] = [];
     const unknown: string[] = [];
+    let hiddenRepositories = 0;
     for (const key of this.#assignments.repositoriesWithProfiles.peek()) {
-      const repository = names.get(key);
-      const settings = after.get(key);
-      if (repository === undefined) {
+      const shown = listedInView.get(key);
+      const settings = settingsByRepository.get(key);
+      if (shown === undefined && !namesHidden.has(key)) {
         continue;
       }
+      const repository = shown?.full_name ?? key;
       if (settings === undefined || settings.status.kind === 'missing') {
         const files = this.#assignments.profilesOf(repository).map((path) => this.#assignments.fileOf(path));
-        unknown.push(...((await areUsingVariable(files, file, changed)) ? [repository] : []));
+        if (await areUsingVariable(files, file, changed)) {
+          hiddenRepositories += shown === undefined ? 1 : 0;
+          unknown.push(...(shown === undefined ? [] : [repository]));
+        }
         continue;
       }
       const { reached, overridden: overriddenHere } = await reachOf(
         changed,
         file,
-        { ...settings, repository, folderBringingVariable: this.#folderBringing(repository, [file]) },
+        {
+          layered: settings.layered,
+          repository,
+          isArchived: shown?.archived === true,
+          folderBringingVariable: this.#folderBringing(repository, [file]),
+        },
         this.#assignments,
       );
+      if (shown === undefined) {
+        hiddenRepositories += reached === undefined ? 0 : 1;
+        continue;
+      }
       repositories.push(...(reached === undefined ? [] : [reached]));
       overridden.push(...overriddenHere);
     }
@@ -214,6 +282,7 @@ export class ApplyAfterSave {
       repositories: repositories.toSorted((one, other) => one.repository.localeCompare(other.repository)),
       overridden,
       unknown,
+      hiddenRepositories,
     };
   }
 
@@ -224,10 +293,11 @@ export class ApplyAfterSave {
   #changesBetween(
     before: SettingsByRepository,
     after: SettingsByRepository,
+    listed: RepositoriesListed | undefined,
   ): Pick<SavedChange, 'repositories' | 'kept'> & {
     readonly nothingToApply: ReadonlyMap<string, ComparedVersions>;
   } {
-    const names = this.#namesInView();
+    const names = new Map((listed?.inView ?? []).map(({ full_name: name }) => [name.toLowerCase(), name]));
     const nothingToApply = new Map<string, ComparedVersions>();
     const repositories: SavedChange['repositories'][number][] = [];
     const kept: KeptSetting[] = [];
@@ -248,7 +318,7 @@ export class ApplyAfterSave {
         was === undefined ||
         givesSomethingToApply(was.layered.settings, layered.settings, this.#assignments.authoritativeOf(repository));
       if (!appliesSomething && was.status.kind === 'current' && was.applied !== undefined) {
-        nothingToApply.set(repository, { applied: was.applied, versions });
+        nothingToApply.set(repository, { appliedBefore: [was.applied], versions });
       }
       const name = names.get(repository);
       if (name === undefined) {

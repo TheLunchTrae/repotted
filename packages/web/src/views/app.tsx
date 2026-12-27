@@ -211,7 +211,7 @@ function SignedIn({
       variablesOnGitHub: new VariablesOnGitHub(github, refused),
       variableUpdate: updating,
       applyAfterSave: new ApplyAfterSave(assigned, shared, {
-        repositoriesInView: () => listed.repositoriesBeforeSearch.peek(),
+        onceRepositoriesListed: () => listed.onceListed(),
         canAsk: () => profilePagePaths.has(router.path.peek()),
         say: (confirmation) => {
           notifications.show(confirmation);

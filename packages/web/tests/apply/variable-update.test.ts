@@ -1,5 +1,5 @@
 import { type Signal, signal } from '@preact/signals';
-import { type GitHub, listProfiles } from '@repotted/core';
+import { createPlan, type GitHub, listProfiles, parseRepo } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
 import {
@@ -54,7 +54,13 @@ function publishWith(value: string) {
 
 async function open(
   fakes: readonly FakeGitHub[],
-  start: { readonly folders?: unknown; readonly repositories?: Readonly<Record<string, object>> },
+  start: {
+    readonly folders?: unknown;
+    readonly repositories?: Readonly<Record<string, object>>;
+    readonly archived?: readonly string[];
+    readonly hidden?: readonly string[];
+    readonly onceListed?: Promise<'listed' | 'failed'>;
+  },
   more: Readonly<Record<string, string>> = {},
 ) {
   await writeFiles({ ...texts, ...more }, folder);
@@ -86,7 +92,17 @@ async function open(
   const update = new VariableUpdate(fleet, signedOut, assignments, queue);
   const opened: Promise<void>[] = [];
   const applyAfterSave = new ApplyAfterSave(assignments, preferences, {
-    repositoriesInView: () => fakes.map((fake) => ({ full_name: fake.fullName })),
+    onceRepositoriesListed: async () => {
+      const listed = fakes.map(({ fullName }) => ({
+        full_name: fullName,
+        archived: start.archived?.includes(fullName) === true,
+      }));
+      const isHidden = ({ full_name: name }: { readonly full_name: string }): boolean =>
+        start.hidden?.includes(name) === true;
+      return (await start.onceListed) === 'failed'
+        ? undefined
+        : { inView: listed.filter((item) => !isHidden(item)), hidden: listed.filter(isHidden) };
+    },
     canAsk: () => true,
     say: (confirmation) => said.push(confirmation),
     askWhereToUpdate: (saved) => opened.push(update.open(saved)),
@@ -175,7 +191,6 @@ test('each place the variable reaches is listed with GitHub’s value, and only 
 
   update.select('lunch/missing/', true);
   update.update();
-  expect(update.state.value).toBeUndefined();
   expect(queue.applies.value.map(({ profileName, changes }) => `${profileName} ${changes}`)).toEqual([
     'TEAM 1',
     'TEAM 1',
@@ -247,9 +262,9 @@ test('where another value wins there is nothing to select, and where GitHub has 
 
   expect(rows()).toEqual([]);
   expect(update.state.value?.variable.overridden).toEqual([
-    { repository: 'lunch/app', environment: undefined, from: undefined },
-    { repository: 'lunch/later', environment: undefined, from: 'later' },
-    { repository: 'lunch/typed', environment: 'publish', from: 'typed' },
+    { repository: 'lunch/app', environment: undefined, from: undefined, effect: 'gives-another-value' },
+    { repository: 'lunch/later', environment: undefined, from: 'later', effect: 'gives-another-value' },
+    { repository: 'lunch/typed', environment: 'publish', from: 'typed', effect: 'gives-another-value' },
   ]);
   expect(update.placesUpToDate.value).toMatchObject([{ repository: 'lunch/in-line', environment: undefined }]);
   expect(
@@ -487,4 +502,271 @@ test.each([
 
   expect(update.state.value).toBeUndefined();
   expect(applyAfterSave.offer.value?.repositories).toEqual([{ name: 'lunch/app', folder: undefined }]);
+});
+
+const otherVariable = 'definitions/variable/OTHER.yaml';
+const teamAndOther = {
+  start: { repositories: { 'lunch/app': { profiles: [team, otherVariable] } } },
+  files: { [otherVariable]: variable('old', 'OTHER') },
+  live: () => ({
+    variables: [
+      { name: 'TEAM', value: 'old' },
+      { name: 'OTHER', value: 'old' },
+    ],
+  }),
+};
+
+test('a value saved again while the first is being written waits for that write, and then replaces it', async () => {
+  const fake = new GitHubWithHeldRequests(withTeam('old'));
+  const { assignments, finished, markApplied, rows, save, update } = await open([fake], assignedTeam);
+  await markApplied();
+  await save(variable('first'));
+  fake.hold();
+  update.update();
+  update.close();
+
+  const savingAgain = save(variable('second'));
+  await vi.waitFor(() => {
+    expect(update.state.value?.kind).toBe('waiting');
+  });
+  await fake.release();
+  await savingAgain;
+
+  expect(rows()).toEqual([{ place: 'lunch/app', broughtBy: undefined, now: 'first', selected: true }]);
+  update.update();
+  await finished();
+  expect(fake.state.variables).toEqual([{ name: 'TEAM', value: 'second' }]);
+  expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
+});
+
+test('two variables saved one after the other leave their repository up to date, whichever write is still under way', async () => {
+  const fake = new GitHubWithHeldRequests(teamAndOther.live());
+  const { assignments, finished, markApplied, save, update } = await open(
+    [fake],
+    teamAndOther.start,
+    teamAndOther.files,
+  );
+  await markApplied();
+  await save(variable('new'));
+  fake.hold();
+  update.update();
+  update.close();
+
+  const savingOther = save(variable('new', 'OTHER'), otherVariable);
+  await vi.waitFor(() => {
+    expect(update.state.value?.kind).toBe('waiting');
+  });
+  await fake.release();
+  await savingOther;
+  update.update();
+  await finished();
+
+  expect(fake.state.variables.map(({ value }) => value)).toEqual(['new', 'new']);
+  expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
+});
+
+test('an update that failed is replaced by the next value of its variable, and left alone by another variable’s', async () => {
+  const fake = app(teamAndOther.live()).fail(/^PATCH .*TEAM/u, answered(422, 'Validation Failed'), 1);
+  const { assignments, finished, markApplied, queue, rows, save, update } = await open(
+    [fake],
+    teamAndOther.start,
+    teamAndOther.files,
+  );
+  await markApplied();
+  await save(variable('first'));
+  update.update();
+  await finished();
+  expect(queue.applies.value).toMatchObject([{ profileName: 'TEAM', status: 'failed' }]);
+
+  await save(variable('new', 'OTHER'), otherVariable);
+  expect(rows()).toMatchObject([{ now: 'old', selected: true }]);
+  update.update();
+  await finished();
+  expect(fake.state.variables).toContainEqual({ name: 'OTHER', value: 'new' });
+  expect(queue.applies.value).toMatchObject([{ profileName: 'TEAM', status: 'failed' }]);
+  expect(assignments.status('lunch/app')).toMatchObject({ kind: 'changed' });
+
+  await save(variable('second'));
+  expect(rows()).toMatchObject([{ now: 'old', selected: true }]);
+  update.update();
+  await finished();
+  expect(fake.state.variables).toContainEqual({ name: 'TEAM', value: 'second' });
+  expect(queue.applies.value).toEqual([]);
+  expect(await namesIn('/queue')).toEqual([]);
+});
+
+test('an apply that failed is never dropped for an update: its repository cannot be selected until it is settled', async () => {
+  const fake = app(withTeam('old')).fail('PATCH /repos/lunch/app', answered(422, 'Validation Failed'), 1);
+  const other = app(withTeam('old'), 'lunch/other');
+  const { finished, queue, rows, save, update } = await open([fake, other], {
+    repositories: { 'lunch/app': { profiles: [team] }, 'lunch/other': { profiles: [team] } },
+  });
+  const page = {};
+  queue
+    .add(
+      {
+        repository: 'lunch/app',
+        profileName: 'one-off edits',
+        plan: await createPlan(fake, parseRepo('lunch/app'), { repository: { has_wiki: false } }),
+        assignmentKey: undefined,
+        record: undefined,
+      },
+      page,
+    )
+    .catch(() => undefined);
+  queue.letGo(page);
+  await finished();
+
+  await save(variable('new'));
+  expect(rows()).toMatchObject([
+    { place: 'lunch/app', now: 'old', selected: false },
+    { place: 'lunch/other', selected: true },
+  ]);
+  expect(update.placesToUpdate.value.map(({ problem }) => problem)).toEqual([
+    'An earlier apply to this repository failed. Try it again or dismiss it in the header first.',
+    undefined,
+  ]);
+  update.update();
+  await finished();
+
+  expect(queue.applies.value).toMatchObject([{ profileName: 'one-off edits', status: 'failed' }]);
+  expect(writes(other)).toEqual(['PATCH /repos/lunch/other/actions/variables/TEAM']);
+});
+
+test('GitHub’s value counts as last applied by what gives the variable alone, whatever else is still to apply', async () => {
+  const { markApplied, rows, save, update, write } = await open(
+    [app(withTeam('old')), app(withTeam('by hand'), 'lunch/other')],
+    {
+      repositories: {
+        'lunch/app': { profiles: ['base.yaml', team] },
+        'lunch/other': { profiles: ['base.yaml', team] },
+      },
+    },
+    { 'base.yaml': 'repository: { has_wiki: true }\n' },
+  );
+  await markApplied();
+  await write('base.yaml', 'repository: { has_wiki: false }\n');
+  await save(variable('typo'));
+  update.close();
+
+  await save(variable('new'));
+
+  expect(rows()).toMatchObject([
+    { place: 'lunch/app', now: 'old', selected: true },
+    { place: 'lunch/other', now: 'by hand', selected: false },
+  ]);
+});
+
+test('an archived repository is listed with its value and cannot be selected', async () => {
+  const { rows, save, update } = await open([app({ ...withTeam('old') }), app(withTeam('new'), 'lunch/in-line')], {
+    archived: ['lunch/app', 'lunch/in-line'],
+    repositories: { 'lunch/app': { profiles: ['apps.yaml', team] }, 'lunch/in-line': { profiles: [team] } },
+  });
+
+  await save(variable('new'));
+
+  expect(rows()).toMatchObject([
+    { place: 'lunch/app', now: 'old', selected: false },
+    { place: 'lunch/app publish', now: undefined, selected: false },
+  ]);
+  expect(update.placesToUpdate.value.map(({ problem }) => problem)).toEqual([
+    'This repository is archived.',
+    'This repository is archived.',
+  ]);
+  expect(update.placesNeedingReview.value).toEqual([]);
+  expect(update.placesUpToDate.value).toMatchObject([{ repository: 'lunch/in-line' }]);
+});
+
+test('a save before the repositories are listed asks once they are, and counts the hidden ones that use the variable', async () => {
+  const listing = Promise.withResolvers<'listed'>();
+  const { rows, save, update } = await open(
+    [app(withTeam('old')), app({}, 'lunch/hidden'), app({}, 'lunch/hidden-broken'), app({}, 'lunch/hidden-other')],
+    {
+      hidden: ['lunch/hidden', 'lunch/hidden-broken', 'lunch/hidden-other'],
+      onceListed: listing.promise,
+      repositories: {
+        'lunch/app': { profiles: [team] },
+        'lunch/hidden': { profiles: [team] },
+        'lunch/hidden-broken': { profiles: [team, 'gone.yaml'] },
+        'lunch/hidden-other': { profiles: ['gone.yaml'] },
+        'lunch/not-listed': { profiles: [team] },
+      },
+    },
+  );
+  const saving = save(variable('new'));
+  listing.resolve('listed');
+  await saving;
+
+  expect(rows().map(({ place }) => place)).toEqual(['lunch/app']);
+  expect(update.state.value?.variable.hiddenRepositories).toBe(2);
+});
+
+test('a new value that is written nowhere says why', async () => {
+  const saidWhen = async (start: Parameters<typeof open>[1]): Promise<readonly Confirmation[]> => {
+    const { said, save, update } = await open([app(withTeam('old'))], start);
+    await save(variable('new'));
+    expect(update.state.value).toBeUndefined();
+    return said;
+  };
+  const message = 'TEAM saved. Nothing was updated on GitHub.';
+
+  expect(await saidWhen({ ...assignedTeam, hidden: ['lunch/app'] })).toEqual([
+    { message, detail: "1 hidden repository uses it and isn't updated." },
+  ]);
+  expect(await saidWhen({ repositories: { 'lunch/app': { profiles: [team, 'gone.yaml'] } } })).toEqual([
+    { message, detail: "lunch/app uses something missing or unreadable, so what it gets isn't known." },
+  ]);
+  expect(await saidWhen({ ...assignedTeam, onceListed: Promise.resolve('failed') })).toEqual([
+    {
+      message,
+      detail:
+        "Repotted couldn't list your repositories, so it can't tell where the new value goes. Sync, then review an apply from Repositories.",
+    },
+  ]);
+  expect(await saidWhen({ repositories: {} })).toEqual([]);
+});
+
+test.each([
+  [
+    'removes the variable',
+    'variables: [{ name: TEAM, absent: true }]\n',
+    [team, 'later.yaml'],
+    { from: 'later', effect: 'removes-variable' },
+    "lunch/app doesn't get “TEAM”, which is removed by later.",
+  ],
+  [
+    'sets the environment without it',
+    'environments: [{ name: publish, wait_timer: 1 }]\n',
+    ['apps.yaml', 'later.yaml'],
+    { environment: 'publish', from: 'later', effect: 'leaves-variable-out' },
+    "lunch/app's environment publish doesn't get “TEAM”, which is left out by later.",
+  ],
+  [
+    'removes the environment',
+    'environments: [{ name: publish, absent: true }]\n',
+    ['apps.yaml', 'later.yaml'],
+    { environment: 'publish', from: 'later', effect: 'removes-variable' },
+    "lunch/app's environment publish doesn't get “TEAM”, which is removed by later.",
+  ],
+  [
+    'is a shared variable of the same name',
+    '',
+    [team, 'definitions/variable/ios/TEAM.yaml'],
+    { from: 'the shared variable ios/TEAM', effect: 'gives-another-value' },
+    'lunch/app gets “TEAM” from the shared variable ios/TEAM.',
+  ],
+])('what applies later and %s is named with what it does', async (_what, later, profiles, overridden, detail) => {
+  const files = { 'later.yaml': later, 'definitions/variable/ios/TEAM.yaml': variable('ios') };
+  const repositories = { 'lunch/app': { profiles } };
+  const alone = await open([app(withTeam('old'))], { repositories }, files);
+  await alone.save(variable('new'));
+  expect(alone.said).toEqual([{ message: "TEAM saved. There's nothing new to apply.", detail }]);
+
+  const beside = await open(
+    [app(withTeam('old')), app(withTeam('old'), 'lunch/other')],
+    { repositories: { ...repositories, 'lunch/other': { profiles: [team] } } },
+    files,
+  );
+  await beside.save(variable('new'));
+  expect(beside.update.state.value?.variable.overridden).toMatchObject([overridden]);
 });

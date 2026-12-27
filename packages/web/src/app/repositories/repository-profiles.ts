@@ -64,8 +64,8 @@ export interface StatusAsSaved {
 }
 
 export interface ComparedVersions {
-  /** What was recorded as applied when `versions` were compared with it. */
-  readonly applied: readonly AppliedVersion[];
+  /** The versions last applied must be one of these lists for `versions` to be recorded over them. */
+  readonly appliedBefore: readonly (readonly AppliedVersion[])[];
   readonly versions: readonly AppliedVersion[];
 }
 
@@ -496,11 +496,6 @@ export class RepositoryProfiles implements ProfileAssignments {
     );
   }
 
-  /** Whether the repository was last applied with its profiles as they are assigned now, each at the version given. */
-  wasAppliedAt(repository: string, versions: ReadonlyMap<string, string>): boolean {
-    return this.#statusWith(repository, { versions, variables: new Map(), unresolvable: new Set() }).kind === 'current';
-  }
-
   #statusWith(repository: string, { versions, unresolvable }: ReadProfiles): AssignmentStatus {
     const assignment = { ...this.assignment(repository), profiles: this.profilesOf(repository) };
     const authoritative = this.authoritativeOf(repository);
@@ -695,8 +690,8 @@ export class RepositoryProfiles implements ProfileAssignments {
   }
 
   /**
-   * Counts the versions compared as applied, for repositories they give
-   * nothing new to write. One whose record changed since then keeps it.
+   * Counts the versions compared as applied, for repositories that have
+   * nothing left to write of them. One last applied otherwise keeps its record.
    */
   recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<boolean> {
     if (comparedByRepository.size === 0) {
@@ -709,9 +704,11 @@ export class RepositoryProfiles implements ProfileAssignments {
         return Object.fromEntries(
           Object.entries(all).map(([repository, assignment]) => {
             const compared = comparedByRepository.get(repository);
-            return compared === undefined || JSON.stringify(compared.applied) !== JSON.stringify(assignment.applied)
-              ? [repository, assignment]
-              : [repository, { ...assignment, applied: [...compared.versions] }];
+            const isLastApplied = (versions: readonly AppliedVersion[]): boolean =>
+              JSON.stringify(versions) === JSON.stringify(assignment.applied);
+            return compared?.appliedBefore.some(isLastApplied) === true
+              ? [repository, { ...assignment, applied: [...compared.versions] }]
+              : [repository, assignment];
           }),
         );
       },

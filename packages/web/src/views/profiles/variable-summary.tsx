@@ -1,10 +1,14 @@
 import type { JSX } from 'preact';
 
 /** A value can be 48 KB, of which a row shows a few lines at most. */
-const mostCharactersInRow = 200;
+export const mostCharactersInRow = 200;
 
 export function valueForRow(value: string): string {
   return value.length > mostCharactersInRow ? `${value.slice(0, mostCharactersInRow)}…` : value;
+}
+
+export function differOnlyPastRow(value: string, other: string): boolean {
+  return value !== other && value.slice(0, mostCharactersInRow) === other.slice(0, mostCharactersInRow);
 }
 
 /** A variable in a list, by its name and as much of its value as fits. */
