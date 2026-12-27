@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 
+import { neededInWords } from '../../app/apply/secret-groups.js';
 import { counted } from '../../app/counted.js';
 import type { CheckedDefaults, DefaultRepositorySettings } from '../../app/profiles/default-repository-settings.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
@@ -22,14 +23,13 @@ function partLeftOut(limits: readonly string[]): string {
   return limits.length === 0 ? '' : ` Some of it can't be checked or set here: ${limits.join(', and ')}.`;
 }
 
-function checkedInWords({ changeCount, missingSecretCount, limits }: CheckedDefaults): string {
-  const missing =
-    missingSecretCount === 0 ? undefined : `${counted(missingSecretCount, 'secret is', 'secrets are')} missing`;
+function checkedInWords({ changeCount, missingSecretCount, limits }: CheckedDefaults, fillers: number): string {
+  const needed = neededInWords({ missing: missingSecretCount, fillers });
   if (changeCount > 0) {
-    return `${counted(changeCount, 'change')} to review${missing === undefined ? '' : `, and ${missing}`}.${partLeftOut(limits)}`;
+    return `${counted(changeCount, 'change')} to review${needed === undefined ? '' : `, and ${needed}`}.${partLeftOut(limits)}`;
   }
-  if (missing !== undefined) {
-    return `Applied, but ${missing}.${partLeftOut(limits)}`;
+  if (needed !== undefined) {
+    return `Applied, but ${needed}.${partLeftOut(limits)}`;
   }
   return limits.length === 0
     ? 'Applied.'
@@ -152,6 +152,10 @@ export function DefaultSettingsRow({
     return null;
   }
   const isChanged = assignments.editableOwnSettingsOf(repository) !== undefined;
+  const fillers =
+    state.kind === 'checked'
+      ? state.secretsSet.filter((secret) => assignments.fillers.holds(repository, secret)).length
+      : 0;
   const blocking = state.kind === 'checked' ? state.rulesetsThatBlockSyncs : [];
   return (
     <div class="setting-row">
@@ -171,7 +175,7 @@ export function DefaultSettingsRow({
           </span>
         ) : (
           <span class="muted small" role="status">
-            {checkedInWords(state)}
+            {checkedInWords(state, fillers)}
           </span>
         )}
         {blocking.length > 0 && (
@@ -193,7 +197,7 @@ export function DefaultSettingsRow({
             </button>
           ) : (
             state.kind === 'checked' &&
-            state.changeCount + state.missingSecretCount > 0 && (
+            state.changeCount + state.missingSecretCount + fillers > 0 && (
               <button
                 class="button button-quiet"
                 type="button"

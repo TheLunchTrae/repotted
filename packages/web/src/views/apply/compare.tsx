@@ -89,6 +89,8 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                 }.`}
               {counts.missingSecrets > 0 &&
                 ` ${counted(counts.missingSecrets, "secret the profile lists isn't", "secrets the profile lists aren't")} set on GitHub.`}
+              {counts.fillerSecrets > 0 &&
+                ` ${counted(counts.fillerSecrets, 'secret the profile lists holds', 'secrets the profile lists hold')} a filler value.`}
             </p>
           </div>
         </div>
@@ -126,7 +128,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                 </a>
               </p>
             )}
-            {counts.differences + counts.matches + counts.missingSecrets > 0 && (
+            {counts.differences + counts.matches + counts.missingSecrets + counts.fillerSecrets > 0 && (
               <div class="filters" role="search" aria-label="This comparison">
                 <input
                   class="field"

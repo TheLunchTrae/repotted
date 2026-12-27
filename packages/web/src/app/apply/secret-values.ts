@@ -1,7 +1,10 @@
-import { computed, signal } from '@preact/signals';
+import { computed, type ReadonlySignal, signal } from '@preact/signals';
 import { environmentKey, type SecretPlace, variableOrSecretKey } from '@repotted/core';
 
 const mostKilobytes = 48;
+
+/** Stands in for a value that is still to come. No secret, so unlike a typed value it can be saved and shown. */
+export const fillerValue = 'REPOTTED_FILLER_REPLACE_ME';
 
 /** Tells the secrets of one repository apart, as GitHub does. */
 export function secretPlaceKey({ name, environment }: SecretPlace): string {
@@ -39,6 +42,11 @@ function withoutTrailingLineBreaks(typed: string): string {
   return typed.slice(0, end);
 }
 
+/** Follows words that count secrets, such as "2 secrets", to say how many of them get the filler value. */
+export function fillersInWords(secrets: number, fillers: number): string {
+  return fillers === 0 ? '' : `${fillers === secrets ? '' : `, ${fillers}`} with a filler value`;
+}
+
 function valueIn(typed: string): string | undefined {
   const value = withoutTrailingLineBreaks(typed);
   return value === '' ? undefined : value;
@@ -51,13 +59,16 @@ function valueIn(typed: string): string | undefined {
 export class SecretValues {
   /** Behind a function, since whatever is computed from a signal keeps a way back to what the signal holds. */
   readonly #typed = signal((): ReadonlyMap<string, string> => new Map());
-  /** As a text, which stays the same while a value is typed on, so what depends on it alone isn't drawn on every key. */
-  readonly #keysWithValue = computed(() =>
-    [...this.#typed.value()].flatMap(([key, typed]) => (valueIn(typed) === undefined ? [] : [key])).join('\n'),
-  );
-  readonly #placesWithValue = computed(
-    (): ReadonlySet<string> => new Set(this.#keysWithValue.value.split('\n').filter((key) => key !== '')),
-  );
+  readonly #placesWithValue = this.#placesWhere((value) => value !== undefined);
+  readonly #placesWithFiller = this.#placesWhere((value) => value === fillerValue);
+
+  /** By way of a text, which stays the same while a value is typed on, so what depends on it alone isn't drawn on every key. */
+  #placesWhere(matches: (value: string | undefined) => boolean): ReadonlySignal<ReadonlySet<string>> {
+    const keys = computed(() =>
+      [...this.#typed.value()].flatMap(([key, typed]) => (matches(valueIn(typed)) ? [key] : [])).join('\n'),
+    );
+    return computed(() => new Set(keys.value.split('\n').filter((key) => key !== '')));
+  }
 
   #keep(typedByPlace: ReadonlyMap<string, string>): void {
     this.#typed.value = () => typedByPlace;
@@ -66,6 +77,11 @@ export class SecretValues {
   /** Also what has no value to write, such as an empty line. */
   get isEmpty(): boolean {
     return this.#typed.value().size === 0;
+  }
+
+  /** Whether it holds something that is lost with it, which filler isn't. */
+  get holdsTyped(): boolean {
+    return this.#typed.value().size > this.#placesWithFiller.value.size;
   }
 
   typedFor(place: ValuePlace): string {
@@ -81,9 +97,27 @@ export class SecretValues {
     return this.#placesWithValue.value.has(valuePlaceKey(place));
   }
 
+  usesFillerFor(place: ValuePlace): boolean {
+    return this.#placesWithFiller.value.has(valuePlaceKey(place));
+  }
+
+  /** Takes the place of what is typed, as typing takes the place of the filler. */
+  useFillerFor(place: ValuePlace, usesFiller: boolean): void {
+    this.type(place, usesFiller ? fillerValue : '');
+  }
+
+  forgetFillersOf(places: readonly ValuePlace[]): void {
+    for (const place of places.filter((each) => this.usesFillerFor(each))) {
+      this.forget(place);
+    }
+  }
+
+  /** Typed for a place that isn't among those used. Filler is no loss. */
   countUnused(used: readonly ValuePlace[]): number {
     const usedKeys = new Set(used.map(valuePlaceKey));
-    return [...this.#placesWithValue.value].filter((key) => !usedKeys.has(key)).length;
+    return [...this.#placesWithValue.value].filter(
+      (key) => !usedKeys.has(key) && !this.#placesWithFiller.value.has(key),
+    ).length;
   }
 
   problemWith(place: ValuePlace): string | undefined {

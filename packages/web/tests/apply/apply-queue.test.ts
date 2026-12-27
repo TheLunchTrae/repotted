@@ -466,7 +466,7 @@ test('an apply finished after a reload records it, and one whose repository prof
     expect(applied).toEqual([1]);
   });
 
-  expect(recordApplied.mock.calls).toEqual([['lunch/app', versions, [], false]]);
+  expect(recordApplied.mock.calls).toEqual([['lunch/app', versions, [], { notify: false }]]);
   expect(statuses(queue)).toEqual(['lunch/api failed']);
   expect(queue.applies.value[0]?.message).toContain('assignment changed since review');
   expect(writes(api)).toEqual([]);
@@ -544,8 +544,8 @@ test('an apply whose record could not be saved is recorded after a reload, and n
   });
 
   expect(recordApplied.mock.calls).toEqual([
-    ['lunch/app', reviewedVersions, [], true],
-    ['lunch/app', reviewedVersions, [], true, '{"profiles":["web.yaml"]}'],
+    ['lunch/app', reviewedVersions, [], { notify: true }],
+    ['lunch/app', reviewedVersions, [], { notify: true, onlyOverSavedState: '{"profiles":["web.yaml"]}' }],
   ]);
   expect(writes(app)).toEqual(written);
   expect(app.state.repository['has_wiki']).toBe(true);
@@ -674,7 +674,7 @@ test('a record left by an earlier visit waits for the profiles to be read, and g
     await again
   ).recorded;
 
-  expect(recordApplied.mock.calls.slice(1)).toEqual([['lunch/app', [], [], false]]);
+  expect(recordApplied.mock.calls.slice(1)).toEqual([['lunch/app', [], [], { notify: false }]]);
   await vi.waitFor(async () => {
     expect(await namesIn('/queue')).toEqual([]);
   });
@@ -726,7 +726,7 @@ test('a record left by an earlier visit is saved by the next one when a later ap
   await third.load();
   await vi.waitFor(() => {
     expect(recordApplied.mock.calls.slice(1)).toEqual([
-      ['lunch/app', reviewedVersions, [], true, '{"profiles":["web.yaml"]}'],
+      ['lunch/app', reviewedVersions, [], { notify: true, onlyOverSavedState: '{"profiles":["web.yaml"]}' }],
     ]);
   });
   expect(statuses(third)).toEqual(['lunch/app failed']);
@@ -748,7 +748,7 @@ test('of the records two visits left for one repository, only the later is saved
     expect(await namesIn('/queue')).toEqual([]);
   });
 
-  expect(recordApplied.mock.calls.map((call) => call[4])).toEqual(['later']);
+  expect(recordApplied.mock.calls.map((call) => call[3]?.onlyOverSavedState)).toEqual(['later']);
 });
 
 test('a record that fails after the repository was applied to again keeps no file', async () => {
@@ -792,7 +792,7 @@ test('an apply cut off by a version that left its plan in the file is carried on
   });
 
   expect(writes(app)).toEqual(['PATCH /repos/lunch/app', 'POST /repos/lunch/app/labels']);
-  expect(recordApplied.mock.calls).toEqual([['lunch/app', reviewedVersions, [], false]]);
+  expect(recordApplied.mock.calls).toEqual([['lunch/app', reviewedVersions, [], { notify: false }]]);
 });
 
 test('what an unsaved record keeps goes once it is saved or discarded, or the repository is applied to again', async () => {

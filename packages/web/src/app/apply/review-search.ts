@@ -246,7 +246,8 @@ function textOfLeftOut(key: string): string {
 }
 
 /** By what the review shows of it, and never by a value typed for it. */
-function textOfSecret({ name, environment }: SecretPlace, states: readonly ReviewedSecret['state'][]): string {
+function textOfSecret({ name, environment }: SecretPlace, found: readonly ReviewedSecret[]): string {
+  const states = new Set(found.flatMap(({ state, holdsFiller }) => [state, ...(holdsFiller ? ['filler value'] : [])]));
   return [secretGroupTitle(environment), 'secret', name, ...states].join(' ');
 }
 
@@ -284,7 +285,7 @@ export function searchReview(review: SearchedReview, search: string): FoundInRev
   const secretGroups = (review.secretGroups ?? [])
     .map((group) => ({
       ...group,
-      secrets: group.secrets.filter((secret) => hasWords([textOfSecret(secret, [secret.state])], words)),
+      secrets: group.secrets.filter((secret) => hasWords([textOfSecret(secret, [secret])], words)),
     }))
     .filter(({ secrets }) => secrets.length > 0);
   const rows = sections.flatMap((section) => section.rows);
@@ -343,7 +344,15 @@ export function searchBatch(
   }
   const words = searchWords(search);
   const secrets = batchSecrets.filter((secret) =>
-    hasWords([textOfSecret(secret, [...new Set(secret.repositories.map((item) => item.secret.state))])], words),
+    hasWords(
+      [
+        textOfSecret(
+          secret,
+          secret.repositories.map((item) => item.secret),
+        ),
+      ],
+      words,
+    ),
   );
   const each = [...byRepository.values()];
   const sumOf = (name: keyof FoundAmounts): number => each.reduce((sum, { amounts }) => sum + amounts[name], 0);

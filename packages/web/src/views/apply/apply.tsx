@@ -14,7 +14,8 @@ import {
   sectionTitles,
 } from '../../app/apply/comparison.js';
 import { foundAnything, type FoundSection, searchAnswer, searchReview } from '../../app/apply/review-search.js';
-import type { SecretGroup } from '../../app/apply/secret-groups.js';
+import { neededInWords, type SecretGroup, type SecretToWrite } from '../../app/apply/secret-groups.js';
+import { fillersInWords } from '../../app/apply/secret-values.js';
 import { counted } from '../../app/counted.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
@@ -34,7 +35,8 @@ import { ConfirmApply, unusedValuesInWords, WhatIsWritten } from './confirm-appl
 import { OwnershipChoices } from './ownership.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 import { ReviewSearch, unsearchedEntries } from './review-search.js';
-import { SecretFields, SecretGroupCounts } from './secret-fields.js';
+import { FillerForAllMissing } from './secret-field.js';
+import { canGetFiller, SecretFields, SecretGroupCounts } from './secret-fields.js';
 import { SectionCounts, UnchangedCounts } from './section-counts.js';
 import { UnchangedRow } from './unchanged-row.js';
 
@@ -55,20 +57,28 @@ export function waitingForEarlier(earlier: number): string {
 }
 
 function nothingToApply(secretGroups: readonly SecretGroup[]): string {
-  const missing = secretGroups.flatMap(({ secrets }) => secrets).filter(({ state }) => state === 'missing').length;
+  const secrets = secretGroups.flatMap((group) => group.secrets);
+  const needed = neededInWords({
+    missing: secrets.filter(({ state }) => state === 'missing').length,
+    fillers: secrets.filter(({ holdsFiller }) => holdsFiller).length,
+  });
   return `Step 2 of 2: nothing to apply. The repository already has what this apply sets${
-    missing === 0 ? '' : `, but ${counted(missing, 'secret is', 'secrets are')} missing`
+    needed === undefined ? '' : `, but ${needed}`
   }.`;
 }
 
-function amountsToApply(counts: { readonly changes: number; readonly locked: number }, secrets: number): string {
-  const secretsToSet = `${counted(secrets, 'secret')} to set`;
+function amountsToApply(
+  counts: { readonly changes: number; readonly locked: number },
+  secrets: readonly SecretToWrite[],
+): string {
+  const fillers = secrets.filter(({ getsFiller }) => getsFiller).length;
+  const secretsToSet = `${counted(secrets.length, 'secret')} to set${fillersInWords(secrets.length, fillers)}`;
   if (counts.changes === 0) {
     return secretsToSet;
   }
   const changes = counted(counts.changes, 'change');
   const locked = counts.locked === 0 ? '' : `, ${counts.locked} that GitHub would refuse`;
-  return `${changes}${locked}${secrets === 0 ? '' : `${locked === '' ? '' : ','} and ${secretsToSet}`}`;
+  return `${changes}${locked}${secrets.length === 0 ? '' : `${locked === '' ? '' : ','} and ${secretsToSet}`}`;
 }
 
 export function ApplyPage({
@@ -99,7 +109,7 @@ export function ApplyPage({
     if (current.kind === 'idle') {
       return undefined;
     }
-    const withSecretValues = !apply.secretValues.isEmpty;
+    const withSecretValues = apply.secretValues.holdsTyped;
     if (withSecretValues && current.kind === 'applying') {
       return { kind: 'unused-secret-values' };
     }
@@ -147,6 +157,8 @@ export function ApplyPage({
     state.kind === 'reviewed' ? (found?.sections ?? reviewSections(state.sections, state.skippedSettings)) : [];
   const leftOut = state.kind === 'reviewed' ? (found?.leftOut ?? state.leftOut) : [];
   const secretGroups = state.kind === 'reviewed' ? (found?.secretGroups ?? state.secretGroups) : [];
+  const missingSecrets = secretGroups.flatMap(({ secrets }) => secrets.filter(canGetFiller));
+  const firstWithMissing = secretGroups.find(({ secrets }) => secrets.some(canGetFiller));
   const secretsToSet = apply.secretsToSet.value;
   const working = state.kind === 'reviewing' || state.kind === 'applying';
   const discard = (
@@ -197,7 +209,7 @@ export function ApplyPage({
                           ]
                             .join(' ')
                             .trim()
-                        : `Step 2 of 2: ${amountsToApply(counts, secretsToSet.length)}. Nothing is written until you apply.`}
+                        : `Step 2 of 2: ${amountsToApply(counts, secretsToSet)}. Nothing is written until you apply.`}
             </p>
           </div>
         </div>
@@ -468,8 +480,20 @@ export function ApplyPage({
                   onToggle={() => {
                     collapsed.toggle(group.section);
                   }}
+                  besideHeading={
+                    group === firstWithMissing &&
+                    !searching &&
+                    collapsed.isOpen(group.section) && (
+                      <FillerForAllMissing places={missingSecrets} values={apply.secretValues} />
+                    )
+                  }
                 >
-                  <SecretFields group={group} values={apply.secretValues} appAccess={state.appAccess} />
+                  <SecretFields
+                    group={group}
+                    values={apply.secretValues}
+                    appAccess={state.appAccess}
+                    saysFillerRisk={group === firstWithMissing}
+                  />
                 </CollapsibleSection>
               ))}
             </div>

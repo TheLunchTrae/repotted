@@ -3,6 +3,7 @@ import {
   createPlan,
   getIn,
   type GitHub,
+  type NamedSecret,
   isRecord,
   listSectionEntries,
   lockChanges,
@@ -21,6 +22,7 @@ import { dirname } from '../../engine/path.js';
 import { failureMessage } from '../failure.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
 import { hasWords, searchWords } from '../profile-editor/setting-search.js';
+import { type FillerRecords, noFillerRecords } from '../repositories/filler-secrets.js';
 import { profileName, profileNameBeside } from '../repositories/repository-profiles.js';
 
 type Change = Plan['changes'][number];
@@ -76,13 +78,20 @@ export interface CompareSection {
  * configured. So a row says there is no change, not what GitHub holds.
  */
 export interface MatchRow {
-  /** Set for a secret, which no apply changes. One that is missing is no match and no difference, and always shows. */
-  readonly secret?: Plan['secrets'][number]['state'];
+  /**
+   * Set for a secret, which no apply changes. One that is missing or holds the filler value still needs its value, so
+   * it is no match and no difference, and always shows.
+   */
+  readonly secret?: 'missing' | 'filler' | 'set';
   readonly label: string;
   /** Its place in the profile for a setting, or what kind of entry it is. */
   readonly key: string;
   /** The value the profile sets; nothing for an entry, which is unchanged whole. */
   readonly value: string | undefined;
+}
+
+export function needsSecretValue({ secret }: MatchRow): boolean {
+  return secret === 'missing' || secret === 'filler';
 }
 
 export interface MatchSection {
@@ -721,9 +730,9 @@ export function reviewSections(
   return [...withChanges, ...onlySkipped];
 }
 
-function secretRows(secrets: Plan['secrets']): MatchRow[] {
+function secretRows(secrets: Plan['secrets'], holdsFiller: (secret: NamedSecret) => boolean): MatchRow[] {
   return secrets.map((secret) => ({
-    secret: secret.state,
+    secret: holdsFiller(secret) ? 'filler' : secret.state,
     label: secret.name,
     key: secret.environment === undefined ? 'secret' : `secret in ${secret.environment}`,
     value:
@@ -739,7 +748,7 @@ function secretRows(secrets: Plan['secrets']): MatchRow[] {
  * made or deleted whole. The secrets are those of environments too, set and
  * missing.
  */
-export function matchSections(plan: Plan): MatchSection[] {
+function matchSections(plan: Plan, holdsFiller: (secret: NamedSecret) => boolean = () => false): MatchSection[] {
   const desired: unknown = plan.desired;
   const wanted = isRecord(desired) ? desired : {};
   const skips = plan.warnings.filter((warning) => warning.cause !== undefined);
@@ -753,7 +762,7 @@ export function matchSections(plan: Plan): MatchSection[] {
     }
     let rows: MatchRow[] = [];
     if (section === 'secrets') {
-      rows = secretRows(plan.secrets);
+      rows = secretRows(plan.secrets, holdsFiller);
     } else if (Array.isArray(values)) {
       const touched = new Set([
         ...changes.map((change) => change.entry?.name),
@@ -821,12 +830,14 @@ export class Comparison {
 
   readonly #github: GitHub;
   readonly #onSignedOut: () => void;
+  readonly #fillers: Pick<FillerRecords, 'holds'>;
   #latestComparisonTurn = 0;
   #lastCompared: { readonly repository: string; readonly profile: ComparedProfile } | undefined;
 
-  constructor(github: GitHub, onSignedOut: () => void) {
+  constructor(github: GitHub, onSignedOut: () => void, fillers: Pick<FillerRecords, 'holds'> = noFillerRecords) {
     this.#github = github;
     this.#onSignedOut = onSignedOut;
+    this.#fillers = fillers;
   }
 
   readonly counts = computed(() => {
@@ -836,8 +847,9 @@ export class Comparison {
     return {
       differences: rows.length,
       locked: rows.filter((row) => row.lockReason !== undefined).length,
-      matches: matching.filter((row) => row.secret !== 'missing').length,
+      matches: matching.filter((row) => !needsSecretValue(row)).length,
       missingSecrets: matching.filter((row) => row.secret === 'missing').length,
+      fillerSecrets: matching.filter((row) => row.secret === 'filler').length,
     };
   });
 
@@ -848,7 +860,7 @@ export class Comparison {
     }
     const words = searchWords(this.search.value);
     const locked = this.showOnlyLockedDifferences.value;
-    const shows = (row: MatchRow): boolean => !locked && (row.secret === 'missing' || !this.showOnlyDifferences.value);
+    const shows = (row: MatchRow): boolean => !locked && (needsSecretValue(row) || !this.showOnlyDifferences.value);
     const found = (title: string, row: { label: string; key: string }): boolean =>
       hasWords([title, row.label, row.key], words);
     return sectionsInShownOrder
@@ -892,7 +904,7 @@ export class Comparison {
         file: profile.file,
         profileName: profile.name,
         sections: compareSections(plan, locks),
-        matching: matchSections(plan),
+        matching: matchSections(plan, (secret) => this.#fillers.holds(repository, secret)),
         appAccess:
           access.app.status === 'not_installed'
             ? 'install'

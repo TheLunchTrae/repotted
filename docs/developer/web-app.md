@@ -245,7 +245,8 @@ hides and the user's folders, go through `SharedPreferences`
 `update`, which saves a change to a value, such as adding a name to a list,
 rather than the value. `save` makes the same change and returns whether it
 was persisted in the current destination, so a dependent action can wait
-for a successful save. `savesToGitHub` names the changes the config
+for a successful save. With `commitAfter`, the change shows at once and its
+commit waits, to take what else is changed until then. `savesToGitHub` names the changes the config
 repository doesn't have yet and why the last try failed, for the header's card
 (`views/repositories/list-saves-status.tsx`) to show, with `trySavingAgain`
 and `discardUnsaved` behind its buttons. `saveInCommit` makes a change that has to land in the
@@ -256,7 +257,7 @@ each change there through the contents API; otherwise it passes them to the
 browser's `Preferences`. The file is a JSON object keyed by preference key,
 such as `hidden-repositories`, `hidden-repository-owners`,
 `shown-archived-repositories`,
-`repository-folders`, `repository-profiles` and `profile-folders`, with keys in order so a commit changes only the values
+`repository-folders`, `repository-profiles`, `filler-secrets` and `profile-folders`, with keys in order so a commit changes only the values
 that did. It is a hidden file, so a profile sync and the profile list leave
 it alone. Another list setting that should follow the user takes its own key
 in the same file, and changes it through `update`, as folders do. A choice
@@ -284,7 +285,8 @@ archived repository with nothing else hidden.
 Each commit's message comes from comparing the file as read with the file about
 to be written, in `src/app/preferences/preference-changes.ts`, which owns the
 shared keys and how their values are read, except `repository-profiles`, which
-`src/app/repositories/saved-assignments.ts` owns, and `profile-folders`,
+`src/app/repositories/saved-assignments.ts` owns, `filler-secrets`, which
+`src/app/repositories/filler-secrets.ts` owns, and `profile-folders`,
 which `src/app/profiles/profile-folders.ts` owns.
 `src/app/preferences/assignment-changes.ts` words changes to repositories' and
 folders' profiles. A new shared key adds its wording to
@@ -697,7 +699,8 @@ reopen a form the user closed.
 `lockChanges` marking what the account's access can't change. The rows of
 secrets come from `Plan.secrets`, those of environments too. A missing one is
 among the rows that match, marked `secret: 'missing'`: it is counted apart and
-shows even while the rows with no difference are folded away.
+shows even while the rows with no difference are folded away. So is one that
+holds the [filler value](#the-filler-value), marked `secret: 'filler'`.
 
 `review-search.ts` searches a review, or each one of a batch, for the page to
 show in place of the whole. It never touches the plan or what is left out. An
@@ -805,8 +808,9 @@ edits can't be saved to the file, and `assignmentSource` looks past the file, so
 applying records the own settings when the repository uses no profiles.
 
 `default-repository-settings.ts` checks the repository by planning the same
-staged apply, so Settings counts the changes the review shows. Settings checks
-again when `versionsTextOf` the repository changes.
+staged apply, so Settings counts the changes the review shows. Which of its
+secrets hold filler is worked out as the row is drawn, since the records can
+arrive after the check. Settings checks again when `versionsTextOf` the repository changes.
 `rulesets-that-block-syncs.ts` finds the rulesets that would refuse a sync's
 commits, by everything that applies to the repository.
 
@@ -1130,6 +1134,40 @@ signed-in shell calls it as it goes, before it closes the apply's pages, which
 drop as shown what the queue still keeps for them. A later visit finds
 the names without values, and the header's card asks for them again. The page
 asks before it closes while any value is held.
+
+#### The filler value
+
+`fillerValue` in `secret-values.ts` stands in for a value that is still to
+come. It takes a typed value's place in `SecretValues`, so the two exclude each
+other, and it goes the same way to GitHub. It is no secret, so what guards
+typed values leaves it out: `holdsTyped` decides whether leaving asks first.
+Only a missing secret can get it (`getsFiller`). The queue looks again before
+it writes, and leaves alone one that has a value by then, without another try.
+
+The secrets file marks such a secret with `filler`, which holds no value, so a
+later visit writes it: with the entry, or by itself when the changes are
+written, unless an hour has passed or the sign-in ended, when it waits for
+**Try again**. An older version of the app drops the mark, and asks for a value.
+A write cut off before GitHub's time of it was read can't be told from someone
+else's, so the visit says so and writes nothing.
+
+GitHub never says what a secret holds. So the queue reads the secret's
+`updated_at` back after the write, and `filler-secrets.ts` records it by
+repository, environment and name under the shared key `filler-secrets`. A secret
+holds filler while its `updated_at` is the recorded one, which `fillers.holds`
+answers for the reviews, a comparison and the default settings' row. The
+repository's panel reads nothing from GitHub, so it doesn't say. The times are to
+the second, so a real value that the app writes drops the record by itself,
+rather than by its time. An apply also drops the records of its repository that
+its plan shows to be out of date (`forgetThoseGone`), since a review alone
+commits nothing. A repository that no longer exists keeps its records, as it
+keeps its assignment: GitHub answers for it as for one the App can't see.
+
+While the queue has filler to write, `commitAfter` holds the records of its
+applies until it has drained, so a batch makes one commit. Until that is saved,
+the secrets file keeps the record in `fillersToRecord`, for the next visit.
+
+#### Sealing a value
 
 GitHub takes a value only as libsodium's sealed box, which no browser has.
 `sealed-box.ts` makes one from Noble's X25519, BLAKE2b and XSalsa20-Poly1305

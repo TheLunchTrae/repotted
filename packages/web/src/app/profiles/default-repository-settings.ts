@@ -4,6 +4,7 @@ import {
   editStagedApply,
   getIn,
   type GitHub,
+  type NamedSecret,
   parseRepo,
   planStagedApply,
   repoPath,
@@ -30,6 +31,8 @@ export interface CheckedDefaults {
   readonly changeCount: number;
   /** Listed in the repository's own settings, and not a change since only a review can take their values. */
   readonly missingSecretCount: number;
+  /** Which of these hold the filler value can still change after the check, as when the records of that are read. */
+  readonly secretsSet: readonly NamedSecret[];
   /** Why part of them can't be had there, such as a plan with no rulesets, or can't be checked. */
   readonly limits: readonly string[];
   /** Rulesets the user's own settings or profiles give the repository that would refuse a sync's commits. */
@@ -105,6 +108,7 @@ export class DefaultRepositorySettings {
         repository,
         changeCount: plan.changes.length,
         missingSecretCount: plan.secrets.filter(({ state }) => state === 'missing').length,
+        secretsSet: plan.secrets.filter(({ state }) => state === 'set'),
         limits: [
           ...new Set(
             plan.warnings

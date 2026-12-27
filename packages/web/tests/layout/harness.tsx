@@ -12,6 +12,7 @@
 // `?config-limits` keeps the config repository from having rulesets, and the App from reading its Pages site.
 // `?secrets-to-enter` adds a profile that lists secrets, one of them set in every
 // repository, gives it to lunch/infra, and has an earlier visit that closed before it set the longest-named one.
+// With `&filler-values`, the one that is set holds the filler value in lunch/infra and lunch/app.
 // `?archived-hidden` leaves its archived repository out of the list, as it is until someone shows it.
 
 import type { GitHub } from '@repotted/core';
@@ -64,8 +65,10 @@ const repositories = names.map((name, index) => {
   };
 });
 const longSecretName = 'APP_STORE_CONNECT_DISTRIBUTION_CERTIFICATE_PASSWORD';
+const npmTokenSetAt = '2026-10-04T12:00:00Z';
 const assignsVariables = new URLSearchParams(location.search).has('assigned-variables');
 const asksForSecrets = new URLSearchParams(location.search).has('secrets-to-enter');
+const holdsFiller = new URLSearchParams(location.search).has('filler-values');
 const account: FakeAccount = {
   login: 'trae',
   // One long word, as a name or login can be, which the account menu has to wrap.
@@ -106,7 +109,7 @@ const fakes = names.map((name) => {
     {
       account,
       labels,
-      secrets: asksForSecrets ? [{ name: 'NPM_TOKEN', updated_at: '2026-10-04T12:00:00Z' }] : [],
+      secrets: asksForSecrets ? [{ name: 'NPM_TOKEN', updated_at: npmTokenSetAt }] : [],
       ownerType: name.startsWith('trae/') ? 'User' : 'Organization',
       variables: assignsVariables
         ? [
@@ -380,6 +383,10 @@ if (asksForSecrets) {
     'repotted:repository-profiles',
     JSON.stringify({ 'lunch/infra': { profiles: ['release.yaml'] } }),
   );
+  if (holdsFiller) {
+    const fillers = [{ name: 'NPM_TOKEN', setAt: npmTokenSetAt }];
+    localStorage.setItem('repotted:filler-secrets', JSON.stringify({ 'lunch/infra': fillers, 'lunch/app': fillers }));
+  }
   await mkdir('/queue', { recursive: true });
   await writeFile(
     '/queue/closed.secrets.json',

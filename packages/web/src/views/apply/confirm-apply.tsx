@@ -1,8 +1,8 @@
 import type { ComponentChildren, JSX } from 'preact';
 
 import type { SecretToSet } from '../../app/apply/batch-secrets.js';
-import type { ReviewedSecret } from '../../app/apply/secret-groups.js';
-import { secretInWords, secretPlaceKey } from '../../app/apply/secret-values.js';
+import type { SecretToWrite } from '../../app/apply/secret-groups.js';
+import { fillersInWords, secretInWords, secretPlaceKey } from '../../app/apply/secret-values.js';
 import { counted } from '../../app/counted.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { useModal } from '../layout/shell.js';
@@ -20,7 +20,7 @@ function inWords(items: readonly string[]): string {
   return new Intl.ListFormat('en').format(items);
 }
 
-function listed(secrets: readonly ReviewedSecret[]): string {
+function listed(secrets: readonly SecretToWrite[]): string {
   return inWords(secrets.map(secretInWords));
 }
 
@@ -39,16 +39,18 @@ export function WhatIsWritten({
   unusedValues,
 }: {
   readonly changes: number;
-  readonly secrets: readonly ReviewedSecret[];
+  readonly secrets: readonly SecretToWrite[];
   readonly unusedValues: number;
 }): JSX.Element {
   const replaced = secrets.filter((secret) => secret.state === 'set');
+  const fillers = secrets.filter((secret) => secret.getsFiller);
   return (
     <>
       <p>
         {changes > 0 &&
           `This writes ${changes === 1 ? 'the 1 change' : `the ${changes} changes`} you reviewed to the repository on GitHub. `}
         {secrets.length > 0 && `${changes > 0 ? 'Then it' : 'This'} sets ${listed(secrets)} on GitHub. `}
+        {fillers.length > 0 && `${listed(fillers)} ${fillers.length === 1 ? 'gets' : 'get'} a filler value. `}
         Repotted checks the repository first, and writes nothing if its settings changed since the review.
         {secrets.length > 0 && ' A secret that was set, changed or deleted since then is left as it is.'}
       </p>
@@ -62,21 +64,23 @@ export function WhatIsWritten({
   );
 }
 
-/** Each secret once, with the repositories, named up to a few or all of them. */
+/** Each secret once, or twice when some get filler, with the repositories, named up to a few or all of them. */
 function withRepositories(secrets: readonly SecretToSet[], mostNamed: number): string[] {
-  return [...Map.groupBy(secrets, ({ secret }) => secretPlaceKey(secret)).values()].flatMap((ofSecret) => {
-    const [first] = ofSecret;
-    const repositories = ofSecret.map(({ repository }) => repository);
-    return first === undefined
-      ? []
-      : [
-          `${secretInWords(first.secret)} in ${
-            repositories.length > mostNamed
-              ? counted(repositories.length, 'repository', 'repositories')
-              : inWords(repositories)
-          }`,
-        ];
-  });
+  return [...Map.groupBy(secrets, ({ secret }) => `${secretPlaceKey(secret)} ${secret.getsFiller}`).values()].flatMap(
+    (ofSecret) => {
+      const [first] = ofSecret;
+      const repositories = ofSecret.map(({ repository }) => repository);
+      return first === undefined
+        ? []
+        : [
+            `${secretInWords(first.secret)} in ${
+              repositories.length > mostNamed
+                ? counted(repositories.length, 'repository', 'repositories')
+                : inWords(repositories)
+            }${first.secret.getsFiller ? ', with a filler value' : ''}`,
+          ];
+    },
+  );
 }
 
 /** For several repositories. A value that is replaced is gone, so every repository that loses one is named. */
@@ -90,9 +94,12 @@ export function WhatIsWrittenToSeveral({
   readonly unusedValues: number;
 }): JSX.Element {
   const replaced = secrets.filter(({ secret }) => secret.state === 'set');
+  const fillers = secrets.filter(({ secret }) => secret.getsFiller).length;
   const what = [
     ...(hasChanges ? ['writes the changes you reviewed'] : []),
-    ...(secrets.length > 0 ? [`sets ${counted(secrets.length, 'secret')}`] : []),
+    ...(secrets.length > 0
+      ? [`sets ${counted(secrets.length, 'secret')}${fillersInWords(secrets.length, fillers)}`]
+      : []),
   ].join(' and ');
   return (
     <>

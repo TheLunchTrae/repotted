@@ -292,9 +292,9 @@ export class AssignedProfiles implements ProfileUse {
   async #save(before: Values, after: Values): Promise<void> {
     const saved: string[] = [];
     for (const key of keysNamingProfiles.filter((name) => after[name] !== before[name])) {
-      if (!(await this.#preferences.save(key, () => after[key], false))) {
+      if (!(await this.#preferences.save(key, () => after[key], { notify: false }))) {
         for (const earlier of saved) {
-          await this.#preferences.save(earlier, () => before[earlier], false);
+          await this.#preferences.save(earlier, () => before[earlier], { notify: false });
         }
         throw new Error("This browser couldn't save the change to what your profiles are used by.");
       }

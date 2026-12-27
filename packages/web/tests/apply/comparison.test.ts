@@ -73,7 +73,13 @@ test('a comparison says what the profile would change, by section, and leaves ou
     'Labels | bug | new label | Not on GitHub -> Created',
   ]);
   expect(comparison.state.value).toMatchObject({ skippedDrafts: ['“Projects” in Repository'] });
-  expect(comparison.counts.value).toEqual({ differences: 5, locked: 0, matches: 1, missingSecrets: 0 });
+  expect(comparison.counts.value).toEqual({
+    differences: 5,
+    locked: 0,
+    matches: 1,
+    missingSecrets: 0,
+    fillerSecrets: 0,
+  });
   // GitHub didn't say which installations the account has, so nothing is locked and there is nowhere to send them.
   expect(comparison.state.value).toMatchObject({ appAccess: undefined });
   expect(github.calls.every((call) => call.method === 'GET')).toBe(true);
@@ -97,7 +103,13 @@ test('the search and the filter narrow the differences, and a new comparison cle
   // The installation was granted Administration, which settings need, and not Issues, which labels need.
   expect(comparison.shown.value.map((section) => section.title)).toEqual(['Labels']);
   expect(comparison.shown.value[0]?.rows[0]?.lockReason).toBe('Needs Issues write');
-  expect(comparison.counts.value).toEqual({ differences: 4, locked: 1, matches: 1, missingSecrets: 0 });
+  expect(comparison.counts.value).toEqual({
+    differences: 4,
+    locked: 1,
+    matches: 1,
+    missingSecrets: 0,
+    fillerSecrets: 0,
+  });
   expect(comparison.state.value).toMatchObject({
     appAccess: { settings: 'https://github.com/settings/installations/1' },
   });
@@ -170,7 +182,13 @@ test('a secret that is set is a match, and a missing one always shows but is no 
 
   await comparison.compare('lunch/app', profile);
 
-  expect(comparison.counts.value).toEqual({ differences: 0, locked: 0, matches: 2, missingSecrets: 2 });
+  expect(comparison.counts.value).toEqual({
+    differences: 0,
+    locked: 0,
+    matches: 2,
+    missingSecrets: 2,
+    fillerSecrets: 0,
+  });
   const missing = [
     ['NPM_TOKEN', 'secret', 'Not set on GitHub'],
     ['DEPLOY_KEY', 'secret in qa', 'Not set on GitHub'],

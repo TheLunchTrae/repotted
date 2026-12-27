@@ -4,20 +4,23 @@ import { expect, test, vi } from 'vitest';
 import { answered, FakeGitHub, installedAccount, liveEnvironment } from '../../../core/tests/support/fake-github.js';
 import type { ApplyQueue } from '../../src/app/apply/apply-queue.js';
 import type { Apply } from '../../src/app/apply/apply.js';
-import type { ReviewedSecret } from '../../src/app/apply/secret-groups.js';
+import type { SecretToWrite } from '../../src/app/apply/secret-groups.js';
+import { fillerValue } from '../../src/app/apply/secret-values.js';
 import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
+import { noAssignments } from '../../src/app/repositories/assignment-review.js';
+import { FillerSecrets } from '../../src/app/repositories/filler-secrets.js';
 import { Repositories } from '../../src/app/repositories/repositories.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { mkdir, writeFile } from '../../src/engine/files.js';
 import { ApplyPage } from '../../src/views/apply/apply.js';
-import { WhatIsWritten } from '../../src/views/apply/confirm-apply.js';
+import { WhatIsWritten, WhatIsWrittenToSeveral } from '../../src/views/apply/confirm-apply.js';
 import { QueueStatus } from '../../src/views/apply/queue-status.js';
 import { LeaveQuestionDialog } from '../../src/views/layout/leave-question.js';
 import { draw, pageDrawn } from '../support/drawn-page.js';
 import { browser } from '../support/fake-browser.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
-import { memory } from '../support/preferences.js';
+import { memory, store } from '../support/preferences.js';
 import { writeFiles } from '../support/profile-files.js';
 import { secretsWritten } from '../support/sealed-box.js';
 import { environmentSecret, repositorySecret, reviewOn, tabOn, textWithSecrets } from '../support/secret-review.js';
@@ -25,11 +28,19 @@ import { signedInApp } from '../support/signed-in-app.js';
 
 const updated_at = '2026-10-04T12:00:00Z';
 
-async function reviewPage(github: FakeGitHub, options: { readonly masks?: boolean; readonly text?: string } = {}) {
-  const { apply, queue } = tabOn(github);
-  await reviewOn(apply, options.text);
+async function reviewPage(
+  github: FakeGitHub,
+  options: {
+    readonly masks?: boolean;
+    readonly text?: string;
+    readonly preferences?: Readonly<Record<string, unknown>>;
+  } = {},
+) {
   const inBrowser = memory();
   const preferences = new SharedPreferences(github, inBrowser, () => undefined);
+  const fillers = new FillerSecrets(store(options.preferences));
+  const { apply, queue } = tabOn(github, { assignments: { ...noAssignments, fillers } });
+  await reviewOn(apply, options.text);
   const profiles = new Profiles(github, inBrowser, () => undefined);
   const { router } = browser('/apply');
   const page = draw(
@@ -266,11 +277,11 @@ test('a value that an apply with nothing to write would drop is said before it',
 });
 
 test('the question before an apply names each secret it sets and those it replaces', () => {
-  const secrets: ReviewedSecret[] = [
-    { ...environmentSecret, state: 'missing', lockReason: undefined },
-    { ...repositorySecret, state: 'set', updated_at, lockReason: undefined },
+  const secrets: SecretToWrite[] = [
+    { ...environmentSecret, state: 'missing', lockReason: undefined, holdsFiller: false, getsFiller: false },
+    { ...repositorySecret, state: 'set', updated_at, lockReason: undefined, holdsFiller: false, getsFiller: false },
   ];
-  const asked = (changes: number, of: readonly ReviewedSecret[], unusedValues = 0): string =>
+  const asked = (changes: number, of: readonly SecretToWrite[], unusedValues = 0): string =>
     draw(h(WhatIsWritten, { changes, secrets: of, unusedValues })).body.text;
   const checksFirst =
     'Repotted checks the repository first, and writes nothing if its settings changed since the review.';
@@ -283,6 +294,105 @@ test('the question before an apply names each secret it sets and those it replac
   expect(asked(0, secrets.slice(0, 1))).toBe(`This sets SIGNING_KEY for production on GitHub. ${checksSecrets}`);
   expect(asked(1, [])).toBe(`This writes the 1 change you reviewed to the repository on GitHub. ${checksFirst}`);
   expect(asked(1, [], 1)).toContain(`${checksFirst}1 value you entered isn't used.`);
+});
+
+test('filler is offered for each missing secret alone, and it and a typed value keep each other out', async () => {
+  const github = new FakeGitHub({ secrets: [{ name: 'NPM_TOKEN', updated_at }] });
+  const { body, fields, labeled, press, type, status, apply } = await reviewPage(github);
+  const box = labeled('Use a filler value for now: SIGNING_KEY for production');
+  const isOff = (node: typeof box): boolean => node?.attributes.get('disabled') === 'true';
+  expect(body.text.split('A workflow that checks for an empty secret stops early')).toHaveLength(2);
+  expect(labeled('Use a filler value for now: NPM_TOKEN')).toBeUndefined();
+
+  await type('SIGNING_KEY for production', 'key');
+  expect(isOff(box)).toBe(true);
+  await type('SIGNING_KEY for production', '');
+  expect(isOff(box)).toBe(false);
+
+  box?.fire('change', { currentTarget: { checked: true } });
+  await pageDrawn();
+  expect(isOff(fields()[0])).toBe(true);
+  expect(fields()[0]?.attributes.get('placeholder')).toBe('Filler value');
+  expect(labeled('Show the value for SIGNING_KEY for production')).toBeUndefined();
+  expect(body.text).toContain(`Sets ${fillerValue} until you enter the real value.`);
+  expect(status()).toBe(
+    'Step 2 of 2: 2 changes and 1 secret to set with a filler value. Nothing is written until you apply.',
+  );
+  // Nothing is lost with it, so leaving doesn't ask.
+  expect(apply.secretValues.holdsTyped).toBe(false);
+
+  body
+    .all((node) => node.attributes.has('aria-expanded') && node.text.startsWith('Repository secrets'))[0]
+    ?.fire('click');
+  await pageDrawn();
+  await press('Change NPM_TOKEN');
+  await type('NPM_TOKEN', fillerValue);
+  expect(body.text).toContain('This is the filler value, which Repotted only sets where a secret is missing.');
+  expect(apply.secretsToSet.value.map(({ name }) => name)).toEqual(['SIGNING_KEY']);
+  await type('NPM_TOKEN', 'token');
+  expect(status()).toContain('2 changes and 2 secrets to set, 1 with a filler value.');
+});
+
+test('one press gives filler to every missing secret without a value, and another takes it back', async () => {
+  const text = textWithSecrets.replace('- name: NPM_TOKEN', '- name: NPM_TOKEN\n  - name: DEPLOY_URL');
+  const { press, type, labeled, body, apply } = await reviewPage(new FakeGitHub(), { text });
+  const withFiller = (): string[] =>
+    apply.secretsToSet.value.filter(({ getsFiller }) => getsFiller).map(({ name }) => name);
+
+  await press('Use filler values for all missing secrets');
+  expect(withFiller()).toEqual(['SIGNING_KEY', 'NPM_TOKEN', 'DEPLOY_URL']);
+  await press('Stop using filler values');
+  expect(withFiller()).toEqual([]);
+
+  await type('NPM_TOKEN', 'token');
+  await press('Use filler values for the rest');
+  expect(withFiller()).toEqual(['SIGNING_KEY', 'DEPLOY_URL']);
+  expect(apply.secretValues.valueFor(repositorySecret)).toBe('token');
+  expect(labeled('Use a filler value for now: NPM_TOKEN')?.attributes.get('disabled')).toBe('true');
+  expect(body.text).toContain('Repository secrets 2 missing 1 value entered 1 to get filler');
+});
+
+test('a secret that holds filler asks for its real value, like a missing one, and is offered no filler', async () => {
+  const github = new FakeGitHub({ secrets: [{ name: 'NPM_TOKEN', updated_at }] });
+  const { body, fieldNames, labeled, status, type } = await reviewPage(github, {
+    text: 'secrets: [{ name: NPM_TOKEN }]\n',
+    preferences: { 'filler-secrets': { 'lunch/app': [{ name: 'NPM_TOKEN', setAt: updated_at }] } },
+  });
+
+  expect(body.text).toContain('Filler value Since Oct 4, 2026');
+  expect(fieldNames()).toEqual(['NPM_TOKEN']);
+  expect(labeled('Change NPM_TOKEN')).toBeUndefined();
+  expect(labeled('Use a filler value for now: NPM_TOKEN')).toBeUndefined();
+  expect(body.text).not.toContain('A workflow that checks for an empty secret');
+  expect(status()).toBe(
+    'Step 2 of 2: nothing to apply. The repository already has what this apply sets, but 1 secret holds a filler value.',
+  );
+  await type('NPM_TOKEN', 'token');
+  expect(status()).toContain('1 secret to set. ');
+});
+
+test('the question before an apply names the secrets that get filler apart', () => {
+  const missing = { state: 'missing', lockReason: undefined, holdsFiller: false } as const;
+  const token = { ...repositorySecret, ...missing, getsFiller: true };
+  const key = { ...environmentSecret, ...missing, getsFiller: false };
+
+  const one = draw(h(WhatIsWritten, { changes: 0, secrets: [key, token], unusedValues: 0 })).body.text;
+  expect(one).toContain(
+    'This sets SIGNING_KEY for production and NPM_TOKEN on GitHub. NPM_TOKEN gets a filler value. ',
+  );
+
+  const several = draw(
+    h(WhatIsWrittenToSeveral, {
+      hasChanges: false,
+      unusedValues: 0,
+      secrets: [
+        { repository: 'lunch/app', secret: token, value: repositorySecret },
+        { repository: 'lunch/api', secret: { ...token, getsFiller: false }, value: repositorySecret },
+      ],
+    }),
+  ).body.text;
+  expect(several).toContain('This sets 2 secrets, 1 with a filler value, one repository at a time.');
+  expect(several).toContain('NPM_TOKEN in lunch/app, with a filler value');
 });
 
 function card(queue: ApplyQueue, onEnterValues: (repository: string) => void = () => undefined) {
@@ -324,6 +434,30 @@ test('the header’s card says what is written and which secret isn’t set, and
   await vi.waitFor(() => {
     expect(queue.applies.value).toEqual([]);
   });
+});
+
+test('the card tells filler from entered values, and offers no other try where filler was kept out', async () => {
+  const github = new FakeGitHub();
+  const { apply, queue } = tabOn(github);
+  await reviewOn(apply);
+  apply.secretValues.useFillerFor(environmentSecret, true);
+  apply.secretValues.useFillerFor(repositorySecret, true);
+  github.state.secrets = [{ name: 'NPM_TOKEN', updated_at }];
+  const outcome = apply.apply();
+  queue.letGo(apply);
+  const { body, labeled, press } = card(queue);
+  expect(body.text).toContain('2 changes and 2 secrets with a filler value');
+  await outcome;
+  await vi.waitFor(() => {
+    expect(queue.running.value).toBe(false);
+  });
+  await pageDrawn();
+
+  expect(body.text).toContain('2 changes written, 1 secret set with a filler value');
+  expect(body.text).toContain('so it keeps that value and got no filler value.');
+  expect(labeled('Try again: lunch/app')).toBeUndefined();
+  await press('Dismiss: lunch/app');
+  expect(queue.applies.value).toEqual([]);
 });
 
 test('after a closed tab the card asks for the value again', async () => {

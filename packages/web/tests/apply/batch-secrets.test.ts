@@ -12,6 +12,8 @@ import type { BatchApply } from '../../src/app/apply/batch-apply.js';
 import type { BatchSecret } from '../../src/app/apply/batch-secrets.js';
 import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
+import { noAssignments } from '../../src/app/repositories/assignment-review.js';
+import { type FillerRecords, noFillerRecords } from '../../src/app/repositories/filler-secrets.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { readFile } from '../../src/engine/files.js';
 import { BatchPage } from '../../src/views/apply/batch.js';
@@ -547,9 +549,17 @@ test('discarding the batch or starting another drops what was typed', async () =
 
 async function batchPage(
   github: FakeFleet,
-  { repositories = names, text }: { readonly repositories?: readonly string[]; readonly text?: string } = {},
+  {
+    repositories = names,
+    text,
+    fillers = noFillerRecords,
+  }: {
+    readonly repositories?: readonly string[];
+    readonly text?: string;
+    readonly fillers?: FillerRecords;
+  } = {},
 ) {
-  const { batch, queue } = tabOn(github);
+  const { batch, queue } = tabOn(github, { assignments: { ...noAssignments, fillers } });
   await reviewBatchOn(batch, repositories, text);
   const inBrowser = memory();
   const preferences = new SharedPreferences(github, inBrowser, () => undefined);
@@ -936,4 +946,49 @@ test('the question before an apply to several counts the secrets and names every
       "It replaces 2 values. GitHub can't bring the old values back:NPM_TOKEN in lunch/api and lunch/web",
   );
   expect(asked(false)).toContain('This sets 6 secrets, one repository at a time.');
+});
+
+test('filler on a batch goes where the secret is missing, and says why it goes nowhere else', async () => {
+  const { github } = fleetOf([{}, tokenIsSet(), tokenIsSet()]);
+  const fillers = { ...noFillerRecords, holds: (repository: string) => repository === web };
+  const { batch, body, labeled, check, press } = await batchPage(github, { text: onlySecrets, fillers });
+  const states = (): string => body.text;
+  expect(states()).toContain('Missing in 1 Filler value in 1');
+  expect(labeled('NPM_TOKEN in lunch/web, filler value since Oct 4')).toBeDefined();
+  // What holds filler needs its real value as much as what is missing.
+  expect(selectedFor(batch, repositorySecret)).toEqual([app, web]);
+
+  await check('NPM_TOKEN in lunch/api, set Oct 4', true);
+  await check('Use a filler value for now: NPM_TOKEN', true);
+  expect(selectedFor(batch, repositorySecret)).toEqual([app]);
+  const kept = labeled('NPM_TOKEN in lunch/api, set Oct 4. Keeps its value');
+  expect(kept?.attributes.get('disabled')).toBe('true');
+  expect(states()).toContain('1 repository to write to, with 1 secret to set with a filler value.');
+
+  await check('Use a filler value for now: NPM_TOKEN', false);
+  expect(selectedFor(batch, repositorySecret)).toEqual([app, web, api]);
+  await press('Separate values: NPM_TOKEN');
+  expect(labeled('Use a filler value for now: NPM_TOKEN in lunch/app')).toBeDefined();
+  expect(labeled('Use a filler value for now: NPM_TOKEN in lunch/api')).toBeUndefined();
+  expect(labeled('Use a filler value for now: NPM_TOKEN in lunch/web')).toBeUndefined();
+});
+
+test('one press gives filler to everything missing in a batch that has no value typed', async () => {
+  const { github } = fleetOf([{}, {}]);
+  const { batch, press, labeled, check } = await batchPage(github, { repositories: [app, api] });
+  const given = (): string[] =>
+    batch.secrets.toSet.value.map(({ repository, secret }) => `${secret.name} in ${repository}: ${secret.getsFiller}`);
+  batch.secrets.values.type(repositorySecret, 'token');
+  await press('Separate values: SIGNING_KEY for production');
+  await check('SIGNING_KEY for production in lunch/api, missing', false);
+  await press('Use filler values for the rest');
+
+  expect(given()).toEqual([
+    'SIGNING_KEY in lunch/app: true',
+    'NPM_TOKEN in lunch/app: false',
+    'NPM_TOKEN in lunch/api: false',
+  ]);
+  await press('Stop using filler values');
+  expect(given()).toHaveLength(2);
+  expect(labeled('Use a filler value for now: NPM_TOKEN')?.attributes.get('disabled')).toBe('true');
 });

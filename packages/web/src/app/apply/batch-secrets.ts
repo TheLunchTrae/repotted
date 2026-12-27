@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals';
 import type { SecretPlace } from '@repotted/core';
 
 import type { SecretsRequest } from './queued-secrets.js';
-import { listedOrLeftOut, type ReviewedSecret } from './secret-groups.js';
+import { listedOrLeftOut, needsValue, type ReviewedSecret, type SecretToWrite } from './secret-groups.js';
 import { secretPlaceKey, SecretValues, type ValuePlace, valuePlaceKey } from './secret-values.js';
 
 export interface SecretOfRepository {
@@ -13,11 +13,13 @@ export interface SecretOfRepository {
 /** One name in one place, the repository or an environment by name, in all the repositories that list it. */
 export interface BatchSecret extends SecretPlace {
   readonly key: string;
-  /** Those that lack it first. */
+  /** Those that need a value first. */
   readonly repositories: readonly SecretOfRepository[];
 }
 
-export interface SecretToSet extends SecretOfRepository {
+export interface SecretToSet {
+  readonly repository: string;
+  readonly secret: SecretToWrite;
   readonly value: ValuePlace;
 }
 
@@ -42,6 +44,10 @@ export function lacksSecret({ secret }: SecretOfRepository): boolean {
   return secret.state === 'missing';
 }
 
+export function holdsFiller({ secret }: SecretOfRepository): boolean {
+  return secret.holdsFiller;
+}
+
 export function canBeSelected({ secret }: SecretOfRepository): boolean {
   return secret.lockReason === undefined;
 }
@@ -51,8 +57,9 @@ function batchSecretsOf(repositories: readonly ReviewedRepository[]): readonly B
     repositories.flatMap(({ repository, secrets = [] }) => secrets.map((secret) => ({ repository, secret }))),
     ({ secret }) => secretPlaceKey(secret),
   );
-  const missingFirst = (left: SecretOfRepository, right: SecretOfRepository): number =>
-    Number(lacksSecret(right)) - Number(lacksSecret(left));
+  const isNeeded = ({ secret }: SecretOfRepository): boolean => needsValue(secret);
+  const neededFirst = (left: SecretOfRepository, right: SecretOfRepository): number =>
+    Number(isNeeded(right)) - Number(isNeeded(left));
   return [...byPlace]
     .flatMap(([key, listing]): BatchSecret[] => {
       const [first] = listing;
@@ -63,13 +70,11 @@ function batchSecretsOf(repositories: readonly ReviewedRepository[]): readonly B
               key,
               name: first.secret.name,
               environment: first.secret.environment,
-              repositories: listing.toSorted(missingFirst),
+              repositories: listing.toSorted(neededFirst),
             },
           ];
     })
-    .toSorted(
-      (left, right) => Number(right.repositories.some(lacksSecret)) - Number(left.repositories.some(lacksSecret)),
-    );
+    .toSorted((left, right) => Number(right.repositories.some(isNeeded)) - Number(left.repositories.some(isNeeded)));
 }
 
 /**
@@ -98,6 +103,11 @@ export class BatchSecrets {
             .filter((item) => this.isSelected(secret, item))
             .map((item) => ({ ...item, value: this.valuePlaceOf(secret, item.repository) }))
             .filter(({ value }) => this.values.hasValueFor(value))
+            .map((item) => ({
+              ...item,
+              secret: { ...item.secret, getsFiller: this.values.usesFillerFor(item.value) },
+            }))
+            .filter(({ secret: { state, getsFiller } }) => state === 'missing' || !getsFiller)
         : [],
     ),
   );
@@ -129,7 +139,7 @@ export class BatchSecrets {
   }
 
   isAskedFor(secret: BatchSecret): boolean {
-    return secret.repositories.some(lacksSecret) || this.#choicesFor(secret).isBeingChanged;
+    return secret.repositories.some((item) => needsValue(item.secret)) || this.#choicesFor(secret).isBeingChanged;
   }
 
   hasSeparateValues(secret: BatchSecret): boolean {
@@ -137,11 +147,32 @@ export class BatchSecrets {
   }
 
   isSelected(batchSecret: BatchSecret, item: SecretOfRepository): boolean {
+    return this.#isChosen(batchSecret, item) && !this.keepsItsValue(batchSecret, item);
+  }
+
+  #isChosen(batchSecret: BatchSecret, item: SecretOfRepository): boolean {
     return (
       canBeSelected(item) &&
-      (this.#choicesFor(batchSecret).selected.get(item.repository.toLowerCase()) ?? lacksSecret(item))
+      (this.#choicesFor(batchSecret).selected.get(item.repository.toLowerCase()) ?? needsValue(item.secret))
     );
   }
+
+  /** While the one value for all is filler, which never replaces another. What was selected is again without it. */
+  keepsItsValue(batchSecret: BatchSecret, item: SecretOfRepository): boolean {
+    const { name, environment } = batchSecret;
+    return (
+      !lacksSecret(item) && !this.hasSeparateValues(batchSecret) && this.values.usesFillerFor({ name, environment })
+    );
+  }
+
+  /** Each place that filler can be used for, by the way of entering values that is shown. */
+  readonly missingPlaces = computed((): readonly ValuePlace[] =>
+    this.#secrets.value.flatMap((secret) => {
+      const missing = secret.repositories.filter((item) => lacksSecret(item) && this.isSelected(secret, item));
+      const places = missing.map(({ repository }) => this.valuePlaceOf(secret, repository));
+      return this.hasSeparateValues(secret) ? places : places.slice(0, 1);
+    }),
+  );
 
   valuePlaceOf(secret: BatchSecret, repository: string): ValuePlace {
     const { name, environment } = secret;
@@ -212,6 +243,14 @@ export class BatchSecrets {
     const listedKeys = new Set(places.map(secretPlaceKey));
     this.#choices.value = new Map([...this.#choices.peek()].filter(([key]) => listedKeys.has(key)));
     this.#secrets.value = batchSecretsOf(repositories);
+    this.values.forgetFillersOf(
+      this.#secrets
+        .peek()
+        .flatMap(({ name, environment, repositories: listing }) => [
+          ...(listing.some(lacksSecret) ? [] : [{ name, environment }]),
+          ...listing.filter((item) => !lacksSecret(item)).map(({ repository }) => ({ name, environment, repository })),
+        ]),
+    );
     this.#startsOpen.value = this.#secrets.peek().some((secret) => this.isAskedFor(secret));
   }
 
@@ -227,7 +266,7 @@ export class BatchSecrets {
           ...this.#choicesFor(secret).selected,
           ...secret.repositories
             .filter(canBeSelected)
-            .map((item) => [item.repository.toLowerCase(), this.isSelected(secret, item)] as const),
+            .map((item) => [item.repository.toLowerCase(), this.#isChosen(secret, item)] as const),
         ]),
       });
     }

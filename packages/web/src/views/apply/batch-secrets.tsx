@@ -5,11 +5,12 @@ import {
   type BatchSecret,
   type BatchSecrets,
   canBeSelected,
+  holdsFiller,
   lacksSecret,
   type SecretOfRepository,
 } from '../../app/apply/batch-secrets.js';
 import { environmentInWords, secretInWords, valuePlaceInWords } from '../../app/apply/secret-values.js';
-import { NoteWhereNotMasked, SecretField } from './secret-field.js';
+import { FillerRisk, NoteWhereNotMasked, SecretField } from './secret-field.js';
 import { Count } from './section-counts.js';
 
 /** From here on, selecting them one by one is a chore. */
@@ -21,7 +22,7 @@ function stateInWords({ secret }: SecretOfRepository): string {
   }
   const setAt = new Date(secret.updated_at);
   const year = setAt.getFullYear() === new Date().getFullYear() ? undefined : ('numeric' as const);
-  return `set ${setAt.toLocaleDateString([], { month: 'short', day: 'numeric', year })}`;
+  return `${secret.holdsFiller ? 'filler value since' : 'set'} ${setAt.toLocaleDateString([], { month: 'short', day: 'numeric', year })}`;
 }
 
 interface RowProps {
@@ -34,7 +35,9 @@ function RepositoryChoice({ item, secret, secrets }: RowProps & { readonly item:
   const { repository } = item;
   const { lockReason } = item.secret;
   const isSelected = secrets.isSelected(secret, item);
-  const state = [stateInWords(item), ...(lockReason === undefined ? [] : [lockReason])].join('. ');
+  const keepsItsValue = secrets.keepsItsValue(secret, item);
+  const whyOff = lockReason ?? (keepsItsValue ? 'Keeps its value' : undefined);
+  const state = [stateInWords(item), ...(whyOff === undefined ? [] : [whyOff])].join('. ');
   const place = { name: secret.name, environment: secret.environment, repository };
   return (
     <li>
@@ -42,7 +45,7 @@ function RepositoryChoice({ item, secret, secrets }: RowProps & { readonly item:
         <input
           type="checkbox"
           checked={isSelected}
-          disabled={lockReason !== undefined}
+          disabled={whyOff !== undefined}
           aria-label={`${valuePlaceInWords(place)}, ${state}`}
           onChange={(event) => {
             secrets.select(secret, [repository], event.currentTarget.checked);
@@ -62,6 +65,7 @@ function RepositoryChoice({ item, secret, secrets }: RowProps & { readonly item:
           place={place}
           values={secrets.values}
           disabled={false}
+          offersFiller={lacksSecret(item)}
           describedBy={`${id}-state`}
         />
       )}
@@ -70,7 +74,7 @@ function RepositoryChoice({ item, secret, secrets }: RowProps & { readonly item:
 }
 
 function SelectAll({ secret, secrets }: RowProps): JSX.Element | null {
-  const selectable = secret.repositories.filter(canBeSelected);
+  const selectable = secret.repositories.filter((item) => canBeSelected(item) && !secrets.keepsItsValue(secret, item));
   if (selectable.length < manyRepositories) {
     return null;
   }
@@ -114,6 +118,7 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
   const { repositories } = secret;
   const [first] = repositories;
   const missing = repositories.filter(lacksSecret).length;
+  const withFiller = repositories.filter(holdsFiller).length;
   const inWords = secretInWords(secret);
   const name = (
     <>
@@ -127,10 +132,14 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
     <li class="secret-row" ref={row}>
       <div class="secret-row-head">
         {isAskedFor && !hasSeparateValues ? <label for={id}>{name}</label> : name}
-        <span id={`${id}-state`} class={missing > 0 ? 'pill pill-drift' : 'muted small'}>
-          {missing > 0
-            ? `Missing in ${missing}`
-            : `Set in ${repositories.length === 1 ? (first?.repository ?? '') : `all ${repositories.length}`}`}
+        <span id={`${id}-state`} class="secret-state">
+          {missing > 0 && <span class="pill pill-drift">Missing in {missing}</span>}{' '}
+          {withFiller > 0 && <span class="pill pill-drift">Filler value in {withFiller}</span>}
+          {missing + withFiller === 0 && (
+            <span class="muted small">
+              Set in {repositories.length === 1 ? (first?.repository ?? '') : `all ${repositories.length}`}
+            </span>
+          )}
         </span>
         <span class="muted small">{secret.environment ?? 'Repository'}</span>
         {!isAnySelectable && !isAskedFor && <span class="pill pill-remove">{first?.secret.lockReason}</span>}
@@ -148,7 +157,7 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
               {hasSeparateValues ? 'One value for all' : 'Separate values'}
             </button>
           )}
-          {missing === 0 && (
+          {missing + withFiller === 0 && (
             <button
               class="button button-small"
               type="button"
@@ -176,6 +185,7 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
               place={{ name: secret.name, environment: secret.environment }}
               values={secrets.values}
               disabled={!isAnySelectable}
+              offersFiller={repositories.some((item) => lacksSecret(item) && canBeSelected(item))}
               describedBy={`${id}-state`}
             />
           )}
@@ -208,11 +218,18 @@ function BatchSecretRow({ secret, secrets }: RowProps): JSX.Element {
 export function BatchSecretCounts({ secrets }: { readonly secrets: BatchSecrets }): JSX.Element {
   const listed = secrets.list.value;
   const missing = listed.filter((secret) => secret.repositories.some(lacksSecret)).length;
+  const onlyWithFiller = listed.filter(
+    ({ repositories }) => !repositories.some(lacksSecret) && repositories.some(holdsFiller),
+  ).length;
+  const toSet = secrets.toSet.value;
+  const toGetFiller = toSet.filter(({ secret }) => secret.getsFiller).length;
   return (
     <>
       <Count amount={missing} one="missing" many="missing" />
-      <Count amount={listed.length - missing} one="set everywhere" many="set everywhere" />
-      <Count amount={secrets.toSet.value.length} one="value to set" many="values to set" />
+      <Count amount={onlyWithFiller} one="filler value" />
+      <Count amount={listed.length - missing - onlyWithFiller} one="set everywhere" many="set everywhere" />
+      <Count amount={toSet.length - toGetFiller} one="value to set" many="values to set" />
+      <Count amount={toGetFiller} one="to get filler" many="to get filler" />
     </>
   );
 }
@@ -229,7 +246,7 @@ export function BatchSecretFields({
   return (
     <>
       <p class="muted small">
-        One value goes to every repository you select under it. Repositories that lack the secret start selected. An
+        One value goes to every repository you select under it. Repositories that still need a value start selected. An
         empty field changes nothing on GitHub.
       </p>
       {isLocked && (
@@ -237,6 +254,7 @@ export function BatchSecretFields({
           GitHub would refuse some of these values for now, for the reason beside each repository. The rest applies.
         </p>
       )}
+      {secrets.missingPlaces.value.length > 0 && <FillerRisk />}
       <NoteWhereNotMasked />
       <ul class="rows" role="list">
         {shown.map((secret) => (

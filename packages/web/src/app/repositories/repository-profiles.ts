@@ -12,7 +12,7 @@ import {
 
 import { basename, join, relative } from '../../engine/path.js';
 import { folderByLowerCaseRepository, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
-import type { Change } from '../preferences/shared-preferences.js';
+import type { Change, SaveOptions } from '../preferences/shared-preferences.js';
 import { reasonOf } from '../profile-editor/profile-repair.js';
 import type { ProfileListing } from '../profiles/profiles.js';
 import {
@@ -28,7 +28,8 @@ import {
   thoseAdded,
   withAssigned,
 } from './assigned-variables.js';
-import type { ProfileAssignments } from './assignment-review.js';
+import type { ProfileAssignments, RecordOptions } from './assignment-review.js';
+import { FillerSecrets } from './filler-secrets.js';
 import {
   type AppliedVersion,
   type Assignment,
@@ -113,7 +114,7 @@ interface ReadProfiles {
 export interface PreferenceStore {
   read(key: string): unknown;
   readSaved(key: string): unknown;
-  save(key: string, change: Change, notify?: boolean): Promise<boolean>;
+  save(key: string, change: Change, options?: SaveOptions): Promise<boolean>;
 }
 
 export interface ProfilesInFolder {
@@ -256,8 +257,11 @@ export class RepositoryProfiles implements ProfileAssignments {
   });
   #checkTurn = 0;
 
+  readonly fillers: FillerSecrets;
+
   constructor(preferences: PreferenceStore, profiles: ProfilesInFolder) {
     this.#preferences = preferences;
+    this.fillers = new FillerSecrets(preferences);
     this.#profiles = profiles;
   }
 
@@ -649,7 +653,7 @@ export class RepositoryProfiles implements ProfileAssignments {
           (own) => joinedParts(own, { profiles: this.partsOf(own).profiles, variables: [...new Set(variables)] }),
           current,
         ),
-      false,
+      { notify: false },
     );
   }
 
@@ -668,7 +672,7 @@ export class RepositoryProfiles implements ProfileAssignments {
           (own) => withAssigned(own, thoseAdded(this.#outcomesOfAdding(own, repository, variables)), this.isVariable),
           current,
         ),
-      false,
+      { notify: false },
     );
   }
 
@@ -706,8 +710,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     repository: string,
     applied: readonly AppliedVersion[],
     authoritative: readonly AuthoritativeSection[] = [],
-    notify = true,
-    onlyOverSavedState?: string,
+    options: RecordOptions = {},
   ): Promise<boolean> {
     const appliesWithoutOwnProfiles = this.#appliesWithoutOwnProfiles(repository);
     return this.#change(
@@ -721,8 +724,7 @@ export class RepositoryProfiles implements ProfileAssignments {
               applied: [...applied],
               appliedAuthoritative: ownableSections.filter((section) => authoritative.includes(section)),
             },
-      notify,
-      onlyOverSavedState,
+      options,
     );
   }
 
@@ -736,8 +738,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     profilePath: string,
     version: string | undefined,
     ownSettings: readonly AppliedVersion[] = [],
-    notify = true,
-    onlyOverSavedState?: string,
+    options: RecordOptions = {},
   ): Promise<boolean> {
     return this.#change(
       repository,
@@ -757,8 +758,7 @@ export class RepositoryProfiles implements ProfileAssignments {
                 ],
         };
       },
-      notify,
-      onlyOverSavedState,
+      options,
     );
   }
 
@@ -766,7 +766,10 @@ export class RepositoryProfiles implements ProfileAssignments {
    * Counts the versions compared as applied, for repositories that have
    * nothing left to write of them. One last applied otherwise keeps its record.
    */
-  recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<boolean> {
+  recordNothingToApply(
+    comparedByRepository: ReadonlyMap<string, ComparedVersions>,
+    { commitAfter }: Pick<SaveOptions, 'commitAfter'> = {},
+  ): Promise<boolean> {
     if (comparedByRepository.size === 0) {
       return Promise.resolve(true);
     }
@@ -785,7 +788,7 @@ export class RepositoryProfiles implements ProfileAssignments {
           }),
         );
       },
-      false,
+      { notify: false, commitAfter },
     );
   }
 
@@ -797,17 +800,15 @@ export class RepositoryProfiles implements ProfileAssignments {
   #change(
     repository: string,
     change: (current: Assignment | undefined) => Assignment | undefined,
-    notify = true,
-    onlyOverSavedState?: string,
+    options: RecordOptions = {},
   ): Promise<boolean> {
-    return this.#changeEach([repository], change, notify, onlyOverSavedState);
+    return this.#changeEach([repository], change, options);
   }
 
   #changeEach(
     repositories: readonly string[],
     change: (current: Assignment | undefined, repository: string) => Assignment | undefined,
-    notify: boolean,
-    onlyOverSavedState?: string,
+    { onlyOverSavedState, ...options }: RecordOptions,
   ): Promise<boolean> {
     return this.#preferences.save(
       repositoryProfilesKey,
@@ -836,7 +837,7 @@ export class RepositoryProfiles implements ProfileAssignments {
         }
         return Object.keys(kept).length > 0 ? kept : undefined;
       },
-      notify,
+      options,
     );
   }
 }

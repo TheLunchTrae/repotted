@@ -36,6 +36,7 @@ test("checking a personal repository counts the default settings' changes and wr
     repository: 'lunch/app',
     changeCount: 5,
     missingSecretCount: 0,
+    secretsSet: [],
     limits: [],
     rulesetsThatBlockSyncs: [],
   });
@@ -250,6 +251,12 @@ rulesets:
     const applied = await textOfTheRow();
     expect(applied).toContain('Applied, but 1 secret is missing.');
     expect(applied).toContain('Apply default repository settings…');
+    await apply.startReview('lunch/app', [defaultRepositorySettingsFile]);
+    apply.secretValues.useFillerFor({ name: 'NPM_TOKEN' }, true);
+    await apply.apply();
+    const withFiller = await textOfTheRow();
+    expect(withFiller).toContain('Applied, but 1 secret holds a filler value.');
+    expect(withFiller).toContain('Apply default repository settings…');
     await apply.startReview('lunch/app', [defaultRepositorySettingsFile]);
     apply.secretValues.type({ name: 'NPM_TOKEN' }, 'made-up');
     await apply.apply();

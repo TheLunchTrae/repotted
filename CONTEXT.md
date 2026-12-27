@@ -25,7 +25,9 @@
   of its environments needs. A profile lists names and never values, and a plan
   says whether each is **set** or **missing** on GitHub. A missing secret is not
   a change or drift. The web app's review asks for a **value**, which is held in
-  the open tab alone, never saved, and set after the apply's changes. No apply
+  the open tab alone, never saved, and set after the apply's changes. A missing
+  secret can get the **filler value** instead, a fixed text that is no secret.
+  Repotted records where it is, and it still counts as something to do. No apply
   deletes a secret.
 - **Full section ownership**: an explicit apply choice that makes the complete
   resolved combination the desired set for selected list sections: autolinks,

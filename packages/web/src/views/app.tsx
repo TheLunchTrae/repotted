@@ -218,7 +218,7 @@ function SignedIn({
           staysLonger: true,
         });
       }),
-      comparison: new Comparison(github, refused),
+      comparison: new Comparison(github, refused, assigned.fillers),
       apply: applying,
       batch: batching,
       queue: queued,
@@ -283,8 +283,8 @@ function SignedIn({
     const ask = (event: BeforeUnloadEvent): void => {
       if (
         profiles.unsaved.value.size > 0 ||
-        !apply.secretValues.isEmpty ||
-        !batch.secrets.values.isEmpty ||
+        apply.secretValues.holdsTyped ||
+        batch.secrets.values.holdsTyped ||
         queue.holdsSecretValues.value ||
         apply.editor.value?.dirty.value === true ||
         batch.editor.value?.dirty.value === true ||
