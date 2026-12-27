@@ -268,7 +268,7 @@ function whatIsLeft(
             notCompared.length > 3
               ? counted(notCompared.length, 'repository', 'repositories')
               : new Intl.ListFormat('en').format(notCompared)
-          } couldn't be compared, so nothing was set there.`,
+          } couldn't be compared, so this apply set nothing there.`,
         ]),
     ...(holdsValues ? ["What you entered for secrets that aren't set is still here. Review again to use it."] : []),
   ].join(' ');

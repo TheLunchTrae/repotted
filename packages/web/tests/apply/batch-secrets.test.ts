@@ -795,7 +795,7 @@ test('a repository that could not be compared is named once the others are appli
   await batch.apply();
   await pageDrawn();
   expect(body.text).toContain(
-    "1 repository is still in the batch. lunch/app couldn't be compared, so nothing was set there.",
+    "1 repository is still in the batch. lunch/app couldn't be compared, so this apply set nothing there.",
   );
 });
 
