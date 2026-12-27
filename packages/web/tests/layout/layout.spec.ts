@@ -652,6 +652,34 @@ function elementsPastViewportEdges(): string[] {
   return found;
 }
 
+function buttonGroupsWithEmptySpace(): string[] {
+  const found: string[] = [];
+  for (const group of document.querySelectorAll('.segments')) {
+    if (!group.checkVisibility({ visibilityProperty: true })) {
+      continue;
+    }
+    const report = (problem: string): void => {
+      found.push(`${group.textContent.trim().slice(0, 60)} ${problem}`);
+    };
+    const { right } = group.getBoundingClientRect();
+    const endOfEachLine = new Map<number, number>();
+    for (const option of group.children) {
+      const { top, right: end, height } = option.getBoundingClientRect();
+      endOfEachLine.set(Math.round(top), end);
+      const colored = option.querySelector('span')!.getBoundingClientRect().height;
+      if (height - colored > 1) {
+        report(`leaves ${Math.round(height - colored)}px uncolored under "${option.textContent.trim()}"`);
+      }
+    }
+    for (const end of endOfEachLine.values()) {
+      if (right - end > 2) {
+        report(`leaves ${Math.round(right - end)}px empty after an option`);
+      }
+    }
+  }
+  return found;
+}
+
 /** Only taps, since a mouse left where the confirmation then shows would hold its countdown. */
 async function hideFromList(page: Page, name: string): Promise<void> {
   await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).tap();
@@ -1725,6 +1753,7 @@ async function expectToFit(page: Page, screen: Screen): Promise<void> {
   const width = await page.evaluate(() => document.documentElement.clientWidth);
   expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
+  expect(await page.evaluate(buttonGroupsWithEmptySpace), 'button groups with empty space').toEqual([]);
   expect(errors, 'page errors').toEqual([]);
 }
 
