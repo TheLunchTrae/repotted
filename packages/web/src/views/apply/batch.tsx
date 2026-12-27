@@ -429,7 +429,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                 name={allRepositories}
                 summary={
                   <>
-                    <Count amount={batch.changes.value.length} one="change" />
+                    <Count amount={batch.changes.value.length} one="difference" />
                     <Count amount={batch.leftOut.value.length} one="left out" many="left out" />
                   </>
                 }
@@ -512,6 +512,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                       ? undefined
                       : (about) => {
                           setEditing({ about });
+                          collapsed.expandEverything();
                           run(batch.backToEdits());
                         }
                   }
@@ -525,7 +526,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
           <ConfirmApply
             heading={`Apply to ${counted(ready.length, 'repository', 'repositories')}?`}
             onApply={() => {
-              run(batch.apply());
+              run(batch.apply().then(collapsed.expandEverything));
             }}
             onClose={() => {
               setConfirming(false);
@@ -572,6 +573,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                       disabled={reviewingOrApplying || !batch.canEdit.value}
                       onClick={() => {
                         setEditing(undefined);
+                        collapsed.expandEverything();
                         run(batch.backToEdits());
                       }}
                     >
@@ -584,6 +586,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                     type="button"
                     disabled={reviewingOrApplying || !batch.canReviewAgain.value}
                     onClick={() => {
+                      collapsed.expandEverything();
                       run(reviewAgain(() => batch.reviewAgain()));
                     }}
                   >

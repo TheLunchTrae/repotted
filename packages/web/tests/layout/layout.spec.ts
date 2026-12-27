@@ -1272,6 +1272,53 @@ test('a review collapses at its headings, which still say what it holds, and sta
   await expect(leftOut).toHaveCount(0);
   await expect(heading).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+
+  // What is reviewed again can differ, so none of it starts out of view.
+  const more = page.locator('.save-bar summary', { hasText: 'More' });
+  if (await more.isVisible()) {
+    await more.click();
+  }
+  await page.getByRole('button', { name: 'Review again', exact: true }).click();
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a collapsed heading names removals, what needs access and what is not applied, and a comparison search opens it', async ({
+  page,
+}) => {
+  await page.goto('/profiles');
+  await page.getByRole('button', { name: 'Import', exact: true }).waitFor();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('write-profile-file', {
+        detail: {
+          path: 'removing.yaml',
+          text: 'actions: { selected_actions: { github_owned_allowed: true } }\nlabels: [{ name: question, absent: true }]\n',
+        },
+      }),
+    ),
+  );
+  await expect.poll(() => keptFilesUnder(page, '/profiles/browser/removing.yaml')).toBe(1);
+  await page.goto('/?repository=lunch/infra');
+  await page.getByRole('combobox', { name: /^Compare with/u }).selectOption({ label: 'removing' });
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const heading = page.getByRole('region', { name: 'Labels', exact: true }).getByRole('heading').getByRole('button');
+  await heading.click();
+  await expect(heading).toHaveAttribute('aria-expanded', 'false');
+  const search = page.getByRole('searchbox', { name: 'Search this comparison', exact: true });
+  await search.fill('question');
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+  await search.fill('');
+  await expect(heading).toHaveAttribute('aria-expanded', 'false');
+
+  await page.goto('/?repository=lunch/infra');
+  await page.getByRole('combobox', { name: /^Compare with/u }).selectOption({ label: 'removing' });
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Collapse all', exact: true }).click();
+  await expect(heading).toHaveAccessibleName('Labels 1 difference 1 needs access 1 removal');
+  await expect(
+    page.getByRole('region', { name: 'Actions', exact: true }).getByRole('heading').getByRole('button'),
+  ).toHaveAccessibleName('Actions 1 not applied');
 });
 
 test('every repository of a batch collapses and expands at once', async ({ page }) => {

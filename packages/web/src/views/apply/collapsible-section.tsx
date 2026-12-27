@@ -5,6 +5,8 @@ export interface CollapsedSections {
   readonly isOpen: (section: string) => boolean;
   readonly toggle: (section: string) => void;
   readonly setEach: (sections: readonly string[], open: boolean) => void;
+  /** For when another review takes this one's place, so nothing new in it starts out of view. */
+  readonly expandEverything: () => void;
 }
 
 /** Kept by the page, since its sections go while a review is read again. */
@@ -22,6 +24,9 @@ export function useCollapsedSections(): CollapsedSections {
       setEach([section], collapsed.has(section));
     },
     setEach,
+    expandEverything: () => {
+      setCollapsed(new Set());
+    },
   };
 }
 

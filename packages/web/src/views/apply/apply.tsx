@@ -25,7 +25,7 @@ import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collaps
 import { ConfirmApply } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
-import { Count, SectionCounts } from './section-counts.js';
+import { SectionCounts } from './section-counts.js';
 
 interface ApplyProps {
   readonly apply: Apply;
@@ -275,6 +275,7 @@ export function ApplyPage({
                   editDisabled={working}
                   onEdit={(about) => {
                     setEditing({ about });
+                    collapsed.expandEverything();
                     run(apply.backToEdits());
                   }}
                 />
@@ -328,6 +329,7 @@ export function ApplyPage({
                           editDisabled={working}
                           onEdit={(about) => {
                             setEditing({ about });
+                            collapsed.expandEverything();
                             run(apply.backToEdits());
                           }}
                         />
@@ -348,7 +350,7 @@ export function ApplyPage({
               {state.leftOut.length > 0 && (
                 <CollapsibleSection
                   name="Left out of this apply"
-                  summary={<Count amount={state.leftOut.length} one="left out" many="left out" />}
+                  summary={<span class="muted small">{state.leftOut.length}</span>}
                   open={collapsed.isOpen(leftOutSection)}
                   onToggle={() => {
                     collapsed.toggle(leftOutSection);
@@ -382,7 +384,7 @@ export function ApplyPage({
           <ConfirmApply
             heading={`Apply to ${state.repository}?`}
             onApply={() => {
-              run(apply.apply());
+              run(apply.apply().then(collapsed.expandEverything));
             }}
             onClose={() => {
               setConfirming(false);
@@ -432,6 +434,7 @@ export function ApplyPage({
                     disabled={working || (state.kind === 'failed' && !state.hasEditsToGoBackTo)}
                     onClick={() => {
                       setEditing(undefined);
+                      collapsed.expandEverything();
                       run(apply.backToEdits());
                     }}
                   >
@@ -443,6 +446,7 @@ export function ApplyPage({
                     type="button"
                     disabled={working}
                     onClick={() => {
+                      collapsed.expandEverything();
                       run(reviewAgain(() => apply.reviewAgain()));
                     }}
                   >

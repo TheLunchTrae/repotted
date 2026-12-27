@@ -455,8 +455,10 @@ what it will have after the apply. From there you can:
 
 - Click a section's heading, such as **Security**, to collapse the section, and
   again to expand it. **Collapse all** and **Expand all** do it for every
-  section. A heading always shows how many differences its section holds, and
-  marks removals and what needs access. A collapsed section still applies.
+  section. A heading shows how many differences its section holds, removals
+  among them, what needs access, and what isn't applied. A collapsed section
+  still applies. Going back to the edits, reviewing again, or an apply that
+  comes back to the review expands every section.
 - Click **Review again** to read the profile and GitHub again. When the
   repository's profiles, their ownership or its own settings changed meanwhile, the
   apply starts over and says so.
