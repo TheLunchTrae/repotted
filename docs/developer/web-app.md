@@ -467,7 +467,8 @@ folder made in the app, each one that a move or a delete emptied, and the order
 chosen for one with `Profiles.reorder`. A `position`, from
 `Profiles.reorderFolders`, is a folder's place among those with the same
 parent. It is on the folder itself, as in `repository-folders`, so it follows a
-rename and goes with a delete; folders without one come last, by name.
+rename and goes with a delete; folders without one come last, by name. So
+putting folders in order saves each of them, and each stays when it is empty.
 `Profiles.foldersIn` joins it with the folders that have files, for a library
 or for profiles. `Profiles.createFolder`, `Profiles.move`,
 `Profiles.renameFolder` and `Profiles.deleteFolder` make one plan of file

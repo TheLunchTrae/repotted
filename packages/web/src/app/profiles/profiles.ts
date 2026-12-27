@@ -75,13 +75,14 @@ import {
 import { pageTurns } from './page-turns.js';
 import { profilePaths, renameHiddenOwnSettings, writeFileMakingFolder } from './profile-files.js';
 import {
-  folderAfterMove,
   byFolderPath,
+  folderAfterMove,
   folderChange,
   type FolderMove,
   folderOrderChange,
   type FolderPositions,
   foldersOfLibrary,
+  foldersWithFiles,
   folderOnPage,
   isDeletion,
   isInFolder,
@@ -1789,24 +1790,33 @@ export class Profiles {
    * that is made later follows them. Answers why it couldn't.
    */
   reorderFolders(parent: string, folders: readonly string[] | undefined, onMade?: OnMade): Promise<string | undefined> {
+    const library = libraryOf(parent);
     return this.#moveProfiles(
       {
-        problem: () => undefined,
+        problem: (places) => {
+          const isGone =
+            parent !== libraryFolder(library) && !this.#foldersIn(library, places).includes(parent)
+              ? parent
+              : folders?.find((folder) => !this.#foldersDirectlyIn(parent, places).includes(folder));
+          return isGone === undefined ? undefined : `${shownFolder(isGone)} is no longer there.`;
+        },
         plan: (places) => {
           const there = this.#foldersDirectlyIn(parent, places);
-          const order =
-            folders === undefined
-              ? []
-              : reorderedAround(
-                  there,
-                  folders.filter((folder) => there.includes(folder)),
-                );
+          const order = folders === undefined ? [] : reorderedAround(there, folders);
+          const withFiles = foldersWithFiles(places.listings, library);
           return {
             folderOfFile: new Map(),
             positions: new Map(
               there.map((folder) => [folder, folders === undefined ? undefined : order.indexOf(folder) + 1]),
             ),
-            changes: [folderOrderChange(`${nounsOf(libraryOf(parent)).noun} folders`, order.map(shownFolder))],
+            foldersToSave: folders === undefined ? [] : there.filter((folder) => withFiles.has(folder)),
+            changes: [
+              folderOrderChange(
+                `${nounsOf(library).noun} folders`,
+                order.map((folder) => basename(folder)),
+                shownFolder(parent),
+              ),
+            ],
           };
         },
       },
@@ -2135,7 +2145,7 @@ export class Profiles {
     }
     const listed = new Map(places.listings.map((listing) => [listing.file, listing]));
     const plan = planNow(places);
-    const { folder, newFolder, ordered, positions, changes } = plan;
+    const { folder, newFolder, ordered, positions, foldersToSave = [], changes } = plan;
     const moves = this.#movesIn(plan, places);
     if (this.#movesNothing(plan, moves)) {
       if (startsWriting !== undefined) {
@@ -2177,6 +2187,7 @@ export class Profiles {
       positions,
       savedFolders: [
         ...(newFolder === undefined ? [] : [newFolder]),
+        ...foldersToSave,
         ...foldersEmptied(
           [...listed.values()],
           [...listed.values()].map(({ kind, file }) => ({ kind, folder: this.#folderOf(moves.get(file) ?? file) })),

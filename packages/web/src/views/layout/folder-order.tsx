@@ -107,7 +107,9 @@ export function FolderHeading({ folder, name, drag, children }: FolderHeadingPro
       draggable={drag !== undefined}
       onDragStart={(event) => {
         // A press that slips a little on another of its buttons is still a click, and an open menu stays where it is.
-        if (event.currentTarget.querySelector('button:not(.folder-toggle):active, details[open]') !== null) {
+        if (
+          event.currentTarget.querySelector(':is(button:not(.folder-toggle), summary):active, details[open]') !== null
+        ) {
           event.preventDefault();
           return;
         }

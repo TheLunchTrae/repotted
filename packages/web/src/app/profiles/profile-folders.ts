@@ -161,21 +161,11 @@ export function isDeletion({ from, to }: FolderMove): boolean {
   return to === parentFolder(from);
 }
 
-function withPositions(folders: readonly SavedFolder[], positions: FolderPositions): readonly SavedFolder[] {
-  const saved = new Set(folders.map(({ path }) => path));
-  return [
-    ...folders.map((folder) =>
-      positions.has(folder.path) ? { ...folder, position: positions.get(folder.path) } : folder,
-    ),
-    ...[...positions]
-      .filter(([path, position]) => position !== undefined && !saved.has(path))
-      .map(([path, position]) => ({ path, position })),
-  ];
-}
-
 /**
  * What the folders become once `added` are made or emptied, `move` is made,
- * `ordered` has its order, or none again, and those in `positions` have theirs.
+ * `ordered` has its order, or none again, and those in `positions` have
+ * theirs. One in `positions` that isn't there, such as one deleted in another
+ * browser, stays gone.
  */
 export function withSavedFolders(
   value: unknown,
@@ -219,7 +209,11 @@ export function withSavedFolders(
     ...moved,
     ...added.map((path) => ({ path })),
   ]);
-  return savedValue(positions === undefined ? folders : withPositions(folders, positions));
+  return savedValue(
+    folders.map((folder) =>
+      positions?.has(folder.path) === true ? { ...folder, position: positions.get(folder.path) } : folder,
+    ),
+  );
 }
 
 const kindNouns: Readonly<Record<DefinitionKind | 'profile', { readonly noun: string; readonly nouns: string }>> = {
@@ -249,11 +243,12 @@ export function folderChange(
 }
 
 /** `order` is the folders by the names shown, or empty once they are back by name. */
-export function folderOrderChange(nouns: string, order: readonly string[]): ConfigChange {
+export function folderOrderChange(nouns: string, order: readonly string[], parent = ''): ConfigChange {
   return {
     action: order.length === 0 ? 'Sort' : 'Reorder',
     noun: nouns,
     nouns,
+    ...(parent === '' ? {} : { nounQualifier: `in ${parent}` }),
     name: order.length === 0 ? 'A to Z' : order.join(', '),
     counted: { action: 'Reorder', noun: `list of ${nouns}`, nouns: `lists of ${nouns}` },
   };
