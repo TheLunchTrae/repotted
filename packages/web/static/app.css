@@ -1215,17 +1215,20 @@ summary::-webkit-details-marker {
   border-top: 1px solid var(--border);
 }
 
-/* Not clipped, so a row's list of profiles can show past the last row; its first and last rows take the corners instead. */
-.repository-rows {
+/* Not clipped, so a row's list of profiles can show past the last row, and the line of a drop on the edge; its first and last rows take the corners instead. */
+.repository-rows,
+.profile-rows {
   overflow: visible;
 }
 
-.repository-rows > li:first-child {
+.repository-rows > li:first-child,
+.profile-rows > li:first-child {
   border-start-start-radius: calc(var(--panel-radius) - 1px);
   border-start-end-radius: calc(var(--panel-radius) - 1px);
 }
 
-.repository-rows > li:last-child {
+.repository-rows > li:last-child,
+.profile-rows > li:last-child {
   border-end-start-radius: calc(var(--panel-radius) - 1px);
   border-end-end-radius: calc(var(--panel-radius) - 1px);
 }
@@ -1748,6 +1751,11 @@ button.link.profiles-back {
 
 .definition-row-users {
   min-width: 9.5em;
+}
+
+.no-folder {
+  display: grid;
+  gap: 20px;
 }
 
 /* A folder inside another sits under its parent's heading, on a line that shows where the parent ends. */
@@ -2403,7 +2411,7 @@ select.field {
   color: var(--muted);
 }
 
-.selectable-row[draggable='true'] {
+.selectable-row[data-row] {
   position: relative;
 }
 

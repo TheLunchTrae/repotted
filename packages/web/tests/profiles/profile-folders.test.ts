@@ -261,6 +261,91 @@ test('a folder lists its files in the order chosen, later ones after them, and b
   expect(await profiles.reorder('apps', [])).toBe('apps is no longer there.');
 });
 
+test('profiles dropped on a folder move into it, or out of every folder, with the selected ones', async () => {
+  const { profiles, listed } = await opened({
+    'alpha.yaml': profile,
+    'apps/base.yaml': profile,
+    'apps/desktop/mac.yaml': profile,
+    'apps/desktop/windows.yaml': profile,
+    'definitions/ruleset/main.yaml': ruleset,
+  });
+  const draggedFrom = (path: string): readonly ProfileListing[] => profiles.draggedWith(undefined, listed(path).file);
+  const [alpha, base, mac] = [
+    draggedFrom('alpha.yaml'),
+    draggedFrom('apps/base.yaml'),
+    draggedFrom('apps/desktop/mac.yaml'),
+  ];
+
+  expect(['apps', 'apps/desktop', ''].map((folder) => profiles.dropOnFolder(folder, alpha))).toEqual([
+    'move',
+    'move',
+    undefined,
+  ]);
+  expect(['apps', 'apps/desktop', ''].map((folder) => profiles.dropOnFolder(folder, mac))).toEqual([
+    'move',
+    'reorder',
+    'move',
+  ]);
+  expect(profiles.dropOnFolder('gone', alpha)).toBeUndefined();
+  expect(profiles.dropOnFolder('apps', [])).toBeUndefined();
+
+  profiles.selectForBatch([listed('definitions/ruleset/main.yaml'), ...base, ...mac], true);
+  profiles.toggleFolder('apps/desktop');
+  expect(draggedFrom('alpha.yaml')).toEqual(alpha);
+  const selected = draggedFrom('apps/base.yaml');
+  expect(selected.map(({ name }) => name)).toEqual(['base', 'mac']);
+  expect(profiles.dropOnFolder('apps', selected)).toBe('move');
+  expect(profiles.dropOnFolder('', selected)).toBe('move');
+});
+
+test('profiles dropped between others go there, and what a search leaves out keeps its order', async () => {
+  const { profiles, listed } = await opened({
+    'apps/a.yaml': profile,
+    'apps/b.yaml': profile,
+    'apps/c-late.yaml': profile,
+    'apps/d.yaml': profile,
+    'apps/e-late.yaml': profile,
+    'apps/desktop/late.yaml': profile,
+  });
+  const afterDrop = (names: readonly string[], rowsAbove: number): readonly string[] | undefined =>
+    profiles
+      .orderAfterDrop(
+        'apps',
+        names.map((name) => listed(`apps/${name}.yaml`)),
+        rowsAbove,
+      )
+      ?.map(({ name }) => name);
+
+  expect(afterDrop(['d'], 1)).toEqual(['a', 'd', 'b', 'c-late', 'e-late']);
+  expect(afterDrop(['a', 'd'], 5)).toEqual(['b', 'c-late', 'e-late', 'a', 'd']);
+  expect(afterDrop(['b'], 1)).toBeUndefined();
+  expect(afterDrop(['b'], 2)).toBeUndefined();
+
+  profiles.search.value = 'late';
+  expect(afterDrop(['e-late'], 0)).toEqual(['a', 'b', 'e-late', 'c-late', 'd']);
+  expect(afterDrop(['c-late'], 2)).toEqual(['a', 'b', 'd', 'e-late', 'c-late']);
+
+  const order = profiles.orderAfterDrop('apps', [listed('apps/e-late.yaml')], 0);
+  expect(await profiles.reorder('apps', order)).toBeUndefined();
+  expect(drawn(profiles.tree.value)).toEqual(['apps/ 3', '  e-late', '  c-late', '  desktop/ 1', '    late']);
+});
+
+test('rulesets dropped into order while the page shows one type go beside the ones it shows', async () => {
+  const tagRuleset = 'kind: ruleset\nrulesets: [{ name: Tags, target: tag }]\n';
+  const work = 'definitions/ruleset/work';
+  const { profiles, listed } = await opened({
+    [`${work}/a-tag.yaml`]: tagRuleset,
+    [`${work}/b.yaml`]: ruleset,
+    [`${work}/c-tag.yaml`]: tagRuleset,
+    [`${work}/d.yaml`]: ruleset,
+  });
+  profiles.rulesetTypeShown.value = 'tag';
+
+  const order = profiles.orderAfterDrop(work, [listed(`${work}/c-tag.yaml`)], 0);
+
+  expect(order?.map(({ name }) => name)).toEqual(['c-tag', 'a-tag', 'b', 'd']);
+});
+
 test('a deleted folder takes its order with it, and leaves the order of the folder over it', async () => {
   const { profiles, kept, listed } = await opened({
     'definitions/ruleset/work/a.yaml': ruleset,

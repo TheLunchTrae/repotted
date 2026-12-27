@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals';
 import { type GitHub, GitHubError, listRepositories, sameName } from '@repotted/core';
 
 import { isSignedOut, type User } from '../account/account.js';
-import { inChosenOrder, placedAfter, reorderedAround } from '../chosen-order.js';
+import { type FolderDrop, inChosenOrder, orderAfterDrop, reorderedAround } from '../chosen-order.js';
 import { messageOf } from '../failure.js';
 import {
   byFolderName,
@@ -86,8 +86,6 @@ export interface TopicChoice {
   readonly count: number;
   readonly chosen: boolean;
 }
-
-export type FolderDrop = 'move' | 'reorder';
 
 export interface FolderMoveOptions {
   readonly deselect?: boolean;
@@ -880,19 +878,8 @@ export class Repositories {
    */
   orderAfterDrop(name: string, dropped: readonly Repository[], rowsAbove: number): readonly Repository[] | undefined {
     const shown = this.folders.value.find((folder) => sameName(folder.name, name))?.repositories ?? [];
-    const dropping = new Set(dropped);
-    if (placedAfter(shown, dropping, rowsAbove).every((repository, index) => repository === shown[index])) {
-      return undefined;
-    }
     const { byName, chosen } = this.orderIn(name);
-    const order = chosen ?? byName;
-    const rowBelow = shown[rowsAbove];
-    const lastRow = shown.at(-1);
-    return placedAfter(
-      order,
-      dropping,
-      rowBelow === undefined ? order.findIndex((repository) => repository === lastRow) + 1 : order.indexOf(rowBelow),
-    );
+    return orderAfterDrop({ order: chosen ?? byName, shown, dropping: new Set(dropped), rowsAbove });
   }
 
   deleteFolder(name: string): void {

@@ -12,6 +12,7 @@ import type { ProfileAssignee, ProfileListing, Profiles } from '../../app/profil
 import type { ApplyAfterSave, SettingsByRepository } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
+import type { FolderedDrag } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { Link } from '../layout/link.js';
 import { loadingTexts } from '../layout/loading-lines.js';
@@ -25,7 +26,15 @@ import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
 import { backToListClass, focusBackToList } from './back-to-list.js';
 import { previewAddress, PreviewPicker } from './branch-preview.js';
-import { type FolderDialog, FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
+import {
+  type FolderDialog,
+  FolderDialogs,
+  FolderedList,
+  ListingRow,
+  SelectedPanel,
+  shownIn,
+  useFolderFocus,
+} from './folders.js';
 import { exportListing, ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
 import { OwnerTypeDialog } from './owner-type.js';
@@ -41,6 +50,7 @@ export type ProfilesDialog = FolderDialog | { readonly kind: 'delete'; readonly 
 interface RowProps {
   readonly listing: ProfileListing;
   readonly profiles: Profiles;
+  readonly drag: FolderedDrag | undefined;
   readonly onOpen: (listing: ProfileListing) => void;
 }
 
@@ -69,20 +79,9 @@ export function ChangingPill({ change }: { readonly change: BackgroundChange | u
   return change === undefined ? null : <span class="pill">{change.filesAre}…</span>;
 }
 
-function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
-  const changing = profiles.backgroundChanges.changeTo(listing.file);
+function ProfileRow({ listing, profiles, drag, onOpen }: RowProps): JSX.Element {
   return (
-    <li class="selectable-row">
-      <input
-        class="select-box"
-        type="checkbox"
-        aria-label={`Select ${profiles.shownPathOf(listing)}`}
-        checked={profiles.isInBatch(listing)}
-        disabled={changing !== undefined}
-        onChange={(event) => {
-          profiles.selectForBatch([listing], event.currentTarget.checked);
-        }}
-      />
+    <ListingRow listing={listing} profiles={profiles} drag={drag}>
       <button
         class="row profile-row"
         type="button"
@@ -92,7 +91,7 @@ function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
         }}
       >
         <span class="row-name">{listing.name}</span>
-        <ChangingPill change={changing} />
+        <ChangingPill change={profiles.backgroundChanges.changeTo(listing.file)} />
         {profiles.unsaved.value.has(listing.file) && <span class="pill pill-drift">Not saved</span>}
         {listing.problem !== null && <span class="pill pill-remove">Problem</span>}
         <span class="profile-row-details muted small">
@@ -101,7 +100,7 @@ function ProfileRow({ listing, profiles, onOpen }: RowProps): JSX.Element {
           )}
         </span>
       </button>
-    </li>
+    </ListingRow>
   );
 }
 
@@ -838,8 +837,14 @@ export function ProfilesPage({
                 profiles={profiles}
                 searching={searching}
                 onDialog={setDialog}
-                row={(listing) => (
-                  <ProfileRow key={listing.file} listing={listing} profiles={profiles} onOpen={openProfile} />
+                row={(listing, drag) => (
+                  <ProfileRow
+                    key={listing.file}
+                    listing={listing}
+                    profiles={profiles}
+                    drag={drag}
+                    onOpen={openProfile}
+                  />
                 )}
               />
             )}

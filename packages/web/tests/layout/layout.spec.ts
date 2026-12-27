@@ -1764,6 +1764,22 @@ test('a touch screen drags no repository', async ({ page }) => {
   await expect(page.locator('[draggable=true]')).toHaveCount(0);
 });
 
+test('a touch screen drags no profile, ruleset, environment or Actions policy', async ({ page }) => {
+  for (const path of ['/profiles', '/rulesets', '/environments', '/actions-policies']) {
+    await page.goto(path);
+    await newFolder(page, 'Empty');
+    await expect(page.getByRole('region', { name: 'Empty', exact: true }).locator('.empty-folder')).toHaveText(
+      /^Nothing in this folder yet\. Select [A-Za-z ]+, then pick this folder under Move to a folder\.$/u,
+    );
+    await expect(page.locator('.selectable-row').first()).toBeVisible();
+    await expect(page.locator('[draggable=true], .row-grip')).toHaveCount(0);
+  }
+});
+
+function rowNamed(page: Page, name: string): Locator {
+  return page.locator('.selectable-row').filter({ has: page.getByText(name, { exact: true }) });
+}
+
 test.describe('with a mouse', () => {
   test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
 
@@ -1863,6 +1879,76 @@ test.describe('with a mouse', () => {
     await expect(page.locator('.row-drop-before, .folder-drop')).toHaveCount(0);
     await page.mouse.up();
     await expect(rows).toContainText([/^infra/u, /^docs/u, /^api/u]);
+  });
+
+  test('profiles are dragged into a folder with the selected ones, and into order there', async ({ page }) => {
+    await page.goto('/profiles');
+    const teams = page.getByRole('region', { name: 'teams', exact: true });
+    const rows = teams.getByRole('listitem');
+    for (const name of ['shared-api', 'shared-web']) {
+      await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+    }
+    await teams.getByRole('button', { name: /^teams/u }).click();
+    await expect(rows).toHaveCount(0);
+    await dragOver(page, rowNamed(page, 'shared-web'), teams, { x: 120, y: 10 });
+    await expect(teams).toHaveClass(/folder-drop/u);
+    await expect(rowNamed(page, 'shared-api')).toHaveClass(/row-dragged/u);
+    await page.mouse.up();
+    await expect(rows).toContainText(['shared-api', 'shared-web', 'website']);
+    await expect(page.getByRole('heading', { name: /selected$/u })).toHaveCount(0);
+
+    const upperHalf = { x: 200, y: 8 };
+    await dragOver(page, rowNamed(page, 'website'), rows.first(), upperHalf);
+    await expect(rows.first()).toHaveClass(/row-drop-before/u);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('.row-dragged, .row-drop-before')).toHaveCount(0);
+    await expect(rows).toContainText(['shared-api', 'shared-web', 'website']);
+
+    await dragOver(page, rowNamed(page, 'website'), rows.first(), upperHalf);
+    await page.mouse.up();
+    await expect(rows).toContainText(['website', 'shared-api', 'shared-web']);
+    await page.reload();
+    await expect(rows).toContainText(['website', 'shared-api', 'shared-web']);
+  });
+
+  test('a reusable definition is dragged into a folder inside another, and out of every folder', async ({ page }) => {
+    await page.goto('/environments');
+    await newFolder(page, 'live/europe');
+    const live = page.getByRole('region', { name: 'live', exact: true });
+    const europe = page.getByRole('region', { name: 'live/europe', exact: true });
+    const production = rowNamed(page, 'production');
+    await dragOver(page, production, europe, { x: 120, y: 10 });
+    await expect(europe).toHaveClass(/folder-drop/u);
+    await expect(live).not.toHaveClass(/folder-drop/u);
+    await page.mouse.up();
+    await expect(europe.getByRole('listitem')).toContainText(['production']);
+    await expect(page.getByText('Not in a folder', { exact: true })).toHaveCount(0);
+
+    await dragOver(page, production, live.getByRole('button', { name: /^live/u }), { x: 20, y: 10 });
+    await expect(live).toHaveClass(/folder-drop/u);
+    await page.mouse.up();
+    await expect(europe.getByRole('listitem')).toHaveCount(0);
+    await expect(live.getByRole('listitem')).toContainText(['production']);
+
+    await dragOver(page, production, page.getByText('Drop environments here'), { x: 120, y: 10 });
+    await page.mouse.up();
+    await expect(live.getByRole('listitem')).toHaveCount(0);
+    await expect(page.locator('.no-folder').getByRole('listitem')).toContainText(['production']);
+    await expect(page).toHaveURL(/\/environments$/u);
+  });
+
+  test('a drop that is refused says why, and moves nothing', async ({ page }) => {
+    await page.goto('/profiles');
+    await dragOver(page, rowNamed(page, 'invalid'), page.getByRole('region', { name: 'teams', exact: true }), {
+      x: 120,
+      y: 10,
+    });
+    await page.mouse.up();
+    await expect(page.locator('.toasts')).toContainText(
+      "Nothing was moved.invalid doesn't load, so it can't be moved.",
+    );
+    await expect(page.locator('.no-folder').getByText('invalid', { exact: true })).toBeVisible();
   });
 });
 

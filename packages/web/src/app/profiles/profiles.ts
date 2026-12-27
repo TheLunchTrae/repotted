@@ -43,7 +43,7 @@ import * as z from 'zod/mini';
 import { mkdir, readFile, rm, stat, writeFile } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
-import { inChosenOrder, reorderedAround } from '../chosen-order.js';
+import { type FolderDrop, inChosenOrder, orderAfterDrop, reorderedAround } from '../chosen-order.js';
 import { failureMessage, messageOf, succeeds } from '../failure.js';
 import type { Preferences } from '../preferences/preferences.js';
 import { ActionPatternChecks } from '../profile-editor/action-pattern-checks.js';
@@ -539,16 +539,29 @@ export class Profiles {
     }
   }
 
-  readonly tree = computed<ProfileFolderNode>(() => this.#treeOf(undefined, this.search.value));
+  readonly tree = computed<ProfileFolderNode>(() => this.#treeOf(undefined));
 
   /** A library's definitions by folder; one kept outside the library's own folder is in no folder here. */
   libraryTree(kind: DefinitionKind): ProfileFolderNode {
-    return this.#treeOf(kind, '', kind === 'ruleset' && this.rulesetTypeShown.value !== undefined);
+    return this.#treeOf(kind);
   }
 
   #hasRulesetTypeShown(listing: ProfileListing): boolean {
     const shown = this.rulesetTypeShown.value;
     return shown === undefined || rulesetTypeOf(listing.ruleset_target) === shown;
+  }
+
+  /** Whether the search or filter of its page, if any, leaves it in. */
+  #isShown(listing: ProfileListing): boolean {
+    return listing.kind === undefined
+      ? `${shownFolder(folderOnPage(listing.folder, undefined))}/${listing.name}`
+          .toLowerCase()
+          .includes(this.#searched())
+      : listing.kind !== 'ruleset' || this.#hasRulesetTypeShown(listing);
+  }
+
+  #searched(): string {
+    return this.search.value.trim().toLowerCase();
   }
 
   /** What was just made has to be in the list it lands on. */
@@ -559,14 +572,11 @@ export class Profiles {
     }
   }
 
-  #treeOf(kind: DefinitionKind | undefined, search: string, onlyRulesetTypeShown = false): ProfileFolderNode {
-    const words = search.trim().toLowerCase();
+  #treeOf(kind: DefinitionKind | undefined): ProfileFolderNode {
+    const words = kind === undefined ? this.#searched() : '';
+    const onlyRulesetTypeShown = kind === 'ruleset' && this.rulesetTypeShown.value !== undefined;
     const listings = this.listingsOnPage(kind);
-    const shown = listings.filter(
-      (listing) =>
-        (!onlyRulesetTypeShown || this.#hasRulesetTypeShown(listing)) &&
-        `${shownFolder(folderOnPage(listing.folder, kind))}/${listing.name}`.toLowerCase().includes(words),
-    );
+    const shown = listings.filter((listing) => this.#isShown(listing));
     const folders = this.foldersIn(kind);
     const build = (path: string): ProfileFolderNode => {
       const under = shown.filter((listing) => isInFolder(folderOnPage(listing.folder, kind), path));
@@ -1410,16 +1420,19 @@ export class Profiles {
   /**
    * `into` is where files or a new folder go, and `changed` a folder there to
    * change, if any. A folder on its way holds back nothing that `takesATurn`
-   * after it, since it is there by then.
+   * after it, since it is there by then, and one order given to a folder
+   * holds back no other, which has the last word.
    */
   #folderStillChanging({
     changed,
     into,
     takesATurn = false,
+    onlyReorders = false,
   }: {
     readonly changed?: string | undefined;
     readonly into: readonly string[];
     readonly takesATurn?: boolean;
+    readonly onlyReorders?: boolean;
   }): string | undefined {
     const changes = this.backgroundChanges.underWay.value.flatMap(({ folder }) => folder ?? []);
     const made = withFoldersOver(
@@ -1435,7 +1448,7 @@ export class Profiles {
       leaving.find((path) => into.some((place) => isInFolder(place, path))) ??
       into.flatMap((place) => [...withFoldersOver([place], libraryFolder(libraryOf(place)))]).find(isNotThereYet) ??
       changes
-        .filter(({ is }) => !(is === 'Creating' && takesATurn))
+        .filter(({ is }) => !(is === 'Creating' && takesATurn) && !(is === 'Reordering' && onlyReorders))
         .flatMap(({ path, renamedTo }) => (renamedTo === undefined ? [path] : [path, renamedTo]))
         .find((path) => changed !== undefined && (isInFolder(changed, path) || isInFolder(path, changed)));
     return changing === undefined
@@ -1683,6 +1696,51 @@ export class Profiles {
     );
   }
 
+  /** With one that is selected go all of them, those out of view included, as with a move from the panel. */
+  draggedWith(kind: DefinitionKind | undefined, file: string): readonly ProfileListing[] {
+    const onPage = this.listingsOnPage(kind).filter((listing) => this.#canBeSelected(listing));
+    const dragged = onPage.filter((listing) => listing.file === file);
+    return dragged.some((listing) => this.isInBatch(listing))
+      ? onPage.filter((listing) => this.isInBatch(listing))
+      : dragged;
+  }
+
+  /**
+   * What dropping them on the folder does, or on `libraryFolder` for none,
+   * where they have no order of their own.
+   */
+  dropOnFolder(folder: string, dragged: readonly ProfileListing[]): FolderDrop | undefined {
+    const kind = libraryOf(folder);
+    const isNoFolder = folder === libraryFolder(kind);
+    if (
+      dragged.length === 0 ||
+      this.profileWorkUnderWay.value ||
+      !(isNoFolder || this.foldersIn(kind).includes(folder))
+    ) {
+      return undefined;
+    }
+    if (dragged.some((listing) => folderOnPage(listing.folder, kind) !== folder)) {
+      return 'move';
+    }
+    return isNoFolder ? undefined : 'reorder';
+  }
+
+  /** What `reorder` takes once they are dropped after the first `rowsAbove` that show in the folder, if that changes what shows. */
+  orderAfterDrop(
+    folder: string,
+    dropped: readonly ProfileListing[],
+    rowsAbove: number,
+  ): readonly ProfileListing[] | undefined {
+    const { byName, chosen } = this.orderIn(folder);
+    const order = chosen ?? byName;
+    return orderAfterDrop({
+      order,
+      shown: order.filter((listing) => this.#isShown(listing)),
+      dropping: new Set(dropped),
+      rowsAbove,
+    });
+  }
+
   #moveFolder(
     folder: FolderMove,
     change: ConfigChange,
@@ -1820,6 +1878,7 @@ export class Profiles {
         changed: isNewFolder ? undefined : change.folder?.path,
         into: [...plan.folderOfFile.values(), ...(plan.newFolder === undefined ? [] : [plan.newFolder])],
         takesATurn: true,
+        onlyReorders: change.folder?.is === 'Reordering',
       }) ??
       change.problem(places) ??
       this.#movesRefused(moves, places) ??

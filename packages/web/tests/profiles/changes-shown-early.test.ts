@@ -526,3 +526,34 @@ test('nothing asked for where profiles were kept before shows where they are kep
   expect(pages.flat()).toEqual([]);
   expect(profiles.backgroundChanges.list.value[0]?.progress.problem).toMatch(/kept somewhere else now/u);
 });
+
+test('a folder put in order again while GitHub gets the first order ends in the last one', async () => {
+  const { github, profiles } = await opened(['apps/a.yaml', 'apps/b.yaml', 'apps/c.yaml']);
+  const dropFirst = async (name: string): Promise<string | undefined> => {
+    const dragged = profiles.draggedWith(undefined, listed(profiles, name).file);
+    return profiles.reorder('apps', profiles.orderAfterDrop('apps', dragged, 0), ignore);
+  };
+  github.hold();
+
+  expect(await dropFirst('b')).toBeUndefined();
+  expect(await dropFirst('c')).toBeUndefined();
+  expect(onPage(profiles)).toEqual(['apps/ 3', '  c', '  b', '  a']);
+
+  github.release();
+  await ended(profiles);
+  expect(profiles.backgroundChanges.list.value).toEqual([]);
+  expect(onPage(profiles)).toEqual(['apps/ 3', '  c', '  b', '  a']);
+});
+
+test('one on its way to another folder is not dragged until it is there', async () => {
+  const { github, profiles } = await opened(['base.yaml', 'apps/a.yaml']);
+  const { file } = listed(profiles, 'base');
+  github.hold();
+
+  expect(await profiles.move(profiles.draggedWith(undefined, file), 'apps', ignore)).toBeUndefined();
+  expect(profiles.draggedWith(undefined, file)).toEqual([]);
+
+  github.release();
+  await ended(profiles);
+  expect(profiles.draggedWith(undefined, listed(profiles, 'base').file)).toHaveLength(1);
+});

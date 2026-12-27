@@ -103,6 +103,29 @@ other sort covers the order. Folders, and repositories outside every folder,
 have no order of their own to change. To take a repository out of its folder,
 pick **No folder** in its panel.
 
+### Drag profiles and reusable definitions
+
+The **Profiles**, **Actions policies**, **Rulesets** and **Environments**
+pages drag the same way, by a row or its dots, once the page has a folder:
+
+- **Into a folder**: drop it on the folder, open or closed. With folders
+  inside others, the innermost one under the pointer takes it, as the frame
+  shows. The drop does what **Move** does, so whatever uses the profile keeps
+  working, and the folder opens.
+- **Out of a folder**: drop it under **Not in a folder**, which shows at the
+  end of the list while you drag.
+- **Into order**: drop it between two others in its own folder, where the
+  line shows. The order is saved as you let go.
+
+Selected ones go together here too. While a search or the type shown on the
+**Rulesets** page leaves some out, what you drop goes right beside the row you
+drop it next to, and those left out keep their order. If a drop can't be made,
+such as one of a profile that doesn't load, a message says why. A row marked
+**Moving…** can be dragged again once GitHub has the move.
+
+Folders can't be dragged. They always show by name, and what is outside every
+folder does too.
+
 ## On a phone
 
 In a window 760 pixels wide or less, such as a phone's, the app lays itself
@@ -815,12 +838,14 @@ Folders work as they do for repositories. Click **New folder** beside the
 count and name it; give a path such as `apps/desktop` for a folder inside
 another. With profiles selected, leave the box that puts them in it checked
 to fill it at once. To move profiles later, select them, choose the folder
-under **Move to a folder** in the panel and click **Move**. **No folder**
+under **Move to a folder** in the panel and click **Move**, or
+[drag them there](#drag-profiles-and-reusable-definitions). **No folder**
 takes them out of every folder. A folder stays in the list with nothing in
 it until you delete it.
 
 A folder lists its profiles by name until you choose **Reorder** in its
-**Edit** menu and put them in an order of your own, as for repositories. A
+**Edit** menu, or [drag them](#drag-profiles-and-reusable-definitions), to put
+them in an order of your own, as for repositories. A
 profile that is moved in or added later follows the ones you ordered.
 Folders inside a folder stay above them, by name. This is only how the list
 shows. The order that a repository's profiles apply in is set on the

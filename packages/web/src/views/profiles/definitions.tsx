@@ -14,7 +14,7 @@ import { LoadingLine, LoadingList } from '../layout/loading.js';
 import { run } from '../layout/run.js';
 import { TextList } from '../layout/text-list.js';
 import { BackToList, focusBackToList } from './back-to-list.js';
-import { FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
+import { FolderDialogs, FolderedList, ListingRow, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
 import { Banners, CapturesUnderWay, ChangingPill, DeleteProfiles, Profile, type ProfilesDialog } from './profiles.js';
@@ -280,21 +280,14 @@ export function DefinitionsPage({
               profiles={profiles}
               searching={false}
               onDialog={setDialog}
-              row={(definition) => {
+              row={(definition, drag) => {
                 const count = profiles.dependents(definition).length;
                 return (
-                  <li key={definition.file} class="selectable-row">
-                    <input
-                      class="select-box"
-                      type="checkbox"
-                      aria-label={`Select ${profiles.shownPathOf(definition)}`}
-                      checked={profiles.isInBatch(definition)}
-                      disabled={profiles.backgroundChanges.changeTo(definition.file) !== undefined}
-                      onChange={(event) => profiles.selectForBatch([definition], event.currentTarget.checked)}
-                    />
+                  <ListingRow key={definition.file} listing={definition} profiles={profiles} drag={drag}>
                     <Link
                       class="row profile-row"
                       router={router}
+                      draggable={drag === undefined ? undefined : false}
                       to={`${library.path}?definition=${encodeURIComponent(profiles.pathOf(definition))}`}
                     >
                       <span class="row-name">{definition.name}</span>
@@ -306,7 +299,7 @@ export function DefinitionsPage({
                         Used by {count} {count === 1 ? 'profile' : 'profiles'}
                       </span>
                     </Link>
-                  </li>
+                  </ListingRow>
                 );
               }}
             />
