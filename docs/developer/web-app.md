@@ -665,6 +665,8 @@ puts another review in its place, such as **Review again** or an apply that
 found the repository changed, calls `expandEverything`, so what is new in it
 is in view. A heading counts rows as differences,
 since the page's total counts changes and one change can take several rows.
+A batch's **All repositories** counts the settings and entries it lists, each
+of which can be several differences in several repositories.
 What shouldn't go unseen in a collapsed section, such as a removal, is counted
 in its heading too.
 

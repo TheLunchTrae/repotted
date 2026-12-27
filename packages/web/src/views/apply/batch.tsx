@@ -429,7 +429,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                 name={allRepositories}
                 summary={
                   <>
-                    <Count amount={batch.changes.value.length} one="difference" />
+                    <Count amount={batch.changes.value.length} one="setting or entry" many="settings and entries" />
                     <Count amount={batch.leftOut.value.length} one="left out" many="left out" />
                   </>
                 }
