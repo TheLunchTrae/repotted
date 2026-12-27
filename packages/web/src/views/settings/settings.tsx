@@ -131,7 +131,7 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
 }
 
 const protectionText =
-  'Stops the default branch from being deleted or force pushed, and keeps workflow tokens read-only. Your profiles still commit straight to it.';
+  "Stops the default branch from being deleted or force pushed, and turns off what Repotted doesn't use there: Actions, issues, projects, the wiki, discussions, and Pages. Pull requests stay on, and your profiles still commit straight to the branch.";
 
 interface ProtectionProps {
   readonly protection: ConfigProtection;
@@ -158,7 +158,8 @@ function ProtectionOffer({
       </strong>
       <p class="small">
         Repotted has a built-in protection for a personal config repository: it blocks deleting and force pushing the
-        default branch and keeps workflow tokens read-only. You review the changes before anything is applied.
+        default branch, and turns off what Repotted doesn't use there: Actions, issues, projects, the wiki, discussions,
+        and Pages. You review the changes before anything is applied.
       </p>
       <div class="notice-actions">
         <PendingButton
@@ -203,7 +204,7 @@ function ProtectionRow({ protection, repository, onReview }: ProtectionProps): J
               ? limits === ''
                 ? 'Protected.'
                 : `Protected as far as GitHub allows here: ${limits}.`
-              : `Not protected: ${state.changeCount === 1 ? '1 change' : `${state.changeCount} changes`} to review.${
+              : `Not fully protected: ${state.changeCount === 1 ? '1 change' : `${state.changeCount} changes`} to review.${
                   limits === '' ? '' : ` GitHub can't add all of it here: ${limits}.`
                 }`}
           </span>

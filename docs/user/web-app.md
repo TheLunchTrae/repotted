@@ -1629,9 +1629,31 @@ applied to your config repository should list `repotted-config` too.
 
 Repotted has a built-in protection for a personal repository that keeps
 your profiles. It stops the default branch from being deleted or force
-pushed, keeps the token that workflows get read-only, and stops workflows
-from approving pull requests. It never requires pull requests, so syncs
-still commit straight to the branch. Nothing is applied until you review it.
+pushed, and turns off what Repotted doesn't use there: Actions, issues,
+projects, the wiki, discussions, and GitHub Pages. Should Actions be turned on
+again, workflows get a read-only token and can't approve pull requests.
+
+Pull requests stay as they are, so a change to your profiles, such as one an
+agent makes, can still come as one that you [preview](#preview-a-branch). They
+are never required, so syncs still commit straight to the branch. Nothing is
+applied until you review it.
+
+If you use one of these features there, the review shows it going from **On**
+to **Off**, or a Pages site being removed, and **Leave out** keeps it. The
+Settings row then goes on counting it as left to review. Turning a feature off
+does this to what it holds:
+
+- **Issues and the wiki:** GitHub hides them, and they come back when you turn
+  the feature on again.
+- **Projects:** the repository's **Projects** tab goes, and the projects stay
+  in your account.
+- **Discussions:** they can't be reached while the feature is off. GitHub's
+  docs don't say whether they come back, so check any you want to keep first.
+- **Actions:** no workflow runs, and the workflow files stay. A pull request
+  that needs a check from a workflow can't be merged.
+- **Pages:** the site goes offline and its settings, such as a custom domain,
+  are deleted. The files it was built from stay, but you'd have to set the site
+  up again.
 
 Right after you pick a personal repository in **Use a GitHub repository…**,
 Settings offers it above the list, when the repository doesn't already have
@@ -1645,7 +1667,8 @@ check fails, it says why, with **Check again**. A newer Repotted can add to
 the protection, and the row then shows what is left to review.
 
 A private repository on GitHub's free plan can't have rulesets, so there the
-protection keeps only the workflow settings, and the row says so. A
+protection leaves the default branch as it is and does the rest, and the row
+says so. It also says when the Repotted App may not read a setting. A
 repository owned by an organization is offered no protection yet, and
 neither is one you aren't an admin of, since only an admin can change these
 settings.
