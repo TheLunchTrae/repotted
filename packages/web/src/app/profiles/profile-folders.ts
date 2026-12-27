@@ -209,8 +209,16 @@ export function withSavedFolders(
     ...moved,
     ...added.map((path) => ({ path })),
   ]);
+  // A folder may be there only for the ones in it, with nothing saved of its own yet.
+  const there = withFoldersOver(
+    folders.map(({ path }) => path),
+    '',
+  );
+  const givenAPlace = [...(positions ?? [])].flatMap(([path, position]) =>
+    position !== undefined && there.has(path) ? [{ path }] : [],
+  );
   return savedValue(
-    folders.map((folder) =>
+    firstOfEachPath([...folders, ...givenAPlace]).map((folder) =>
       positions?.has(folder.path) === true ? { ...folder, position: positions.get(folder.path) } : folder,
     ),
   );

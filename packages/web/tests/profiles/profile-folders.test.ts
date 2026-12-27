@@ -385,6 +385,15 @@ test('folders in the same one are listed in the order chosen for them, with late
   );
 });
 
+test('a folder that is there only for the empty one in it is put in order too', async () => {
+  const { profiles } = await opened({ 'alpha/a.yaml': profile, 'beta/b.yaml': profile });
+  expect(await profiles.createFolder(undefined, 'gamma/desktop')).toBeUndefined();
+
+  expect(await profiles.reorderFolders('', ['gamma', 'beta', 'alpha'])).toBeUndefined();
+
+  expect(profiles.foldersIn(undefined)).toEqual(['gamma', 'gamma/desktop', 'beta', 'alpha']);
+});
+
 test('a deleted folder takes its order with it, and leaves the order of the folder over it', async () => {
   const { profiles, kept, listed } = await opened({
     'definitions/ruleset/work/a.yaml': ruleset,
