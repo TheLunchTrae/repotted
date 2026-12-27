@@ -4033,8 +4033,6 @@ select.field {
 @media not ((hover: hover) and (pointer: fine)) {
   .drag-grip {
     touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
   }
 
   .row-grip,

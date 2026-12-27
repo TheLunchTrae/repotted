@@ -141,6 +141,14 @@ export function dragByGrip(
     }
   });
   onPointer('pointercancel', steps.onCancel);
+  // A mouse on a tablet would select the text it passes.
+  document.addEventListener(
+    'selectstart',
+    (event) => {
+      event.preventDefault();
+    },
+    { signal: stopped },
+  );
   document.addEventListener(
     'keydown',
     (event) => {
