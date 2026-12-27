@@ -247,7 +247,7 @@ turn on more than the owner:
 ## Permissions the Repotted App needs
 
 The Repotted App asks for Administration read and write, which most settings
-need, Metadata read, which GitHub requires, and the permissions below, which
+and creating a config repository need, Metadata read, which GitHub requires, and the permissions below, which
 [The GitHub App](github-app.md) also lists. A setting that needs a
 permission the App doesn't have yet needs it added to the App and to
 `permissions.ts`, and the owner of each installation must accept it:

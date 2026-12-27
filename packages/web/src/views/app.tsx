@@ -16,6 +16,7 @@ import { repositoryFoldersKey } from '../app/preferences/preference-changes.js';
 import type { BrowserPreferences } from '../app/preferences/preferences.js';
 import { SharedPreferences } from '../app/preferences/shared-preferences.js';
 import { BranchPreview } from '../app/profiles/branch-preview.js';
+import { ConfigCreation } from '../app/profiles/config-creation.js';
 import { ConfigDiscovery } from '../app/profiles/config-discovery.js';
 import { configTopic } from '../app/profiles/config-marker.js';
 import { ConfigProtection } from '../app/profiles/config-protection.js';
@@ -102,6 +103,7 @@ function SignedIn({
     apply,
     batch,
     queue,
+    creation,
     protection,
     preview,
     reviewProfiles,
@@ -212,6 +214,9 @@ function SignedIn({
       apply: applying,
       batch: batching,
       queue: queued,
+      creation: new ConfigCreation(github, user.login, kept, refused, () => {
+        run(listed.load());
+      }),
       protection: new ConfigProtection(github, refused),
       preview: new BranchPreview(github, kept, refused),
       reviewProfiles,
@@ -275,6 +280,7 @@ function SignedIn({
         batch.editor.value?.dirty.value === true ||
         profiles.backgroundChanges.underWay.value.length > 0 ||
         profiles.captures.underWay.value.length > 0 ||
+        creation.working.value !== undefined ||
         repositories.preferences.savesToGitHub.value !== undefined ||
         // Not kept in this browser, so closing the tab would lose them.
         (keeping.value !== 'keeping' && (profiles.savesToGitHub.value !== undefined || queue.running.value))
@@ -286,7 +292,7 @@ function SignedIn({
     return () => {
       window.removeEventListener('beforeunload', ask);
     };
-  }, [profiles, repositories, apply, batch, queue, keeping]);
+  }, [profiles, repositories, creation, apply, batch, queue, keeping]);
   const path = router.path.value;
   useEffect(() => {
     if (!profilePagePaths.has(path)) {
@@ -350,6 +356,7 @@ function SignedIn({
   }, [title]);
   const isWriting = (): boolean =>
     queue.running.value ||
+    creation.working.value !== undefined ||
     profiles.savingToGitHub.value ||
     repositories.preferences.savingToGitHub.value ||
     profiles.backgroundChanges.underWay.value.length > 0;
@@ -605,6 +612,7 @@ function SignedIn({
             profiles={profiles}
             repositories={repositories}
             keeping={keeping.value}
+            creation={creation}
             protection={protection}
             onReviewProtection={() => {
               const state = protection.state.value;
