@@ -9,7 +9,7 @@ import type { SaveMode } from '../../app/profile-editor/entry-edits.js';
 import type { BackgroundChange } from '../../app/profiles/background-changes.js';
 import type { BranchPreview } from '../../app/profiles/branch-preview.js';
 import type { ProfileAssignee, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
-import type { ApplyAfterSave, SettingsByRepository } from '../../app/repositories/apply-after-save.js';
+import type { ApplyAfterSave, BeforeSave } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
 import type { FolderedDrag } from '../layout/foldered-drag.js';
@@ -289,10 +289,10 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
       repair !== undefined ||
       current.referencesChanged.value ||
       current.reusableDefinitions.value.length > 0;
-    let repositoriesBefore: SettingsByRepository | undefined;
+    let before: BeforeSave | undefined;
     await profiles.save(mode, async () => {
       // A draft changes nothing that applies.
-      repositoriesBefore = mode === 'draft' ? undefined : await applyAfterSave.readRepositories();
+      before = mode === 'draft' ? undefined : await applyAfterSave.readBeforeSave(listing.file);
     });
     if (current.saveError.value === undefined && repair?.saveError.value === undefined) {
       confirm(`${listing.name} saved${mode === 'draft' ? ' as a draft' : ''}.`);
@@ -300,8 +300,9 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
       if (!editingGoesOn && profiles.selected.peek()?.file === listing.file) {
         onLeave();
       }
-      if (repositoriesBefore !== undefined) {
-        await applyAfterSave.offerApply(listing.name, repositoriesBefore);
+      if (before !== undefined) {
+        // It can wait for the list of repositories, which the save has nothing to do with.
+        run(applyAfterSave.offerApply(listing.name, before));
       }
     }
   };

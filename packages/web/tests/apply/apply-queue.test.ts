@@ -1069,3 +1069,59 @@ test('a failed apply that adds a profile still uses it, until it is dismissed', 
   await queue.dismiss(queue.applies.value[0]?.id ?? '');
   expect(queue.unfinishedWith(['web.yaml'])).toEqual([]);
 });
+
+test('an update of one variable replaces only a kept update of that variable in its places, and says what is in its way', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  const variables = (names: readonly string[]) => ({ variables: names.map((name) => ({ name, value: 'new' })) });
+  const updateOf = async (variable: string, places: readonly string[]): Promise<ApplyRequest> => ({
+    ...(await requestFor(app)),
+    profileName: variable,
+    plan: await createPlan(app, parseRepo('lunch/app'), variables([variable])),
+    variableUpdate: { variable, places: [...places] },
+  });
+  await closedTab([app], 0, [await requestFor(app)]);
+  const later = { now: () => queuedAt + 61 * minute };
+  const { queue } = queueFor(app, later);
+  await queue.load();
+  expect(queue.inTheWayOf('Lunch/App', { variable: 'TEAM', places: [''] })).toBe('held');
+
+  await queue.discardHeld();
+  await closedTab([app], 0, [await updateOf('TEAM', ['', 'publish'])]);
+  await queue.load();
+  expect(queue.isToWriteTo(['lunch/app'])).toBe(false);
+  expect(queue.inTheWayOf('lunch/app', { variable: 'TEAM', places: [''] })).toBe('held');
+  expect(queue.inTheWayOf('lunch/app', { variable: 'TEAM', places: ['', 'publish'] })).toBeUndefined();
+  expect(queue.inTheWayOf('lunch/app', { variable: 'OTHER', places: [''] })).toBeUndefined();
+
+  const other = queue.add(await updateOf('OTHER', ['']));
+  expect(queue.isToWriteTo(['LUNCH/app'])).toBe(true);
+  expect(queue.applies.value.map(({ profileName, status }) => [profileName, status])).toEqual([
+    ['TEAM', 'held'],
+    ['OTHER', 'waiting'],
+  ]);
+  await other;
+  const again = queue.add(await updateOf('TEAM', ['', 'publish']));
+  expect(queue.applies.value.map(({ profileName, status }) => [profileName, status])).toEqual([['TEAM', 'waiting']]);
+  await again;
+  expect(app.state.variables.map(({ name }) => name).toSorted()).toEqual(['OTHER', 'TEAM']);
+});
+
+test('an update of one variable leaves an apply that needs a new review, which is not in its way', async () => {
+  const app = new FakeGitHub({}, 'lunch/app');
+  const { queue } = queueFor(app);
+  const request = await requestFor(app);
+  const page = {};
+  app.state.repository['has_wiki'] = false;
+  queue.add(request, page).catch(() => undefined);
+  queue.letGo(page);
+  await vi.waitFor(() => {
+    expect(statuses(queue)).toEqual(['lunch/app stale']);
+  });
+
+  const variableUpdate = { variable: 'TEAM', places: [''] };
+  expect(queue.inTheWayOf('lunch/app', variableUpdate)).toBeUndefined();
+  const plan = await createPlan(app, parseRepo('lunch/app'), { variables: [{ name: 'TEAM', value: 'new' }] });
+  await queue.add({ ...request, plan, variableUpdate });
+
+  expect(statuses(queue)).toEqual(['lunch/app stale']);
+});

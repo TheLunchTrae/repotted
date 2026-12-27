@@ -223,7 +223,9 @@ export function DefinitionsPage({
                 </>
               )}
               <p class="muted small">
-                Saving updates linked profiles. Repository changes are reviewed and applied separately.
+                {kind === 'variable'
+                  ? 'Saving updates linked profiles. If only the value changed, Repotted then asks where to update it on GitHub.'
+                  : 'Saving updates linked profiles. Repository changes are reviewed and applied separately.'}
               </p>
               {users.length > 0 ? (
                 <p class="muted small">Remove its references before deleting this definition.</p>

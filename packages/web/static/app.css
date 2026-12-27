@@ -2651,6 +2651,22 @@ select.field {
   list-style: none;
 }
 
+.variable-update-places {
+  max-height: min(24rem, 50dvh);
+  overflow: auto;
+}
+
+.variable-update-places .check-row {
+  align-items: start;
+  padding-inline: 14px;
+}
+
+.variable-update-review {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
 .check {
   display: inline-flex;
   align-items: center;

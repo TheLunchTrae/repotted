@@ -22,6 +22,7 @@ import {
 } from '../preferences/preference-changes.js';
 import type { Preferences } from '../preferences/preferences.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
+import { until } from '../until.js';
 import { withMembers } from '../with-members.js';
 import { type IsVariable, isVariablePath, joinedParts, partsOf, withAssigned } from './assigned-variables.js';
 import { isSameList } from './saved-assignments.js';
@@ -70,6 +71,11 @@ export interface FolderGroup {
   /** As in the owners' groups, and while searching, those that match. */
   readonly repositories: readonly Repository[];
   readonly holdsNoListedRepository: boolean;
+}
+
+export interface RepositoriesListed {
+  readonly inView: readonly Pick<Repository, 'full_name' | 'archived'>[];
+  readonly hidden: readonly Pick<Repository, 'full_name'>[];
 }
 
 export type MoveTarget =
@@ -307,6 +313,16 @@ export class Repositories {
   readonly repositoriesBeforeSearch = computed<readonly Repository[]>(() =>
     this.#ownersRepositories.value.filter((repository) => this.showHidden.value || !this.isHidden(repository)),
   );
+
+  /** Once the first list is read, what of it is in view whatever a search or filter shows, and what is hidden. Undefined when it can't be read. */
+  async onceListed(): Promise<RepositoriesListed | undefined> {
+    await until(() => this.list.value !== undefined || !this.loading.value);
+    const inView = this.repositoriesBeforeSearch.peek();
+    const list = this.list.peek();
+    return list === undefined
+      ? undefined
+      : { inView, hidden: list.repositories.filter((repository) => !inView.includes(repository)) };
+  }
 
   readonly #inEachFolderBeforeSearch = computed(() =>
     Map.groupBy(this.repositoriesBeforeSearch.value, (repository) => this.folderOf(repository)),

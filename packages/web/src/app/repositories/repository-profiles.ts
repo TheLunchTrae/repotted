@@ -64,8 +64,8 @@ export interface StatusAsSaved {
 }
 
 export interface ComparedVersions {
-  /** What was recorded as applied when `versions` were compared with it. */
-  readonly applied: readonly AppliedVersion[];
+  /** The versions last applied must be one of these lists for `versions` to be recorded over them. */
+  readonly appliedBefore: readonly (readonly AppliedVersion[])[];
   readonly versions: readonly AppliedVersion[];
 }
 
@@ -189,9 +189,9 @@ export function tagsFor(profilePaths: readonly string[]): ReadonlyMap<string, st
 
 const versionsOfResolvedProfiles = new WeakMap<object, string>();
 
-type ResolvedProfile = Awaited<ReturnType<typeof resolveProfile>>;
+export type ResolvedProfile = Awaited<ReturnType<typeof resolveProfile>>;
 
-async function versionOf({ profile }: Pick<ResolvedProfile, 'profile'>): Promise<string> {
+export async function versionOf({ profile }: Pick<ResolvedProfile, 'profile'>): Promise<string> {
   const version = versionsOfResolvedProfiles.get(profile) ?? (await hexDigest('SHA-256', stringifyProfile(profile)));
   versionsOfResolvedProfiles.set(profile, version);
   return version;
@@ -690,23 +690,25 @@ export class RepositoryProfiles implements ProfileAssignments {
   }
 
   /**
-   * Counts the versions compared as applied, for repositories they give
-   * nothing new to write. One whose record changed since then keeps it.
+   * Counts the versions compared as applied, for repositories that have
+   * nothing left to write of them. One last applied otherwise keeps its record.
    */
-  async recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<void> {
+  recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<boolean> {
     if (comparedByRepository.size === 0) {
-      return;
+      return Promise.resolve(true);
     }
-    await this.#preferences.save(
+    return this.#preferences.save(
       repositoryProfilesKey,
       (saved) => {
         const all = assignmentsIn(saved);
         return Object.fromEntries(
           Object.entries(all).map(([repository, assignment]) => {
             const compared = comparedByRepository.get(repository);
-            return compared === undefined || JSON.stringify(compared.applied) !== JSON.stringify(assignment.applied)
-              ? [repository, assignment]
-              : [repository, { ...assignment, applied: [...compared.versions] }];
+            const isLastApplied = (versions: readonly AppliedVersion[]): boolean =>
+              JSON.stringify(versions) === JSON.stringify(assignment.applied);
+            return compared?.appliedBefore.some(isLastApplied) === true
+              ? [repository, { ...assignment, applied: [...compared.versions] }]
+              : [repository, assignment];
           }),
         );
       },

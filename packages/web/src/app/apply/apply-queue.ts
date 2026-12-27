@@ -1,12 +1,13 @@
 // Every write to a repository's setup goes through this queue, one entry for
-// each repository. An entry holds the plan that was reviewed: the setup the
-// repository should end up with and the changes the review listed, never
-// requests to replay. The engine plans the repository again before it writes,
-// so an entry is safe to run twice. Entries are files in a folder the browser
-// keeps, which is how a queue outlasts its tab, and only the one tab that
-// keeps the files runs the app, so no two tabs run the same queue. Once an
-// entry is written, its file holds only what it has yet to record, without
-// the plan, so no visit and no version of the app can write it again.
+// each repository, or more where none of them undoes another. An entry holds
+// the plan that was reviewed: the setup the repository should end up with and
+// the changes the review listed, never requests to replay. The engine plans
+// the repository again before it writes, so an entry is safe to run twice.
+// Entries are files in a folder the browser keeps, which is how a queue
+// outlasts its tab, and only the one tab that keeps the files runs the app, so
+// no two tabs run the same queue. Once an entry is written, its file holds
+// only what it has yet to record, without the plan, so no visit and no version
+// of the app can write it again.
 
 import { computed, type ReadonlySignal, signal } from '@preact/signals';
 import {
@@ -35,24 +36,34 @@ import { applyQueueFolder } from '../storage/kept-files.js';
 /** A queue older than this waits to be asked for, rather than carrying on by itself when the app opens. */
 export const resumeWindowMs = 60 * 60 * 1000;
 
+const savedVersions = z.array(z.object({ profile: z.string(), version: z.string() }));
+
 const savedRecord = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('applied'),
-    versions: z.array(z.object({ profile: z.string(), version: z.string() })),
-    notify: z.boolean(),
-  }),
+  z.object({ kind: z.literal('applied'), versions: savedVersions, notify: z.boolean() }),
+  /** Where one of `appliedBefore` was last applied, all that `versions` adds to it is what the apply writes. */
+  z.object({ kind: z.literal('compared'), appliedBefore: z.array(savedVersions), versions: savedVersions }),
   z.object({
     kind: z.literal('added'),
     profile: z.string(),
     version: z.optional(z.string()),
     /** The versions of the repository's own settings that applied with it. */
-    ownSettings: z.optional(z.array(z.object({ profile: z.string(), version: z.string() }))),
+    ownSettings: z.optional(savedVersions),
     notify: z.boolean(),
   }),
 ]);
 
 /** What a finished apply records on the repository's profiles. */
 export type AssignmentRecord = z.infer<typeof savedRecord>;
+
+const savedVariableUpdate = z.object({
+  /** By its name on GitHub. */
+  variable: z.string(),
+  /** Each place it was asked about, selected or not: an environment by its name in lower case, or '' for the repository. */
+  places: z.array(z.string()),
+});
+
+/** What an apply that writes one variable alone was asked about. */
+export type VariableUpdateScope = z.infer<typeof savedVariableUpdate>;
 
 const savedProblem = z.object({ kind: z.enum(['stale', 'failed']), message: z.string() });
 
@@ -72,6 +83,7 @@ const savedEntry = z.object({
   held: z.optional(z.boolean()),
   assignmentKey: z.optional(z.string()),
   record: z.optional(savedRecord),
+  variableUpdate: z.optional(savedVariableUpdate),
   problem: z.optional(savedProblem),
 });
 
@@ -118,6 +130,8 @@ export interface ApplyRequest {
   /** The repository's profiles as reviewed, which must still be so when it is written. */
   readonly assignmentKey: string | undefined;
   readonly record: AssignmentRecord | undefined;
+  /** Only for an apply that writes one variable alone. */
+  readonly variableUpdate?: VariableUpdateScope;
 }
 
 export interface AppliedOutcome {
@@ -159,6 +173,15 @@ export interface ApplyQueueOptions {
 function countedAmong(changes: readonly number[]): (writtenChanges: number) => boolean {
   const writesToSome = changes.some((count) => count > 0);
   return (writtenChanges) => writtenChanges > 0 || !writesToSome;
+}
+
+/** Whether the update asks again about all that the other one did. */
+function supersedes(update: VariableUpdateScope, { variableUpdate: other }: Entry): boolean {
+  return other?.variable === update.variable && other.places.every((place) => update.places.includes(place));
+}
+
+function isOf(repository: string): (entry: Entry) => boolean {
+  return (entry) => entry.repository.toLowerCase() === repository.toLowerCase();
 }
 
 function fileOf(id: string): string {
@@ -420,16 +443,20 @@ export class ApplyQueue {
       hasBegun: false,
       assignmentKey: request.assignmentKey,
       record: request.record,
+      variableUpdate: request.variableUpdate,
       problem: undefined,
       held: false,
       signInLost: false,
     };
     // A new apply of a repository replaces one of it that waits to be asked for, or that left a problem to look at.
-    const replaced = this.#entries.value.filter(
-      (other) =>
-        (other.held || other.problem !== undefined) &&
-        other.repository.toLowerCase() === entry.repository.toLowerCase(),
-    );
+    // One that writes a variable alone holds nothing of what another apply would write, so it leaves that one.
+    const replaced = this.#entries.value
+      .filter(isOf(entry.repository))
+      .filter(
+        (other) =>
+          (other.held || other.problem !== undefined) &&
+          (request.variableUpdate === undefined || supersedes(request.variableUpdate, other)),
+      );
     this.#entries.value = [...this.#entries.value.filter((other) => !replaced.includes(other)), entry];
     this.#lastAdded.set(entry.repository.toLowerCase(), entry.position);
     const outcome = new Promise<AppliedOutcome>((resolve, reject) => {
@@ -444,6 +471,28 @@ export class ApplyQueue {
       })
       .catch(() => undefined);
     return outcome;
+  }
+
+  /** Whether any of the repositories has an entry whose turn is under way or still comes. */
+  isToWriteTo(repositories: readonly string[]): boolean {
+    return this.#leftToWrite().some((entry) => repositories.some((repository) => isOf(repository)(entry)));
+  }
+
+  /**
+   * What stops an update of one variable: an entry of the repository that would be refused as out of date
+   * once the variable is written. One that needs a new review anyway loses nothing, and one that writes
+   * another variable alone still can.
+   */
+  inTheWayOf(repository: string, update: VariableUpdateScope): 'held' | 'failed' | undefined {
+    const other = this.#entries.value
+      .filter(isOf(repository))
+      .find(
+        (entry) =>
+          (entry.held || entry.problem?.kind === 'failed') &&
+          !supersedes(update, entry) &&
+          (entry.variableUpdate === undefined || entry.variableUpdate.variable === update.variable),
+      );
+    return other === undefined ? undefined : other.held ? 'held' : 'failed';
   }
 
   /**
@@ -531,6 +580,15 @@ export class ApplyQueue {
     if (finishedWithoutWaiter.length > 0) {
       this.#options.onApplied(finishedWithoutWaiter.filter(countedAmong(finishedWithoutWaiter)).length);
     }
+  }
+
+  /** For when GitHub already has all that an update would write, so an earlier one of it has nothing left to put right. */
+  async dropSupersededBy(repository: string, update: VariableUpdateScope): Promise<void> {
+    await this.#remove(
+      this.#entries.value
+        .filter(isOf(repository))
+        .filter((entry) => (entry.held || entry.problem !== undefined) && supersedes(update, entry)),
+    );
   }
 
   /** For an entry with a problem, which is then left as it is on GitHub. */
@@ -771,6 +829,9 @@ export class ApplyQueue {
   /** With `onlyOverSavedState`, a repository whose saved profiles are no longer that is left as it is, which counts as saved. */
   async #record({ record, repository, authoritative }: WrittenApply, onlyOverSavedState?: string): Promise<boolean> {
     const { assignments } = this.#options;
+    if (record.kind === 'compared') {
+      return assignments.recordNothingToApply(new Map([[repository.toLowerCase(), record]])).catch(() => false);
+    }
     const condition = onlyOverSavedState === undefined ? [] : [onlyOverSavedState];
     try {
       return await (record.kind === 'applied'

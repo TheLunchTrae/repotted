@@ -3,24 +3,36 @@ import {
   isDeepEqual,
   type LayeredSettings,
   layerSettings,
+  resolveProfile,
   sameName,
   sectionOfSettingKey,
   type SettingsByKey,
 } from '@repotted/core';
 
 import { exclusionLabel } from '../apply/comparison.js';
+import { counted } from '../counted.js';
 import type { Confirmation } from '../notifications.js';
-import { type Folder, foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
+import { foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
 import { ownSettingsFilesOf } from './assignment-review.js';
-import type { Repository } from './repositories.js';
+import type { RepositoriesListed } from './repositories.js';
 import {
   type ComparedVersions,
   type PreferenceStore,
   profileNameBeside,
   type RepositoryProfiles,
+  type ResolvedProfile,
   type StatusAsSaved,
 } from './repository-profiles.js';
 import type { AppliedVersion } from './saved-assignments.js';
+import {
+  areUsingVariable,
+  type ChangedValue,
+  changedValueOf,
+  type OverriddenPlace,
+  type ReachedRepository,
+  reachOf,
+  type SavedVariable,
+} from './variable-reach.js';
 
 /** A setting the save changed that a repository gets from a profile that applies later. */
 export interface KeptSetting {
@@ -43,7 +55,19 @@ interface RepositorySettings extends StatusAsSaved {
 }
 
 /** By repository, in lower case. One whose profiles can't be read together isn't in it. */
-export type SettingsByRepository = ReadonlyMap<string, RepositorySettings>;
+type SettingsByRepository = ReadonlyMap<string, RepositorySettings>;
+
+/** What a save is compared with, read in the save's own turn just before it is written. */
+export interface BeforeSave {
+  readonly file: string;
+  /** Undefined when the file couldn't be read as a profile. */
+  readonly saved: ResolvedProfile | undefined;
+  readonly repositories: SettingsByRepository;
+}
+
+function readableProfile(file: string): Promise<ResolvedProfile | undefined> {
+  return resolveProfile(file).catch((): undefined => undefined);
+}
 
 function changedKeys(before: SettingsByKey | undefined, after: SettingsByKey): Set<string> {
   return new Set(
@@ -61,26 +85,72 @@ function givesSomethingToApply(before: SettingsByKey, after: SettingsByKey, full
   );
 }
 
-function keptInWords(kept: readonly KeptSetting[]): string {
-  const [first] = kept;
-  if (first === undefined) {
-    return '';
+/** The first of them, and how many more there are. */
+function firstInWords<Item>(items: readonly Item[], inWords: (item: Item) => string): readonly string[] {
+  const [first, ...others] = items;
+  return first === undefined
+    ? []
+    : [`${inWords(first)}${others.length === 0 ? '' : `, and ${others.length} more like it`}.`];
+}
+
+function keptInWords({ repository, setting, from }: KeptSetting): string {
+  return `${repository} gets “${setting}” from ${from ?? 'its own settings'}`;
+}
+
+function overriddenInWords(name: string, { repository, environment, from, effect }: OverriddenPlace): string {
+  const place = environment === undefined ? repository : `${repository}'s environment ${environment}`;
+  const winner = from ?? 'its own settings';
+  return effect === 'gives-another-value'
+    ? `${place} gets “${name}” from ${winner}`
+    : `${place} doesn't get “${name}”, which is ${effect === 'removes-variable' ? 'removed' : 'left out'} by ${winner}`;
+}
+
+/** `besideOthers` when repositories in view that use the variable were named before. */
+export function hiddenInWords(hiddenRepositories: number, besideOthers: boolean): string {
+  const isOne = hiddenRepositories === 1;
+  return `${counted(hiddenRepositories, 'hidden repository', 'hidden repositories')} ${isOne ? 'uses' : 'use'} it${besideOthers ? ' too' : ''} and ${isOne ? "isn't" : "aren't"} updated.`;
+}
+
+/** For a new value with no place in view to write it. Undefined when nothing uses the variable. */
+function whyNothingIsUpdated(
+  profileName: string,
+  { name, overridden, unknown, hiddenRepositories }: SavedVariable,
+): Confirmation | undefined {
+  const detail = [
+    ...firstInWords(overridden, (place) => overriddenInWords(name, place)),
+    ...firstInWords(
+      unknown,
+      (repository) => `${repository} uses something missing or unreadable, so what it gets isn't known`,
+    ),
+    ...(hiddenRepositories === 0 ? [] : [hiddenInWords(hiddenRepositories, false)]),
+  ].join(' ');
+  if (detail === '') {
+    return undefined;
   }
-  const more = kept.length - 1;
-  return `${first.repository} gets “${first.setting}” from ${first.from ?? 'its own settings'}${more === 0 ? '' : `, and ${more} more like it`}.`;
+  return {
+    message:
+      unknown.length === 0 && hiddenRepositories === 0
+        ? `${profileName} saved. There's nothing new to apply.`
+        : `${profileName} saved. Nothing was updated on GitHub.`,
+    detail,
+  };
 }
 
 export interface ApplyAfterSavePage {
-  readonly repositoriesInView: () => readonly Pick<Repository, 'full_name'>[];
+  /** Undefined when they can't be listed. */
+  readonly onceRepositoriesListed: () => Promise<RepositoriesListed | undefined>;
   /** Not once the page was left, where a question about the save would interrupt something else. */
   readonly canAsk: () => boolean;
   readonly say: (confirmation: Confirmation) => void;
+  /** Asks where to write a shared variable's new value, instead of offering a review. */
+  readonly askWhereToUpdate: (variable: SavedVariable) => void;
 }
 
 /**
  * After a profile or definition is saved, tells which repositories get
  * something new from it, by all of the profiles each one uses, and offers to
- * review an apply to them.
+ * review an apply to them. For a new value of a shared variable, asks where to
+ * write that alone.
  */
 export class ApplyAfterSave {
   readonly offer = signal<SavedChange | undefined>(undefined);
@@ -95,8 +165,12 @@ export class ApplyAfterSave {
     this.#page = page;
   }
 
-  /** What each repository gets from its profiles as they are saved now, to read before a save. */
-  async readRepositories(): Promise<SettingsByRepository> {
+  async readBeforeSave(file: string): Promise<BeforeSave> {
+    return { file, saved: await readableProfile(file), repositories: await this.#readRepositories() };
+  }
+
+  /** What each repository gets from its profiles as they are saved now. */
+  async #readRepositories(): Promise<SettingsByRepository> {
     const statuses = await this.#assignments.readStatuses();
     const layeredByFiles = new Map<string, Promise<LayeredSettings | undefined>>();
     const read = await Promise.all(
@@ -116,37 +190,118 @@ export class ApplyAfterSave {
    * Asks, unless the save gives no repository in view something to apply. A
    * save that only changed what later profiles override says so instead.
    */
-  async offerApply(profileName: string, before: SettingsByRepository): Promise<void> {
-    const { repositories, kept, nothingToApply } = await this.#changesSince(before);
+  async offerApply(profileName: string, before: BeforeSave): Promise<void> {
+    const after = await this.#readRepositories();
+    const changedValue = changedValueOf(before.saved, await readableProfile(before.file));
+    const listed = await this.#page.onceRepositoriesListed();
+    const { repositories, kept, nothingToApply } = this.#changesBetween(before.repositories, after, listed);
+    const variable =
+      changedValue === undefined || listed === undefined
+        ? undefined
+        : await this.#whereItGoes(changedValue, before.file, listed);
     // Saving it can wait on GitHub, which the question doesn't.
     this.#assignments.recordNothingToApply(nothingToApply).catch(() => undefined);
     if (!this.#page.canAsk()) {
       return;
     }
+    if (changedValue !== undefined && listed === undefined) {
+      this.#page.say({
+        message: `${profileName} saved. Nothing was updated on GitHub.`,
+        detail:
+          "Repotted couldn't list your repositories, so it can't tell where the new value goes. Sync, then review an apply from Repositories.",
+      });
+      return;
+    }
+    if (variable !== undefined) {
+      const confirmation = whyNothingIsUpdated(profileName, variable);
+      if (variable.repositories.length > 0) {
+        this.#page.askWhereToUpdate(variable);
+      } else if (confirmation !== undefined) {
+        this.#page.say(confirmation);
+      }
+      return;
+    }
     if (repositories.length > 0) {
       this.offer.value = { profileName, repositories, kept };
     } else if (kept.length > 0) {
-      this.#page.say({ message: `${profileName} saved. There's nothing new to apply.`, detail: keptInWords(kept) });
+      this.#page.say({
+        message: `${profileName} saved. There's nothing new to apply.`,
+        detail: firstInWords(kept, keptInWords).join(' '),
+      });
     }
+  }
+
+  async #whereItGoes(
+    changed: ChangedValue,
+    file: string,
+    { inView, hidden }: RepositoriesListed,
+  ): Promise<SavedVariable> {
+    // Read again, since the list can bring in what each repository uses.
+    const settingsByRepository = await this.#readRepositories();
+    const listedInView = new Map(inView.map((listed) => [listed.full_name.toLowerCase(), listed]));
+    const namesHidden = new Set(hidden.map((listed) => listed.full_name.toLowerCase()));
+    const repositories: ReachedRepository[] = [];
+    const overridden: OverriddenPlace[] = [];
+    const unknown: string[] = [];
+    let hiddenRepositories = 0;
+    for (const key of this.#assignments.repositoriesWithProfiles.peek()) {
+      const shown = listedInView.get(key);
+      const settings = settingsByRepository.get(key);
+      if (shown === undefined && !namesHidden.has(key)) {
+        continue;
+      }
+      const repository = shown?.full_name ?? key;
+      if (settings === undefined || settings.status.kind === 'missing') {
+        const files = this.#assignments.profilesOf(repository).map((path) => this.#assignments.fileOf(path));
+        if (await areUsingVariable(files, file, changed)) {
+          hiddenRepositories += shown === undefined ? 1 : 0;
+          unknown.push(...(shown === undefined ? [] : [repository]));
+        }
+        continue;
+      }
+      const { reached, overridden: overriddenHere } = await reachOf(
+        changed,
+        file,
+        {
+          layered: settings.layered,
+          repository,
+          isArchived: shown?.archived === true,
+          folderBringingVariable: this.#folderBringing(repository, [file]),
+        },
+        this.#assignments,
+      );
+      if (shown === undefined) {
+        hiddenRepositories += reached === undefined ? 0 : 1;
+        continue;
+      }
+      repositories.push(...(reached === undefined ? [] : [reached]));
+      overridden.push(...overriddenHere);
+    }
+    return {
+      ...changed,
+      repositories: repositories.toSorted((one, other) => one.repository.localeCompare(other.repository)),
+      overridden,
+      unknown,
+      hiddenRepositories,
+    };
   }
 
   /**
    * A repository that was up to date and gets nothing new counts as applied,
    * so it doesn't show its profiles as changed.
    */
-  async #changesSince(before: SettingsByRepository): Promise<
-    Pick<SavedChange, 'repositories' | 'kept'> & {
-      readonly nothingToApply: ReadonlyMap<string, ComparedVersions>;
-    }
-  > {
-    const names = new Map(
-      this.#page.repositoriesInView().map((repository) => [repository.full_name.toLowerCase(), repository.full_name]),
-    );
-    const folders = foldersIn(this.#preferences.read(repositoryFoldersKey));
+  #changesBetween(
+    before: SettingsByRepository,
+    after: SettingsByRepository,
+    listed: RepositoriesListed | undefined,
+  ): Pick<SavedChange, 'repositories' | 'kept'> & {
+    readonly nothingToApply: ReadonlyMap<string, ComparedVersions>;
+  } {
+    const names = new Map((listed?.inView ?? []).map(({ full_name: name }) => [name.toLowerCase(), name]));
     const nothingToApply = new Map<string, ComparedVersions>();
     const repositories: SavedChange['repositories'][number][] = [];
     const kept: KeptSetting[] = [];
-    for (const [repository, { layered, status, versions }] of await this.readRepositories()) {
+    for (const [repository, { layered, status, versions }] of after) {
       const was = before.get(repository);
       const changedLayers = new Map(
         [...layered.layers].flatMap(([file, settings]): [string, Set<string>][] => {
@@ -163,14 +318,14 @@ export class ApplyAfterSave {
         was === undefined ||
         givesSomethingToApply(was.layered.settings, layered.settings, this.#assignments.authoritativeOf(repository));
       if (!appliesSomething && was.status.kind === 'current' && was.applied !== undefined) {
-        nothingToApply.set(repository, { applied: was.applied, versions });
+        nothingToApply.set(repository, { appliedBefore: [was.applied], versions });
       }
       const name = names.get(repository);
       if (name === undefined) {
         continue;
       }
       if (appliesSomething && status.kind !== 'current') {
-        repositories.push({ name, folder: this.#folderBringing(folders, name, [...changedLayers.keys()]) });
+        repositories.push({ name, folder: this.#folderBringing(name, [...changedLayers.keys()]) });
       }
       const ownSettings = ownSettingsFilesOf(this.#assignments, repository);
       kept.push(
@@ -186,8 +341,8 @@ export class ApplyAfterSave {
     return { repositories, kept, nothingToApply };
   }
 
-  #folderBringing(folders: readonly Folder[], repository: string, files: readonly string[]): string | undefined {
-    return folders.find(
+  #folderBringing(repository: string, files: readonly string[]): string | undefined {
+    return foldersIn(this.#preferences.read(repositoryFoldersKey)).find(
       (folder) =>
         folder.repositories.some((name) => sameName(name, repository)) &&
         (folder.profiles ?? []).some((path) => files.includes(this.#assignments.fileOf(path))),

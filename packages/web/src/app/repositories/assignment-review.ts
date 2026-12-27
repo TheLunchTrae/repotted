@@ -3,7 +3,7 @@ import { type AuthoritativeSection, type Plan, repositoryOfOwnSettingsPath, type
 import { basename } from '../../engine/path.js';
 import type { LinkedReviewNote } from '../apply/comparison.js';
 import { isVariablePath, nounsOfAssigned, partsOf } from './assigned-variables.js';
-import { profileName, profileVersion, shownProfileName } from './repository-profiles.js';
+import { type ComparedVersions, profileName, profileVersion, shownProfileName } from './repository-profiles.js';
 import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
 type AssignableProfiles = { readonly kind: 'own' } | { readonly kind: 'add'; readonly profileName: string };
@@ -45,6 +45,8 @@ export interface ProfileAssignments {
     notify?: boolean,
     onlyOverSavedState?: string,
   ): Promise<boolean>;
+  /** Leaves a repository as it is when what was last applied to it isn't what its versions were compared with. */
+  recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<boolean>;
 }
 
 export const noAssignments: ProfileAssignments = {
@@ -59,6 +61,7 @@ export const noAssignments: ProfileAssignments = {
   savedStateOf: () => '',
   recordApplied: () => Promise.resolve(true),
   recordAdded: () => Promise.resolve(true),
+  recordNothingToApply: () => Promise.resolve(true),
 };
 
 export function ownSettingsFilesOf(assignments: ProfileAssignments, repository: string): readonly string[] {

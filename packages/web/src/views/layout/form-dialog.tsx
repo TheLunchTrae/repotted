@@ -9,10 +9,11 @@ interface FormDialogProps {
   readonly dialog: RefObject<HTMLDialogElement | null>;
   readonly heading: string;
   readonly children: ComponentChildren;
-  /** Where the keyboard is as the dialog opens, by default its first field. On Cancel, Enter never submits by itself. */
+  /** Where the keyboard is as the dialog opens, by default its first field. On Cancel, Enter submits only on the button that does. */
   readonly startsOn?: 'cancel' | 'submit';
   readonly cancelLabel?: string;
-  readonly submitLabel: string;
+  /** Undefined when closing is the only answer. */
+  readonly submitLabel: string | undefined;
   readonly isDestructive?: boolean;
   readonly submitDisabled?: boolean;
   /** For work that outlasts the press: whether it is under way, which keeps the dialog open to show why it failed. */
@@ -56,7 +57,15 @@ export function FormDialog({
       }}
       onClose={onClose}
     >
-      <form method="dialog" onSubmit={onSubmit}>
+      <form
+        method="dialog"
+        onSubmit={onSubmit}
+        onKeyDown={(event) => {
+          if (startsOn === 'cancel' && event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+            event.preventDefault();
+          }
+        }}
+      >
         <h2 id={headingId}>{heading}</h2>
         {children}
         <ProblemNotice>{problem}</ProblemNotice>
@@ -64,7 +73,7 @@ export function FormDialog({
           <CancelButton dialog={dialog} disabled={pending} autofocus={startsOn === 'cancel'}>
             {cancelLabel}
           </CancelButton>
-          {pending === undefined ? (
+          {submitLabel === undefined ? null : pending === undefined ? (
             <button {...submitButton}>{submitLabel}</button>
           ) : (
             <PendingButton {...submitButton} pending={pending}>
