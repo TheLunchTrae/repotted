@@ -6,7 +6,7 @@
 // asks which one holds the profiles. `?queued-applies` starts it with an apply
 // queued two hours ago, which the header then waits to be asked to continue.
 // `?assigned-variables` gives lunch/mobile and its folder shared variables, lists
-// secrets lunch/mobile needs, and lets the App read the variables that are only
+// secrets lunch/api needs, and lets the App read the variables that are only
 // on GitHub. lunch/infra has another value for one of them there, and lunch/app
 // uses it in environments too.
 // `?config-limits` keeps the config repository from having rulesets, and the App from reading its Pages site.
@@ -307,10 +307,13 @@ if (assignsVariables) {
   await mkdir('/profiles/browser/repositories/lunch', { recursive: true });
   await writeFile(
     '/profiles/browser/repositories/lunch/mobile.yaml',
+    'kind: repository\napply_to: lunch/mobile\nvariables: [{ name: APP_SCHEME, value: Lunchbox }]\n',
+  );
+  await writeFile(
+    '/profiles/browser/repositories/lunch/api.yaml',
     [
       'kind: repository',
-      'apply_to: lunch/mobile',
-      'variables: [{ name: APP_SCHEME, value: Lunchbox }]',
+      'apply_to: lunch/api',
       `secrets: [{ name: ${longSecretName} }, { name: NPM_TOKEN }]`,
       `environments: [{ name: a-preview-environment-with-a-long-name, secrets: [{ name: ${longSecretName} }] }]`,
       '',

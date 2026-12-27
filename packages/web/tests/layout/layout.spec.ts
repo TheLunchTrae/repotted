@@ -413,11 +413,11 @@ const screens: Readonly<Record<string, Screen>> = {
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Remove GONE', exact: true }),
   },
   'the secrets a repository needs': {
-    path: '/?assigned-variables&repository=lunch/mobile',
-    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Edit the secrets of lunch/mobile', exact: true }),
+    path: '/?assigned-variables&repository=lunch/api',
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Edit the secrets of lunch/api', exact: true }),
   },
   "secrets in a repository's own settings": {
-    path: '/own-settings?repository=lunch/mobile&tab=secrets&assigned-variables',
+    path: '/own-settings?repository=lunch/api&tab=secrets&assigned-variables',
     reachFromPath: (page) => page.getByRole('button', { name: /^Remove APP_STORE_CONNECT/u }).click(),
     visibleOnceDrawn: (page) => page.getByText('Off the list. The secret stays on GitHub.', { exact: true }),
   },
@@ -2207,8 +2207,8 @@ test('a new variable is saved once its value is said not to be a secret', async 
 test('several secret names are added as they are pasted, and the button that takes one off keeps the keyboard', async ({
   page,
 }) => {
-  await page.goto('/?assigned-variables&repository=lunch/mobile');
-  await page.getByRole('button', { name: 'Edit the secrets of lunch/mobile', exact: true }).click();
+  await page.goto('/?assigned-variables&repository=lunch/api');
+  await page.getByRole('button', { name: 'Edit the secrets of lunch/api', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Secrets', exact: true })).toHaveAttribute('aria-selected', 'true');
   const field = page.getByRole('textbox', { name: 'Secret name', exact: true });
   await field.evaluate((input) => {
