@@ -1321,6 +1321,78 @@ test('a collapsed heading names removals, what needs access and what is not appl
   ).toHaveAccessibleName('Actions 1 not applied');
 });
 
+test('a review search answers whether a setting is being changed, opens what it finds, and leaves Apply alone', async ({
+  page,
+}) => {
+  await page.goto('/?repository=lunch/api');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+  const heading = page
+    .getByRole('region', { name: 'Repository', exact: true })
+    .getByRole('heading')
+    .getByRole('button');
+  await heading.click();
+  await expect(heading).toHaveAttribute('aria-expanded', 'false');
+  const search = page.getByRole('searchbox', { name: 'Search this review', exact: true });
+  const answer = page.locator('.review-search').getByRole('status');
+
+  await search.fill('has_wiki');
+  await expect(answer).toContainText('1 difference matches “has_wiki”.');
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.compare-row')).toHaveCount(1);
+  await expect(page.getByText('Step 2 of 2: 1 change. Nothing is written until you apply.')).toBeVisible();
+  expect(await page.evaluate(elementsPastViewportEdges), 'the search fits').toEqual([]);
+
+  await page.getByRole('button', { name: 'Leave out Wiki, repository.has_wiki', exact: true }).click();
+  await expect(answer).toContainText('Nothing matching “has_wiki” is being changed. What matches: 1 left out.');
+  await expect(page.getByRole('button', { name: 'Put back repository.has_wiki', exact: true })).toBeVisible();
+
+  await search.fill('secret scanning');
+  await expect(answer).toContainText('Nothing in this review matches “secret scanning”.');
+  await expect(
+    page.getByText('A search changes only what this page shows, not what is applied.', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+  await expect(search).toBeFocused();
+  await expect(heading).toHaveAttribute('aria-expanded', 'false');
+
+  // What is reviewed again can differ, so a search doesn't hide any of it.
+  await search.fill('secret scanning');
+  const more = page.locator('.save-bar summary', { hasText: 'More' });
+  if (await more.isVisible()) {
+    await more.click();
+  }
+  await page.getByRole('button', { name: 'Review again', exact: true }).click();
+  await expect(search).toHaveValue('');
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('a batch search shows the repositories it finds and says which it did not search', async ({ page }) => {
+  await page.goto('/');
+  for (const name of ['lunch/app', 'lunch/api']) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  const selected = page.getByRole('complementary', { name: 'Selected repositories' });
+  await selected.getByRole('combobox', { name: 'Apply a profile to them' }).selectOption({ label: 'base' });
+  await selected.getByRole('button', { name: 'Review apply' }).click();
+  const search = page.getByRole('searchbox', { name: 'Search this review', exact: true });
+  const answer = page.locator('.review-search').getByRole('status');
+
+  await search.fill('wiki');
+  await expect(answer).toContainText('2 differences match “wiki” in 2 repositories.');
+  const all = page.getByRole('region', { name: 'All repositories', exact: true });
+  await expect(all.getByRole('button', { name: /^Leave out .* everywhere$/u })).toHaveCount(1);
+  await page.getByRole('checkbox', { name: 'Apply to lunch/app in this batch', exact: true }).uncheck();
+  await expect(answer).toContainText('1 difference matches “wiki” in 1 repository.');
+  await expect(
+    page.getByText('1 repository is not searched: left out of this batch, or not compared.', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Apply to lunch/app in this batch', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Apply to 1 repository', exact: true })).toBeEnabled();
+  expect(await page.evaluate(elementsPastViewportEdges), 'the batch search fits').toEqual([]);
+});
+
 test('every repository of a batch collapses and expands at once', async ({ page }) => {
   await page.goto('/');
   for (const name of ['lunch/app', 'lunch/api']) {

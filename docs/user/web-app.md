@@ -453,6 +453,16 @@ what it will have after the apply. From there you can:
   back to the edits at it, as **Go to it** does. A setting that another
   setting hides goes to the one that hides it.
 
+- Type in **Search this review** to see whether a setting is being changed. It
+  finds settings and entries by name, key, or value, such as `block force
+  pushes` in a new ruleset or the value of a variable in an environment, and
+  says how many differences match, or that nothing matching is being changed. It also finds what the review otherwise
+  leaves off the page, a setting that needs no change, and marks it **No
+  change**. It counts what isn't applied, what you left out, and what the
+  review notes name. Something removed or left out whole is found only by its
+  name. A search changes only what the page shows, never what is applied. Every
+  section with a match is open while you search, and what expands every section
+  clears the search too.
 - Click a section's heading, such as **Security**, to collapse the section, and
   again to expand it. **Collapse all** and **Expand all** do it for every
   section. A heading shows how many differences its section holds, removals
@@ -843,6 +853,9 @@ everywhere** leaves a change out of every repository's apply; the profile
 keeps it, and **Put back everywhere** undoes it. Click the heading of **All
 repositories** or of a repository to collapse it, or **Collapse all**; each
 heading keeps its status and counts, and a collapsed repository still applies.
+**Search this review** searches every repository in the batch and hides those
+without a match. A repository that is left out or couldn't be compared stays in
+view, and the page says that it isn't searched.
 
 Under it, each repository shows its status: how many changes, **Already in
 line**, **Needs access** for a change GitHub would refuse, or **Couldn't

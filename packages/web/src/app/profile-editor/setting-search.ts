@@ -107,6 +107,12 @@ export function searchWords(query: string): string[] {
     .map((word) => ` ${word}`);
 }
 
+/** Whether every word, as `searchWords` gives them, starts a word of the texts together. */
+export function hasWords(texts: readonly string[], words: readonly string[]): boolean {
+  const text = searchableText(texts.join(' '));
+  return words.every((word) => text.includes(word));
+}
+
 /**
  * Every word must start a word of the setting's text, so `allow_squash`,
  * "squash allow", and "squ" all find `allow_squash_merge`, while "on"
@@ -115,6 +121,13 @@ export function searchWords(query: string): string[] {
 export function matchesSearch(field: SettingField, words: readonly string[]): boolean {
   const terms = index.get(field)?.terms ?? '';
   return words.every((word) => terms.includes(word));
+}
+
+const termsByPath = new Map([...index].map(([field, { terms }]) => [field.path.join('.'), terms]));
+
+/** The text by which a search finds the setting at `path`, or nothing for one the editor doesn't show. */
+export function settingSearchText(path: string): string {
+  return termsByPath.get(path) ?? '';
 }
 
 export function parentOf(field: SettingField): SettingField | undefined {

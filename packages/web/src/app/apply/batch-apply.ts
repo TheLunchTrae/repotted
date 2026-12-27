@@ -188,6 +188,8 @@ function membersOf(plan: BatchPlan, assignments: ProfileAssignments): BatchMembe
     skippedDrafts: [],
     warnings: [],
     skippedSettings: [],
+    matching: [],
+    desired: {},
   });
   return [
     ...planned,

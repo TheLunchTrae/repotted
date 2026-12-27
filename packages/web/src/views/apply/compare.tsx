@@ -16,6 +16,7 @@ import { ChangeRow } from './change-row.js';
 import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collapsible-section.js';
 import { SkippedDrafts } from './review-notes.js';
 import { Count, SectionCounts } from './section-counts.js';
+import { UnchangedRow } from './unchanged-row.js';
 
 interface CompareProps {
   readonly comparison: Comparison;
@@ -213,17 +214,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                       <ChangeRow key={`${row.label} ${row.key}`} row={row} wantedIntro="; the profile wants " />
                     ))}
                     {section.matches.map((row) => (
-                      <li key={`matches ${row.label} ${row.key}`} class="compare-row">
-                        <span class="compare-what">
-                          <strong>{row.label}</strong>
-                          <span class="mono small muted">{row.key}</span>
-                        </span>
-                        <span class="compare-values muted">
-                          {row.value !== undefined && <span class="visually-hidden">The profile sets </span>}
-                          {row.value}
-                        </span>
-                        <span class="pill">No change</span>
-                      </li>
+                      <UnchangedRow key={`matches ${row.label} ${row.key}`} row={row} />
                     ))}
                   </ul>
                 </CollapsibleSection>

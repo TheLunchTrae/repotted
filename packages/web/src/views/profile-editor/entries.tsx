@@ -45,6 +45,7 @@ import {
   withRuleParameter,
   withStatusChecks,
 } from '../../app/profile-editor/entry-forms.js';
+import { entryFieldNames, pullRequestFlags, ruleKinds } from '../../app/profile-editor/entry-names.js';
 import type { EntryListBatch, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import { asVariableName } from '../../app/profile-editor/variables.js';
 import { Check } from '../layout/check.js';
@@ -78,32 +79,6 @@ const palette: readonly (readonly [string, string])[] = [
   ['c5def5', 'Light blue'],
   ['bfd4f2', 'Pale blue'],
   ['d4c5f9', 'Lavender'],
-];
-
-const ruleKinds: readonly (readonly [string, string, string])[] = [
-  ['deletion', 'Restrict deletions', 'Only people who can bypass the ruleset can delete matching refs.'],
-  ['non_fast_forward', 'Block force pushes', 'Nobody can force push to matching refs.'],
-  ['creation', 'Restrict creations', 'Only people who can bypass the ruleset can create matching refs.'],
-  ['update', 'Restrict updates', 'Only people who can bypass the ruleset can push to matching refs.'],
-  ['required_linear_history', 'Require linear history', 'Merge commits cannot be pushed to matching refs.'],
-  ['required_signatures', 'Require signed commits', 'Commits pushed to matching refs must be signed.'],
-  [
-    'pull_request',
-    'Require a pull request before merging',
-    'Changes reach matching branches only through a pull request.',
-  ],
-  [
-    'required_status_checks',
-    'Require status checks to pass',
-    'The checks below must pass before a change reaches matching refs.',
-  ],
-];
-
-const pullRequestFlags: readonly (readonly [string, string])[] = [
-  ['dismiss_stale_reviews_on_push', 'Dismiss approvals when new commits are pushed'],
-  ['require_code_owner_review', 'Require review from code owners'],
-  ['require_last_push_approval', 'Require approval of the most recent push'],
-  ['required_review_thread_resolution', 'Require conversations to be resolved'],
 ];
 
 /** How light a color is, from 0 to 1, by the weights the eye gives red, green, and blue. */
@@ -517,7 +492,7 @@ function RulesetForm({
           entry={entry}
           change={change}
           name="target"
-          label="Applies to"
+          label={entryFieldNames.target}
           options={[
             ['Branches', 'branch'],
             ['Tags', 'tag'],
@@ -571,7 +546,7 @@ function RulesetForm({
             {type === 'pull_request' && pullRequest !== undefined && (
               <div class="setting-nested rule-options">
                 <TextBox
-                  label="Required approvals"
+                  label={entryFieldNames.required_approving_review_count}
                   value={text(pullParameters['required_approving_review_count'])}
                   placeholder="Each repository's own"
                   onText={(typed) => {
@@ -599,7 +574,7 @@ function RulesetForm({
             {type === 'required_status_checks' && checks !== undefined && (
               <div class="setting-nested rule-options">
                 <Choice<unknown>
-                  label="Require branches to be up to date before merging"
+                  label={entryFieldNames.strict_required_status_checks_policy}
                   options={onOrOff}
                   value={checkParameters['strict_required_status_checks_policy']}
                   onChoose={(value) => {
@@ -663,7 +638,7 @@ function EnvironmentForm({
     <>
       <Group title="Protection rules">
         <TextBox
-          label="Wait timer, in minutes"
+          label={entryFieldNames.wait_timer}
           value={text(entry['wait_timer'])}
           placeholder="Each repository's own"
           onText={(typed) => {
@@ -680,7 +655,7 @@ function EnvironmentForm({
           entry={entry}
           change={change}
           name="reviewers"
-          label="Required reviewers"
+          label={entryFieldNames.reviewers}
           options={[
             ['None', []],
             ...(savedReviewers.length > 0
@@ -697,20 +672,20 @@ function EnvironmentForm({
           entry={entry}
           change={change}
           name="prevent_self_review"
-          label="Prevent self-review"
+          label={entryFieldNames.prevent_self_review}
           options={onOrOff}
         />
         <KeyChoice
           entry={entry}
           change={change}
           name="can_admins_bypass"
-          label="Allow administrators to bypass"
+          label={entryFieldNames.can_admins_bypass}
           options={onOrOff}
         />
       </Group>
       <Group title="Deployment branches and tags">
         <Choice
-          label="Deployment branches"
+          label={entryFieldNames.deployment_branch_policy}
           options={branchChoices}
           value={branches}
           onChoose={(value) => {
@@ -831,7 +806,7 @@ function LabelForm({
         description="A repository that has one of these names and not the label has it renamed, so issues and pull requests keep the label."
       >
         <LinesBox
-          label="Renamed from"
+          label={entryFieldNames.renamed_from}
           field="renamed-from"
           problem={problemIn('renamed-from')}
           lines={renamedFrom}

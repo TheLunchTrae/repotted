@@ -7,7 +7,13 @@ import { ImportedNotice } from './imported-notice.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { Apply } from '../../app/apply/apply.js';
-import { type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
+import {
+  type LinkedReviewNote,
+  type ReviewSection,
+  reviewSections,
+  sectionTitles,
+} from '../../app/apply/comparison.js';
+import { foundAnything, type FoundSection, searchAnswer, searchReview } from '../../app/apply/review-search.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
@@ -25,7 +31,9 @@ import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collaps
 import { ConfirmApply } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
-import { SectionCounts } from './section-counts.js';
+import { ReviewSearch, unsearchedEntries } from './review-search.js';
+import { Count, SectionCounts } from './section-counts.js';
+import { UnchangedRow } from './unchanged-row.js';
 
 interface ApplyProps {
   readonly apply: Apply;
@@ -57,6 +65,11 @@ export function ApplyPage({
   const state = apply.state.value;
   const [confirming, setConfirming] = useState(false);
   const collapsed = useCollapsedSections();
+  const [search, setSearch] = useState('');
+  const showEverything = (): void => {
+    collapsed.expandEverything();
+    setSearch('');
+  };
   useLeaveQuestion(router, () => {
     const current = apply.state.peek();
     if (current.kind === 'idle' || !apply.holdsOneOffEdits.peek()) {
@@ -95,7 +108,11 @@ export function ApplyPage({
   }
   const counts = apply.counts.value;
   const { nouns: assignedNouns } = assignments.nounsOf(assignments.profilesOf(state.repository));
-  const sections = state.kind === 'reviewed' ? reviewSections(state.sections, state.skippedSettings) : [];
+  const found = state.kind === 'reviewed' ? searchReview(state, search) : undefined;
+  const searching = found !== undefined;
+  const sections: readonly (ReviewSection & Partial<FoundSection>)[] =
+    state.kind === 'reviewed' ? (found?.sections ?? reviewSections(state.sections, state.skippedSettings)) : [];
+  const leftOut = state.kind === 'reviewed' ? (found?.leftOut ?? state.leftOut) : [];
   const working = state.kind === 'reviewing' || state.kind === 'applying';
   const discard = (
     <button
@@ -275,7 +292,7 @@ export function ApplyPage({
                   editDisabled={working}
                   onEdit={(about) => {
                     setEditing({ about });
-                    collapsed.expandEverything();
+                    showEverything();
                     run(apply.backToEdits());
                   }}
                 />
@@ -302,20 +319,38 @@ export function ApplyPage({
                 )}
               </div>
             )}
-            <CollapseAll
-              sections={[
-                ...sections.map((section) => section.section),
-                ...(state.leftOut.length > 0 ? [leftOutSection] : []),
-              ]}
-              collapsed={collapsed}
-            />
+            {(searching || sections.length > 0 || leftOut.length > 0 || state.matching.length > 0) && (
+              <ReviewSearch
+                search={search}
+                onSearch={setSearch}
+                answer={found === undefined ? undefined : searchAnswer(search, found.amounts)}
+                foundAnything={found !== undefined && foundAnything(found.amounts)}
+                notSearched={
+                  found?.holdsUnsearchedEntries === true && found.amounts.differences === 0 ? [unsearchedEntries] : []
+                }
+              >
+                <CollapseAll
+                  sections={[
+                    ...sections.map((section) => section.section),
+                    ...(leftOut.length > 0 ? [leftOutSection] : []),
+                  ]}
+                  collapsed={collapsed}
+                />
+              </ReviewSearch>
+            )}
             <div class="groups">
               {sections.map((section) => (
                 <CollapsibleSection
                   key={section.section}
                   name={section.title}
-                  summary={<SectionCounts rows={section.rows} />}
-                  open={collapsed.isOpen(section.section)}
+                  summary={
+                    <>
+                      <SectionCounts rows={section.rows} />
+                      <Count amount={section.unchanged?.length ?? 0} one="with no change" many="with no change" />
+                    </>
+                  }
+                  open={searching || collapsed.isOpen(section.section)}
+                  disabled={searching}
                   onToggle={() => {
                     collapsed.toggle(section.section);
                   }}
@@ -329,7 +364,7 @@ export function ApplyPage({
                           editDisabled={working}
                           onEdit={(about) => {
                             setEditing({ about });
-                            collapsed.expandEverything();
+                            showEverything();
                             run(apply.backToEdits());
                           }}
                         />
@@ -344,21 +379,25 @@ export function ApplyPage({
                         />
                       ),
                     )}
+                    {section.unchanged?.map((row) => (
+                      <UnchangedRow key={`unchanged ${row.label} ${row.key}`} row={row} />
+                    ))}
                   </ul>
                 </CollapsibleSection>
               ))}
-              {state.leftOut.length > 0 && (
+              {leftOut.length > 0 && (
                 <CollapsibleSection
                   name="Left out of this apply"
-                  summary={<span class="muted small">{state.leftOut.length}</span>}
-                  open={collapsed.isOpen(leftOutSection)}
+                  summary={<span class="muted small">{leftOut.length}</span>}
+                  open={searching || collapsed.isOpen(leftOutSection)}
+                  disabled={searching}
                   onToggle={() => {
                     collapsed.toggle(leftOutSection);
                   }}
                 >
                   <p class="muted small">The profile keeps these. Only this apply leaves them as they are.</p>
                   <ul class="rows" role="list">
-                    {state.leftOut.map((key) => (
+                    {leftOut.map((key) => (
                       <li key={key} class="compare-row">
                         <span class="compare-what mono">{key}</span>
                         <button
@@ -384,7 +423,7 @@ export function ApplyPage({
           <ConfirmApply
             heading={`Apply to ${state.repository}?`}
             onApply={() => {
-              run(apply.apply().then(collapsed.expandEverything));
+              run(apply.apply().then(showEverything));
             }}
             onClose={() => {
               setConfirming(false);
@@ -434,7 +473,7 @@ export function ApplyPage({
                     disabled={working || (state.kind === 'failed' && !state.hasEditsToGoBackTo)}
                     onClick={() => {
                       setEditing(undefined);
-                      collapsed.expandEverything();
+                      showEverything();
                       run(apply.backToEdits());
                     }}
                   >
@@ -446,7 +485,7 @@ export function ApplyPage({
                     type="button"
                     disabled={working}
                     onClick={() => {
-                      collapsed.expandEverything();
+                      showEverything();
                       run(reviewAgain(() => apply.reviewAgain()));
                     }}
                   >

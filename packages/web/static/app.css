@@ -2389,6 +2389,16 @@ select.field {
 
 .collapse-all {
   justify-self: end;
+  margin-inline-start: auto;
+}
+
+.review-search > [role='status']:not(:empty) {
+  margin-block: 12px 4px;
+  overflow-wrap: anywhere;
+}
+
+.review-search > .button {
+  margin-top: 12px;
 }
 
 .folder-icon {
