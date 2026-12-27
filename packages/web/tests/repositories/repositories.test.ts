@@ -627,8 +627,7 @@ test('quickly adding a folder profile keeps profiles and the move choice saved i
     }),
   });
 
-  repositories.addFolderProfile('work', 'web.yaml');
-  repositories.addFolderProfile('WORK', 'web.yaml');
+  await Promise.all(['work', 'WORK'].map((name) => repositories.addToFolder(name, () => ['web.yaml'])));
 
   await vi.waitFor(() => {
     expect(JSON.parse(config.files()[file] ?? '{}')).toEqual({

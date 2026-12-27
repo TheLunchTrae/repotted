@@ -5,6 +5,8 @@
 // `?config-repositories` gives two repositories the repotted-config topic, which
 // asks which one holds the profiles. `?queued-applies` starts it with an apply
 // queued two hours ago, which the header then waits to be asked to continue.
+// `?assigned-variables` gives lunch/mobile and its folder shared variables, and
+// lets the App read the ones that are only on GitHub.
 
 import type { GitHub } from '@repotted/core';
 import { render } from 'preact';
@@ -55,6 +57,7 @@ const repositories = names.map((name, index) => {
     pushed_at: name === 'lunch/mobile' ? null : new Date(Date.now() - daysSinceLastPush * day).toISOString(),
   };
 });
+const assignsVariables = new URLSearchParams(location.search).has('assigned-variables');
 const account: FakeAccount = {
   login: 'trae',
   // One long word, as a name or login can be, which the account menu has to wrap.
@@ -65,7 +68,13 @@ const account: FakeAccount = {
       id: 1,
       account: 'lunch',
       selection: 'selected',
-      permissions: { administration: 'write', actions: 'write', contents: 'write', metadata: 'read' },
+      permissions: {
+        administration: 'write',
+        actions: 'write',
+        contents: 'write',
+        metadata: 'read',
+        ...(assignsVariables ? { actions_variables: 'write' } : {}),
+      },
       repositories: repositories.filter((item) => item.full_name.startsWith('lunch/')),
     },
     {
@@ -82,7 +91,19 @@ const paymentMethodMissing = answered(
   'Please ensure your account has a valid payment method on file to access this service.',
 );
 const fakes = names.map((name) => {
-  const github = new FakeGitHub({ account, ownerType: name.startsWith('trae/') ? 'User' : 'Organization' }, name);
+  const github = new FakeGitHub(
+    {
+      account,
+      ownerType: name.startsWith('trae/') ? 'User' : 'Organization',
+      variables: assignsVariables
+        ? [
+            { name: 'APPLE_TEAM_ID', value: 'A1B2C3D4E5' },
+            { name: 'A_VARIABLE_SOMEONE_ADDED_ON_GITHUB_ITSELF', value: `sha256-${'0123456789abcdef'.repeat(20)}` },
+          ]
+        : [],
+    },
+    name,
+  );
   return name === 'trae/dotfiles'
     ? github
         .fail(`GET /repos/${name}/code-scanning/ai-scan`, answered(403, 'Resource not accessible by integration'))
@@ -255,6 +276,41 @@ localStorage.setItem(
     },
   }),
 );
+if (assignsVariables) {
+  await mkdir('/profiles/browser/repositories/lunch', { recursive: true });
+  await writeFile(
+    '/profiles/browser/repositories/lunch/mobile.yaml',
+    'kind: repository\napply_to: lunch/mobile\nvariables: [{ name: APP_SCHEME, value: Lunchbox }]\n',
+  );
+  await writeFile(
+    '/profiles/browser/definitions/variable/CLOUDFLARE_ACCOUNT_ID.yaml',
+    'kind: variable\nvariables: [{ name: CLOUDFLARE_ACCOUNT_ID, value: 0123456789abcdef0123456789abcdef }]\n',
+  );
+  await writeFile('/profiles/browser/node-service.yaml', 'variables: [{ name: NODE_VERSION, value: "26" }]\n');
+  const library = 'definitions/variable';
+  localStorage.setItem(
+    'repotted:repository-folders',
+    JSON.stringify([
+      {
+        name: 'Work',
+        repositories: ['lunch/mobile', 'lunch/infra'],
+        profiles: [
+          'base.yaml',
+          'node-service.yaml',
+          `${library}/APPLE_TEAM_ID.yaml`,
+          `${library}/APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID.yaml`,
+        ],
+      },
+    ]),
+  );
+  localStorage.setItem(
+    'repotted:repository-profiles',
+    JSON.stringify({
+      'lunch/mobile': { profiles: [`${library}/CLOUDFLARE_ACCOUNT_ID.yaml`, `${library}/GONE.yaml`] },
+      'lunch/api': { profiles: [`${library}/CLOUDFLARE_ACCOUNT_ID.yaml`], applied: [] },
+    }),
+  );
+}
 
 if (new URLSearchParams(location.search).has('queued-applies')) {
   await mkdir('/queue', { recursive: true });

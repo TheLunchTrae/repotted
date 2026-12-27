@@ -214,6 +214,11 @@ export class SharedPreferences implements Preferences {
     return this.#pending.some((pending) => pending.key === key && samePlace(pending.place, this.#place));
   }
 
+  /** Whether `saving`, a save of the key, went well. A commit goes on behind the page, and the header's card says how it ends. */
+  wasKept(key: string, saving: Promise<boolean>): Promise<boolean> {
+    return this.hasPending(key) ? Promise.resolve(true) : saving;
+  }
+
   write(key: string, value: unknown): void {
     this.update(key, () => value);
   }

@@ -535,7 +535,8 @@ environments, and variables separate routes. It reuses `NewProfileForm` fixed to
 and the existing profile editor, preserving capture, duplicate, owner
 handling, and drafts. `Profiles.definitions` derives library
 lists from the same listings; the profile tree filters them out without
-removing definitions from apply and assignment pickers.
+removing definitions from apply pickers. Those leave out variables, which are
+assigned instead.
 
 An export is the saved file, and for a profile, each definition it
 references carried under a top-level `bundled` key, keyed by the reference
@@ -715,6 +716,21 @@ path. `ownProfilesOf` supplies the editable repository list, so inherited
 layers are never copied into it. Folders are flat and inherit all their layers;
 there is no per-layer opt-out.
 
+Shared variables assigned to a repository or folder are paths in these same
+lists, so records, versions, status, moves, deletes and applies treat them as
+any other layer. `app/repositories/assigned-variables.ts` splits a list into
+its two parts and joins them again: `joinedParts` puts the variables after the
+profiles, except that one saved before a profile stays before it.
+`setProfiles` and `setVariables` each change one part of the list as it is
+when it is saved. An apply that adds a profile puts it last all the same, since
+it applied over everything. `RepositoryProfiles.isVariable` goes by a listing's kind, and
+by the place of a file that is gone; commit messages have only the place.
+`nounsOf` gives the words for a list, as profiles, variables, or both.
+`variablesOf` gives the panel the value that wins for each variable, from what
+`check` read of each file, and `VariablesOnGitHub` reads GitHub's only when
+asked. `add-variables.ts` adds variables to a place in one save and words what
+it did.
+
 A repository's own settings are the last of its layers. `RepositoryProfiles`
 finds them in the profile listings by the repository each file names, which
 it checks against the file's place, never
@@ -729,8 +745,8 @@ versions. `Profiles` keeps their editors with the profiles' own, over an
 `views/repositories/own-settings.tsx` is their page.
 
 `views/repositories/folder-profiles.tsx` draws both the header tags with their
-quick picker and the **Profiles** dialog. The picker appends a profile to the
-current saved list immediately; the dialog keeps edits local until saved.
+quick picker and the folder's dialog. The picker adds a profile to the
+current saved list immediately, before its variables; the dialog keeps edits local until saved.
 Header tags collapse to a count when they don't fit. The names and the count
 both stay measurable while hidden, so the names can come back, and the header
 reserves the smaller of their widths, so a side panel can't clip the badge.

@@ -247,20 +247,25 @@ shows while **Sort** is **Name, A to Z**; any other sort covers it until you
 switch back. It changes nothing but the list: the order that profiles apply
 in is the one under **Profiles**.
 
-Choose **Profiles** in a folder's **Edit** menu to give it profiles in the
+Choose **Profiles and variables** in a folder's **Edit** menu to give it profiles in the
 order they apply; [drag them](#drag-a-list-into-order) or use **↑** and
 **↓** to change it. Each repository in the folder starts with those profiles,
 then its own; later profiles override earlier ones, and a profile reached
 more than once counts once. Its panel marks the inherited profiles
-**From folder**. Change them in the folder's **Profiles** dialog; **Edit** in the
+**From folder**. Change them in the folder's dialog; **Edit** in the
 repository's **Profiles** section changes only its own profiles. Folders are
 flat, and a repository inherits every profile of its folder.
+
+Under **Variables** in the same dialog, **Add a variable** gives the folder
+[shared variables](#share-variables). Every repository in it gets them. One
+that a repository sets itself, in its own list or its own settings, wins.
 
 A folder's header shows its profiles as short tags, in the order they apply.
 Click the tags to edit that list. Click **+** beside them to pick a profile
 and add it immediately, without opening the dialog. This saves the folder's
-list and applies nothing to its repositories. **Manage profiles…** in the
-picker opens the same dialog to reorder or remove profiles.
+list and applies nothing to its repositories. **Manage profiles and
+variables…** in the picker opens the same dialog. The tags and their count are
+of profiles alone.
 Desktop shows up to three tags; a longer list shows a count.
 
 On a phone, the tags and **+** sit on the right of the folder's name, on
@@ -273,21 +278,21 @@ When the layout changes while you are using a folder menu, it closes and
 returns keyboard focus to its button.
 The selection button also returns focus there when it moves into the phone menu.
 
-**Save** keeps the folder's profile list and settings without applying them,
+**Save** keeps the folder's profiles, variables and settings without applying them,
 and [goes to GitHub in the background](#changes-to-the-repository-list) when
 that is where they are kept.
 **Save and apply** saves the settings, then opens a review for every
 repository already in the folder, including those hidden by the list's
 search or filters. With no unsaved changes, **Apply** opens the same review
-using the saved profiles. One repository opens a single review; several
+using what is saved. One repository opens a single review; several
 open one batch review, with each repository's own profiles after the
 folder's. Neither apply action changes GitHub until you review and apply.
-An empty folder or one with no profiles can still be saved, but its apply
+An empty folder, or one with no profiles or variables, can still be saved, but its apply
 actions are unavailable. **Save and apply** waits until GitHub has the
 settings. If that fails, the dialog stays open for a retry and no review opens.
 
-**Apply profiles to repositories moved here** is off by default. With it on
-and profiles chosen for the folder, moving a repository into it opens a
+**Apply profiles and variables to repositories moved here** is off by default. With it on
+and profiles or variables chosen for the folder, moving a repository into it opens a
 review of its folder and own profiles. Moving several opens one batch
 review, with each repository's own profiles after the folder's. Nothing is
 written until you review and apply. A repository already in that folder is
@@ -645,6 +650,8 @@ of the list says how many, with **Review apply to N repositories** to review
 them all together: one review for one repository, one batch for more. Hidden
 repositories aren't counted. A profile that was deleted or can't be read
 shows as **Missing profile**; remove it or put it back before applying.
+[Shared variables](#a-repositorys-variables) work the same way: the row says
+**Variable changed** or **Missing variable**.
 
 You don't need to go back to the repositories to apply a change you save
 yourself. When you save a profile or a reusable definition, Repotted asks
@@ -697,6 +704,35 @@ an empty section.
 
 The list and ownership choices are kept with your hidden repositories and
 folders, so they follow your profiles to their GitHub repository.
+
+#### A repository's variables
+
+Under **Variables**, the panel lists each variable the repository gets, with
+the value that wins and where it comes from:
+
+- **From folder**: a shared variable of its folder.
+- **Shared**: a shared variable given to this repository.
+- **Only here**: a value typed in its own settings.
+- The name of a profile that sets it.
+
+When two of them set the same variable, the last one applies, and the list
+shows only that one. A repository's shared variables apply after its profiles, and its own
+settings after both. **Edit** adds and removes the repository's shared
+variables, and links to its own settings for a value that only it has. Saving
+changes nothing on GitHub until you review an apply.
+
+The list comes from your profiles, so opening the panel reads nothing from
+GitHub. **Show variables only on GitHub** reads the repository's variables and
+lists those that nothing here sets. Repotted leaves them alone, unless the
+repository has [full ownership](#own-whole-sections) of **Variables**. **Make
+shared** beside one opens the **New variable** form with its name and value.
+Once it is in your library, give it to the repository with **Edit**. When the
+Repotted App lacks the Variables permission, a note says so in place of the
+button.
+
+To give one shared variable to several repositories, select them, pick it
+under **Add a variable** in the panel, and click **Add**. Repositories that
+have it already stay as they are, and nothing is applied.
 
 ### Give a repository its own settings
 
@@ -976,7 +1012,13 @@ over the repository's variable of the same name. In an environment's form,
 only in that environment, and **Remove** takes one off the list. Click a
 variable to edit it.
 
-Removing a variable from a profile or an environment stops managing it and
+To give shared variables to a folder, a repository or an environment, select
+them in the library, choose where under **Add to** in the panel, and click
+**Add**. It adds those that aren't there yet, by their names on GitHub, and
+says which already were. You can also add them from
+[a folder](#repositories) or [a repository](#a-repositorys-variables).
+
+Removing a variable from a profile, an environment, a folder or a repository stops managing it and
 leaves it on GitHub. To delete it there, open it and choose **Remove it from
 the repository** or **Remove it from the environment**.
 

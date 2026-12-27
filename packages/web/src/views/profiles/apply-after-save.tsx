@@ -53,7 +53,7 @@ function ApplyQuestion({ change, onReview, onClose }: QuestionProps): JSX.Elemen
         </div>
       )}
       <p class="muted small">
-        The review covers all the profiles of each repository. Nothing is written to GitHub until you apply.
+        The review covers everything each repository uses. Nothing is written to GitHub until you apply.
       </p>
     </FormDialog>
   );

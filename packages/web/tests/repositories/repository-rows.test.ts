@@ -8,6 +8,7 @@ import { SharedPreferences } from '../../src/app/preferences/shared-preferences.
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import { Repositories, type Repository } from '../../src/app/repositories/repositories.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
+import { VariablesOnGitHub } from '../../src/app/repositories/variables-on-github.js';
 import { RepositoriesPage } from '../../src/views/repositories/repositories.js';
 import { browser } from '../support/fake-browser.js';
 import { type FakeNode, stubDocument } from '../support/fake-document.js';
@@ -98,6 +99,7 @@ function openPage() {
           address: new AddressedRepository(repositories, browser('/').router),
           profiles,
           assignments: new RepositoryProfiles(repositories.preferences, profiles),
+          variablesOnGitHub: new VariablesOnGitHub(new FakeGitHub(), () => undefined),
           handlers: {
             onCapture: unused,
             onCompare: unused,
@@ -108,6 +110,7 @@ function openPage() {
             onBatchImport: unused,
             onReviewProfiles: unused,
             onEditOwnSettings: unused,
+            onMakeShared: unused,
           },
         }),
         parent,

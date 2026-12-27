@@ -56,6 +56,7 @@ export type { EntryEdit, OwnSettings, ProfileEdit } from './profiles/profile.js'
 export { lockChanges, permissionsInProse } from './github/permissions.js';
 export type { AppAccess } from './github/permissions.js';
 export { permissionsMissingForProfilePart } from './plan/part-permissions.js';
+export { readRepositoryVariables } from './plan/sections/variables.js';
 export {
   definitionKind,
   definitionSectionOf,

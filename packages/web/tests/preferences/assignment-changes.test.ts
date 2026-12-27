@@ -253,3 +253,29 @@ test('several repositories changed in different ways are named by profile', () =
     '- Remove profile base from repository: octo/a',
   ]);
 });
+
+test('shared variables are named as variables, by their path in their library', () => {
+  const team = 'definitions/variable/TEAM.yaml';
+  const key = 'definitions/variable/ios/KEY.yaml';
+
+  expect(message({}, assignments({ 'octo/app': { profiles: [team] } }))).toBe(
+    'Assign variable TEAM to repository: octo/app',
+  );
+  expect(message({}, assignments({ 'octo/app': { profiles: [team, key] } }))).toBe(
+    'Assign variables to repository octo/app: TEAM, ios/KEY',
+  );
+  expect(message({}, assignments({ 'octo/a': { profiles: [team] }, 'octo/b': { profiles: [team] } }))).toBe(
+    'Assign variable TEAM to repositories: octo/a, octo/b',
+  );
+  expect(
+    message(
+      assignments({ 'octo/app': { profiles: ['base.yaml'] } }),
+      assignments({ 'octo/app': { profiles: [team] } }),
+    ),
+  ).toBe('Update assignments for repository octo/app: assign TEAM, remove base');
+  expect(
+    message({}, assignments({ 'octo/app': { profiles: ['base.yaml', team] } }))
+      .split('\n')
+      .slice(2),
+  ).toEqual(['- Assign profile to repository octo/app: base', '- Assign variable to repository octo/app: TEAM']);
+});

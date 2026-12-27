@@ -333,3 +333,31 @@ test('a profile that moves or goes while the settings are open leaves nothing to
   expect(settings.dirty.value).toBe(false);
   expect(settings.canApply.value).toBe(true);
 });
+
+test('profiles and variables are saved together, each where the folder has it', async () => {
+  const [team, key] = ['definitions/variable/TEAM.yaml', 'definitions/variable/KEY.yaml'];
+  const { settings, repositories, review } = await opened();
+  settings.variables.value = [team];
+  expect(settings.edited.value).toBe(true);
+  await settings.save(false);
+
+  const reopened = new FolderSettings('Work', repositories);
+  expect([reopened.layers.value, reopened.variables.value]).toEqual([['base.yaml'], [team]]);
+  expect(reopened.edited.value).toBe(false);
+  reopened.layers.value = ['base.yaml', 'web.yaml'];
+  reopened.variables.value = [team, key];
+  expect(await reopened.save(true)).toBe(true);
+
+  expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml', 'web.yaml', team, key]);
+  expect(review).toHaveBeenCalledOnce();
+});
+
+test('a folder that has only variables can be applied', async () => {
+  const { settings } = await opened();
+  settings.layers.value = [];
+  settings.variables.value = ['definitions/variable/TEAM.yaml'];
+
+  expect(settings.canSaveAndApply.value).toBe(true);
+  expect(await settings.save(false)).toBe(true);
+  expect(settings.apply()).toBe(true);
+});

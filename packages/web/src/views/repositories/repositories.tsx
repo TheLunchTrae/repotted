@@ -26,6 +26,7 @@ import {
   visibilityFilters,
   visibilityLabels,
 } from '../../app/repositories/sort-and-filters.js';
+import type { VariablesOnGitHub } from '../../app/repositories/variables-on-github.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { type FolderedDrag, FolderedRow, useFolderedDrag, useTakesDrop } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
@@ -40,7 +41,14 @@ import { run } from '../layout/run.js';
 import { useDismissibleMenu, useModal } from '../layout/shell.js';
 import { useComputedFrom } from '../layout/use-computed-from.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
-import { ChangedProfilesNotice, EditProfilesDialog, PanelProfiles, RowProfileTags } from './repository-profiles.js';
+import {
+  ChangedProfilesNotice,
+  EditProfilesDialog,
+  PanelApply,
+  PanelProfiles,
+  RowProfileTags,
+} from './repository-profiles.js';
+import { AddVariableToSelected, EditVariablesDialog, PanelVariables } from './repository-variables.js';
 
 function OwnerFilter({ repositories }: { readonly repositories: Repositories }): JSX.Element {
   const menu = useDismissibleMenu();
@@ -537,7 +545,7 @@ function ReorderFolderDialog({
 }
 
 const folderMenuDialogs = [
-  { kind: 'profiles', label: 'Profiles' },
+  { kind: 'profiles', label: 'Profiles and variables' },
   { kind: 'rename', label: 'Rename' },
   { kind: 'reorder', label: 'Reorder' },
   { kind: 'delete', label: 'Delete folder' },
@@ -739,7 +747,9 @@ interface ProfileFormProps {
 function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormProps): JSX.Element {
   // An apply puts the repository's own settings over the profile, and only the list after the sync tells of them all.
   const listings = profiles.listed.value
-    ? profiles.listings.value.filter((listing) => listing.problem === null && listing.kind !== 'repository')
+    ? profiles.listings.value.filter(
+        (listing) => listing.problem === null && listing.kind !== 'repository' && listing.kind !== 'variable',
+      )
     : [];
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const listing = listings.find((listed) => listed.file === picked) ?? listings[0];
@@ -813,6 +823,8 @@ interface StartHandlers {
   ) => Promise<string | undefined>;
   readonly onReviewProfiles: (repositories: readonly string[]) => void;
   readonly onEditOwnSettings: (repository: string) => void;
+  /** Opens the form for a new shared variable with what a repository has on GitHub. */
+  readonly onMakeShared: (variable: { readonly name: string; readonly value: string }) => void;
 }
 
 interface PanelProps {
@@ -822,9 +834,10 @@ interface PanelProps {
   readonly profiles: Profiles;
   readonly handlers: Pick<
     StartHandlers,
-    'onCapture' | 'onCompare' | 'onApply' | 'onApplyImport' | 'onApplyProfiles' | 'onEditOwnSettings'
+    'onCapture' | 'onCompare' | 'onApply' | 'onApplyImport' | 'onApplyProfiles' | 'onEditOwnSettings' | 'onMakeShared'
   >;
   readonly assignments: RepositoryProfiles;
+  readonly variablesOnGitHub: VariablesOnGitHub;
   /** Goes back to the list, given when the panel is a screen of its own, as on a phone. */
   readonly onBack?: (() => void) | undefined;
 }
@@ -836,11 +849,15 @@ function RepositoryPanel({
   profiles,
   handlers,
   assignments,
+  variablesOnGitHub,
   onBack,
 }: PanelProps): JSX.Element {
-  const [editingProfiles, setEditingProfiles] = useState(false);
+  const [editing, setEditing] = useState<'profiles' | 'variables' | undefined>(undefined);
+  const editOwnSettings = (): void => {
+    handlers.onEditOwnSettings(repository.full_name);
+  };
   const usesProfiles =
-    assignments.profilesOf(repository.full_name).length > 0 ||
+    assignments.partsOf(assignments.profilesOf(repository.full_name)).profiles.length > 0 ||
     assignments.authoritativeOf(repository.full_name).length > 0;
   const [owner, name] = repository.full_name.split('/');
   const hidden = repositories.isHidden(repository);
@@ -888,21 +905,42 @@ function RepositoryPanel({
       <PanelProfiles
         repository={repository}
         assignments={assignments}
-        onApplyProfiles={handlers.onApplyProfiles}
         onEdit={() => {
-          setEditingProfiles(true);
+          setEditing('profiles');
         }}
-        onEditOwnSettings={() => {
-          handlers.onEditOwnSettings(repository.full_name);
-        }}
+        onEditOwnSettings={editOwnSettings}
       />
-      {editingProfiles && (
+      <PanelVariables
+        repository={repository}
+        repositories={repositories}
+        profiles={profiles}
+        assignments={assignments}
+        onGitHub={variablesOnGitHub}
+        onEdit={() => {
+          setEditing('variables');
+        }}
+        onMakeShared={handlers.onMakeShared}
+      />
+      <PanelApply repository={repository} assignments={assignments} onApplyProfiles={handlers.onApplyProfiles} />
+      {editing === 'profiles' && (
         <EditProfilesDialog
           repository={repository}
           assignments={assignments}
           profiles={profiles}
           onClose={() => {
-            setEditingProfiles(false);
+            setEditing(undefined);
+          }}
+        />
+      )}
+      {editing === 'variables' && (
+        <EditVariablesDialog
+          repository={repository}
+          repositories={repositories}
+          assignments={assignments}
+          profiles={profiles}
+          onEditOwnSettings={editOwnSettings}
+          onClose={() => {
+            setEditing(undefined);
           }}
         />
       )}
@@ -1082,6 +1120,7 @@ interface RepositoriesProps {
   readonly address: AddressedRepository;
   readonly profiles: Profiles;
   readonly assignments: RepositoryProfiles;
+  readonly variablesOnGitHub: VariablesOnGitHub;
   readonly handlers: StartHandlers;
 }
 
@@ -1089,6 +1128,7 @@ interface SelectedProps {
   readonly repositories: Repositories;
   readonly onDialog: (dialog: FolderDialog) => void;
   readonly profiles: Profiles;
+  readonly assignments: RepositoryProfiles;
   readonly handlers: Pick<StartHandlers, 'onBatch' | 'onBatchImport'>;
   readonly onMoved: (folder: string | undefined) => void;
   readonly onDeselectAll: () => void;
@@ -1098,6 +1138,7 @@ function SelectedPanel({
   repositories,
   onDialog,
   profiles,
+  assignments,
   handlers,
   onMoved,
   onDeselectAll,
@@ -1162,6 +1203,12 @@ function SelectedPanel({
           </button>
         </div>
       </form>
+      <AddVariableToSelected
+        selected={selected}
+        repositories={repositories}
+        assignments={assignments}
+        profiles={profiles}
+      />
       <ProfileForm
         profiles={profiles}
         id="batch-profile"
@@ -1229,6 +1276,7 @@ export function RepositoriesPage({
   address,
   profiles,
   assignments,
+  variablesOnGitHub,
   handlers,
 }: RepositoriesProps): JSX.Element {
   const selected = repositories.selected.value;
@@ -1339,6 +1387,7 @@ export function RepositoriesPage({
         {list !== undefined && (
           <ChangedProfilesNotice
             changed={changedInView(assignments, repositories.repositoriesBeforeSearch.value)}
+            assignments={assignments}
             onReviewProfiles={handlers.onReviewProfiles}
           />
         )}
@@ -1586,6 +1635,7 @@ export function RepositoriesPage({
           repositories={repositories}
           onDialog={setDialog}
           profiles={profiles}
+          assignments={assignments}
           handlers={handlers}
           onMoved={(folder) => {
             focusFolder(folder, 'toggle');
@@ -1601,6 +1651,7 @@ export function RepositoriesPage({
             profiles={profiles}
             handlers={handlers}
             assignments={assignments}
+            variablesOnGitHub={variablesOnGitHub}
             onBack={
               details
                 ? () => {

@@ -1,5 +1,11 @@
 import { computed, signal } from '@preact/signals';
-import { type GitHub, GitHubError, listRepositories, sameName } from '@repotted/core';
+import {
+  type GitHub,
+  GitHubError,
+  type InstallationMissingPermissions,
+  listRepositories,
+  sameName,
+} from '@repotted/core';
 
 import { isSignedOut, type User } from '../account/account.js';
 import { type FolderDrop, inChosenOrder, orderAfterDrop, reorderedAround } from '../chosen-order.js';
@@ -17,6 +23,8 @@ import {
 import type { Preferences } from '../preferences/preferences.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
 import { withMembers } from '../with-members.js';
+import { isVariablePath, withAssigned } from './assigned-variables.js';
+import { isSameList } from './saved-assignments.js';
 import {
   type ArchivedFilter,
   filterChips,
@@ -125,7 +133,7 @@ function withMoved(folders: readonly Folder[], repositories: readonly string[], 
 }
 
 function withProfilesOf(folder: Folder, other: Folder): Folder {
-  const profiles = [...new Set([...(folder.profiles ?? []), ...(other.profiles ?? [])])];
+  const profiles = withAssigned(folder.profiles ?? [], other.profiles ?? [], isVariablePath);
   return {
     ...folder,
     ...(profiles.length > 0 ? { profiles } : {}),
@@ -216,6 +224,11 @@ export class Repositories {
   publicRepositoryNamed(fullName: string): string | undefined {
     return this.list.value?.repositories.find((listed) => sameName(listed.full_name, fullName) && !listed.private)
       ?.full_name;
+  }
+
+  /** What the installation on the repository's owner lacks, whether or not the owner is hidden. */
+  missingPermissionsOf(repository: Repository): InstallationMissingPermissions | undefined {
+    return this.list.value?.missing_permissions.find(({ owner }) => sameName(owner, ownerOf(repository)));
   }
 
   /** Without its owner, unless another listed repository has the same name or the list isn't read yet. */
@@ -729,13 +742,16 @@ export class Repositories {
     return this.#folders.value.find((folder) => sameName(folder.name, name));
   }
 
-  addFolderProfile(name: string, profile: string): void {
-    this.#updateFolders((folders) =>
-      folders.map((folder) =>
-        sameName(folder.name, name) && !(folder.profiles ?? []).includes(profile)
-          ? { ...folder, profiles: [...(folder.profiles ?? []), profile] }
-          : folder,
-      ),
+  /** `added` picks what to add to the folder's own list as it is when it is saved. A profile goes before the folder's variables. */
+  addToFolder(name: string, added: (assigned: readonly string[]) => readonly string[]): Promise<boolean> {
+    return this.#saveFolders((folders) =>
+      folders.map((folder) => {
+        const assigned = folder.profiles ?? [];
+        const profiles = sameName(folder.name, name)
+          ? withAssigned(assigned, added(assigned), isVariablePath)
+          : assigned;
+        return isSameList(profiles, assigned) ? folder : { ...folder, profiles };
+      }),
     );
   }
 

@@ -1,5 +1,12 @@
 import { type ConfigChange, profileDisplayName } from '@repotted/core';
 
+import {
+  type AssignedNouns,
+  isVariablePath,
+  nounsOfAssigned,
+  partsOf,
+  shownVariablePath,
+} from '../repositories/assigned-variables.js';
 import { type AppliedVersion, type Assignment, assignmentsIn, isSameList } from '../repositories/saved-assignments.js';
 
 export interface ProfileTarget {
@@ -113,6 +120,18 @@ export function addProfileListChanges(
   }
 }
 
+function displayNameOf(assigned: string): string {
+  return isVariablePath(assigned) ? shownVariablePath(assigned) : profileDisplayName(assigned);
+}
+
+/** Short, since a commit's subject is. */
+function nounsFor(assigned: readonly string[]): AssignedNouns {
+  const parts = partsOf(assigned, isVariablePath);
+  return parts.profiles.length > 0 && parts.variables.length > 0
+    ? { noun: 'assignment', nouns: 'assignments' }
+    : nounsOfAssigned(parts);
+}
+
 function verbsOf(targetChanges: TargetChanges): ProfileVerb[] {
   return verbOrder.filter((verb) => (targetChanges.profilesByVerb.get(verb)?.length ?? 0) > 0);
 }
@@ -126,24 +145,24 @@ function namedByTarget(targetChanges: TargetChanges): ConfigChange[] {
   if (verbs.length === 1 && onlyVerb !== undefined && settings.length === 0) {
     return (profilesByVerb.get(onlyVerb) ?? []).map((profile) => ({
       action: onlyVerb,
-      noun: 'profile',
-      nouns: 'profiles',
+      ...nounsFor([profile]),
       nounQualifier: `${prepositionOf[onlyVerb]} ${noun} ${target.name}`,
-      name: profileDisplayName(profile),
+      name: displayNameOf(profile),
     }));
   }
+  const changed = nounsFor([...profilesByVerb.values()].flat());
   return [
     ...verbs.flatMap((verb) =>
-      (profilesByVerb.get(verb) ?? []).map((profile) => `${verb.toLowerCase()} ${profileDisplayName(profile)}`),
+      (profilesByVerb.get(verb) ?? []).map((profile) => `${verb.toLowerCase()} ${displayNameOf(profile)}`),
     ),
     ...settings.map((setting) => settingWording[setting].part),
   ].map((part) => ({
     action: 'Update',
-    noun: 'profiles',
-    nouns: 'profiles',
+    noun: changed.nouns,
+    nouns: changed.nouns,
     nounQualifier: `for ${noun} ${target.name}`,
     name: part,
-    counted: { action: 'Make', noun: 'profile change', nouns: 'profile changes' },
+    counted: { action: 'Make', noun: `${changed.noun} change`, nouns: `${changed.noun} changes` },
   }));
 }
 
@@ -172,7 +191,7 @@ function namedByProfile(changes: ProfileChanges): ConfigChange[] {
     if (first === undefined) {
       continue;
     }
-    const key = `${verb}\n${first.kind}\n${targets.map((target) => target.name).join('\n')}`;
+    const key = `${verb}\n${nounsFor([profile]).noun}\n${first.kind}\n${targets.map((target) => target.name).join('\n')}`;
     const entry = profilesBySharedTargets.get(key) ?? { verb, kind: first.kind, profiles: [], targets };
     entry.profiles.push(profile);
     profilesBySharedTargets.set(key, entry);
@@ -180,8 +199,9 @@ function namedByProfile(changes: ProfileChanges): ConfigChange[] {
   const layerChanges = [...profilesBySharedTargets.values()]
     .toSorted((left, right) => verbOrder.indexOf(left.verb) - verbOrder.indexOf(right.verb))
     .flatMap(({ verb, kind, profiles, targets }) => {
-      const profileWord = profiles.length === 1 ? 'profile' : 'profiles';
-      const action = `${verb} ${profileWord} ${profiles.map(profileDisplayName).join(', ')} ${prepositionOf[verb]}`;
+      const { noun, nouns } = nounsFor(profiles);
+      const names = profiles.map(displayNameOf).join(', ');
+      const action = `${verb} ${profiles.length === 1 ? noun : nouns} ${names} ${prepositionOf[verb]}`;
       return targets.map((target): ConfigChange => ({ action, ...targetNouns[kind], name: target.name }));
     });
   const settingChanges = [...changes.values()].flatMap(({ target, settings }) =>

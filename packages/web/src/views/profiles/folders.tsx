@@ -490,6 +490,8 @@ interface SelectedProps {
   readonly onDelete: () => void;
   readonly onMoved: (folder: string) => void;
   readonly onDeselectAll: () => void;
+  /** What only this library offers for those selected. */
+  readonly children?: ComponentChildren;
 }
 
 export function SelectedPanel({
@@ -500,6 +502,7 @@ export function SelectedPanel({
   onDelete,
   onMoved,
   onDeselectAll,
+  children,
 }: SelectedProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const [moving, move] = usePendingAction();
@@ -519,9 +522,12 @@ export function SelectedPanel({
       <h2>{selection.length === 1 ? `1 ${noun} selected` : `${selection.length} ${nouns} selected`}</h2>
       <ul class="muted small selected-names">
         {selection.map((listing) => (
-          <li key={listing.file}>{profiles.shownPathOf(listing)}</li>
+          <li key={listing.file} class={library === 'variable' ? 'mono' : undefined}>
+            {profiles.shownPathOf(listing)}
+          </li>
         ))}
       </ul>
+      {children}
       <form
         class="panel-form"
         onSubmit={(event) => {

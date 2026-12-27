@@ -12,6 +12,7 @@ import { repositoryAddress } from '../../app/navigation/addressed-repository.js'
 import type { Router } from '../../app/navigation/router.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
+import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import { BarActions } from '../layout/action-bar.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
@@ -28,6 +29,7 @@ interface ApplyProps {
   readonly apply: Apply;
   readonly repositories: Repositories;
   readonly profiles: Profiles;
+  readonly assignments: RepositoryProfiles;
   readonly router: Router;
   /** How many queued applies are written before this page's. */
   readonly earlierApplies: number;
@@ -37,7 +39,14 @@ export function waitingForEarlier(earlier: number): string {
   return `Waiting for ${earlier === 1 ? '1 earlier apply' : `${earlier} earlier applies`} to finish. Then this one is written.`;
 }
 
-export function ApplyPage({ apply, repositories, profiles, router, earlierApplies }: ApplyProps): JSX.Element {
+export function ApplyPage({
+  apply,
+  repositories,
+  profiles,
+  assignments,
+  router,
+  earlierApplies,
+}: ApplyProps): JSX.Element {
   const [reviewingAgain, reviewAgain] = usePendingAction();
   const [savingProfile, saveProfile] = usePendingAction();
   const [reviewing, review] = usePendingAction();
@@ -80,6 +89,7 @@ export function ApplyPage({ apply, repositories, profiles, router, earlierApplie
     );
   }
   const counts = apply.counts.value;
+  const { nouns: assignedNouns } = assignments.nounsOf(assignments.profilesOf(state.repository));
   const working = state.kind === 'reviewing' || state.kind === 'applying';
   const discard = (
     <button
@@ -106,7 +116,7 @@ export function ApplyPage({ apply, repositories, profiles, router, earlierApplie
             <h1 id="apply-title" aria-label={`Apply to ${state.repository}`}>
               Apply to <span class="mono">{repositories.shortNameOf(state.repository)}</span>
             </h1>
-            <AppliedProfiles names={state.profileNames} />
+            <AppliedProfiles names={state.profileNames} variables={assignments.shownVariablesOf(state.repository)} />
             <p class="muted" role="status">
               {(state.kind === 'reviewing' || state.kind === 'applying') && <Spinner />}
               {state.kind === 'reviewing' && <LoadingLine {...loadingTexts.applyReview} />}
@@ -247,8 +257,8 @@ export function ApplyPage({ apply, repositories, profiles, router, earlierApplie
             {state.assignment.kind === 'own' && (
               <p class="muted small">
                 {state.assignment.recordsVersions
-                  ? "Applying records this version of the repository's profiles as applied."
-                  : "This apply leaves some of the repository's profiles out, edits them, or skips a setting GitHub refused to show, so it doesn't record them as applied."}
+                  ? `Applying records this version of the repository's ${assignedNouns} as applied.`
+                  : `This apply leaves some of the repository's ${assignedNouns} out, edits them, or skips a setting GitHub refused to show, so it doesn't record them as applied.`}
               </p>
             )}
             {state.warnings.length > 0 && (

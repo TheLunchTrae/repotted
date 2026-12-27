@@ -77,7 +77,7 @@ async function keptFilesUnder(page: Page, path: string): Promise<number> {
 
 async function openFolderProfiles(page: Page): Promise<void> {
   await page.getByLabel('Edit Work', { exact: true }).click();
-  await page.getByRole('button', { name: 'Profiles', exact: true }).click();
+  await page.getByRole('button', { name: 'Profiles and variables', exact: true }).click();
 }
 
 async function openPage(page: Page, name: string): Promise<void> {
@@ -168,6 +168,16 @@ const screens: Readonly<Record<string, Screen>> = {
   'shared variables': {
     path: '/variables',
     visibleOnceDrawn: (page) => page.getByRole('link', { name: /^APPLE_TEAM_ID A1B2C3D4E5/u }),
+  },
+  'selected shared variables': {
+    path: '/variables?assigned-variables',
+    reachFromPath: async (page) => {
+      await page.getByRole('checkbox', { name: 'Select APPLE_TEAM_ID', exact: true }).check();
+      await page.getByRole('checkbox', { name: 'Select CLOUDFLARE_ACCOUNT_ID', exact: true }).check();
+      await page.getByRole('combobox', { name: 'Add to', exact: true }).selectOption('Folder: Work');
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByText('Added CLOUDFLARE_ACCOUNT_ID to Work.', { exact: true }),
   },
   'shared variable that looks like a secret': {
     path: '/variables?definition=definitions%2Fvariable%2FAPP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID.yaml',
@@ -346,6 +356,23 @@ const screens: Readonly<Record<string, Screen>> = {
         .click(),
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Move teams/website down' }),
   },
+  "a repository's variables, with the ones only on GitHub": {
+    path: '/?assigned-variables&repository=lunch/mobile',
+    reachFromPath: (page) => page.getByRole('button', { name: 'Show variables only on GitHub', exact: true }).click(),
+    visibleOnceDrawn: (page) =>
+      page.getByRole('button', { name: 'Make A_VARIABLE_SOMEONE_ADDED_ON_GITHUB_ITSELF shared', exact: true }),
+  },
+  "a repository's shared variables": {
+    path: '/?assigned-variables&repository=lunch/mobile',
+    reachFromPath: (page) =>
+      page.getByRole('button', { name: 'Edit the variables of lunch/mobile', exact: true }).click(),
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Remove GONE', exact: true }),
+  },
+  'variables of a folder': {
+    path: '/?assigned-variables',
+    reachFromPath: openFolderProfiles,
+    visibleOnceDrawn: (page) => page.getByRole('combobox', { name: 'Add a variable', exact: true }),
+  },
   "a repository's own settings": {
     path: '/own-settings?repository=lunch/a_repository_name_with_no_hyphens_in_it_at_all',
     reachFromPath: async (page) => {
@@ -368,7 +395,8 @@ const screens: Readonly<Record<string, Screen>> = {
       await page.getByRole('combobox', { name: 'Add a profile' }).selectOption('teams/website.yaml');
       await page.getByRole('button', { name: 'Add', exact: true }).click();
     },
-    visibleOnceDrawn: (page) => page.getByRole('checkbox', { name: 'Apply profiles to repositories moved here' }),
+    visibleOnceDrawn: (page) =>
+      page.getByRole('checkbox', { name: 'Apply profiles and variables to repositories moved here' }),
   },
   'apply edits': {
     path: '/?repository=lunch/api',
@@ -676,7 +704,7 @@ test("saving a folder's profiles goes on behind the page, and what GitHub refuse
   await expect(card).toHaveCount(0);
   await openFolderProfiles(page);
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
-  const dialog = page.getByRole('dialog', { name: 'Profiles for Work', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Work', exact: true });
   await dialog.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
@@ -2284,7 +2312,7 @@ test('folder settings offer Save, Apply without edits, and Save and apply for al
   }
   await newFolder(page);
   await openFolderProfiles(page);
-  const dialog = page.getByRole('dialog', { name: 'Profiles for Work', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Work', exact: true });
   const save = dialog.getByRole('button', { name: 'Save', exact: true });
   const apply = dialog.getByRole('button', { name: 'Apply', exact: true });
   const both = dialog.getByRole('button', { name: 'Save and apply', exact: true });
@@ -2336,7 +2364,7 @@ test('folder profiles only open move reviews when enabled', async ({ page }) => 
   await page.goto('/');
   await newFolder(page);
   await openFolderProfiles(page);
-  const onMove = page.getByRole('checkbox', { name: 'Apply profiles to repositories moved here' });
+  const onMove = page.getByRole('checkbox', { name: 'Apply profiles and variables to repositories moved here' });
   await expect(onMove).not.toBeChecked();
   await page.getByRole('combobox', { name: 'Add a profile' }).selectOption('base.yaml');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -2387,7 +2415,7 @@ test('folder tags add profiles immediately and reopen their ordered list', async
   await page.keyboard.press('Escape');
   await expect(add).toBeFocused();
   await tags.click();
-  const dialog = page.getByRole('dialog', { name: 'Profiles for Work', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Work', exact: true });
   await expect(dialog.getByRole('option', { name: /^definitions\//u })).toHaveCount(0);
   await expect(dialog.getByText('base', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Save and apply' })).toBeDisabled();
@@ -2499,7 +2527,7 @@ test('folder profiles collapse and expand on resize while keeping one header row
     await expect(add).toBeVisible();
   }
   await count.click();
-  const dialog = page.getByRole('dialog', { name: 'Profiles for Personal Configs', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Personal Configs', exact: true });
   await expect(dialog.locator('.layer-name > span:first-child')).toHaveText([
     'base',
     'teams/website',

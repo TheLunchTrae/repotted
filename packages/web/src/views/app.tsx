@@ -26,6 +26,7 @@ import { reviewAssignedProfiles } from '../app/repositories/profile-reviews.js';
 import { Repositories } from '../app/repositories/repositories.js';
 import { RepositoryProfiles } from '../app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../app/repositories/saved-assignments.js';
+import { VariablesOnGitHub } from '../app/repositories/variables-on-github.js';
 import type { Keeping } from '../app/storage/kept-files.js';
 import { SignIn } from './account/sign-in.js';
 import { ApplyPage } from './apply/apply.js';
@@ -102,6 +103,7 @@ function SignedIn({
     preview,
     reviewProfiles,
     applyAfterSave,
+    variablesOnGitHub,
   } = useMemo(() => {
     const refusedWhileKeeping = (lists: SharedPreferences): void => {
       account.gitHubRefusedSignIn(lists.savesToGitHub.peek() !== undefined);
@@ -201,6 +203,7 @@ function SignedIn({
       protection: new ConfigProtection(github, refused),
       preview: new BranchPreview(github, kept, refused),
       reviewProfiles,
+      variablesOnGitHub: new VariablesOnGitHub(github, refused),
       applyAfterSave: new ApplyAfterSave(assigned, shared, {
         repositoriesInView: () => listed.repositoriesBeforeSearch.peek(),
         canAsk: () => profilePagePaths.has(router.path.peek()),
@@ -310,6 +313,15 @@ function SignedIn({
       setRepositoryToCapture(undefined);
     }
   }, [path]);
+  const [variableToShare, setVariableToShare] = useState<{ readonly name: string; readonly value: string } | undefined>(
+    undefined,
+  );
+  const atNewVariable = path === '/variables' && new URLSearchParams(router.search.value).has('new');
+  useEffect(() => {
+    if (!atNewVariable) {
+      setVariableToShare(undefined);
+    }
+  }, [atNewVariable]);
   const [showsSyncProblems, setShowsSyncProblems] = useState(false);
   useEffect(() => {
     setShowsSyncProblems(false);
@@ -450,7 +462,12 @@ function SignedIn({
             address={address}
             profiles={profiles}
             assignments={assignments}
+            variablesOnGitHub={variablesOnGitHub}
             handlers={{
+              onMakeShared: (variable) => {
+                setVariableToShare(variable);
+                router.go('/variables?new');
+              },
               onCapture: (repository) => {
                 setRepositoryToCapture(repository);
                 router.go('/profiles/new');
@@ -508,12 +525,19 @@ function SignedIn({
         ) : path === ownSettingsPage ? (
           <OwnSettingsPage repositories={repositories} profiles={profiles} assignments={assignments} router={router} />
         ) : path === '/batch' ? (
-          <BatchPage batch={batch} profiles={profiles} router={router} earlierApplies={queue.earlierThan(batch)} />
+          <BatchPage
+            batch={batch}
+            profiles={profiles}
+            assignments={assignments}
+            router={router}
+            earlierApplies={queue.earlierThan(batch)}
+          />
         ) : path === '/apply' ? (
           <ApplyPage
             apply={apply}
             repositories={repositories}
             profiles={profiles}
+            assignments={assignments}
             router={router}
             earlierApplies={queue.earlierThan(apply)}
           />
@@ -536,6 +560,8 @@ function SignedIn({
             library={library}
             profiles={profiles}
             repositories={repositories}
+            assignments={assignments}
+            newVariable={variableToShare}
             applyAfterSave={applyAfterSave}
             router={router}
           />

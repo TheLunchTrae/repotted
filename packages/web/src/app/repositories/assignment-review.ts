@@ -2,6 +2,7 @@ import { type AuthoritativeSection, type Plan, repositoryOfOwnSettingsPath, type
 
 import { basename } from '../../engine/path.js';
 import type { LinkedReviewNote } from '../apply/comparison.js';
+import { isVariablePath, nounsOfAssigned, partsOf } from './assigned-variables.js';
 import { profileName, profileVersion, shownProfileName } from './repository-profiles.js';
 import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
@@ -126,7 +127,7 @@ export function missingProfileNotes(
         .slice(Math.min(...places) + 1)
         .filter((path) => assignments.isMissing(path))
         .map((path) => ({
-          text: `${profileName(path)} isn't in your profiles, so this apply can't leave out what it would override.`,
+          text: `${profileName(path)} isn't in your ${nounsOfAssigned(partsOf([path], isVariablePath)).nouns}, so this apply can't leave out what it would override.`,
           about: undefined,
         }))
     : [];
@@ -196,7 +197,7 @@ export async function reviewedProfileVersions(
   );
   if (before.length !== versions.length || versions.some((source, index) => source.version !== before[index])) {
     throw new Error(
-      `${repository === undefined ? 'The' : `${repository}'s`} profile sources changed during review. Review again before applying.`,
+      `${repository === undefined ? 'The' : `${repository}'s`} profiles or variables changed during review. Review again before applying.`,
     );
   }
   return versions;

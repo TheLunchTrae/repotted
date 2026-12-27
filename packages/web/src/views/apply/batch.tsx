@@ -10,6 +10,8 @@ import { exclusionLabel, type LinkedReviewNote, reviewSections, sectionTitles } 
 import { counted } from '../../app/counted.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
+import { nounsOfAssigned, partsOf } from '../../app/repositories/assigned-variables.js';
+import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import { BarActions } from '../layout/action-bar.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
@@ -43,13 +45,23 @@ type About = NonNullable<LinkedReviewNote['about']>;
 interface MemberProps {
   readonly member: BatchMemberView;
   readonly batch: BatchApply;
+  readonly assignments: RepositoryProfiles;
   readonly reviewingOrApplying: boolean;
   /** Undefined for a batch with no edits to go back to. */
   readonly onEdit: ((about: About) => void) | undefined;
   readonly editDisabled: boolean;
 }
 
-function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisabled }: MemberProps): JSX.Element {
+function Member({
+  member,
+  batch,
+  assignments,
+  reviewingOrApplying: working,
+  onEdit,
+  editDisabled,
+}: MemberProps): JSX.Element {
+  const variables = assignments.shownVariablesOf(member.repository);
+  const { nouns } = nounsOfAssigned(partsOf(member.profiles, (name) => variables.includes(name)));
   const status = statusOf(member);
   const out = member.status === 'left-out';
   return (
@@ -85,7 +97,12 @@ function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisab
         </label>
       </div>
       <ProblemNotice>{member.comparisonFailureMessage}</ProblemNotice>
-      {member.profiles.length > 0 && <p class="muted small">Profiles, in order: {member.profiles.join(', ')}</p>}
+      {member.profiles.length > 0 && (
+        <p class="muted small">
+          {nouns.charAt(0).toUpperCase()}
+          {nouns.slice(1)}, in order: {member.profiles.join(', ')}
+        </p>
+      )}
       {member.authoritative.length > 0 && (
         <p class="muted small">
           Full section ownership: {member.authoritative.map((section) => sectionTitles[section]).join(', ')}.
@@ -174,12 +191,13 @@ function progressText({ writes, finished, total, checksTheRest }: BatchProgress)
 interface BatchProps {
   readonly batch: BatchApply;
   readonly profiles: Profiles;
+  readonly assignments: RepositoryProfiles;
   readonly router: Router;
   /** How many queued applies are written before this page's. */
   readonly earlierApplies: number;
 }
 
-export function BatchPage({ batch, profiles, router, earlierApplies }: BatchProps): JSX.Element {
+export function BatchPage({ batch, profiles, assignments, router, earlierApplies }: BatchProps): JSX.Element {
   const [reviewingAgain, reviewAgain] = usePendingAction();
   const [reviewing, review] = usePendingAction();
   const state = batch.state.value;
@@ -442,6 +460,7 @@ export function BatchPage({ batch, profiles, router, earlierApplies }: BatchProp
                   key={member.repository}
                   member={member}
                   batch={batch}
+                  assignments={assignments}
                   reviewingOrApplying={reviewingOrApplying}
                   editDisabled={reviewingOrApplying || !batch.canEdit.value}
                   onEdit={

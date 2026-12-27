@@ -153,6 +153,14 @@ function UnassignedFrom({
   );
 }
 
+function deletedNoun(listings: readonly ProfileListing[]): string {
+  return listings.every((listing) => listing.kind === 'variable')
+    ? 'variable'
+    : listings.every((listing) => listing.kind !== undefined)
+      ? 'definition'
+      : 'profile';
+}
+
 interface DeleteProps {
   readonly listings: readonly ProfileListing[];
   readonly profiles: Profiles;
@@ -169,7 +177,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
   const dependents = profiles.dependents(...listings);
   const source = profiles.source.value.kind;
   const one = listings.length === 1 ? listings[0] : undefined;
-  const noun = listings.every((listing) => listing.kind !== undefined) ? 'definition' : 'profile';
+  const noun = deletedNoun(listings);
   const stillReferenced = dependents.length > 0;
   // The list stays as it was agreed to while the delete takes them off it.
   const shownAssignees = useRef<readonly ProfileAssignee[]>([]);
@@ -187,9 +195,7 @@ export function DeleteProfiles({ listings, profiles, onClose }: DeleteProps): JS
           ? 'Unassign and delete'
           : one === undefined
             ? `Delete ${listings.length} ${noun}s`
-            : one.kind === undefined
-              ? 'Delete profile'
-              : 'Delete definition'
+            : `Delete ${noun}`
       }
       isDestructive
       submitDisabled={stillReferenced || profiles.profileWorkUnderWay.value}
@@ -391,7 +397,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
               setDeleting(true);
             }}
           >
-            {listing.kind === undefined ? 'Delete profile' : 'Delete definition'}
+            Delete {deletedNoun([listing])}
           </button>
         </div>
       </div>

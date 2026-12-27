@@ -27,6 +27,7 @@ import { isSignedOut } from '../account/account.js';
 import { failureMessage, messageOf, succeeds } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder } from '../profiles/config-protection.js';
+import { isVariablePath } from '../repositories/assigned-variables.js';
 import {
   assignedProfilesAround,
   assignmentKey,
@@ -95,7 +96,7 @@ export type ApplyState =
   | ({
       readonly kind: 'editing';
       readonly fromProfile: boolean;
-      /** False when it starts from the repository's own settings alone, or from the repository as it is. */
+      /** False when it starts from the repository's own settings or shared variables alone, or from the repository as it is. */
       readonly hasProfileToSaveTo: boolean;
       /** Edits can't be saved to a profile built into Repotted. */
       readonly builtIn: boolean;
@@ -432,7 +433,9 @@ export class Apply {
       repository,
       profileNames: shownNamesOf(this.#assignments, staged.profiles),
       fromProfile: staged.profiles.length > 0,
-      hasProfileToSaveTo: staged.profiles.some((profile) => !ownSettings.includes(profile)),
+      hasProfileToSaveTo: staged.profiles.some(
+        (profile) => !ownSettings.includes(profile) && !isVariablePath(this.#assignments.pathOf(profile) ?? profile),
+      ),
       builtIn: staged.profiles.some((profile) => profile.startsWith(`${builtInFolder}/`)),
       leftOut: staged.exclude,
       authoritative: staged.authoritative,
@@ -498,7 +501,7 @@ export class Apply {
         undefined,
         undefined,
         undefined,
-        startedOver("The repository's profiles or their ownership"),
+        startedOver("The repository's profiles, variables or ownership"),
       );
       return;
     }
