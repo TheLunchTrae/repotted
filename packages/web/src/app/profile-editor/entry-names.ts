@@ -24,3 +24,28 @@ export const pullRequestFlags: readonly (readonly [string, string])[] = [
   ['require_last_push_approval', 'Require approval of the most recent push'],
   ['required_review_thread_resolution', 'Require conversations to be resolved'],
 ];
+
+/** What an entry's keys on GitHub are called here. */
+export const entryFieldNames = {
+  conditions: 'Applies to',
+  bypass_actors: 'Bypass list',
+  required_approving_review_count: 'Required approvals',
+  strict_required_status_checks_policy: 'Require branches to be up to date before merging',
+  wait_timer: 'Wait timer, in minutes',
+  reviewers: 'Required reviewers',
+  prevent_self_review: 'Prevent self-review',
+  can_admins_bypass: 'Allow administrators to bypass',
+  deployment_branch_policy: 'Deployment branches',
+  url_template: 'Target URL',
+} as const;
+
+const namesByKey = [
+  ...ruleKinds.map(([type, name]) => [type, name] as const),
+  ...pullRequestFlags,
+  ...Object.entries(entryFieldNames),
+].map(([key, name]) => ({ key: new RegExp(`\\b${key}\\b`, 'u'), name }));
+
+/** The text, with the names of the keys and rules in it after it. */
+export function withEntryNames(text: string): string {
+  return [text, ...namesByKey.filter(({ key }) => key.test(text)).map(({ name }) => name)].join(' ');
+}

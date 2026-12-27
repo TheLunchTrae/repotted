@@ -95,7 +95,7 @@ function Member({
           {member.status === 'needs-access' && <Count amount={member.changes} one="change" />}
           <RowsToNotice rows={[...member.sections.flatMap((section) => section.rows), ...member.skippedSettings]} />
           <Count amount={member.warnings.length + member.skippedDrafts.length} one="note" />
-          <Count amount={member.leftOut.length} one="left out" many="left out" />
+          <Count amount={shownLeftOut.length} one="left out" many="left out" />
         </>
       }
       open={searching || collapsed.isOpen(member.repository)}
@@ -301,6 +301,12 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   const shownChanges = batch.changes.value.filter(({ key }) => !searching || found.leaveOutKeys.has(key));
   const shownLeftOut = batch.leftOut.value.filter((key) => !searching || found.leaveOutKeys.has(key));
   const notSearched = members.length - searched.length;
+  const collapseAll = (
+    <CollapseAll
+      sections={[...(editor === undefined ? [allRepositories] : []), ...members.map((member) => member.repository)]}
+      collapsed={collapsed}
+    />
+  );
   const refused = state.kind === 'reviewed' ? state.refused : [];
   const leftOutReasons = state.kind === 'reviewed' ? state.leftOutReasons : [];
   const discard = (
@@ -446,7 +452,9 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                 </p>
               </div>
             )}
-            {searched.length > 0 && (
+            {searched.length === 0 ? (
+              collapseAll
+            ) : (
               <ReviewSearch
                 search={search}
                 onSearch={setSearch}
@@ -471,13 +479,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                     : []),
                 ]}
               >
-                <CollapseAll
-                  sections={[
-                    ...(editor === undefined ? [allRepositories] : []),
-                    ...members.map((member) => member.repository),
-                  ]}
-                  collapsed={collapsed}
-                />
+                {collapseAll}
               </ReviewSearch>
             )}
             {editor === undefined && (!searching || shownChanges.length + shownLeftOut.length > 0) && (

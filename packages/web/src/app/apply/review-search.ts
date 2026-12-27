@@ -1,6 +1,6 @@
 import { getIn, isRecord, sectionsInShownOrder } from '@repotted/core';
 
-import { pullRequestFlags, ruleKinds } from '../profile-editor/ruleset-rules.js';
+import { withEntryNames } from '../profile-editor/entry-names.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
 import { hasWords, searchWords, settingSearchText } from '../profile-editor/setting-search.js';
 import {
@@ -28,10 +28,6 @@ const settingPaths = settingSections.flatMap((section) =>
 /** What a row says in place of a value, for something that has none. */
 const wordsForNoValue = new Set(['On GitHub', 'Not on GitHub', 'Not set']);
 
-const ruleNames = [...ruleKinds.map(([type, name]) => [type, name] as const), ...pullRequestFlags].map(
-  ([key, name]) => ({ key: new RegExp(`\\b${key}\\b`, 'u'), name }),
-);
-
 export interface FoundSection extends ReviewSection {
   /** What the profile sets that needs no change, which the review lists only for a search. */
   readonly unchanged: readonly MatchRow[];
@@ -52,13 +48,8 @@ export interface FoundInReview {
   /** By the keys that put each back. */
   readonly leftOut: readonly string[];
   readonly amounts: FoundAmounts;
-  /** Whether the review removes or leaves out an entry, of which it knows only the name. */
+  /** Whether the review removes or leaves out an entry or a site, of which it knows no more than that. */
   readonly holdsUnsearchedEntries: boolean;
-}
-
-/** GitHub's names of a ruleset's rules, with the names the editor gives them. */
-function withRuleNames(text: string): string {
-  return [text, ...ruleNames.filter(({ key }) => key.test(text)).map(({ name }) => name)].join(' ');
 }
 
 function nameOfEntry(entry: unknown): string | undefined {
@@ -77,9 +68,19 @@ function entriesOf(
   });
 }
 
-function textOfEntry(section: string, entry: unknown): string {
-  const text = JSON.stringify(entry);
-  return section === 'rulesets' ? withRuleNames(text) : text;
+function textOfEntry(entry: unknown): string {
+  return withEntryNames(JSON.stringify(entry));
+}
+
+/** What the profiles set at a place in a settings section, by its value and every name of each setting there. */
+function textOfSettingsAt(review: SearchedReview, at: readonly string[]): string {
+  const settings = settingPaths.filter(
+    (path) => at.every((key, index) => path[index] === key) && getIn(review.desired, path) !== undefined,
+  );
+  return [
+    JSON.stringify(getIn(review.desired, at) ?? ''),
+    ...settings.map((path) => settingSearchText(path.join('.'))),
+  ].join(' ');
 }
 
 function textOfRow(review: SearchedReview, { section, title }: ReviewSection, row: Row): string {
@@ -88,9 +89,16 @@ function textOfRow(review: SearchedReview, { section, title }: ReviewSection, ro
   if (entryNounByList[section] !== undefined) {
     const isWhole = 'now' in row ? row.wanted === 'Created' : !('kind' in row);
     const whole = isWhole ? entriesOf(review, section).find(({ name }) => name === row.label) : undefined;
+    return [withEntryNames(shown), whole === undefined ? '' : textOfEntry(whole.entry)].join(' ');
+  }
+  // A section made or deleted whole, as a Pages site is, takes every setting in it along.
+  if (row.key === section) {
+    const settings =
+      'now' in row && row.wanted === 'Deleted' ? settingPaths.filter(([first]) => first === section) : [];
     return [
-      section === 'rulesets' ? withRuleNames(shown) : shown,
-      whole === undefined ? '' : textOfEntry(section, whole.entry),
+      shown,
+      textOfSettingsAt(review, [section]),
+      ...settings.map((path) => settingSearchText(path.join('.'))),
     ].join(' ');
   }
   const addsPatterns =
@@ -98,44 +106,79 @@ function textOfRow(review: SearchedReview, { section, title }: ReviewSection, ro
   return [shown, settingSearchText(row.key), addsPatterns ? settingSearchText(addedPatternsPath) : ''].join(' ');
 }
 
-/** Entries that no row stands for whole: what an update leaves as it is, and one that is to be gone and is. */
+/** The entry without the fields the plan skipped, and without its branch policies that have rows of their own. */
+function restOfEntry(review: SearchedReview, section: string, name: string, entry: unknown, labels: readonly string[]) {
+  const skippedFields = review.warnings.flatMap(({ skipped }) =>
+    skipped?.section === section && skipped.key === name ? [skipped.field] : [],
+  );
+  return Object.fromEntries(
+    Object.entries(isRecord(entry) ? entry : {})
+      .filter(([field]) => !skippedFields.includes(field))
+      .map(([field, value]) => [
+        field,
+        field === 'branch_policies' && Array.isArray(value)
+          ? value.filter((policy) => !labels.includes(`${name}: ${nameOfEntry(policy) ?? ''}`))
+          : value,
+      ]),
+  );
+}
+
+/** Entries that no row stands for whole: what stays of one that changes in part, and one already removed. */
 function entriesWithoutRows(
   review: SearchedReview,
   section: string,
   rows: readonly CompareRow[],
 ): readonly { readonly row: MatchRow; readonly text: string }[] {
   const noun = entryNounByList[section] ?? 'entry';
-  if (review.warnings.some((note) => note.skippedSection === section)) {
-    return [];
-  }
-  return entriesOf(review, section).flatMap(({ name, entry }) => {
-    const changing = rows.filter((row) => row.label === name);
-    const isAbsent = isRecord(entry) && entry['absent'] === true;
-    const key =
-      isAbsent && changing.length === 0
-        ? `${noun} already removed`
-        : !isAbsent && changing.length > 0 && !changing.some((row) => row.wanted === 'Created')
-          ? `rest of this ${noun}`
-          : undefined;
-    return key === undefined
-      ? []
-      : [{ row: { label: name, key, value: undefined }, text: textOfEntry(section, entry) }];
-  });
+  const unchanged = review.matching.find((item) => item.section === section)?.rows ?? [];
+  const skipsWhole = (name: string): boolean =>
+    review.warnings.some(
+      ({ skipped }) =>
+        skipped?.section === section &&
+        (skipped.key === undefined || (skipped.key === name && skipped.field === undefined)),
+    );
+  return entriesOf(review, section)
+    .filter(({ name }) => !skipsWhole(name) && !unchanged.some((row) => row.label === name))
+    .flatMap(({ name, entry }) => {
+      const own = rows.filter((row) => row.label === name);
+      if (own.some((row) => row.wanted === 'Created' || row.wanted === 'Removed')) {
+        return [];
+      }
+      const isAbsent = isRecord(entry) && entry['absent'] === true;
+      const rest = restOfEntry(
+        review,
+        section,
+        name,
+        entry,
+        rows.map((row) => row.label),
+      );
+      return [
+        {
+          row: { label: name, key: isAbsent ? `${noun} already removed` : `rest of this ${noun}`, value: undefined },
+          text: textOfEntry(rest),
+        },
+      ];
+    });
 }
 
-function textOfNote(review: SearchedReview, { text, about, skippedSection }: LinkedReviewNote): string {
-  const settings =
-    skippedSection === undefined
-      ? []
-      : settingPaths.filter((path) => path[0] === skippedSection && getIn(review.desired, path) !== undefined);
-  return [
-    text,
-    ...(about === undefined ? [] : [about.section, about.key, settingSearchText(`${about.section}.${about.key}`)]),
-    ...settings.map((path) => settingSearchText(path.join('.'))),
-    ...(skippedSection === undefined
-      ? []
-      : entriesOf(review, skippedSection).map(({ entry }) => textOfEntry(skippedSection, entry))),
-  ].join(' ');
+function textOfNote(review: SearchedReview, { text, about, skipped }: LinkedReviewNote): string {
+  const aboutText = about === undefined ? '' : `${about.section} ${about.key}`;
+  if (skipped === undefined) {
+    return [text, aboutText].join(' ');
+  }
+  const { section, key, field } = skipped;
+  if (entryNounByList[section] !== undefined) {
+    const entries = entriesOf(review, section).filter(({ name }) => key === undefined || name === key);
+    return [
+      text,
+      aboutText,
+      ...entries.map(({ entry }) =>
+        textOfEntry(field === undefined ? entry : { [field]: getIn(entry, field.split('.')) }),
+      ),
+    ].join(' ');
+  }
+  const at = [section, ...(key === undefined ? [] : key.split('.')), ...(field === undefined ? [] : field.split('.'))];
+  return [text, aboutText, settingSearchText(at.join('.')), textOfSettingsAt(review, at)].join(' ');
 }
 
 function textOfLeftOut(key: string): string {
@@ -193,7 +236,9 @@ export function searchReview(review: SearchedReview, search: string): FoundInRev
     },
     holdsUnsearchedEntries:
       review.leftOut.some((key) => entryNounByList[key.split('/')[0] ?? ''] !== undefined) ||
-      review.sections.some(({ rows: changes }) => changes.some((row) => row.wanted === 'Removed')),
+      review.sections.some(({ rows: changes }) =>
+        changes.some((row) => row.wanted === 'Removed' || row.wanted === 'Deleted'),
+      ),
   };
 }
 
@@ -256,6 +301,9 @@ export function searchAnswer(search: string, amounts: FoundAmounts, where = ''):
     leftOut > 0 ? `${leftOut} left out` : '',
     notes > 0 ? `${notes} in the notes` : '',
   ].filter((text) => text !== '');
+  if (!foundAnything(amounts)) {
+    return `Nothing in this review matches “${search.trim()}”.`;
+  }
   const answer =
     differences === 0
       ? `Nothing matching “${search.trim()}” is being changed.`

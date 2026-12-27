@@ -661,12 +661,15 @@ reopen a form the user closed.
 show in place of the whole. It never touches the plan or what is left out. An
 answer that nothing matching is being changed has to be true, so a row is
 found by more than it shows: a setting by all that the profile editor's search
-finds it by, a rule by its name in the editor (`ruleset-rules.ts`), and an
-entry that is created or unchanged by everything the profile sets in it. For
+finds it by, a rule or an entry's field by its name in the editor
+(`entry-names.ts`, which the editor's forms use too), and an entry that is
+created or unchanged, or a Pages site, by everything the profile sets in it. For
 that, `reviewOfPlan` keeps the profiles' settings (`desired`) and what needs
-no change (`matching`) beside the differences. When an entry changes only in
+no change (`matching`) beside the differences, and each review note keeps what
+the plan `skipped`, which is found in the note. When an entry changes only in
 part, a match in the rest of it shows as **No change**. A plan knows only the
-name of an entry it removes, and the page says that when nothing matches.
+name of an entry it removes, and the page says that when nothing matching
+changes.
 
 `CollapsibleSection` (`views/apply/collapsible-section.tsx`) draws each section
 of a comparison, a review, and a batch, with a heading that collapses it. The

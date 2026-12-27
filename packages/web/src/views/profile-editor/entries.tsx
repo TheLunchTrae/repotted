@@ -45,8 +45,8 @@ import {
   withRuleParameter,
   withStatusChecks,
 } from '../../app/profile-editor/entry-forms.js';
+import { entryFieldNames, pullRequestFlags, ruleKinds } from '../../app/profile-editor/entry-names.js';
 import type { EntryListBatch, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
-import { pullRequestFlags, ruleKinds } from '../../app/profile-editor/ruleset-rules.js';
 import { asVariableName } from '../../app/profile-editor/variables.js';
 import { Check } from '../layout/check.js';
 import { land } from '../layout/land.js';
@@ -492,7 +492,7 @@ function RulesetForm({
           entry={entry}
           change={change}
           name="target"
-          label="Applies to"
+          label={entryFieldNames.conditions}
           options={[
             ['Branches', 'branch'],
             ['Tags', 'tag'],
@@ -546,7 +546,7 @@ function RulesetForm({
             {type === 'pull_request' && pullRequest !== undefined && (
               <div class="setting-nested rule-options">
                 <TextBox
-                  label="Required approvals"
+                  label={entryFieldNames.required_approving_review_count}
                   value={text(pullParameters['required_approving_review_count'])}
                   placeholder="Each repository's own"
                   onText={(typed) => {
@@ -574,7 +574,7 @@ function RulesetForm({
             {type === 'required_status_checks' && checks !== undefined && (
               <div class="setting-nested rule-options">
                 <Choice<unknown>
-                  label="Require branches to be up to date before merging"
+                  label={entryFieldNames.strict_required_status_checks_policy}
                   options={onOrOff}
                   value={checkParameters['strict_required_status_checks_policy']}
                   onChoose={(value) => {
@@ -638,7 +638,7 @@ function EnvironmentForm({
     <>
       <Group title="Protection rules">
         <TextBox
-          label="Wait timer, in minutes"
+          label={entryFieldNames.wait_timer}
           value={text(entry['wait_timer'])}
           placeholder="Each repository's own"
           onText={(typed) => {
@@ -655,7 +655,7 @@ function EnvironmentForm({
           entry={entry}
           change={change}
           name="reviewers"
-          label="Required reviewers"
+          label={entryFieldNames.reviewers}
           options={[
             ['None', []],
             ...(savedReviewers.length > 0
@@ -672,20 +672,20 @@ function EnvironmentForm({
           entry={entry}
           change={change}
           name="prevent_self_review"
-          label="Prevent self-review"
+          label={entryFieldNames.prevent_self_review}
           options={onOrOff}
         />
         <KeyChoice
           entry={entry}
           change={change}
           name="can_admins_bypass"
-          label="Allow administrators to bypass"
+          label={entryFieldNames.can_admins_bypass}
           options={onOrOff}
         />
       </Group>
       <Group title="Deployment branches and tags">
         <Choice
-          label="Deployment branches"
+          label={entryFieldNames.deployment_branch_policy}
           options={branchChoices}
           value={branches}
           onChoose={(value) => {

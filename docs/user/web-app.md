@@ -459,7 +459,7 @@ what it will have after the apply. From there you can:
   nothing matching is being changed. It also finds what the review otherwise
   leaves off the page, a setting that needs no change, and marks it **No
   change**. It counts what isn't applied, what you left out, and what the
-  review notes name. An entry that is removed or left out is found only by its
+  review notes name. Something removed or left out whole is found only by its
   name. A search changes only what the page shows, never what is applied. Every
   section with a match is open while you search, and what expands every section
   clears the search too.

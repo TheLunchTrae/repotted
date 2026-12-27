@@ -1348,7 +1348,7 @@ test('a review search answers whether a setting is being changed, opens what it 
   await expect(page.getByRole('button', { name: 'Put back repository.has_wiki', exact: true })).toBeVisible();
 
   await search.fill('secret scanning');
-  await expect(answer).toContainText('Nothing matching “secret scanning” is being changed.');
+  await expect(answer).toContainText('Nothing in this review matches “secret scanning”.');
   await expect(
     page.getByText('A search changes only what this page shows, not what is applied.', { exact: true }),
   ).toBeVisible();

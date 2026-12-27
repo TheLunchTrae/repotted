@@ -1,7 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useRef } from 'preact/hooks';
 
-export const unsearchedEntries = 'An entry that is removed or left out is found by its name, not by what it holds.';
+export const unsearchedEntries = 'Something removed or left out whole is found by its name, not by what it holds.';
 
 interface ReviewSearchProps {
   readonly search: string;
@@ -54,7 +54,7 @@ export function ReviewSearch({
       </div>
       {answer !== undefined && (
         <div class="muted small">
-          {!foundAnything && <p>Nothing in this review has those words in its name, key, or value.</p>}
+          {!foundAnything && <p>What this apply changes would show here under its name, key, or value.</p>}
           {notSearched.map((sentence) => (
             <p key={sentence}>{sentence}</p>
           ))}

@@ -309,15 +309,18 @@ export function reviewNote({
 export interface LinkedReviewNote {
   readonly text: string;
   readonly about: { readonly section: string; readonly key: string } | undefined;
-  /** The section the note says was skipped whole, so the review can't tell what in it would change. */
-  readonly skippedSection?: string | undefined;
+  /** What the plan skipped, so the review can't tell whether it would change: a section, or a setting, entry or field in it. */
+  readonly skipped?: { readonly section: string; readonly key?: string; readonly field?: string } | undefined;
 }
 
 export function linkedReviewNote(warning: Warning): LinkedReviewNote {
   const { section, key, field, cause, exclusion } = warning;
   return {
     text: reviewNote(warning),
-    skippedSection: exclusion === undefined && cause !== undefined && key === undefined ? section : undefined,
+    skipped:
+      exclusion === undefined && cause !== undefined && section !== undefined
+        ? { section, ...(key === undefined ? {} : { key }), ...(field === undefined ? {} : { field }) }
+        : undefined,
     about:
       exclusion === undefined && cause !== undefined && section !== undefined && key !== undefined
         ? { section, key: field === undefined || entryNounByList[section] !== undefined ? key : `${key}.${field}` }

@@ -1,4 +1,4 @@
-import { createPlan, parseRepo } from '@repotted/core';
+import { applyPlan, createPlan, parseRepo } from '@repotted/core';
 import { expect, test } from 'vitest';
 
 import { answered, FakeGitHub, liveRuleset } from '../../../core/tests/support/fake-github.js';
@@ -85,7 +85,7 @@ test('the answer tells what changes from what matches and does not', async () =>
   expect(answerTo('actions by github')).toBe(
     'Nothing matching “actions by github” is being changed. What matches: 1 not applied.',
   );
-  expect(answerTo('secret scanning')).toBe('Nothing matching “secret scanning” is being changed.');
+  expect(answerTo('secret scanning')).toBe('Nothing in this review matches “secret scanning”.');
   expect(foundAnything(searchReview(reviewed, 'secret scanning')?.amounts ?? nothingFound)).toBe(false);
 });
 
@@ -137,6 +137,62 @@ test('an unchanged entry is found by what it holds, and one already removed by i
   expect(keys(searchReview(reviewed, 'old'))).toEqual(['unchanged label already removed']);
 });
 
+test('a changed field of an entry is found by its name in the editor', async () => {
+  const pullRequest = (count: number) => ({
+    type: 'pull_request',
+    parameters: { required_approving_review_count: count },
+  });
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main', { rules: [pullRequest(1)] })] });
+  const reviewed = await reviewOf(
+    {
+      rulesets: [{ name: 'Main', rules: [pullRequest(2)] }],
+      environments: [{ name: 'production', can_admins_bypass: false }],
+    },
+    github,
+  );
+
+  expect(searchReview(reviewed, 'required approvals')?.amounts.differences).toBe(1);
+  expect(keys(searchReview(reviewed, 'administrators'))).toEqual(['adds new environment']);
+});
+
+test('a Pages site made or deleted whole is found by every setting of a site', async () => {
+  const made = await reviewOf({ pages: { build_type: 'workflow' } }, new FakeGitHub({ settings: { '/pages': null } }));
+  const github = new FakeGitHub({
+    settings: {
+      '/pages': {
+        build_type: 'legacy',
+        source: { branch: 'main', path: '/' },
+        cname: 'docs.example.com',
+        public: true,
+      },
+    },
+  });
+  const deleted = await reviewOf({ pages: { absent: true } }, github);
+
+  expect(searchReview(made, 'workflow')?.amounts.differences).toBe(1);
+  expect(searchReview(deleted, 'custom domain')?.amounts.differences).toBe(1);
+  expect(searchReview(deleted, 'unpublish')?.amounts.differences).toBe(1);
+  expect(searchReview(deleted, 'docs.example.com')?.holdsUnsearchedEntries).toBe(true);
+});
+
+test('a branch policy being added is not also said to stay, and the rest of its environment is', async () => {
+  const github = new FakeGitHub();
+  const environment = {
+    name: 'production',
+    wait_timer: 15,
+    deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+    branch_policies: [{ name: 'main' }],
+  };
+  await applyPlan(github, await createPlan(github, parseRepo('lunch/app'), { environments: [environment] }));
+  const reviewed = await reviewOf(
+    { environments: [{ ...environment, branch_policies: [{ name: 'main' }, { name: 'release' }] }] },
+    github,
+  );
+
+  expect(searchReview(reviewed, 'release')?.amounts).toEqual({ ...nothingFound, differences: 1 });
+  expect(keys(searchReview(reviewed, 'wait timer'))).toEqual(['unchanged rest of this environment']);
+});
+
 test('added action patterns are found by their own name', async () => {
   const github = new FakeGitHub({ actions: { enabled: true, allowed_actions: 'selected' } });
   const reviewed = await reviewOf(
@@ -160,6 +216,16 @@ test('what GitHub refused to show is found in the note that says so', async () =
   const reviewed = await reviewOf({ labels: [{ name: 'bug', color: 'd73a4a' }] }, github);
 
   expect(searchReview(reviewed, 'bug')?.amounts).toEqual({ ...nothingFound, notes: 1 });
+});
+
+test('a refused group of settings is found by what the profile sets in it', async () => {
+  const github = new FakeGitHub().fail(
+    'GET /repos/lunch/app/code-scanning/default-setup',
+    answered(403, 'Resource not accessible by integration'),
+  );
+  const reviewed = await reviewOf({ security: { code_scanning_default_setup: { state: 'configured' } } }, github);
+
+  expect(searchReview(reviewed, 'codeql')?.amounts).toEqual({ ...nothingFound, notes: 1 });
 });
 
 test('a removed entry is known by its name alone, which the search admits', async () => {
