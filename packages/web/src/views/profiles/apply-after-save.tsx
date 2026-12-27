@@ -27,7 +27,7 @@ function ApplyQuestion({ change, onReview, onClose }: QuestionProps): JSX.Elemen
     >
       <div class="apply-after-save">
         <p id="apply-after-save-repositories">
-          <span class="mono">{change.profileName}</span> is saved, and gives{' '}
+          <strong>{change.profileName}</strong> is saved, and gives{' '}
           {repositories.length === 1 ? 'this repository' : 'these repositories'} something new:
         </p>
         <ul class="small" role="list" aria-labelledby="apply-after-save-repositories" tabIndex={0}>
@@ -46,7 +46,7 @@ function ApplyQuestion({ change, onReview, onClose }: QuestionProps): JSX.Elemen
             {kept.map(({ repository, setting, from }) => (
               <li key={`${repository} ${setting} ${from}`}>
                 <span class="mono">{repository}</span> gets “{setting}” from{' '}
-                {from === undefined ? 'its own settings' : <span class="mono">{from}</span>}
+                {from === undefined ? 'its own settings' : <strong>{from}</strong>}
               </li>
             ))}
           </ul>

@@ -52,6 +52,12 @@
   --panel-radius: 12px;
   --sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
   --mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+  /* docs/developer/web-app.md says which kind of text takes which. */
+  --text-title: 26px;
+  --text-heading: 17px;
+  --text-body: 15px;
+  --text-detail: 13.5px;
+  --text-mark: 12.5px;
 }
 
 /* Forced colors grey out only a control with the disabled attribute, not one with aria-disabled. */
@@ -72,7 +78,7 @@ body {
   min-height: 100dvh;
   background: var(--bg);
   color: var(--fg);
-  font: 400 15px/1.5 var(--sans);
+  font: 400 var(--text-body)/1.5 var(--sans);
 }
 
 h1,
@@ -91,13 +97,18 @@ fieldset {
 }
 
 h1 {
-  font-size: 26px;
+  font-size: var(--text-title);
   line-height: 1.2;
   letter-spacing: -0.4px;
 }
 
 h2 {
-  font-size: 17px;
+  font-size: var(--text-heading);
+  line-height: 1.3;
+}
+
+h3 {
+  font-size: var(--text-body);
   line-height: 1.3;
 }
 
@@ -223,11 +234,29 @@ body:has(dialog[open]) .toasts {
 }
 
 .small {
-  font-size: 13.5px;
+  font-size: var(--text-detail);
 }
 
 .mono {
   font-family: var(--mono);
+}
+
+.section-label,
+.menu-section,
+.owner-choices legend,
+.filter-choices legend,
+.filter-topics legend {
+  color: var(--muted);
+  font-size: var(--text-detail);
+  font-weight: 500;
+}
+
+.form-field,
+.choices legend,
+.settings legend,
+.shared-definition-group > legend,
+.field-label {
+  font-weight: 500;
 }
 
 .wordmark {
@@ -248,7 +277,7 @@ body:has(dialog[open]) .toasts {
   border-radius: var(--control-radius);
   background: var(--surface);
   color: var(--fg);
-  font: 500 15px/1 var(--sans);
+  font: 500 var(--text-body)/1 var(--sans);
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -314,7 +343,7 @@ body:has(dialog[open]) .toasts {
   border-radius: var(--control-radius);
   background: var(--surface);
   color: var(--fg);
-  font: 400 15px/1 var(--sans);
+  font: 400 var(--text-body)/1 var(--sans);
 }
 
 .field:disabled {
@@ -416,6 +445,7 @@ input[type='checkbox']:disabled {
 
   a.wordmark,
   .nav-link,
+  .link.back-link,
   .pattern-link,
   .found-action-link {
     display: inline-flex;
@@ -460,7 +490,7 @@ input[type='checkbox']:disabled {
     content: none;
   }
 
-  .page-body p > a:not([class]) {
+  .page-body p > a.link:not(.back-link) {
     padding-block: 13px;
   }
 
@@ -503,7 +533,7 @@ input[type='checkbox']:disabled {
   border-radius: 999px;
   background: var(--tint);
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: var(--text-mark);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -647,11 +677,11 @@ summary::-webkit-details-marker {
   padding: 6px 10px 10px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 6px;
-  font-size: 13.5px;
+  font-size: var(--text-detail);
 }
 
 .menu-heading strong {
-  font-size: 15px;
+  font-size: var(--text-body);
   overflow-wrap: anywhere;
 }
 
@@ -663,7 +693,7 @@ summary::-webkit-details-marker {
   border-radius: 6px;
   background: none;
   color: var(--fg);
-  font: 400 15px/1.3 var(--sans);
+  font: 400 var(--text-body)/1.3 var(--sans);
   text-align: start;
   text-decoration: none;
   cursor: pointer;
@@ -686,7 +716,7 @@ summary::-webkit-details-marker {
 .menu-note {
   padding: 6px 10px;
   color: var(--remove);
-  font-size: 13.5px;
+  font-size: var(--text-detail);
 }
 
 .menu-actions {
@@ -721,7 +751,7 @@ summary::-webkit-details-marker {
   border-radius: 6px;
   background: var(--primary);
   color: var(--on-primary);
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .shell {
@@ -755,7 +785,6 @@ summary::-webkit-details-marker {
 
 .shared-definition-group > legend {
   padding: 0 0 8px;
-  font-weight: 500;
 }
 
 .reusable-definition-option {
@@ -898,7 +927,7 @@ summary::-webkit-details-marker {
     gap: 0;
     width: 44px;
     padding: 0;
-    font-size: 13.5px;
+    font-size: var(--text-detail);
   }
 
   .sync-button-name,
@@ -1098,7 +1127,7 @@ summary::-webkit-details-marker {
 
 .menu-item[aria-current='page'] {
   background: var(--tint);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .shell-main {
@@ -1194,7 +1223,7 @@ summary::-webkit-details-marker {
   align-items: center;
   gap: 8px;
   padding: 0 2px 8px;
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .group-heading > span:first-child {
@@ -1249,10 +1278,6 @@ a.row {
   text-decoration: none;
 }
 
-a.row > .row-name {
-  text-decoration: underline;
-}
-
 .row:hover:where(:not(:disabled)) {
   background: var(--sunken);
 }
@@ -1284,6 +1309,10 @@ a.row > .row-name {
   overflow-wrap: anywhere;
 }
 
+.row-name {
+  font-weight: 500;
+}
+
 .owner-choices {
   display: grid;
   gap: 2px;
@@ -1291,8 +1320,6 @@ a.row > .row-name {
 
 .owner-choices legend {
   padding: 4px 8px 8px;
-  color: var(--muted);
-  font-size: 13.5px;
 }
 
 .owner-choices label {
@@ -1322,8 +1349,6 @@ a.row > .row-name {
 .filter-choices legend,
 .filter-topics legend {
   padding: 0 0 6px;
-  color: var(--muted);
-  font-size: 13.5px;
 }
 
 .filter-topics {
@@ -1362,7 +1387,7 @@ a.row > .row-name {
   border: 1px solid var(--border);
   max-width: 100%;
   font-family: var(--sans);
-  font-size: 13.5px;
+  font-size: var(--text-detail);
   text-align: start;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1381,7 +1406,7 @@ a.row > .row-name {
 .row-owner,
 .row-pushed {
   display: block;
-  font-family: var(--sans);
+  font-weight: 400;
 }
 
 .panel {
@@ -1399,7 +1424,6 @@ a.row > .row-name {
 }
 
 .panel h2 {
-  font-size: 19px;
   overflow-wrap: anywhere;
 }
 
@@ -1423,16 +1447,16 @@ a.row > .row-name {
     border-radius: var(--control-radius);
     background: none;
     color: var(--link);
-    font: 500 15px/1 var(--sans);
+    font: 500 var(--text-body)/1 var(--sans);
     cursor: pointer;
   }
 
   .panel-back::before {
     content: '';
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border: solid currentColor;
-    border-width: 0 0 2px 2px;
+    border-width: 0 0 1.5px 1.5px;
     rotate: 45deg;
   }
 
@@ -1574,9 +1598,12 @@ a.row > .row-name {
 
 .uncaptured-toggle {
   font-weight: 500;
+  white-space: nowrap;
+}
+
+.uncaptured summary:hover .uncaptured-toggle {
   text-decoration: underline;
   text-underline-offset: 3px;
-  white-space: nowrap;
 }
 
 .uncaptured[open] .uncaptured-show,
@@ -1597,13 +1624,8 @@ a.row > .row-name {
   gap: 1px;
 }
 
-.uncaptured li strong {
-  font-weight: 500;
-}
-
 .uncaptured-reason {
-  font-size: 14px;
-  opacity: 0.85;
+  font-size: var(--text-detail);
 }
 
 .entry-fields {
@@ -1620,7 +1642,7 @@ a.row > .row-name {
 .button-small {
   min-height: 30px;
   padding: 0 10px;
-  font-size: 13.5px;
+  font-size: var(--text-detail);
 }
 
 .link {
@@ -1629,14 +1651,33 @@ a.row > .row-name {
   background: none;
   color: var(--link);
   font: inherit;
-  text-decoration: underline;
+  font-weight: 500;
+  text-decoration: none;
+  text-underline-offset: 3px;
   cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+/* Among other words, where color alone would not tell a link from them. */
+.link-in-text {
+  font-weight: inherit;
+  text-decoration: underline 1px color-mix(in srgb, currentColor 70%, transparent);
 }
 
 .link:disabled {
   color: var(--disabled);
   text-decoration: none;
   cursor: default;
+}
+
+/* Forced colors draw a button's words like any others, so a button that reads as a link keeps its line. */
+@media (forced-colors: active) {
+  button.link:enabled {
+    text-decoration: underline;
+  }
 }
 
 .shell-notice {
@@ -1669,7 +1710,7 @@ a.row > .row-name {
   border: 1px solid var(--border);
   border-radius: var(--panel-radius);
   background: var(--sunken);
-  font: 400 13.5px/1.6 var(--mono);
+  font: 400 var(--text-detail)/1.6 var(--mono);
   tab-size: 2;
 }
 
@@ -1715,17 +1756,20 @@ a.row > .row-name {
   padding-top: 16px;
 }
 
-/* button.link, so it keeps its own spacing over the touch screen's link target. */
-button.link.profiles-back {
+/* .link.back-link, so it keeps its own spacing over the touch screen's link target. */
+.link.back-link {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  margin: 0;
   padding: 0 4px;
-  text-underline-offset: 3px;
 }
 
-.profiles-back::before {
+.back-link {
+  min-height: 28px;
+}
+
+.back-link::before {
   content: '';
   width: 7px;
   height: 7px;
@@ -1894,7 +1938,6 @@ button.link.profiles-back {
 .form-field {
   display: grid;
   gap: 4px;
-  font-weight: 500;
 }
 
 .form-field .small {
@@ -1931,11 +1974,6 @@ button.link.profiles-back {
 
 .choices legend {
   padding: 0 0 6px;
-  font-weight: 500;
-}
-
-.settings legend {
-  font-weight: 500;
 }
 
 .choice {
@@ -2353,9 +2391,6 @@ select.field {
 
 .section-label {
   padding: 6px 2px 0;
-  color: var(--muted);
-  font-size: 13.5px;
-  font-weight: 500;
 }
 
 .empty-folder {
@@ -2652,7 +2687,7 @@ select.field {
   border-bottom: 2px solid transparent;
   background: none;
   color: var(--muted);
-  font: 500 15px/1.3 var(--sans);
+  font: 500 var(--text-body)/1.3 var(--sans);
   cursor: pointer;
 }
 
@@ -2826,7 +2861,6 @@ select.field {
 .fix-summary h2 {
   margin-inline-end: auto;
   color: var(--remove);
-  font-size: 16px;
 }
 
 .bar-summary {
@@ -2859,7 +2893,7 @@ select.field {
 
 .fix-where {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-detail);
 }
 
 .fix-actions {
@@ -2873,8 +2907,8 @@ select.field {
   border-radius: 999px;
   background: var(--remove-bg);
   color: var(--remove);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--text-mark);
+  font-weight: 500;
   line-height: 18px;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -2997,7 +3031,6 @@ select.field {
 
 .entry-row .row-name {
   flex: 0 1 auto;
-  font-weight: 500;
 }
 
 .struck {
@@ -3049,9 +3082,6 @@ select.field {
 
 .menu-section {
   padding: 8px 10px 2px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .bypass-row,
@@ -3077,10 +3107,6 @@ select.field {
 
 .bypass-select-all {
   padding-block: 10px 6px;
-}
-
-.bypass-who strong {
-  font-weight: 500;
 }
 
 .bypass-row select.field {
@@ -3110,9 +3136,8 @@ select.field {
   background: var(--tint);
 }
 
-.bypass-selection strong {
+.bypass-selection > .small {
   margin-inline-end: auto;
-  font-weight: 500;
 }
 
 .bypass-add {
@@ -3154,7 +3179,7 @@ select.field {
   border: 1px solid rgb(0 0 0 / 0.14);
   border-radius: 999px;
   background: var(--tint);
-  font-size: 13.5px;
+  font-size: var(--text-mark);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -3370,10 +3395,6 @@ select.field {
   gap: 6px;
 }
 
-.preview-section h3 {
-  font-size: 14px;
-}
-
 .preview-profile-actions:empty {
   display: none;
 }
@@ -3401,10 +3422,6 @@ select.field {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-}
-
-.panel-profiles-heading h3 {
-  font-size: 15px;
 }
 
 .panel-profiles .notice {
@@ -3501,7 +3518,7 @@ select.field {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--sunken);
-  font: 500 12px/1.5 var(--mono);
+  font: 500 var(--text-mark)/1.5 var(--sans);
   white-space: nowrap;
 }
 
@@ -3521,7 +3538,7 @@ select.field {
   border-radius: var(--panel-radius);
   background: var(--surface);
   box-shadow: 0 10px 30px rgb(20 40 26 / 0.18);
-  font-family: var(--sans);
+  font: 400 var(--text-detail)/1.5 var(--sans);
   text-align: start;
   white-space: normal;
 }
@@ -3560,11 +3577,6 @@ select.field {
 .folder-settings-fields {
   display: grid;
   gap: 14px;
-}
-
-.folder-settings-fields h3 {
-  font-size: 16px;
-  line-height: 1.3;
 }
 
 .folder-settings-moves,

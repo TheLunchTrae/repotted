@@ -12,7 +12,6 @@ import { Link } from '../layout/link.js';
 import { definitionsLoadingText, loadingTexts } from '../layout/loading-lines.js';
 import { LoadingLine, LoadingList } from '../layout/loading.js';
 import { run } from '../layout/run.js';
-import { TextList } from '../layout/text-list.js';
 import { BackToList, focusBackToList } from './back-to-list.js';
 import { FolderDialogs, FolderedList, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { ImportButton, ImportPage } from './import.js';
@@ -165,7 +164,11 @@ export function DefinitionsPage({
               {assignments.length > 0 && (
                 <>
                   <h2>Assigned repositories</h2>
-                  <TextList items={assignments} />
+                  <ul class="mono">
+                    {assignments.map((repository) => (
+                      <li key={repository}>{repository}</li>
+                    ))}
+                  </ul>
                 </>
               )}
               <p class="muted small">

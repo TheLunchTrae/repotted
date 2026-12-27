@@ -202,6 +202,39 @@ setting picks, and the
 Atkinson Hyperlegible fonts are served from `static/fonts/`. All text is in
 sentence case: only the first word and proper names are capitalized.
 
+Each kind of text has one look, from the `--text-*` sizes in `app.css` and
+three weights: 400, 500, and 700.
+
+| Kind of text                                      | Look                                                          |
+| ------------------------------------------------- | ------------------------------------------------------------- |
+| Page title (`h1`)                                 | `--text-title`, 700                                           |
+| Heading of a section, dialog, or panel (`h2`)     | `--text-heading`, 700                                         |
+| Heading inside a section (`h3`), folder, or owner | `--text-body`, 700                                            |
+| Name of a setting, change, or choice (`strong`)   | `--text-body`, 700                                            |
+| Name that opens its row (`.row-name`)             | `--text-body`, 500, with no underline                         |
+| Button, tab, or page in the header                | `--text-body`, 500; `--text-detail` where small               |
+| Label of a field or a set of choices              | `--text-body`, 500                                            |
+| Body text                                         | `--text-body`, 400                                            |
+| Details, notes, and problems (`.small`)           | `--text-detail`, 400                                          |
+| Label over a group in a list or menu              | `--text-detail`, 500, muted                                   |
+| Pills, tags, and counts in a badge                | `--text-mark`, 500                                            |
+| Link on its own (`.link`)                         | `--link`, 500, underlined only under the pointer              |
+| Link among other words (`.link .link-in-text`)    | `--link`, the weight of the words around it, with a thin line |
+
+- A link among other words keeps its line because its color is too close to the
+  text's to tell the two apart, which
+  [WCAG 1.4.1](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html)
+  asks for.
+- `.mono` is for what GitHub or a file holds letter for letter: names of
+  repositories, branches, and files, paths, setting keys, patterns, and code.
+  It has one weight, 400, so repository names in a list are lighter than other
+  names there. The names of everything else, such as a profile, folder,
+  ruleset, or topic, are in the sans font, and in `strong` inside a sentence. A
+  sentence passed around as a plain string, such as a toast or a dialog's
+  heading, is in one font throughout.
+- The Repotted name, the sign-in page's title, symbols drawn as text, and
+  fields on a touch screen, which need 16px, have sizes of their own.
+
 Choices that belong to the browser, such as where profiles are kept, are in
 `localStorage` through `Preferences`, under keys that start with `repotted:`.
 They are not kept per account.

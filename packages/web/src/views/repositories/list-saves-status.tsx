@@ -27,7 +27,9 @@ export function ListSavesStatus({
       <p class="menu-heading">
         <strong>Repository list</strong>
         {problem === undefined ? (
-          <span class="muted">Saving to {repository}. You can keep working in this tab.</span>
+          <span class="muted">
+            Saving to <span class="mono">{repository}</span>. You can keep working in this tab.
+          </span>
         ) : (
           <>
             <span class="problem">{/[.!?]$/u.test(problem) ? problem : `${problem}.`}</span>

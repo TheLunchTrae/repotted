@@ -58,7 +58,9 @@ export function CapturesUnderWay({
         .filter(({ profile }) => profile.definitionKind === kind)
         .map(({ id, repository, profile }) => (
           <Loading key={id}>
-            Capturing {repository} as {profile.name.trim()}…
+            <span>
+              Capturing <span class="mono">{repository}</span> as {profile.name.trim()}…
+            </span>
           </Loading>
         ))}
     </>
@@ -323,7 +325,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
               <>
                 {' '}
                 <button
-                  class="link"
+                  class="link link-in-text"
                   type="button"
                   aria-label="Change who the profile is for"
                   onClick={() => {
@@ -626,7 +628,7 @@ export function ProfilesPage({
       <div class="page profiles-open">
         <div class="profiles-open-top">
           <button
-            class={`link profiles-back ${backToListClass}`}
+            class={`link back-link ${backToListClass}`}
             type="button"
             onClick={() => {
               // An editor keeps its unsaved changes when its profile is closed, and the list marks it Not saved.
@@ -753,14 +755,20 @@ export function ProfilesPage({
             ) : source.kind === 'repository' ? (
               <p>
                 <span class="mono">{source.repository}</span> has no profiles
-                {source.path === '' ? '' : ` in ${source.path}`} yet.
+                {source.path !== '' && (
+                  <>
+                    {' '}
+                    in <span class="mono">{source.path}</span>
+                  </>
+                )}{' '}
+                yet.
               </p>
             ) : (
               <>
                 <p>There are no profiles in this browser yet.</p>
                 <p>
                   If you keep profiles in a GitHub repository, choose it in{' '}
-                  <Link router={router} to="/settings">
+                  <Link class="link link-in-text" router={router} to="/settings">
                     Settings
                   </Link>
                   .

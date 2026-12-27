@@ -25,7 +25,9 @@ export function RepairProfile({
           {ownSettings ? 'Correct the YAML below.' : 'Correct the YAML syntax below.'} Configuration errors can be fixed
           in the settings after saving. Your corrections stay here when you visit another page in this tab.
         </p>
-        <label for="repair-yaml">{ownSettings ? 'Own settings YAML' : 'Profile YAML'}</label>
+        <label class="field-label" for="repair-yaml">
+          {ownSettings ? 'Own settings YAML' : 'Profile YAML'}
+        </label>
         <textarea
           id="repair-yaml"
           class="field field-lines mono"

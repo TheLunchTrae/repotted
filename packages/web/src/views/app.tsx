@@ -583,7 +583,7 @@ function SignedIn({
             <div class="page-body">
               <h1>There's no page here</h1>
               <p>
-                <Link router={router} to="/">
+                <Link class="link" router={router} to="/">
                   Go to your repositories
                 </Link>
               </p>

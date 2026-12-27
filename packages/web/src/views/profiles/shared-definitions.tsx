@@ -58,6 +58,7 @@ export function SharedDefinition({
             </span>
             {router !== undefined && definition !== undefined && (
               <Link
+                class="link"
                 router={router}
                 to={`${library.path}?definition=${encodeURIComponent(profiles.pathOf(definition))}`}
               >

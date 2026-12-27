@@ -129,7 +129,7 @@ function Member({ member, batch, reviewingOrApplying: working, onEdit, editDisab
             <span key={key} class="left-out-key">
               <span>{exclusionLabel(key)}</span>{' '}
               <button
-                class="link"
+                class="link link-in-text"
                 type="button"
                 disabled={working}
                 aria-label={`Put back ${exclusionLabel(key)} for ${member.repository}`}
@@ -203,7 +203,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
     return { kind: 'one-off-edits', repositories, savable: false };
   });
   const back = (
-    <Link router={router} to="/">
+    <Link class="link back-link" router={router} to="/">
       Back to repositories
     </Link>
   );
@@ -359,7 +359,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                     }}
                   />
                   <span>
-                    Add <span class="mono">{batch.addOffer.value}</span> to each repository's profiles when it applies
+                    Add <strong>{batch.addOffer.value}</strong> to each repository's profiles when it applies
                   </span>
                 </label>
                 <p class="muted small">

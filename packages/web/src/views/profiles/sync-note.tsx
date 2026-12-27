@@ -14,7 +14,7 @@ export function SyncNote({ profiles }: { readonly profiles: Profiles }): JSX.Ele
         until a sync works.{' '}
         {profiles.needsFolderAccess.value && (
           <button
-            class="link"
+            class="link link-in-text"
             type="button"
             onClick={() => {
               run(profiles.allowFolder());

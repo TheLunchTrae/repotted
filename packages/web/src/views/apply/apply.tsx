@@ -62,7 +62,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
     [editing, editor],
   );
   const back = (
-    <Link router={router} to={state.kind === 'idle' ? '/' : repositoryAddress(state.repository)}>
+    <Link class="link back-link" router={router} to={state.kind === 'idle' ? '/' : repositoryAddress(state.repository)}>
       Back to repositories
     </Link>
   );
@@ -141,7 +141,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                     <li key={key}>
                       <span class="mono small">{key}</span>{' '}
                       <button
-                        class="link"
+                        class="link link-in-text"
                         type="button"
                         aria-label={`Put back ${key}`}
                         disabled={apply.holdsInvalidEdits.value}
@@ -231,8 +231,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
                     }}
                   />
                   <span>
-                    Add <span class="mono">{state.assignment.profileName}</span> to this repository's profiles when it
-                    applies
+                    Add <strong>{state.assignment.profileName}</strong> to this repository's profiles when it applies
                   </span>
                 </label>
                 <p class="muted small">

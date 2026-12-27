@@ -86,7 +86,7 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
             <>
               <h1>That repository isn't in your list</h1>
               <p>
-                <Link router={router} to="/">
+                <Link class="link" router={router} to="/">
                   Go to your repositories
                 </Link>
               </p>
@@ -115,7 +115,7 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
     <div class="page">
       <article class="page-body" aria-labelledby="own-settings-title">
         <p>
-          <Link router={router} to={repositoryAddress(repository)}>
+          <Link class="link back-link" router={router} to={repositoryAddress(repository)}>
             Back to repositories
           </Link>
         </p>
@@ -151,7 +151,7 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
               <p>
                 You have changes that are not saved. They come back once that is put right.{' '}
                 <button
-                  class="link"
+                  class="link link-in-text"
                   type="button"
                   onClick={() => {
                     run(editor.resetAll());

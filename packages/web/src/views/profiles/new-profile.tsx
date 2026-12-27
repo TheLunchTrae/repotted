@@ -171,7 +171,9 @@ function EmptyOrAskedForm({
       )}
 
       <div class="form-field">
-        <label for="new-profile-name">Name</label>
+        <label class="field-label" for="new-profile-name">
+          Name
+        </label>
         <input
           id="new-profile-name"
           class="field"
