@@ -30,14 +30,23 @@ function scrollerAround(element: Element): Element | undefined {
   return document.scrollingElement ?? undefined;
 }
 
+/** What a pinch or the phone's keyboard leaves in view. */
+function visibleArea(): { readonly top: number; readonly bottom: number; readonly right: number } {
+  const { offsetTop, offsetLeft, width, height } = visualViewport ?? {
+    offsetTop: 0,
+    offsetLeft: 0,
+    width: innerWidth,
+    height: innerHeight,
+  };
+  return { top: offsetTop, bottom: offsetTop + height, right: offsetLeft + width };
+}
+
 /** In pixels a second, faster the nearer the pointer is to the edge. */
 function scrollSpeed(scroller: Element, pointerY: number, pressedY: number): number {
   const edges = scroller === document.scrollingElement ? undefined : scroller.getBoundingClientRect();
-  // Without what the phone's keyboard covers.
-  const screenTop = visualViewport?.offsetTop ?? 0;
-  const screenBottom = screenTop + (visualViewport?.height ?? innerHeight);
-  const top = Math.max(edges?.top ?? screenTop, screenTop);
-  const bottom = Math.min(edges?.bottom ?? screenBottom, screenBottom);
+  const visible = visibleArea();
+  const top = Math.max(edges?.top ?? visible.top, visible.top);
+  const bottom = Math.min(edges?.bottom ?? visible.bottom, visible.bottom);
   const speedAt = (distanceFromEdge: number): number =>
     distanceFromEdge >= scrollZoneInPixels
       ? 0
@@ -62,8 +71,9 @@ function showDragLabel(text: string, stopped: AbortSignal): (spot: PointerSpot) 
     label.remove();
   });
   return ({ clientX, clientY }) => {
-    label.style.left = `${Math.min(clientX + gapToFinger, innerWidth - offsetWidth - gapToEdge)}px`;
-    label.style.top = `${Math.max(clientY - gapToFinger - offsetHeight, gapToEdge)}px`;
+    const { top, right } = visibleArea();
+    label.style.left = `${Math.min(clientX + gapToFinger, right - offsetWidth - gapToEdge)}px`;
+    label.style.top = `${Math.max(clientY - gapToFinger - offsetHeight, top + gapToEdge)}px`;
   };
 }
 

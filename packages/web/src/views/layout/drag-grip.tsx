@@ -29,6 +29,8 @@ export function DragGrip({ class: className, drag, rowKey, label, off = false }:
       }}
       onPointerDown={(event) => {
         if (dragsFromHere) {
+          // Closes an open menu, which the click that `onTouchStart` holds back would have done.
+          event.currentTarget.click();
           drag.startByGrip(event, event.currentTarget, rowKey, label);
         }
       }}

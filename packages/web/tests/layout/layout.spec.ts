@@ -2861,6 +2861,24 @@ test('a finger on a row scrolls and taps as before, and only a drag by its dots 
   await expect(page.getByRole('heading', { name: 'mobile', exact: true })).toBeVisible();
 });
 
+test("a drag by the dots closes an open folder's menu, and lands in the folder under it", async ({ page }) => {
+  await keepFolders(page, [
+    { name: 'Apps', repositories: ['lunch/app'] },
+    { name: 'Work', repositories: ['lunch/api', 'lunch/docs', 'lunch/infra', 'lunch/mobile'] },
+  ]);
+  const work = page.getByRole('region', { name: 'Work', exact: true }).getByRole('listitem');
+  const finger = await fingerOn(page);
+  await page.getByLabel('Edit Apps', { exact: true }).click();
+  const menu = page.getByRole('button', { name: 'Rename', exact: true });
+  await expect(menu).toBeVisible();
+  await finger.press(repositoryRow(page, 'lunch/infra').locator('.row-grip'));
+  await expect(menu).toBeHidden();
+  await finger.moveTo(repositoryRow(page, 'lunch/api'), { x: 4, y: 6 });
+  await expect(repositoryRow(page, 'lunch/api')).toHaveClass(/row-drop-before/u);
+  await finger.lift();
+  await expect(work).toContainText(['infra', 'api', 'docs', 'mobile']);
+});
+
 test('a dialog scrolls near its edges under a drag, the page behind it stays, and Escape leaves the order', async ({
   page,
 }) => {

@@ -4031,7 +4031,7 @@ select.field {
 /* A finger shows no grip by pointing at its row, and needs more to press. The row's grip reaches into the space
    beside the list, so it takes less from the row. */
 @media not ((hover: hover) and (pointer: fine)) {
-  .drag-grip {
+  .drag-grip:not(.drag-grip-off) {
     touch-action: none;
   }
 
