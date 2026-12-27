@@ -614,7 +614,7 @@ test('a profile counts as applied though GitHub refuses to list its secrets, unl
     return apply;
   };
 
-  const secretsRefused = await reviewed('actions/secrets', 'environments/qa/secrets');
+  const secretsRefused = await reviewed('environments/qa/secrets', 'actions/secrets');
   expect(secretsRefused.state.value).toMatchObject({ assignment: { kind: 'own', recordsVersions: true } });
   const environmentsRefused = await reviewed('environments');
   expect(environmentsRefused.state.value).toMatchObject({ assignment: { kind: 'own', recordsVersions: false } });
