@@ -31,3 +31,34 @@ export function placedAfter<Item>(
     ...items.slice(itemsAbove).filter(stays),
   ];
 }
+
+/** What dropping rows on a folder does: they go there, or they are in it already and are put in order. */
+export type FolderDrop = 'move' | 'reorder';
+
+/**
+ * The whole of `order` once `dropping` land after the first `rowsAbove` of
+ * those `shown`, or undefined when that leaves what shows as it is. What a
+ * search or filter leaves out keeps its place among the others.
+ */
+export function orderAfterDrop<Item>({
+  order,
+  shown,
+  dropping,
+  rowsAbove,
+}: {
+  readonly order: readonly Item[];
+  readonly shown: readonly Item[];
+  readonly dropping: ReadonlySet<Item>;
+  readonly rowsAbove: number;
+}): readonly Item[] | undefined {
+  if (placedAfter(shown, dropping, rowsAbove).every((item, index) => item === shown[index])) {
+    return undefined;
+  }
+  const rowBelow = shown[rowsAbove];
+  const lastRow = shown.at(-1);
+  return placedAfter(
+    order,
+    dropping,
+    rowBelow === undefined ? order.findIndex((item) => item === lastRow) + 1 : order.indexOf(rowBelow),
+  );
+}

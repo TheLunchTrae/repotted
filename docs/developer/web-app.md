@@ -472,7 +472,11 @@ profile whose path to a definition changes, with core's
 `withRewrittenReferences`. A move is made whole or not at all: in a config
 repository its commit comes before any file changes here, and elsewhere a
 write that fails takes back the writes before it. `views/profiles/folders.tsx`
-draws the folders and their dialogs for every one of these pages. The batch
+draws the folders and their dialogs for every one of these pages. Their rows
+and those of the repositories drag through `useFolderedDrag`
+(`views/layout/foldered-drag.tsx`), which finds the innermost `data-folder`
+under the pointer and asks `Profiles` or `Repositories` what a drop there does.
+A drop calls the same `move` and `reorder` as the panel and the dialog. The batch
 selection, `Profiles.batch`, which folders are closed, and the ruleset type
 that the Rulesets page shows, `Profiles.rulesetTypeShown`, are kept for the
 visit only, never in shared preferences, so opening a folder, selecting a

@@ -1,18 +1,20 @@
 import type { DefinitionKind } from '@repotted/core';
-import type { JSX, RefObject } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import type { ComponentChildren, JSX, RefObject } from 'preact';
+import { useMemo, useRef, useState } from 'preact/hooks';
 
 import { libraryFolder } from '../../app/profiles/definition-types.js';
-import { nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
+import { folderOnPage, nounsOf, parentFolder, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { ProfileFolderNode, ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
+import { type FolderedDrag, FolderedRow, useFolderedDrag, useTakesDrop } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
-import { useProfileConfirmation } from '../layout/notifications.js';
+import { useNotifications, useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { usePhone } from '../layout/phone.js';
 import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
+import { useComputedFrom } from '../layout/use-computed-from.js';
 
 export type FolderDialog =
   | {
@@ -64,10 +66,86 @@ interface ListProps {
   readonly profiles: Profiles;
   readonly searching: boolean;
   readonly onDialog: (dialog: FolderDialog) => void;
-  readonly row: (listing: ProfileListing) => JSX.Element;
+  readonly row: (listing: ProfileListing, drag: FolderedDrag | undefined) => JSX.Element;
 }
 
-function FolderSection({ node, ...list }: ListProps & { readonly node: ProfileFolderNode }): JSX.Element {
+interface FolderSectionProps extends ListProps {
+  readonly node: ProfileFolderNode;
+  readonly drag: FolderedDrag | undefined;
+}
+
+function useListingDrag(
+  library: DefinitionKind | undefined,
+  profiles: Profiles,
+  hasFolders: boolean,
+): FolderedDrag | undefined {
+  const notifications = useNotifications();
+  const confirm = useProfileConfirmation(profiles);
+  const rules = useMemo(() => {
+    const change = async (made: Promise<string | undefined>, refused: string): Promise<void> => {
+      const problem = await made;
+      if (problem !== undefined) {
+        notifications?.show({ message: refused, detail: problem });
+      }
+    };
+    return {
+      keyOf: (listing: ProfileListing) => listing.file,
+      draggedWith: (file: string) => profiles.draggedWith(library, file),
+      dropOnFolder: (folder: string, dragged: readonly ProfileListing[]) => profiles.dropOnFolder(folder, dragged),
+      orderAfterDrop: (folder: string, dragged: readonly ProfileListing[], rowsAbove: number) =>
+        profiles.orderAfterDrop(folder, dragged, rowsAbove),
+      onMove: (dragged: readonly ProfileListing[], folder: string) => {
+        const moved = profiles.move(dragged, folder, () => {
+          confirm(movedMessage(library));
+        });
+        run(change(moved, 'Nothing was moved.'));
+      },
+      onReorder: (folder: string, order: readonly ProfileListing[]) => {
+        const reordered = profiles.reorder(folder, order, () => {
+          confirm('Order saved.');
+        });
+        run(change(reordered, 'The order is as it was.'));
+      },
+    };
+  }, [library, profiles, notifications]);
+  return useFolderedDrag(rules, hasFolders);
+}
+
+export function ListingRow({
+  listing,
+  profiles,
+  drag,
+  children,
+}: {
+  readonly listing: ProfileListing;
+  readonly profiles: Profiles;
+  readonly drag: FolderedDrag | undefined;
+  readonly children: ComponentChildren;
+}): JSX.Element {
+  const changing = profiles.backgroundChanges.changeTo(listing.file) !== undefined;
+  return (
+    <FolderedRow
+      rowKey={listing.file}
+      name={listing.name}
+      drag={drag}
+      staysWhereItIs={changing || profiles.profileWorkUnderWay.value}
+    >
+      <input
+        class="select-box"
+        type="checkbox"
+        aria-label={`Select ${profiles.shownPathOf(listing)}`}
+        checked={profiles.isInBatch(listing)}
+        disabled={changing}
+        onChange={(event) => {
+          profiles.selectForBatch([listing], event.currentTarget.checked);
+        }}
+      />
+      {children}
+    </FolderedRow>
+  );
+}
+
+function FolderSection({ node, drag, ...list }: FolderSectionProps): JSX.Element {
   const { library, profiles, searching, onDialog, row } = list;
   const phone = usePhone();
   const name = shownFolder(node.path);
@@ -81,8 +159,10 @@ function FolderSection({ node, ...list }: ListProps & { readonly node: ProfileFo
       : undefined;
   const changing = profiles.backgroundChanges.changeToFolder(node.path);
   const Title = name.includes('/') ? 'h3' : 'h2';
+  const takesDrop = useTakesDrop(drag, node.path);
+  const { nouns } = nounsOf(library);
   return (
-    <section class="folder" aria-label={name} data-folder={node.path}>
+    <section class={takesDrop ? 'folder folder-drop' : 'folder'} aria-label={name} data-folder={node.path}>
       <div class="folder-heading">
         <Title class="folder-title">
           <FolderToggle
@@ -133,13 +213,16 @@ function FolderSection({ node, ...list }: ListProps & { readonly node: ProfileFo
       {node.open && (
         <div class="folder-body">
           {node.folders.map((folder) => (
-            <FolderSection key={folder.path} node={folder} {...list} />
+            <FolderSection key={folder.path} node={folder} drag={drag} {...list} />
           ))}
-          {node.profiles.length > 0 && <ul class="rows">{node.profiles.map(row)}</ul>}
+          {node.profiles.length > 0 && (
+            <ul class="rows profile-rows">{node.profiles.map((listing) => row(listing, drag))}</ul>
+          )}
           {node.empty && (
             <p class="empty-folder">
-              Nothing in this folder yet. Select {nounsOf(library).nouns}, then pick this folder under{' '}
-              <strong>Move to a folder</strong>.
+              Nothing in this folder yet.{' '}
+              {drag === undefined ? `Select ${nouns}` : `Drag ${nouns} here, or select them`}, then pick this folder
+              under <strong>Move to a folder</strong>.
             </p>
           )}
         </div>
@@ -148,14 +231,42 @@ function FolderSection({ node, ...list }: ListProps & { readonly node: ProfileFo
   );
 }
 
+/** While something in a folder is dragged, it is there for the drop even with nothing in it. */
+function NotInAFolder({ node, library, profiles, row, drag }: FolderSectionProps): JSX.Element | null {
+  const takesDrop = useTakesDrop(drag, node.path);
+  const offered = useComputedFrom(() => {
+    const dragged = drag?.draggedKeys.value;
+    return (
+      dragged !== undefined &&
+      dragged.size > 0 &&
+      profiles
+        .listingsOnPage(library)
+        .some((listing) => dragged.has(listing.file) && folderOnPage(listing.folder, library) !== node.path)
+    );
+  }, [drag, library, profiles, node.path]);
+  if (node.profiles.length === 0 && !offered) {
+    return null;
+  }
+  return (
+    <div class={takesDrop ? 'no-folder folder-drop' : 'no-folder'} data-folder={node.path}>
+      {node.folders.length > 0 && <p class="section-label">Not in a folder</p>}
+      {node.profiles.length > 0 ? (
+        <ul class="rows profile-rows">{node.profiles.map((listing) => row(listing, drag))}</ul>
+      ) : (
+        <p class="empty-folder">Drop {nounsOf(library).nouns} here to take them out of their folder.</p>
+      )}
+    </div>
+  );
+}
+
 export function FolderedList({ tree, ...list }: ListProps & { readonly tree: ProfileFolderNode }): JSX.Element {
+  const drag = useListingDrag(list.library, list.profiles, tree.folders.length > 0);
   return (
     <div class="groups">
       {tree.folders.map((folder) => (
-        <FolderSection key={folder.path} node={folder} {...list} />
+        <FolderSection key={folder.path} node={folder} drag={drag} {...list} />
       ))}
-      {tree.folders.length > 0 && tree.profiles.length > 0 && <p class="section-label">Not in a folder</p>}
-      {tree.profiles.length > 0 && <ul class="rows">{tree.profiles.map(list.row)}</ul>}
+      <NotInAFolder node={tree} drag={drag} {...list} />
     </div>
   );
 }
