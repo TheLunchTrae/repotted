@@ -394,7 +394,7 @@ test('a tab closed before the secrets carries on with the changes, and then name
     {
       status: 'values-gone',
       message:
-        "The tab closed before SIGNING_KEY for production and NPM_TOKEN were set, and Repotted doesn't keep values. Enter them again.",
+        "The page closed before SIGNING_KEY for production and NPM_TOKEN were set, and Repotted doesn't keep values. Enter them again.",
     },
   ]);
   expect(queue.applies.value[0]).toMatchObject({ changes: 2, changesWritten: true, secretsNotSet: 2, secretsToSet: 0 });
@@ -423,7 +423,7 @@ test('a tab closed while it set a secret says neither that it is set nor that it
   expect(rows(queue)).toEqual([
     {
       status: 'values-gone',
-      message: "The tab closed while NPM_TOKEN was being set, and Repotted doesn't keep values. Enter it again.",
+      message: "The page closed while NPM_TOKEN was being set, and Repotted doesn't keep values. Enter it again.",
     },
   ]);
   expect(queue.applies.value[0]).toMatchObject({ secretsSet: 1, secretsNotSet: 1 });

@@ -351,7 +351,7 @@ test('after a closed tab the card asks for the value again', async () => {
   const entered = vi.fn();
   const { body, press, labeled } = card(queue, entered);
   expect(body.text).toContain(
-    "ios: 2 changes writtenThe tab closed before NPM_TOKEN was set, and Repotted doesn't keep values. Enter it again.Enter valueDismiss",
+    "ios: 2 changes writtenThe page closed before NPM_TOKEN was set, and Repotted doesn't keep values. Enter it again.Enter valueDismiss",
   );
   expect(labeled('Try again: lunch/app')).toBeUndefined();
   await press('Enter value: lunch/app');
@@ -383,7 +383,7 @@ test.each([
     { 'lunch/app': { profiles: ['ios.yaml'] } },
   );
   hold(() => app.writes.some((write) => write.path.endsWith('/NPM_TOKEN')));
-  await shows('The tab closed before NPM_TOKEN was set');
+  await shows('The page closed before NPM_TOKEN was set');
   await press('Enter value: lunch/app');
   await vi.waitFor(() => {
     expect(fieldNames()).toContain('NPM_TOKEN');

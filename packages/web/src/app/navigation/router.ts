@@ -130,10 +130,15 @@ export class Router {
     }
   }
 
-  /** The answer to the leave question that goes where it was asked to. */
+  /** The answer to the leave question that goes where it was asked to, unless there is by now something else to ask. */
   leave(): void {
     const leaving = this.leaving.value;
     if (leaving === undefined) {
+      return;
+    }
+    const question = this.#question();
+    if (question !== undefined && question.kind !== leaving.question.kind) {
+      this.leaving.value = { ...leaving, question };
       return;
     }
     this.leaving.value = undefined;

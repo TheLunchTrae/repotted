@@ -313,6 +313,25 @@ test('a secret that wasn’t set keeps its name on file until a review compares 
   expect(selectedFor(batch, repositorySecret)).toEqual([app, api]);
 });
 
+test('a batch applied while one repository could not be compared again keeps the name of its secret on file', async () => {
+  const { github, of } = fleetOf([{}, {}]);
+  for (const name of [app, api]) {
+    of(name).fail(/^PUT .*NPM_TOKEN$/u, answered(422, 'Validation Failed'), 1);
+  }
+  const { batch } = tabOn(github);
+  await reviewBatchOn(batch, [app, api], onlySecrets);
+  batch.secrets.values.type(repositorySecret, 'token');
+  await batch.apply();
+  of(app).fail('GET /repos/lunch/app', answered(502, 'Bad gateway'), 1);
+  await batch.reviewAgain();
+
+  await batch.apply();
+
+  const [kept, ...others] = await namesIn('/queue');
+  expect(others).toEqual([]);
+  expect(JSON.parse(await readFile(`/queue/${kept ?? ''}`, 'utf8'))).toMatchObject({ repository: app });
+});
+
 test('discarding a batch after a secret failed leaves nothing of it for the card or the next visit', async () => {
   const { github, of } = fleetOf([{}, {}]);
   of(api).fail(/^PUT .*NPM_TOKEN$/u, answered(422, 'Validation Failed'), 1);

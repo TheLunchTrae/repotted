@@ -120,7 +120,7 @@ function problemInWords(secret: SecretToSet, problem: Problem): string {
 }
 
 function valuesGoneInWords({ secrets, signInLost }: SecretsOfApply): string {
-  const what = signInLost ? 'Your sign-in ended' : 'The tab closed';
+  const what = signInLost ? 'Your sign-in ended' : 'The page closed';
   const sentences = [
     { secrets: secrets.filter((secret) => !secret.mayBeWritten), when: 'before', state: 'set' },
     { secrets: secrets.filter((secret) => secret.mayBeWritten), when: 'while', state: 'being set' },

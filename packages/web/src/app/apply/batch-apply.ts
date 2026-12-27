@@ -773,7 +773,12 @@ export class BatchApply {
       }
       this.state.value = { kind: 'applied', profileName: profile, results: ordered, left };
       // While the page has a value for what isn't set, the queue keeps the name, until another review shows it.
-      const shown = this.secrets.values.isEmpty ? this.#queue.shownBy(this) : undefined;
+      const shown = this.secrets.values.isEmpty
+        ? this.#queue.shownBy(
+            this,
+            plan.plans.map(({ repository }) => repository),
+          )
+        : undefined;
       if (isFinished && saved.every((written) => written)) {
         this.#onApplied?.(countedRepositories.size);
       }
