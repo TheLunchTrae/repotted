@@ -28,7 +28,7 @@ export interface CheckedDefaults {
   readonly kind: 'checked';
   readonly repository: string;
   readonly changeCount: number;
-  /** Listed in the repository's own settings or profiles, and not a change since only a review can take their values. */
+  /** Listed in the repository's own settings, and not a change since only a review can take their values. */
   readonly missingSecretCount: number;
   /** Why part of them can't be had there, such as a plan with no rulesets, or can't be checked. */
   readonly limits: readonly string[];
@@ -105,9 +105,13 @@ export class DefaultRepositorySettings {
         repository,
         changeCount: plan.changes.length,
         missingSecretCount: plan.secrets.filter(({ state }) => state === 'missing').length,
-        limits: plan.warnings
-          .filter((warning) => warning.cause === 'unavailable' || warning.cause === 'refused')
-          .map((warning) => warning.message),
+        limits: [
+          ...new Set(
+            plan.warnings
+              .filter((warning) => warning.cause === 'unavailable' || warning.cause === 'refused')
+              .map((warning) => warning.message),
+          ),
+        ],
         rulesetsThatBlockSyncs: rulesetsThatBlockSyncs(profile, typeof branch === 'string' ? branch : undefined),
       };
     } finally {
