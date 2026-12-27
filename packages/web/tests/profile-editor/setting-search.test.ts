@@ -141,7 +141,7 @@ test('with nothing found, the message says why and where else to look, and an em
 
   editor.filter('unsaved', true);
   expect(editor.foundSummary.value).toContain(
-    'Unsaved changes to Actions policies, rulesets, environments, variables, and labels',
+    'Unsaved changes to Actions policies, rulesets, environments, variables, secret names, and labels',
   );
   // Punctuation alone is no word, so the filters are why nothing was found.
   editor.search('-');

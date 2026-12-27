@@ -46,7 +46,7 @@ import {
   withStatusChecks,
 } from '../../app/profile-editor/entry-forms.js';
 import { entryFieldNames, pullRequestFlags, ruleKinds } from '../../app/profile-editor/entry-names.js';
-import type { EntryListBatch, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
+import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import { asVariableName } from '../../app/profile-editor/variables.js';
 import { Check } from '../layout/check.js';
 import { land } from '../layout/land.js';
@@ -54,11 +54,12 @@ import { run } from '../layout/run.js';
 import { RulesetTypePill } from '../profiles/ruleset-type.js';
 import type { SharedDefinitions } from '../profiles/shared-definitions.js';
 import { VariableSummary } from '../profiles/variable-summary.js';
-import { type BatchAction, BatchActions } from './batch-actions.js';
 import { BypassList } from './bypass-list.js';
 import { Group, TextBox, type TextProps, text } from './entry-fields.js';
+import { EntryRowState, EntrySelectionBar, ReferenceChangeNote } from './entry-list.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { ReusableDefinitionOption } from './reusable-definition.js';
+import { EnvironmentSecrets } from './secret-names.js';
 import { EntryStateChoice, EnvironmentVariables, VariableNameNote, VariableValue } from './variables.js';
 
 /** GitHub's own label colors, as its color picker offers them. */
@@ -703,6 +704,7 @@ function EnvironmentForm({
         problemIn={problemIn}
         shared={shared}
       />
+      <EnvironmentSecrets editor={editor} entry={entry} change={change} />
     </>
   );
 }
@@ -1072,48 +1074,18 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
           <LabelForm entry={entry} saved={row.saved} change={change} problemIn={problemIn} savedName={appliedName} />
         )}
       </fieldset>
-      {single !== true && row.source === undefined && !absent && row.list !== 'labels' && (
+      {single !== true && row.source === undefined && !absent && row.list !== 'labels' && row.list !== 'secrets' && (
         <ReusableDefinitionOption editor={editor} section={row.list} entryKey={row.key} defaultName={name} />
       )}
     </div>
   );
 }
 
-/** With entries selected, the actions change only those, and their labels drop "all". */
-function entryBatchActions(
-  editor: ProfileEditor,
-  list: EntryList,
-  batch: EntryListBatch,
-  noun: { readonly one: string; readonly many: string },
-): readonly BatchAction[] {
-  const selecting = batch.selected > 0;
-  const counted = (count: number): string => `${selecting ? 'selected ' : ''}${count === 1 ? noun.one : noun.many}`;
-  return [
-    {
-      label: selecting ? 'Reset' : 'Reset all',
-      count: batch.unsaved,
-      counted: counted(batch.unsaved),
-      act: () => editor.resetAllEntriesIn(list),
-    },
-    {
-      label: selecting ? 'Take out' : 'Take out all',
-      count: batch.canBeTakenOut,
-      counted: counted(batch.canBeTakenOut),
-      act: () => editor.takeOutAllIn(list),
-    },
-    {
-      label: selecting ? 'Put back' : 'Put all back',
-      count: batch.canBePutBack,
-      counted: counted(batch.canBePutBack),
-      act: () => editor.putAllBackIn(list),
-    },
-  ];
-}
-
 interface EntriesProps {
   readonly single?: boolean;
   readonly editor: ProfileEditor;
-  readonly list: EntryList;
+  /** Secrets are only named, so `SecretNames` lists them without a form for each. */
+  readonly list: Exclude<EntryList, 'secrets'>;
   readonly goTo?: EntryGoTo | undefined;
   /** The libraries an environment takes shared variables from. */
   readonly shared: SharedDefinitions;
@@ -1131,7 +1103,6 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
   }, [goTo]);
   const rows = editor.entries.value[kind];
   const noun = entryNouns[kind];
-  const batch = editor.entryListBatches.value[kind];
   const missingPermissions = editor.entryListMissingPermissions.value[kind];
   const turnedOff = missingPermissions.length > 0;
   const previewingReferences = editor.previewingReferences.value;
@@ -1158,18 +1129,10 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
     wasOpen.current = shown !== undefined;
   }, [shown]);
 
-  const referenceNote = editor.referencesChanged.value ? (
-    <p class="muted small" role="status">
-      {previewingReferences
-        ? 'This previews the changed references. Save reference changes before editing these entries.'
-        : 'Fix the profile configuration to preview shared definition changes. These entries use the saved references.'}
-    </p>
-  ) : null;
-
   if (shown?.entry !== undefined && !previewingReferences) {
     return (
       <>
-        {referenceNote}
+        <ReferenceChangeNote editor={editor} />
         <EntryForm
           key={openKey}
           editor={editor}
@@ -1189,7 +1152,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
 
   return (
     <div class="groups">
-      {referenceNote}
+      <ReferenceChangeNote editor={editor} />
       {turnedOff && (
         <MissingPermissionsNote permissions={missingPermissions} settingsUrl={editor.installationSettingsUrl.value} />
       )}
@@ -1211,40 +1174,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
           New {noun.one}
         </button>
       </div>
-      {rows.length > 0 && !previewingReferences && (
-        <div class="selection-bar">
-          {batch.selected > 0 && <span class="small">{batch.selected} selected</span>}
-          {rows.length > 0 && (
-            <button
-              class="button button-quiet button-small"
-              type="button"
-              aria-label={`${batch.selected === rows.length ? 'Deselect' : 'Select'} all ${noun.many}`}
-              onClick={() => {
-                if (batch.selected === rows.length) {
-                  editor.deselectAllEntriesIn(kind);
-                } else {
-                  editor.selectAllEntriesIn(kind);
-                }
-              }}
-            >
-              {batch.selected === rows.length ? 'Deselect all' : 'Select all'}
-            </button>
-          )}
-          {batch.selected > 0 && batch.selected < rows.length && (
-            <button
-              class="button button-quiet button-small"
-              type="button"
-              aria-label={`Deselect all ${noun.many}`}
-              onClick={() => {
-                editor.deselectAllEntriesIn(kind);
-              }}
-            >
-              Deselect all
-            </button>
-          )}
-          <BatchActions editor={editor} scope={kind} actions={entryBatchActions(editor, kind, batch, noun)} />
-        </div>
-      )}
+      {!previewingReferences && <EntrySelectionBar editor={editor} list={kind} />}
       {rows.length > 0 && (
         <ul class="rows" ref={list}>
           {rows.map((row) => {
@@ -1293,22 +1223,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                     <RulesetTypePill target={rulesetTarget(entry)} />
                   )}
                   {kind !== 'variables' && <span class="muted small entry-summary">{summary(row)}</span>}
-                  {row.outOfDate ? (
-                    <span class="pill pill-remove">Changed elsewhere</span>
-                  ) : (
-                    row.applyProblem !== undefined && <span class="pill pill-remove">Not finished</span>
-                  )}
-                  {row.unsaved && <span class="pill pill-drift">Not saved</span>}
-                  {row.inDraft !== undefined && (
-                    <span class="pill pill-draft">
-                      {row.inDraft === 'taken-out' ? 'Taken out in the draft' : 'Draft'}
-                    </span>
-                  )}
-                  {row.source !== 'here' && row.source !== undefined && (
-                    <span class="muted small">
-                      From <span class="mono">{row.source}</span>
-                    </span>
-                  )}
+                  <EntryRowState row={row} />
                 </button>
                 {canBePutBack(row) && (
                   <button

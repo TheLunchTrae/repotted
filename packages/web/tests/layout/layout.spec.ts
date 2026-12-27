@@ -222,6 +222,30 @@ const screens: Readonly<Record<string, Screen>> = {
     },
     visibleOnceDrawn: (page) => page.getByText('Give it a name.', { exact: true }),
   },
+  'secrets of a shared environment': {
+    path: '/environments?definition=definitions%2Fenvironment%2Fapp-store.yaml',
+    reachFromPath: async (page) => {
+      const field = page.getByRole('textbox', { name: 'Secret name', exact: true });
+      await field.fill('app_store_connect_distribution_certificate_password');
+      await field.press('Enter');
+      await field.fill('not-a-name');
+      await field.press('Enter');
+    },
+    visibleOnceDrawn: (page) => page.getByText('A secret name is letters, digits and underscores'),
+  },
+  'secrets of a profile': {
+    path: '/profiles',
+    reachFromPath: async (page) => {
+      await page.getByText('shared-api', { exact: true }).click();
+      await page.getByRole('tab', { name: 'Secrets', exact: true }).click();
+      await page
+        .getByRole('textbox', { name: 'Secret name', exact: true })
+        .fill('app_store_connect_distribution_certificate_password');
+      await page.getByRole('button', { name: 'Add secret name', exact: true }).click();
+      await page.getByRole('checkbox', { name: /^Select APP_STORE_CONNECT/u }).check();
+    },
+    visibleOnceDrawn: (page) => page.getByText('Not saved', { exact: true }),
+  },
   'profile with a shared variable': {
     path: '/profiles',
     reachFromPath: async (page) => {
@@ -387,6 +411,15 @@ const screens: Readonly<Record<string, Screen>> = {
     reachFromPath: (page) =>
       page.getByRole('button', { name: 'Edit the variables of lunch/mobile', exact: true }).click(),
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Remove GONE', exact: true }),
+  },
+  'the secrets a repository needs': {
+    path: '/?assigned-variables&repository=lunch/mobile',
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Edit the secrets of lunch/mobile', exact: true }),
+  },
+  "secrets in a repository's own settings": {
+    path: '/own-settings?repository=lunch/mobile&tab=secrets&assigned-variables',
+    reachFromPath: (page) => page.getByRole('button', { name: /^Remove APP_STORE_CONNECT/u }).click(),
+    visibleOnceDrawn: (page) => page.getByText('Off the list. The secret stays on GitHub.', { exact: true }),
   },
   'variables of a folder': {
     path: '/?assigned-variables',
@@ -2171,6 +2204,30 @@ test('a new variable is saved once its value is said not to be a secret', async 
   await expect(page.getByText('Everything is saved.', { exact: true })).toBeVisible();
 });
 
+test('several secret names are added as they are pasted, and the button that takes one off keeps the keyboard', async ({
+  page,
+}) => {
+  await page.goto('/?assigned-variables&repository=lunch/mobile');
+  await page.getByRole('button', { name: 'Edit the secrets of lunch/mobile', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Secrets', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const field = page.getByRole('textbox', { name: 'Secret name', exact: true });
+  await field.evaluate((input) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'NPM_TOKEN\nkey_one, KEY_TWO');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByRole('button', { name: 'Remove KEY_ONE', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove KEY_TWO', exact: true })).toBeVisible();
+  await expect(page.getByText('NPM_TOKEN is already on the list.', { exact: true })).toBeVisible();
+  await expect(field).toHaveValue('NPM_TOKEN');
+
+  await page.getByRole('button', { name: 'Remove KEY_ONE', exact: true }).click();
+  await expect(field).toBeFocused();
+  await page.getByRole('button', { name: 'Remove NPM_TOKEN', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Put back NPM_TOKEN', exact: true })).toBeFocused();
+});
+
 test('showing and hiding the variables only on GitHub keeps the keyboard on its button', async ({ page }) => {
   await page.goto('/?assigned-variables&repository=lunch/mobile');
   const list = page.getByRole('list', { name: 'Variables only on GitHub', exact: true });
@@ -2514,7 +2571,7 @@ function rowNamed(page: Page, name: string): Locator {
 test.describe('with a mouse', () => {
   test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
 
-  for (const name of ['shared variables', 'profile with a shared variable']) {
+  for (const name of ['shared variables', 'profile with a shared variable', 'secrets of a profile']) {
     test(`${name} fits a desktop`, async ({ page }) => {
       const screen = screens[name];
       expect(screen).toBeDefined();

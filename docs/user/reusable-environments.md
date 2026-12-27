@@ -87,7 +87,8 @@ environments:
 ```
 
 The definition holds names alone. Repotted refuses one with a value, and GitHub
-never gives a value out.
+never gives a value out. In the web app, use the **Secrets** part of the
+environment's form; see [List secrets](web-app.md#list-secrets).
 
 ## Apply and maintain the definition
 

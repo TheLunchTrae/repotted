@@ -76,6 +76,8 @@ export interface CompareSection {
  * configured. So a row says there is no change, not what GitHub holds.
  */
 export interface MatchRow {
+  /** Set for a secret, which no apply changes. One that is missing is no match and no difference, and always shows. */
+  readonly secret?: Plan['secrets'][number]['state'];
   readonly label: string;
   /** Its place in the profile for a setting, or what kind of entry it is. */
   readonly key: string;
@@ -719,10 +721,23 @@ export function reviewSections(
   return [...withChanges, ...onlySkipped];
 }
 
+function secretRows(secrets: Plan['secrets']): MatchRow[] {
+  return secrets.map((secret) => ({
+    secret: secret.state,
+    label: secret.name,
+    key: secret.environment === undefined ? 'secret' : `secret in ${secret.environment}`,
+    value:
+      secret.state === 'set'
+        ? `Set on GitHub ${new Date(secret.updated_at).toLocaleDateString([], { dateStyle: 'medium' })}`
+        : 'Not set on GitHub',
+  }));
+}
+
 /**
  * Leaves out what the plan didn't read or said it skipped: a section,
- * setting or entry a warning left out, a secret GitHub doesn't have, and the
- * settings of a section that is made or deleted whole.
+ * setting or entry a warning left out, and the settings of a section that is
+ * made or deleted whole. The secrets are those of environments too, set and
+ * missing.
  */
 export function matchSections(plan: Plan): MatchSection[] {
   const desired: unknown = plan.desired;
@@ -733,19 +748,16 @@ export function matchSections(plan: Plan): MatchSection[] {
     const title = sectionTitles[section];
     const values = wanted[section];
     const changes = plan.changes.filter((change) => change.section === section);
-    if (skips.some((warning) => warning.section === section && warning.key === undefined)) {
+    if (section !== 'secrets' && skips.some((warning) => warning.section === section && warning.key === undefined)) {
       return [];
     }
     let rows: MatchRow[] = [];
-    if (Array.isArray(values)) {
+    if (section === 'secrets') {
+      rows = secretRows(plan.secrets);
+    } else if (Array.isArray(values)) {
       const touched = new Set([
         ...changes.map((change) => change.entry?.name),
         ...skips.flatMap((warning) => (warning.section === section ? [warning.key] : [])),
-        ...(section === 'secrets'
-          ? plan.secrets
-              .filter(({ state, environment }) => state === 'missing' && environment === undefined)
-              .map(({ name }) => name)
-          : []),
       ]);
       rows = values.flatMap((entry: unknown): MatchRow[] => {
         const known = isRecord(entry) ? (entry['name'] ?? entry['key_prefix']) : undefined;
@@ -820,10 +832,12 @@ export class Comparison {
   readonly counts = computed(() => {
     const state = this.state.value;
     const rows = state.kind === 'compared' ? state.sections.flatMap((section) => section.rows) : [];
+    const matching = state.kind === 'compared' ? state.matching.flatMap((section) => section.rows) : [];
     return {
       differences: rows.length,
       locked: rows.filter((row) => row.lockReason !== undefined).length,
-      matches: state.kind === 'compared' ? state.matching.reduce((sum, section) => sum + section.rows.length, 0) : 0,
+      matches: matching.filter((row) => row.secret !== 'missing').length,
+      missingSecrets: matching.filter((row) => row.secret === 'missing').length,
     };
   });
 
@@ -834,7 +848,7 @@ export class Comparison {
     }
     const words = searchWords(this.search.value);
     const locked = this.showOnlyLockedDifferences.value;
-    const matching = this.showOnlyDifferences.value || locked ? [] : state.matching;
+    const shows = (row: MatchRow): boolean => !locked && (row.secret === 'missing' || !this.showOnlyDifferences.value);
     const found = (title: string, row: { label: string; key: string }): boolean =>
       hasWords([title, row.label, row.key], words);
     return sectionsInShownOrder
@@ -846,7 +860,9 @@ export class Comparison {
           rows: (state.sections.find((item) => item.section === section)?.rows ?? []).filter(
             (row) => (!locked || row.lockReason !== undefined) && found(title, row),
           ),
-          matches: (matching.find((item) => item.section === section)?.rows ?? []).filter((row) => found(title, row)),
+          matches: (state.matching.find((item) => item.section === section)?.rows ?? []).filter(
+            (row) => shows(row) && found(title, row),
+          ),
         };
       })
       .filter((section) => section.rows.length > 0 || section.matches.length > 0);

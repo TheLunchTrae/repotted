@@ -1059,15 +1059,17 @@ export class ProfileEditor {
     );
   });
 
-  /** What it lacks to change the variables of an environment, beyond what turns the environments off. */
-  readonly environmentVariablesMissingPermissions = computed((): readonly string[] => {
+  /** What it lacks to change the variables or secrets of an environment, beyond what turns the environments off. */
+  readonly environmentPartMissingPermissions = computed(() => {
     const installation = this.#installation.value;
-    return installation === undefined
-      ? []
-      : without(
-          permissionsMissingForProfilePart(installation, 'environments', 'variables'),
-          this.entryListMissingPermissions.value.environments,
-        );
+    const lacks = (part: 'variables' | 'secrets'): readonly string[] =>
+      installation === undefined
+        ? []
+        : without(
+            permissionsMissingForProfilePart(installation, 'environments', part),
+            this.entryListMissingPermissions.value.environments,
+          );
+    return { variables: lacks('variables'), secrets: lacks('secrets') };
   });
 
   secretCheckOf(row: EntryRow, value: unknown): SecretCheck | undefined {
@@ -1104,7 +1106,7 @@ export class ProfileEditor {
       variables: this.entryListMissingPermissions.value.variables.length > 0,
       environments:
         this.entryListMissingPermissions.value.environments.length > 0 ||
-        this.environmentVariablesMissingPermissions.value.length > 0,
+        this.environmentPartMissingPermissions.value.variables.length > 0,
     });
   }
 
@@ -1513,6 +1515,11 @@ export class ProfileEditor {
     const key = this.#entryEdits.add(list, entry);
     await this.#entriesChanged();
     return key;
+  }
+
+  async addSecretNames(names: readonly string[]): Promise<void> {
+    this.#entryEdits.addSecretNames(names);
+    await this.#entriesChanged();
   }
 
   /** For an apply's edits, which hold a value for one apply rather than a link that follows later changes. */

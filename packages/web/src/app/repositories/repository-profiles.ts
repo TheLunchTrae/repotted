@@ -2,6 +2,7 @@ import { computed, signal } from '@preact/signals';
 import {
   type AuthoritativeSection,
   hexDigest,
+  listSectionEntries,
   ownSettingsPath,
   repositoryOfOwnSettingsPath,
   resolveProfile,
@@ -76,11 +77,26 @@ interface VariableSet {
   readonly isLinked: boolean;
 }
 
+type OriginInProfiles = 'folder' | 'shared' | 'own-settings' | { readonly profile: string };
+
 /** A variable a repository gets, by its name on GitHub, with where the value that wins comes from. */
 export interface RepositoryVariable extends Omit<VariableSet, 'isLinked'> {
-  readonly from: 'folder' | 'shared' | 'own-settings' | { readonly profile: string };
+  readonly from: OriginInProfiles;
   /** A shared variable whose file is gone or can't be read, so what it holds isn't known. */
   readonly isMissing?: true;
+}
+
+interface SecretsNamed {
+  /** As the profile writes it. Undefined for the secrets of the repository itself. */
+  readonly environment: string | undefined;
+  /** None for an environment that names none, or that applying deletes. */
+  readonly names: readonly string[];
+  readonly isLinked: boolean;
+}
+
+/** The secrets a repository or one of its environments needs, by their names on GitHub, with what lists them. */
+export interface RepositorySecrets extends Pick<SecretsNamed, 'environment'> {
+  readonly secrets: readonly { readonly name: string; readonly from: OriginInProfiles }[];
 }
 
 interface ReadProfiles {
@@ -88,6 +104,8 @@ interface ReadProfiles {
   readonly versions: ReadonlyMap<string, string>;
   /** By profile path, the variables it sets on a repository. */
   readonly variables: ReadonlyMap<string, readonly VariableSet[]>;
+  /** By profile path, the names of the secrets it lists for a repository and its environments. */
+  readonly secrets: ReadonlyMap<string, readonly SecretsNamed[]>;
   /** Listed as readable, but they stopped resolving when their versions were read. */
   readonly unresolvable: ReadonlySet<string>;
 }
@@ -210,6 +228,17 @@ function variablesSetBy({ profile, sources, chain }: ResolvedProfile): readonly 
   }));
 }
 
+function secretsNamedBy({ profile, sources, chain }: ResolvedProfile): readonly SecretsNamed[] {
+  return [
+    { environment: undefined, names: (profile.secrets ?? []).map(({ name }) => name), isLinked: false },
+    ...(profile.environments ?? []).map((environment) => ({
+      environment: environment.name,
+      names: environment.absent === true ? [] : (environment.secrets ?? []).map(({ name }) => name),
+      isLinked: sources.environments[environment.name] !== chain[0],
+    })),
+  ];
+}
+
 /**
  * Which profiles each repository uses, kept in the shared preferences so they
  * follow the profiles to their config repository. Saving a list applies
@@ -222,6 +251,7 @@ export class RepositoryProfiles implements ProfileAssignments {
   readonly #read = signal<ReadProfiles>({
     versions: new Map(),
     variables: new Map(),
+    secrets: new Map(),
     unresolvable: new Set(),
   });
   #checkTurn = 0;
@@ -329,7 +359,6 @@ export class RepositoryProfiles implements ProfileAssignments {
   /** The value that wins for each variable the repository gets, in the order what sets it applies. */
   variablesOf(repository: string): readonly RepositoryVariable[] {
     const inherited = this.inheritedProfilesOf(repository);
-    const ownSettings = this.ownSettingsOf(repository);
     const winning = new Map<string, RepositoryVariable>();
     const missing: RepositoryVariable[] = [];
     for (const profilePath of this.profilesOf(repository)) {
@@ -350,17 +379,44 @@ export class RepositoryProfiles implements ProfileAssignments {
         winning.set(key, {
           name: key,
           value,
-          from: isFromFolder
-            ? 'folder'
-            : isShared || (isLinked && ownSettings.includes(profilePath))
-              ? 'shared'
-              : ownSettings.includes(profilePath)
-                ? 'own-settings'
-                : { profile: profilePath },
+          from: isFromFolder ? 'folder' : isShared ? 'shared' : this.#originOf(repository, profilePath, isLinked),
         });
       }
     }
     return [...winning.values(), ...missing];
+  }
+
+  /** Those of the repository itself, then of each environment, as an apply puts them together, less the lists with no name. */
+  secretsOf(repository: string): readonly RepositorySecrets[] {
+    const own = new Map<string, RepositorySecrets['secrets'][number]>();
+    const byEnvironment = new Map<string, RepositorySecrets>();
+    for (const profilePath of this.profilesOf(repository)) {
+      for (const { environment, names, isLinked } of this.#read.value.secrets.get(profilePath) ?? []) {
+        const from = this.#originOf(repository, profilePath, isLinked);
+        const secrets = names.map((name) => ({ name: variableOrSecretKey(name), from }));
+        if (environment === undefined) {
+          // Listing a name again changes nothing, so it comes from what lists it first.
+          for (const secret of secrets.filter(({ name }) => !own.has(name))) {
+            own.set(secret.name, secret);
+          }
+        } else {
+          // A later profile's environment replaces an earlier one whole, its secrets included.
+          byEnvironment.set(listSectionEntries.environments.key(environment), { environment, secrets });
+        }
+      }
+    }
+    return [{ environment: undefined, secrets: [...own.values()] }, ...byEnvironment.values()].filter(
+      ({ secrets }) => secrets.length > 0,
+    );
+  }
+
+  /** For what a profile sets. Own settings can link it from a library, where it's shared. */
+  #originOf(repository: string, profilePath: string, isLinked: boolean): OriginInProfiles {
+    return !this.ownSettingsOf(repository).includes(profilePath)
+      ? { profile: profilePath }
+      : isLinked
+        ? 'shared'
+        : 'own-settings';
   }
 
   /** A shared variable's listing tells what it holds before its file is read. */
@@ -464,6 +520,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     ]);
     const versions = new Map<string, string>();
     const variables = new Map<string, readonly VariableSet[]>();
+    const secrets = new Map<string, readonly SecretsNamed[]>();
     const unresolvable = new Set<string>();
     for (const profilePath of used) {
       if (!this.isListed(profilePath)) {
@@ -473,11 +530,12 @@ export class RepositoryProfiles implements ProfileAssignments {
         const resolved = await resolveProfile(this.fileOf(profilePath));
         versions.set(profilePath, await versionOf(resolved));
         variables.set(profilePath, variablesSetBy(resolved));
+        secrets.set(profilePath, secretsNamedBy(resolved));
       } catch {
         unresolvable.add(profilePath);
       }
     }
-    return { versions, variables, unresolvable };
+    return { versions, variables, secrets, unresolvable };
   }
 
   status(repository: string): AssignmentStatus {

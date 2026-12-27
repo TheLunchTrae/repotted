@@ -21,9 +21,10 @@ import {
   statusChecksProblem,
 } from './entry-forms.js';
 import { ownUnsets, type ResolvedProfile } from './own-drafts.js';
+import { isSameSecretName } from './secret-names.js';
 import { problemOfValueLikeSecret, type SecretCheck, variablesOf } from './variables.js';
 
-export const entryLists = ['actions_policies', 'rulesets', 'environments', 'variables', 'labels'] as const;
+export const entryLists = ['actions_policies', 'rulesets', 'environments', 'variables', 'secrets', 'labels'] as const;
 export type EntryList = (typeof entryLists)[number];
 
 /** One value for each list, made in the order the editor shows the lists. */
@@ -33,6 +34,7 @@ export function perEntryList<Value>(valueOf: (list: EntryList) => Value): Readon
     rulesets: valueOf('rulesets'),
     environments: valueOf('environments'),
     variables: valueOf('variables'),
+    secrets: valueOf('secrets'),
     labels: valueOf('labels'),
   };
 }
@@ -45,10 +47,11 @@ export const entryNouns: Readonly<
   rulesets: { article: 'a', one: 'ruleset', many: 'rulesets', title: 'Ruleset' },
   environments: { article: 'an', one: 'environment', many: 'environments', title: 'Environment' },
   variables: { article: 'a', one: 'variable', many: 'variables', title: 'Variable' },
+  secrets: { article: 'a', one: 'secret name', many: 'secret names', title: 'Secret name' },
   labels: { article: 'a', one: 'label', many: 'labels', title: 'Label' },
 };
 
-/** Every kind of entry in a sentence, as `Actions policies, rulesets, environments, variables, and labels`. */
+/** Every kind of entry in a sentence, as `Actions policies, rulesets, environments, variables, secret names, and labels`. */
 export function everyKindOfEntry(number: 'one' | 'many', type: 'conjunction' | 'disjunction' = 'conjunction'): string {
   return new Intl.ListFormat('en', { type }).format(entryLists.map((list) => entryNouns[list][number]));
 }
@@ -203,7 +206,7 @@ function withTrimmedNameFirst(entry: Entry): Entry {
   return { name: nameOf(entry), ...rest };
 }
 
-/** What GitHub knows an entry by: a ruleset by its name as written, an environment, a variable or a label by its name in any case. */
+/** What GitHub knows an entry by: a ruleset by its name as written, any other entry by its name in any case. */
 function identity(list: EntryList, name: string): string {
   return list === 'rulesets' || list === 'actions_policies' ? name : name.toLowerCase();
 }
@@ -386,7 +389,7 @@ function variableValuesIn(list: EntryList, entry: Entry | undefined): readonly V
 
 /**
  * The changes to a profile's Actions policies, rulesets, environments,
- * variables, and labels that aren't saved, over the profile as saved: what applies and this
+ * variables, secret names, and labels that aren't saved, over the profile as saved: what applies and this
  * profile's own draft, which each row starts from. A change holds its entry
  * whole, since the engine writes an entry whole, with the saved entry it was
  * made on, so a change is never written over an entry that has since changed
@@ -488,10 +491,16 @@ export class EntryEdits {
     for (const { key } of Object.values(this.#slots.value).flat()) {
       this.#keysSinceSaves.delete(key);
     }
-    // A change that takes out an entry that is already gone has nothing left to do.
     const changes = new Map(this.#changes.value);
     for (const [key, change] of changes) {
-      if (change.entry === undefined && change.name !== undefined && this.#slot(change.list, key) === undefined) {
+      const takesOutWhatIsGone =
+        change.entry === undefined && change.name !== undefined && this.#slot(change.list, key) === undefined;
+      // A secret is a name and nothing else, so one that is listed by now is the one that was added.
+      const addsSecretNameThatIsListed =
+        change.list === 'secrets' &&
+        change.name === undefined &&
+        this.#slotNamed('secrets', nameOf(change.entry))?.applied !== undefined;
+      if (takesOutWhatIsGone || addsSecretNameThatIsListed) {
         changes.delete(key);
       }
     }
@@ -515,6 +524,20 @@ export class EntryEdits {
     const key = `${list}:new:${this.#lastNewEntryNumber}`;
     this.#set(key, { list, name: undefined, entry, savedEntryChangeWasMadeOn: undefined });
     return key;
+  }
+
+  /** A name that was taken off the list comes back as it was. */
+  addSecretNames(names: readonly string[]): void {
+    for (const name of names) {
+      const takenOut = this.rows.value.secrets.find(
+        (row) => canBePutBack(row) && isSameSecretName(row.savedName ?? '', name),
+      );
+      if (takenOut === undefined) {
+        this.add('secrets', { name });
+      } else {
+        this.putBack(takenOut);
+      }
+    }
   }
 
   /** An entry changed back to what is saved is no change. */

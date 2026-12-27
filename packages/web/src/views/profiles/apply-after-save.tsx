@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 
+import { counted } from '../../app/counted.js';
 import type { ApplyAfterSave, SavedChange } from '../../app/repositories/apply-after-save.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { useModal } from '../layout/shell.js';
@@ -12,11 +13,12 @@ interface QuestionProps {
 
 function ApplyQuestion({ change, onReview, onClose }: QuestionProps): JSX.Element {
   const dialog = useModal();
-  const { repositories, kept } = change;
+  const { repositories, kept, onlyNamesSecrets } = change;
+  const count = counted(repositories.length, 'repository', 'repositories');
   return (
     <FormDialog
       dialog={dialog}
-      heading={`Apply this change to ${repositories.length === 1 ? '1 repository' : `${repositories.length} repositories`}?`}
+      heading={onlyNamesSecrets ? `Review the secrets of ${count}?` : `Apply this change to ${count}?`}
       startsOn="submit"
       cancelLabel="Not now"
       submitLabel="Review apply"
@@ -27,8 +29,9 @@ function ApplyQuestion({ change, onReview, onClose }: QuestionProps): JSX.Elemen
     >
       <div class="apply-after-save">
         <p id="apply-after-save-repositories">
-          <strong>{change.profileName}</strong> is saved, and gives{' '}
-          {repositories.length === 1 ? 'this repository' : 'these repositories'} something new:
+          <strong>{change.profileName}</strong> is saved, and {onlyNamesSecrets ? 'lists new secrets for' : 'gives'}{' '}
+          {repositories.length === 1 ? 'this repository' : 'these repositories'}
+          {onlyNamesSecrets ? '' : ' something new'}:
         </p>
         <ul class="small" role="list" aria-labelledby="apply-after-save-repositories" tabIndex={0}>
           {repositories.map(({ name, folder }) => (
@@ -53,7 +56,8 @@ function ApplyQuestion({ change, onReview, onClose }: QuestionProps): JSX.Elemen
         </div>
       )}
       <p class="muted small">
-        The review covers everything each repository uses. Nothing is written to GitHub until you apply.
+        {onlyNamesSecrets && 'The names alone change nothing on GitHub. '}The review covers everything each repository
+        uses. Nothing is written to GitHub until you apply.
       </p>
     </FormDialog>
   );

@@ -65,6 +65,35 @@ test('a repository shows the value that wins for each variable, and where it com
   ]);
 });
 
+test("a repository's secrets are listed with what lists them, and an environment's go with the last profile that has it", async () => {
+  const environment = 'definitions/environment/store.yaml';
+  const { assignments } = await using(
+    { [repositoryProfilesKey]: { 'lunch/app': { profiles: ['ci.yaml', 'ios.yaml'] } } },
+    {
+      'ci.yaml':
+        'secrets: [{ name: npm_token }, { name: LATER, draft: true }]\nenvironments: [{ name: QA, secrets: [{ name: OLD }] }, { name: gone, secrets: [{ name: KEY }] }]\n',
+      'ios.yaml':
+        'secrets: [{ name: NPM_TOKEN }, { name: CERT }]\nenvironments: [{ name: qa, secrets: [{ name: CERT }] }, { name: gone, absent: true }]\n',
+      [environment]: 'kind: environment\nenvironments: [{ name: store, secrets: [{ name: ASC_KEY }] }]\n',
+      [place]: `kind: repository\napply_to: lunch/app\nreferences: { environments: [../../${environment}] }\nsecrets: [{ name: CERT }, { name: MINE }]\n`,
+    },
+  );
+
+  expect(assignments.secretsOf('lunch/app')).toEqual([
+    {
+      environment: undefined,
+      secrets: [
+        { name: 'NPM_TOKEN', from: { profile: 'ci.yaml' } },
+        { name: 'CERT', from: { profile: 'ios.yaml' } },
+        { name: 'MINE', from: 'own-settings' },
+      ],
+    },
+    { environment: 'qa', secrets: [{ name: 'CERT', from: { profile: 'ios.yaml' } }] },
+    { environment: 'store', secrets: [{ name: 'ASC_KEY', from: 'shared' }] },
+  ]);
+  expect(assignments.secretsOf('lunch/api')).toEqual([]);
+});
+
 test('a shared variable that the own settings link shows as shared', async () => {
   const { assignments } = await using(
     {},

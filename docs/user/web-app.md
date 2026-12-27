@@ -378,6 +378,11 @@ from GitHub. It compares the profile as saved, so save your changes to
 the profile first. **Compare again** reads both again, such as after you
 save the profile or change the repository.
 
+Under **Secrets**, each [secret the profile lists](#list-secrets) says when it
+was last set on GitHub, or **Not set on GitHub**. A missing one always shows,
+marked **Missing**, but it isn't a difference, since an apply doesn't change
+secrets.
+
 Each difference Repotted can't change says what it needs, such as **Needs
 Actions write**. The Repotted App's installation may not have been granted
 that permission, or you may not be an admin on the repository. **Review App
@@ -722,6 +727,10 @@ out of a profile: it stays on GitHub as it is, unless the repository has full
 ownership of its section. **Save as draft** never asks, since a draft doesn't
 apply.
 
+When the names of [secrets](#list-secrets) are all that is new, the question
+says so: the names alone change nothing on GitHub. A save that only takes names
+off a list asks nothing.
+
 A new value for a shared variable has a shorter way:
 [you confirm it once](#change-a-shared-variable).
 
@@ -792,6 +801,25 @@ button.
 To give one shared variable to several repositories, select them, pick it
 under **Add a variable** in the panel, and click **Add**. Repositories that
 have it already stay as they are, and nothing is applied.
+
+#### A repository's secrets
+
+Under **Secrets**, the panel lists the names of the
+[secrets](profiles.md#secrets) the repository needs, and what lists each: a
+profile's name, **Shared** for a reusable environment that its own settings
+link, or **Only here** for its own settings. The secrets of an environment are
+listed under its name. When two profiles have the same environment, the last
+one's list counts.
+
+The list comes from your profiles, so it doesn't say which secrets GitHub has;
+[**Compare**](#compare-a-repository-with-a-profile) does. **Edit** opens the
+**Secrets** tab of the repository's own settings, for names only it needs.
+While no profile lists a secret for it, the panel shows only **List the secrets
+it needs**, which opens the same tab.
+
+A public repository's workflows show the names of its secrets already. When the
+repository is private and your profiles are kept in a public one, the panel and
+the repository's own settings say that anyone can see the names.
 
 ### Give a repository its own settings
 
@@ -1143,6 +1171,26 @@ writes nothing and leaves that note on every repository.
 Changing a variable's name, or anything else besides its value, offers [the usual review](#when-a-profile-changes) instead.
 A variable you rename or delete stays on GitHub under its old name.
 
+### List secrets
+
+A repository's workflows often need [secrets](profiles.md#secrets), such as a
+signing certificate. List their names in the **Secrets** tab of a profile, of a
+repository's own settings, or of one-off edits. An environment's form has
+**Secrets** too, for jobs that use it.
+
+Type a name and click **Add**, or press Enter. To add several, paste them, one a
+line or with commas or spaces between: they go on the list at once. Names are
+put in uppercase as GitHub does. **Remove** takes a name off the list, and in a
+tab **Put back** undoes that until you save. The [actions for the whole
+list](#edit-a-profile) are **Reset all**, **Remove all**, and **Put all back**.
+
+**A profile holds names, never values.** What looks like a well-known secret,
+such as a GitHub token, is refused and cleared from the field, and Repotted
+doesn't keep it. It can't tell every value from a name, so check what you add.
+
+Nothing here deletes a secret from GitHub. A name you remove, and a secret you
+never listed, stay there as they are. To delete one, use GitHub.
+
 ### Make a profile
 
 Click **New profile** above the list, name it, and choose what it starts
@@ -1208,7 +1256,7 @@ became invalid stay unsaved too and return to its settings after repair.
 
 Open a profile to edit it. Its tabs follow the parts of a repository's
 setup: **Repository**, **Merge**, **Actions**, **Security**, **Pages**,
-**Actions policies**, **Rulesets**, **Environments**, **Variables**, and **Labels**. A
+**Actions policies**, **Rulesets**, **Environments**, **Variables**, **Secrets**, and **Labels**. A
 setting's own options sit indented under it. Names and numbers are typed in a
 box; until what you type is valid, the page says what's wrong and won't save,
 and **Reset** beside the setting puts it back. A box checks what you type by
@@ -1219,7 +1267,7 @@ tag patterns that git wouldn't take.
 While something holds Save back, the bar says how many things, as **2 things
 to fix**, and each tab with one shows a count. The count opens a list of each
 thing, with where it is and why. **Go to it** opens its tab, or its ruleset,
-environment, variable, or label, and puts you in the box, which pulses twice so you can
+environment, variable, secret, or label, and puts you in the box, which pulses twice so you can
 find it. With reduced motion turned on in your system settings, it is
 outlined for a moment instead. **Reset** puts that one back,
 and **Reset all**, with more than one, puts them all back. A setting hidden
@@ -1249,7 +1297,7 @@ apply's edits, from a profile it starts from, **Not saved yet** only those with 
 and **Drafts**, on a profile with a draft, only those in it. The settings
 found show in place of the tabs, each under its tab's and group's name, and
 stay while you edit them, until you save or search again. **Show every
-setting** goes back to the tabs. Rulesets, environments, variables, and labels are not
+setting** goes back to the tabs. Rulesets, environments, variables, secrets, and labels are not
 searched; they stay on their own tabs.
 
 A profile manages only what it names. A setting that says **Not managed**
@@ -1340,11 +1388,11 @@ definition keeps it open, since the editing goes on from there.
 **Save as draft** keeps your changes in the profile without applying them:
 a [draft](profiles.md#drafts) is saved, and synced when profiles are kept on
 GitHub, but plans leave it out. A draft can be unfinished, so **Save as
-draft** needs only that each new ruleset, environment, variable, or label has a name
+draft** needs only that each new ruleset, environment, variable, secret, or label has a name
 of its own, and an answer about any value that
 [looks like a secret](#share-variables). A profile with a draft says so above its tabs, with how many
 changes the draft holds and what stops any of them from applying. The
-profile opens on its draft: each setting, ruleset, environment, variable, and label in
+profile opens on its draft: each setting, ruleset, environment, variable, secret, and label in
 it is marked **Draft**, and a setting says what applies now.
 
 **Save** applies the whole draft together with your unsaved changes, so it
@@ -1375,7 +1423,8 @@ repository keeps its own. Choose **Manage it**, or **Remove it from the
 repository** to delete it from each repository that follows the profile.
 Removing keeps what the entry had, in case you choose **Manage it** again
 before saving. **Take out of profile** stops the profile from managing it at
-all; **Put it back** in the list undoes that before you save.
+all; **Put it back** in the list undoes that before you save. **Secrets** has no
+forms, only [a list of names](#list-secrets).
 
 Under **New Actions policy**, **New ruleset**, **New environment**, **New variable**, or **New label**, **Reset all**
 puts every entry in the list with a change you haven't saved back as it was,

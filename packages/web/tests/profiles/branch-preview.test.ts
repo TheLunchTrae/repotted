@@ -391,3 +391,29 @@ test('says when GitHub has more branches than one page lists', async () => {
   await preview.listBranches('lunch/config');
   expect(preview.branches.value).toMatchObject({ kind: 'listed', moreBranchesThanListed: true });
 });
+
+test('the names of secrets read as listed or not, in an environment too', async () => {
+  const github = repository();
+  github.write({
+    'profiles/base.yaml': 'secrets: [{ name: OLD }]\nenvironments: [{ name: qa, secrets: [{ name: KEY }] }]\n',
+  });
+  const { preview } = await setUp(github);
+  github.write(
+    {
+      'profiles/base.yaml':
+        'secrets: [{ name: NPM_TOKEN }]\nenvironments: [{ name: qa, secrets: [{ name: KEY }, { name: CERT }] }]\n',
+    },
+    { branch: 'agent/secrets' },
+  );
+
+  await preview.open('agent/secrets');
+
+  const [base] = ready(preview.state.value).changedProfiles;
+  expect(
+    base?.sections.flatMap(({ title, rows }) => rows.map((row) => [title, row.label, row.key, row.before, row.after])),
+  ).toEqual([
+    ['Environments', 'qa: CERT', 'new secret name', 'Not listed', 'Listed'],
+    ['Secrets', 'NPM_TOKEN', 'new secret name', 'Not listed', 'Listed'],
+    ['Secrets', 'OLD', 'secret name removed', 'Listed', 'Not listed'],
+  ]);
+});

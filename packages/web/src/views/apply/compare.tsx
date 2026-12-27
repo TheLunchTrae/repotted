@@ -6,6 +6,7 @@ import { PendingButton } from '../layout/pending-button.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { Comparison } from '../../app/apply/comparison.js';
+import { counted } from '../../app/counted.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import { Link } from '../layout/link.js';
@@ -86,6 +87,8 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                     ? ', folded away'
                     : ''
                 }.`}
+              {counts.missingSecrets > 0 &&
+                ` ${counted(counts.missingSecrets, "secret the profile lists isn't", "secrets the profile lists aren't")} set on GitHub.`}
             </p>
           </div>
         </div>
@@ -123,7 +126,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                 </a>
               </p>
             )}
-            {counts.differences + counts.matches > 0 && (
+            {counts.differences + counts.matches + counts.missingSecrets > 0 && (
               <div class="filters" role="search" aria-label="This comparison">
                 <input
                   class="field"

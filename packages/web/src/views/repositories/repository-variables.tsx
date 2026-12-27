@@ -42,10 +42,7 @@ function AssignedVariable({
   );
 }
 
-function originOf({ from, isMissing }: RepositoryVariable): string {
-  if (isMissing === true) {
-    return 'Missing';
-  }
+export function originInWords(from: RepositoryVariable['from']): string {
   switch (from) {
     case 'folder':
       return 'From folder';
@@ -219,7 +216,7 @@ export function PanelVariables({
               value={variable.isMissing === true ? '' : (variable.value ?? 'Removed from the repository.')}
             >
               <span class={`assigned-variable-from ${variable.isMissing === true ? 'problem' : 'muted'} small`}>
-                {originOf(variable)}
+                {variable.isMissing === true ? 'Missing' : originInWords(variable.from)}
               </span>
             </AssignedVariable>
           ))}

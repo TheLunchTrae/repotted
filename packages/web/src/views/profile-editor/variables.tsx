@@ -333,7 +333,7 @@ export function EnvironmentVariables({
 }): JSX.Element {
   const [addedAt, setAddedAt] = useState<number | undefined>(undefined);
   const newButton = useRef<HTMLButtonElement>(null);
-  const missingPermissions = editor.environmentVariablesMissingPermissions.value;
+  const missingPermissions = editor.environmentPartMissingPermissions.value.variables;
   const typed = variablesOf(entry);
   const references = variableReferencesOf(entry);
   const folder = dirname(editor.file);
@@ -358,7 +358,7 @@ export function EnvironmentVariables({
       {missingPermissions.length > 0 && (
         <MissingPermissionsNote permissions={missingPermissions} settingsUrl={editor.installationSettingsUrl.value} />
       )}
-      <fieldset class="environment-variables" disabled={missingPermissions.length > 0}>
+      <fieldset class="environment-part" disabled={missingPermissions.length > 0}>
         <legend class="visually-hidden">Variables of the environment</legend>
         {references.length + typed.length > 0 && (
           <ul class="rows">

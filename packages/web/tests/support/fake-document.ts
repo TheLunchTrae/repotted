@@ -9,6 +9,10 @@ export class FakeNode {
   readonly style = { removeProperty: () => undefined };
   parentNode: FakeNode | null = null;
   childNodes: FakeNode[] = [];
+  readonly #listeners = new Map<
+    string,
+    { readonly type: string; readonly listener: (this: FakeNode, event: unknown) => void }
+  >();
 
   constructor(name: string, text?: string) {
     this.nodeType = text === undefined ? 1 : 3;
@@ -59,7 +63,26 @@ export class FakeNode {
     this.attributes.delete(name);
   }
 
-  addEventListener(): undefined {
+  addEventListener(type: string, listener: (this: FakeNode, event: unknown) => void): undefined {
+    this.#listeners.set(type.toLowerCase(), { type, listener });
+    return undefined;
+  }
+
+  /** Hands an event to what listens for it here. Nothing bubbles, so it goes to the element with the listener. */
+  fire(type: string, event: Readonly<Record<string, unknown>> = {}): void {
+    const listening = this.#listeners.get(type);
+    if (listening === undefined) {
+      throw new Error(`Nothing listens for ${type} on this ${this.localName}.`);
+    }
+    listening.listener.call(this, {
+      currentTarget: this,
+      preventDefault: () => undefined,
+      ...event,
+      type: listening.type,
+    });
+  }
+
+  focus(): void {
     return undefined;
   }
 

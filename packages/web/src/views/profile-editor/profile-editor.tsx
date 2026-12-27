@@ -31,6 +31,7 @@ import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { PatternChecks } from './pattern-checks.js';
 import { SavePreviewDialog } from './save-preview.js';
 import { SaveProblems } from './save-problems.js';
+import { SecretNames } from './secret-names.js';
 import { VariablesLikeSecrets } from './variables.js';
 
 function Control({ row, editor }: { readonly row: SettingRow; readonly editor: ProfileEditor }): JSX.Element {
@@ -814,14 +815,18 @@ export function ProfileSettings({
           {list !== undefined && (
             <div id="settings-panel" class="groups" role="tabpanel" aria-labelledby={`tab-${list}`}>
               {sharedDefinition}
-              <Entries
-                key={list}
-                editor={editor}
-                list={list}
-                goTo={entryGoTo?.list === list ? entryGoTo : undefined}
-                single={editor.definitionSection.value === list}
-                shared={sharedDefinitions}
-              />
+              {list === 'secrets' ? (
+                <SecretNames editor={editor} goTo={entryGoTo?.list === list ? entryGoTo : undefined} />
+              ) : (
+                <Entries
+                  key={list}
+                  editor={editor}
+                  list={list}
+                  goTo={entryGoTo?.list === list ? entryGoTo : undefined}
+                  single={editor.definitionSection.value === list}
+                  shared={sharedDefinitions}
+                />
+              )}
             </div>
           )}
         </>
