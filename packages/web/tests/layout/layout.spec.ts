@@ -1411,6 +1411,21 @@ test('the header fits long queue and account names at every width between a phon
   }
 });
 
+for (const width of [390, 1280]) {
+  test(`Settings is only in the account menu, which marks it while it is open, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    const settings = page.locator('header').getByRole('link', { name: 'Settings', exact: true });
+    await expect(page.locator('.account-menu > summary')).toBeVisible();
+    await expect(settings).toHaveCount(0);
+    await openPage(page, 'Settings');
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+    await page.locator('.account-menu > summary').click();
+    await expect(settings).toHaveCount(1);
+    await expect(settings).toHaveAttribute('aria-current', 'page');
+  });
+}
+
 test("the header's sync brings in a reusable ruleset pushed from elsewhere", async ({ page }) => {
   await keepProfilesOnGitHub(page);
   await page.goto('/rulesets');

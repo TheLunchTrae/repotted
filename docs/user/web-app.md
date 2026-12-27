@@ -1664,8 +1664,8 @@ GitHub repository, while the folder lacks changes made here.
 
 ## Settings
 
-**Settings**, at the top right and in the account menu, or in the menu on a
-phone, holds what applies to the whole app in this browser.
+**Settings**, in the account menu at the top right, holds what applies to the
+whole app in this browser.
 
 **Account** shows who you're signed in as, with **Add repositories** and
 **Sign out**. When a profile has unsaved changes, **Sign out** asks first: **Save and
