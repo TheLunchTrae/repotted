@@ -370,7 +370,8 @@ runner for a code scanning setup that is not configured. What the comparison
 couldn't read or left out is listed apart, and is in neither group. The
 profile's draft is left out too, and the page names it. Both lists name each
 setting as the profile editor labels it. To find something in
-a long comparison, type in **Search this comparison**. Comparing only reads
+a long comparison, type in **Search this comparison**, or click a section's
+heading to collapse it; the heading keeps its counts. Comparing only reads
 from GitHub. It compares the profile as saved, so save your changes to
 the profile first. **Compare again** reads both again, such as after you
 save the profile or change the repository.
@@ -452,6 +453,12 @@ what it will have after the apply. From there you can:
   back to the edits at it, as **Go to it** does. A setting that another
   setting hides goes to the one that hides it.
 
+- Click a section's heading, such as **Security**, to collapse the section, and
+  again to expand it. **Collapse all** and **Expand all** do it for every
+  section. A heading shows how many differences its section holds, removals
+  among them, what needs access, and what isn't applied. A collapsed section
+  still applies. Going back to the edits, reviewing again, or an apply that
+  comes back to the review expands every section.
 - Click **Review again** to read the profile and GitHub again. When the
   repository's profiles, their ownership or its own settings changed meanwhile, the
   apply starts over and says so.
@@ -833,7 +840,9 @@ The page names the repositories with changes that can be written. **All
 repositories** lists each change by its label and names the repositories it
 affects, marking those that need access and must wait. **Leave out
 everywhere** leaves a change out of every repository's apply; the profile
-keeps it, and **Put back everywhere** undoes it.
+keeps it, and **Put back everywhere** undoes it. Click the heading of **All
+repositories** or of a repository to collapse it, or **Collapse all**; each
+heading keeps its status and counts, and a collapsed repository still applies.
 
 Under it, each repository shows its status: how many changes, **Already in
 line**, **Needs access** for a change GitHub would refuse, or **Couldn't

@@ -93,9 +93,12 @@ const paymentMethodMissing = answered(
   'Please ensure your account has a valid payment method on file to access this service.',
 );
 const fakes = names.map((name) => {
+  const labels =
+    name === 'lunch/infra' ? [{ id: 1, name: 'question', color: 'd876e3', description: null, default: true }] : [];
   const github = new FakeGitHub(
     {
       account,
+      labels,
       ownerType: name.startsWith('trae/') ? 'User' : 'Organization',
       variables: assignsVariables
         ? [
