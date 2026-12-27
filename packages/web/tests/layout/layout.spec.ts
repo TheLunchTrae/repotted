@@ -2894,7 +2894,8 @@ test('rows keep their place while a sync holds back their dots, even one that a 
   page,
 }) => {
   await moveProfilesToGitHub(page);
-  await page.goto('/profiles');
+  await openPage(page, 'Profiles');
+  await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeEnabled();
   const base = rowNamed(page, 'base');
   const dots = base.locator('.row-grip');
   const checkbox = base.getByRole('checkbox');
@@ -2908,8 +2909,8 @@ test('rows keep their place while a sync holds back their dots, even one that a 
   await expect(base).toHaveClass(/row-dragged/u);
   await page.evaluate(() => {
     window.dispatchEvent(new Event('hold-config'));
-    document.querySelector<HTMLButtonElement>('button[aria-label="Sync"]')?.click();
   });
+  await page.getByRole('button', { name: 'Sync', exact: true }).dispatchEvent('click');
   await expect(dots).toBeHidden();
   expect((await checkbox.boundingBox())?.x).toBe(start);
   await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
