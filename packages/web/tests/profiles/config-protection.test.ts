@@ -17,11 +17,11 @@ test("checking a personal repository counts the protection's changes and writes 
 
   await protection.check('lunch/app');
 
-  // Read-write workflow tokens, and neither ruleset.
+  // Issues, projects and the wiki together, Actions, read-write workflow tokens, and neither ruleset.
   expect(protection.state.value).toEqual({
     kind: 'checked',
     repository: 'lunch/app',
-    changeCount: 3,
+    changeCount: 5,
     limits: [],
   });
   expect(github.writes).toEqual([]);
@@ -29,6 +29,9 @@ test("checking a personal repository counts the protection's changes and writes 
 
 test('an apply of the protection writes it, and the repository then checks as protected', async () => {
   const github = personal();
+  github.state.repository['has_discussions'] = true;
+  github.state.repository['has_pull_requests'] = true;
+  github.state.settings['/pages'] = { build_type: 'legacy', source: { branch: 'main', path: '/' }, cname: null };
   const protection = new ConfigProtection(github, () => undefined);
   await protection.check('lunch/app');
   const profile = await protection.writeProfileForApply();
@@ -41,7 +44,16 @@ test('an apply of the protection writes it, and the repository then checks as pr
   await apply.review();
   await apply.apply();
 
-  expect(apply.state.value).toMatchObject({ kind: 'applied', changes: 3 });
+  expect(apply.state.value).toMatchObject({ kind: 'applied', changes: 6 });
+  expect(github.state.repository).toMatchObject({
+    has_issues: false,
+    has_projects: false,
+    has_wiki: false,
+    has_discussions: false,
+    has_pull_requests: true,
+  });
+  expect(github.state.actions.enabled).toBe(false);
+  expect(github.state.settings['/pages']).toBeNull();
   expect(github.state.workflow).toMatchObject({ default_workflow_permissions: 'read' });
   expect(github.state.rulesets.map((ruleset) => [ruleset.name, ruleset.rules.map((rule) => rule.type)])).toEqual([
     ['Main: Block Deletion', ['deletion']],
@@ -105,8 +117,21 @@ test("what the repository's plan can't have is said beside what is left to apply
 
   expect(protection.state.value).toMatchObject({
     kind: 'checked',
-    changeCount: 1,
+    changeCount: 3,
     limits: ['this repository’s plan does not support rulesets'],
+  });
+});
+
+test("what GitHub won't let the App read is said rather than counted as protected", async () => {
+  const github = personal().fail('GET /repos/lunch/app/pages', answered(403, 'Resource not accessible by integration'));
+  const protection = new ConfigProtection(github, () => undefined);
+
+  await protection.check('lunch/app');
+
+  expect(protection.state.value).toMatchObject({
+    kind: 'checked',
+    changeCount: 5,
+    limits: [expect.stringContaining('that needs the Pages read permission')],
   });
 });
 

@@ -133,7 +133,7 @@ function ConnectForm({ profiles, repositories, suggested, onClose, onConnected }
 }
 
 const protectionText =
-  'Stops the default branch from being deleted or force pushed, and keeps workflow tokens read-only. Your profiles still commit straight to it.';
+  "Stops the default branch from being deleted or force pushed, and turns off what Repotted doesn't use there: Actions, issues, projects, the wiki, discussions, and Pages. Pull requests stay as they are, and your profiles still commit straight to the branch.";
 
 interface ProtectionProps {
   readonly protection: ConfigProtection;
@@ -160,7 +160,8 @@ function ProtectionOffer({
       </strong>
       <p class="small">
         Repotted has a built-in protection for a personal config repository: it blocks deleting and force pushing the
-        default branch and keeps workflow tokens read-only. You review the changes before anything is applied.
+        default branch, and turns off what Repotted doesn't use there: Actions, issues, projects, the wiki, discussions,
+        and Pages. You review the changes before anything is applied.
       </p>
       <div class="notice-actions">
         <PendingButton
@@ -187,7 +188,7 @@ function ProtectionRow({ protection, repository, onReview }: ProtectionProps): J
   if (state.kind === 'idle' || state.kind === 'none' || state.repository !== repository) {
     return null;
   }
-  const limits = state.kind === 'checked' ? state.limits.join('; ') : '';
+  const limits = state.kind === 'checked' ? state.limits.join(', and ') : '';
   return (
     <div class="setting-row">
       <div class="setting-text">
@@ -204,9 +205,9 @@ function ProtectionRow({ protection, repository, onReview }: ProtectionProps): J
             {state.changeCount === 0
               ? limits === ''
                 ? 'Protected.'
-                : `Protected as far as GitHub allows here: ${limits}.`
-              : `Not protected: ${state.changeCount === 1 ? '1 change' : `${state.changeCount} changes`} to review.${
-                  limits === '' ? '' : ` GitHub can't add all of it here: ${limits}.`
+                : `Protected, except for what can't be checked or set here: ${limits}.`
+              : `Not fully protected: ${state.changeCount === 1 ? '1 change' : `${state.changeCount} changes`} to review.${
+                  limits === '' ? '' : ` Some of it can't be checked or set here: ${limits}.`
                 }`}
           </span>
         )}
