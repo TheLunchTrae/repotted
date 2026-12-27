@@ -1,7 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
-import { useMediaQuery } from './phone.js';
+import { rowsAbovePointer, useRowDrag, useRowsCanDrag } from './row-drag.js';
 
 export interface OrderedItem {
   readonly key: string;
@@ -18,61 +18,30 @@ interface Props {
   readonly onRemove?: (key: string) => void;
 }
 
-/** How many rows sit above the pointer, by their middles: the row being dragged would go right after them. */
-function rowsAbovePointer(list: HTMLOListElement | null, pointerY: number): number {
-  return [...(list?.children ?? [])].filter((row) => {
-    const { top, height } = row.getBoundingClientRect();
-    return top + height / 2 < pointerY;
-  }).length;
-}
-
 export function OrderedList({ items, off = false, onChange, onRemove }: Props): JSX.Element {
   const list = useRef<HTMLOListElement>(null);
   const [moved, setMoved] = useState('');
-  const canDrag = useMediaQuery('(hover: hover) and (pointer: fine)') && items.length > 1;
-  const [draggedKey, setDraggedKey] = useState<string | undefined>(undefined);
-  const [rowsAboveDrop, setRowsAboveDrop] = useState<number | undefined>(undefined);
-  const rowFade = useRef(0);
-  const draggedFrom = items.findIndex((item) => item.key === draggedKey);
+  const canDrag = useRowsCanDrag() && items.length > 1;
+  const indexOf = (key: string | undefined): number => items.findIndex((item) => item.key === key);
   const place = (from: number, to: number): void => {
     setMoved(`${items[from]?.name ?? ''}, ${to + 1} of ${items.length}`);
     const keys = items.map((item) => item.key);
     keys.splice(to, 0, ...keys.splice(from, 1));
     onChange(keys);
   };
-  const endDrag = (): void => {
-    cancelAnimationFrame(rowFade.current);
-    setDraggedKey(undefined);
-    setRowsAboveDrop(undefined);
-  };
-  // On the whole page, so a drag that strays off the list still lands at the nearest place in it.
-  useEffect(() => {
-    if (draggedFrom === -1) {
-      return undefined;
-    }
-    const showDropPlace = (event: DragEvent): void => {
-      event.preventDefault();
-      setRowsAboveDrop(rowsAbovePointer(list.current, event.clientY));
-    };
-    const drop = (event: DragEvent): void => {
-      event.preventDefault();
-      const above = rowsAbovePointer(list.current, event.clientY);
-      const to = above > draggedFrom ? above - 1 : above;
-      endDrag();
-      if (!off && to !== draggedFrom) {
-        place(draggedFrom, to);
+  const drag = useRowDrag({
+    // Off the list, it still goes to the nearest place in it.
+    placeAt: (key, event) => (indexOf(key) === -1 ? undefined : rowsAbovePointer(list.current, event.clientY)),
+    onDrop: (key, rowsAbove) => {
+      const from = indexOf(key);
+      const to = rowsAbove > from ? rowsAbove - 1 : rowsAbove;
+      if (!off && to !== from) {
+        place(from, to);
       }
-    };
-    // Without dragenter, a drop right after the pointer reaches another element would be refused.
-    document.addEventListener('dragenter', showDropPlace);
-    document.addEventListener('dragover', showDropPlace);
-    document.addEventListener('drop', drop);
-    return () => {
-      document.removeEventListener('dragenter', showDropPlace);
-      document.removeEventListener('dragover', showDropPlace);
-      document.removeEventListener('drop', drop);
-    };
+    },
   });
+  const draggedFrom = indexOf(drag.draggedKey.value);
+  const rowsAboveDrop = drag.place.value;
   const dropsBefore = (index: number): boolean =>
     draggedFrom !== -1 && rowsAboveDrop === index && index !== draggedFrom && index !== draggedFrom + 1;
   const rowClass = (index: number, missing: boolean): string =>
@@ -112,16 +81,8 @@ export function OrderedList({ items, off = false, onChange, onRemove }: Props): 
                 event.preventDefault();
                 return;
               }
-              if (event.dataTransfer !== null) {
-                event.dataTransfer.effectAllowed = 'move';
-                event.dataTransfer.setData('text/plain', name);
-              }
-              // Once the browser has its picture of the row, which would otherwise show it already faded.
-              rowFade.current = requestAnimationFrame(() => {
-                setDraggedKey(key);
-              });
+              drag.start(event, key, name);
             }}
-            onDragEnd={endDrag}
           >
             {canDrag && <span class="layer-grip" aria-hidden="true" />}
             <span class="layer-name">{shown ?? name}</span>

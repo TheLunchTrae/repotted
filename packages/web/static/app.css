@@ -2403,6 +2403,56 @@ select.field {
   color: var(--muted);
 }
 
+.selectable-row[draggable='true'] {
+  position: relative;
+}
+
+/* In the space before the checkbox, shown under the pointer alone. */
+.row-grip {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  opacity: 0;
+  cursor: grab;
+}
+
+.selectable-row:hover > .row-grip {
+  opacity: 1;
+}
+
+.selectable-row.row-dragged {
+  opacity: 0.5;
+}
+
+.row-drop-before::after,
+.row-drop-after::after {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 1;
+  border-top: 3px solid var(--rail);
+  border-radius: 2px;
+  content: '';
+}
+
+/* On the border between two rows. */
+.row-drop-before::after {
+  top: -2px;
+}
+
+.row-drop-after::after {
+  bottom: -2px;
+}
+
+.folder-drop {
+  border-radius: var(--panel-radius);
+  outline: 3px solid var(--rail);
+  outline-offset: 5px;
+  background: var(--tint);
+}
+
 .segments .count {
   display: inline;
   padding: 0;
@@ -3397,6 +3447,11 @@ select.field {
 
 .layer-grip {
   order: -1;
+}
+
+.layer-grip,
+.row-grip::before {
+  content: '';
   width: 8px;
   height: 14px;
   background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.7px) 0 0 / 4px 5px;
@@ -3483,6 +3538,11 @@ select.field {
   .row:hover .tag-count .tag-list {
     display: grid;
   }
+}
+
+/* From the press, so the browser's picture of a dragged row leaves it out, and until the drag ends, since the row last under the pointer counts as hovered all along. */
+.groups:has(:active, .row-dragged) .row .tag-list {
+  display: none;
 }
 
 .dialog-profiles {

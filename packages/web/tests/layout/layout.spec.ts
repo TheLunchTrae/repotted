@@ -1733,9 +1733,37 @@ async function dragOver(page: Page, row: Locator, target: Locator, position: { x
   await row.hover({ position: { x: 120, y: 20 } });
   await page.mouse.down();
   await page.mouse.move(0, 0);
-  await expect(row).toHaveClass(/layer-dragged/u);
+  await expect(row).toHaveClass(/(?:layer|row)-dragged/u);
   await target.hover({ position });
 }
+
+async function keepFolders(page: Page, folders: readonly object[], closed: readonly string[] = []): Promise<void> {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New folder', exact: true }).waitFor();
+  await page.evaluate(
+    ([kept, closedNames]) => {
+      localStorage.setItem('repotted:repository-folders', JSON.stringify(kept));
+      localStorage.setItem('repotted:closed-repository-folders', JSON.stringify(closedNames));
+    },
+    [folders, closed] as const,
+  );
+  await page.reload();
+}
+
+function repositoryRow(page: Page, name: string): Locator {
+  return page.getByRole('listitem').filter({ has: page.locator(`button.row[data-repository="${name}"]`) });
+}
+
+test('a touch screen drags no repository', async ({ page }) => {
+  await keepFolders(page, [
+    { name: 'Empty', repositories: [] },
+    { name: 'Work', repositories: ['lunch/api', 'lunch/docs'] },
+  ]);
+  await expect(page.locator('.empty-folder')).toHaveText(
+    'Nothing in this folder yet. Select repositories, then pick this folder under Move to a folder.',
+  );
+  await expect(page.locator('[draggable=true]')).toHaveCount(0);
+});
 
 test.describe('with a mouse', () => {
   test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
@@ -1770,6 +1798,72 @@ test.describe('with a mouse', () => {
       'archived',
       'base',
     ]);
+  });
+
+  test('a repository dragged onto a folder moves there with the selected ones, open or closed', async ({ page }) => {
+    await keepFolders(
+      page,
+      [
+        { name: 'Archive', repositories: [] },
+        { name: 'Work', repositories: ['lunch/api', 'lunch/docs'] },
+      ],
+      ['Archive'],
+    );
+    const archive = page.getByRole('region', { name: 'Archive', exact: true });
+    const work = page.getByRole('region', { name: 'Work', exact: true });
+    await dragOver(page, repositoryRow(page, 'lunch/infra'), repositoryRow(page, 'lunch/docs'), { x: 200, y: 10 });
+    await expect(work).toHaveClass(/folder-drop/u);
+    await page.mouse.up();
+    await expect(work.getByRole('listitem')).toContainText([/^api/u, /^docs/u, /^infra/u]);
+    await expect(work).not.toHaveClass(/folder-drop/u);
+
+    for (const name of ['lunch/app', 'lunch/docs']) {
+      await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+    }
+    await dragOver(page, repositoryRow(page, 'lunch/app'), archive, { x: 120, y: 10 });
+    await expect(repositoryRow(page, 'lunch/docs')).toHaveClass(/row-dragged/u);
+    await page.mouse.up();
+    await expect(work.getByRole('listitem')).toHaveCount(2);
+    await expect(page.getByRole('heading', { name: /selected$/u })).toHaveCount(0);
+    await archive.getByRole('button', { name: /^Archive/u }).click();
+    await expect(archive.getByRole('listitem')).toContainText([/^app/u, /^docs/u]);
+  });
+
+  test('a repository dragged onto a folder that applies its profiles opens the review of a move', async ({ page }) => {
+    await keepFolders(page, [
+      { name: 'Work', repositories: ['lunch/api'], profiles: ['base.yaml'], applyProfilesOnMove: true },
+    ]);
+    await dragOver(page, repositoryRow(page, 'lunch/infra'), repositoryRow(page, 'lunch/api'), { x: 200, y: 10 });
+    await page.mouse.up();
+    await expect(page).toHaveURL(/\/apply$/u);
+    await expect(page.getByRole('button', { name: 'Leave out Wiki, repository.has_wiki', exact: true })).toBeVisible();
+  });
+
+  test("a folder's repositories are dragged into order in the list, while its order shows", async ({ page }) => {
+    await keepFolders(page, [{ name: 'Work', repositories: ['lunch/api', 'lunch/docs', 'lunch/infra'] }]);
+    const rows = page.getByRole('region', { name: 'Work', exact: true }).getByRole('listitem');
+    const upperHalf = { x: 200, y: 8 };
+    await dragOver(page, repositoryRow(page, 'lunch/infra'), rows.first(), upperHalf);
+    await expect(rows.first()).toHaveClass(/row-drop-before/u);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('.row-dragged, .row-drop-before')).toHaveCount(0);
+    await expect(rows).toContainText([/^api/u, /^docs/u, /^infra/u]);
+
+    await dragOver(page, repositoryRow(page, 'lunch/infra'), rows.first(), upperHalf);
+    await page.mouse.up();
+    await expect(rows).toContainText([/^infra/u, /^api/u, /^docs/u]);
+    await page.reload();
+    await expect(rows).toContainText([/^infra/u, /^api/u, /^docs/u]);
+
+    await page.getByText('Sort:').click();
+    await page.getByRole('radio', { name: 'Name, Z to A', exact: true }).check();
+    await page.keyboard.press('Escape');
+    await expect(rows).toContainText([/^infra/u, /^docs/u, /^api/u]);
+    await dragOver(page, repositoryRow(page, 'lunch/api'), rows.first(), upperHalf);
+    await expect(page.locator('.row-drop-before, .folder-drop')).toHaveCount(0);
+    await page.mouse.up();
+    await expect(rows).toContainText([/^infra/u, /^docs/u, /^api/u]);
   });
 });
 

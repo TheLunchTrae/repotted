@@ -1316,6 +1316,64 @@ test('repositories already in a folder keep their places when more are moved in,
   ]);
 });
 
+test('a dragged repository takes the selected ones along when it is one of them', async () => {
+  const repositories = await opened(new FakeGitHub({ account: varied }), memory());
+  const [app, blog, api] = several(repositories, 'trae/app', 'trae/blog', 'acme/api');
+  if (app === undefined || blog === undefined || api === undefined) {
+    throw new Error('Nothing to drag.');
+  }
+  repositories.selectEach([app, blog], true);
+  repositories.search.value = 'app';
+
+  expect(repositories.draggedWith(app)).toEqual(expect.arrayContaining([app, blog]));
+  expect(repositories.draggedWith(app)).toHaveLength(2);
+  expect(repositories.draggedWith(api)).toEqual([api]);
+});
+
+test('a drop on a folder moves what is outside it, and orders what is in it while that order shows', async () => {
+  const repositories = await opened(
+    new FakeGitHub({ account: varied }),
+    memory({ 'repository-folders': [{ name: 'Work', repositories: ['trae/blog', 'trae/app'] }] }),
+  );
+  const app = listed(repositories, 'trae/app');
+  const blog = listed(repositories, 'trae/blog');
+  const api = listed(repositories, 'acme/api');
+
+  expect(repositories.dropOnFolder('Work', [api])).toBe('move');
+  expect(repositories.dropOnFolder('Work', [app, api])).toBe('move');
+  expect(repositories.dropOnFolder('Work', [app, blog])).toBe('reorder');
+  expect(repositories.dropOnFolder('Gone', [app])).toBeUndefined();
+  repositories.setSortOrder('pushed-newest');
+  expect(repositories.dropOnFolder('Work', [app])).toBeUndefined();
+  expect(repositories.dropOnFolder('Work', [api])).toBe('move');
+});
+
+test('repositories dropped among those that show keep the rest of the folder in the order it had', async () => {
+  const names = ['trae/a1', 'trae/b1', 'trae/c2', 'trae/d1', 'trae/e2'];
+  const browser = memory({ 'repository-folders': [{ name: 'Work', repositories: names.toReversed() }] });
+  const repositories = await opened(new FakeGitHub({ account: account(names) }), browser);
+  const drop = async (dropped: readonly string[], rowsAbove: number): Promise<string> => {
+    const order = repositories.orderAfterDrop('Work', several(repositories, ...dropped), rowsAbove);
+    if (order === undefined) {
+      return 'unchanged';
+    }
+    await repositories.reorderFolder('Work', order);
+    const { chosen = [] } = repositories.orderIn('Work');
+    return chosen.map((repository) => repository.full_name.slice('trae/'.length)).join(' ');
+  };
+
+  expect(await drop(['trae/b1'], 1)).toBe('unchanged');
+  expect(await drop(['trae/b1'], 2)).toBe('unchanged');
+  expect(await drop(['trae/d1'], 0)).toBe('d1 a1 b1 c2 e2');
+  expect(await drop(['trae/e2', 'trae/d1'], 3)).toBe('a1 b1 d1 e2 c2');
+
+  // Shows a1, b1 and d1.
+  repositories.search.value = '1';
+  expect(await drop(['trae/a1'], 3)).toBe('b1 d1 a1 e2 c2');
+  expect(await drop(['trae/a1'], 1)).toBe('b1 a1 d1 e2 c2');
+  expect(await drop(['trae/b1', 'trae/a1'], 1)).toBe('unchanged');
+});
+
 test('a list with every repository in a folder is read and changed without comparing each name to every other', async () => {
   const count = 600;
   const everyName = Array.from({ length: count }, (_, index) => `trae/repository-${index}`);

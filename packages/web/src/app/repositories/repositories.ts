@@ -2,7 +2,7 @@ import { computed, signal } from '@preact/signals';
 import { type GitHub, GitHubError, listRepositories, sameName } from '@repotted/core';
 
 import { isSignedOut, type User } from '../account/account.js';
-import { inChosenOrder, reorderedAround } from '../chosen-order.js';
+import { inChosenOrder, placedAfter, reorderedAround } from '../chosen-order.js';
 import { messageOf } from '../failure.js';
 import {
   byFolderName,
@@ -86,6 +86,8 @@ export interface TopicChoice {
   readonly count: number;
   readonly chosen: boolean;
 }
+
+export type FolderDrop = 'move' | 'reorder';
 
 export interface FolderMoveOptions {
   readonly deselect?: boolean;
@@ -848,6 +850,48 @@ export class Repositories {
           repositories: reorderedAround(folder.repositories, placed),
         };
       }),
+    );
+  }
+
+  /** With one of the selected repositories go all of them, those out of view included, as with Move. */
+  draggedWith(repository: Repository): readonly Repository[] {
+    return this.isSelected(repository) ? this.selected.value : [repository];
+  }
+
+  /**
+   * What dropping the repositories on the folder does. Those all in it already
+   * are put in order, while the list shows the order chosen for a folder.
+   */
+  dropOnFolder(name: string, dragged: readonly Repository[]): FolderDrop | undefined {
+    const folder = this.folder(name)?.name;
+    if (folder === undefined || dragged.length === 0) {
+      return undefined;
+    }
+    if (dragged.some((repository) => this.folderOf(repository) !== folder)) {
+      return 'move';
+    }
+    return this.sortOrder.value === 'name-ascending' ? 'reorder' : undefined;
+  }
+
+  /**
+   * The folder's whole order once the repositories are dropped after the
+   * first `rowsAbove` of those a search or filter shows, or undefined when
+   * that leaves what shows as it is.
+   */
+  orderAfterDrop(name: string, dropped: readonly Repository[], rowsAbove: number): readonly Repository[] | undefined {
+    const shown = this.folders.value.find((folder) => sameName(folder.name, name))?.repositories ?? [];
+    const dropping = new Set(dropped);
+    if (placedAfter(shown, dropping, rowsAbove).every((repository, index) => repository === shown[index])) {
+      return undefined;
+    }
+    const { byName, chosen } = this.orderIn(name);
+    const order = chosen ?? byName;
+    const rowBelow = shown[rowsAbove];
+    const lastRow = shown.at(-1);
+    return placedAfter(
+      order,
+      dropping,
+      rowBelow === undefined ? order.findIndex((repository) => repository === lastRow) + 1 : order.indexOf(rowBelow),
     );
   }
 
