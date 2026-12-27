@@ -393,6 +393,7 @@ export function DefinitionsPage({
             profiles.selectForBatch(batch, false);
             heading.current?.focus();
           }}
+          pageHeading={heading}
         >
           {kind === 'variable' && (
             <AddVariablesTo

@@ -881,6 +881,7 @@ export function ProfilesPage({
           }}
           onMoved={focusFolder}
           onDeselectAll={deselectAll}
+          pageHeading={heading}
         />
       )}
       {dialog?.kind === 'delete' && (
