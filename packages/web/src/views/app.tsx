@@ -17,6 +17,7 @@ import type { BrowserPreferences } from '../app/preferences/preferences.js';
 import { SharedPreferences } from '../app/preferences/shared-preferences.js';
 import { BranchPreview } from '../app/profiles/branch-preview.js';
 import { ConfigDiscovery } from '../app/profiles/config-discovery.js';
+import { configTopic } from '../app/profiles/config-marker.js';
 import { ConfigProtection } from '../app/profiles/config-protection.js';
 import { definitionTypes } from '../app/profiles/definition-types.js';
 import type { LocalFolders } from '../app/profiles/local-folder.js';
@@ -49,7 +50,7 @@ import { SignOutQuestion } from './profiles/leave.js';
 import { ProfilesPage } from './profiles/profiles.js';
 import { VariableUpdateDialog } from './profiles/variable-update.js';
 import { OwnSettingsPage } from './repositories/own-settings.js';
-import { RepositoriesPage } from './repositories/repositories.js';
+import { RepositoriesPage, useHideConfirmation } from './repositories/repositories.js';
 import { SettingsPage } from './settings/settings.js';
 
 const titles: Readonly<Record<string, string>> = {
@@ -200,7 +201,13 @@ function SignedIn({
       repositories: listed,
       profiles: kept,
       assignments: assigned,
-      discovery: new ConfigDiscovery(github, kept, refused),
+      discovery: new ConfigDiscovery(github, kept, refused, (repository) => {
+        notifications.show({
+          message: `Your profiles are in ${repository}.`,
+          detail: `Repotted found it by its ${configTopic} topic. Settings changes where profiles are kept.`,
+          staysLonger: true,
+        });
+      }),
       comparison: new Comparison(github, refused),
       apply: applying,
       batch: batching,
@@ -222,6 +229,7 @@ function SignedIn({
       }),
     };
   }, [account, github, preferences, filesKept, folders, user, router, notifications]);
+  useHideConfirmation(repositories, notifications);
   const address = useMemo(() => new AddressedRepository(repositories, router), [repositories, router]);
   // A page link opens the page at its top, so neither the profile nor the repository last open comes back with it.
   useEffect(

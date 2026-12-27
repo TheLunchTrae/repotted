@@ -652,6 +652,141 @@ function elementsPastViewportEdges(): string[] {
   return found;
 }
 
+/** Only taps, since a mouse left where the confirmation then shows would hold its countdown. */
+async function hideFromList(page: Page, name: string): Promise<void> {
+  await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).tap();
+  await page.getByRole('button', { name: 'Hide from list', exact: true }).tap();
+}
+
+test('hiding a repository confirms with an Undo that keeps the keyboard and gives it back', async ({ page }) => {
+  await page.goto('/');
+  const select = page.getByRole('checkbox', { name: 'Select lunch/api', exact: true });
+  await select.check();
+  await page.getByRole('button', { name: 'Hide from list', exact: true }).press('Enter');
+  const toast = page.locator('.toast-undoable');
+  await expect(toast).toContainText('lunch/api is hidden from the list.');
+  await expect(select).toHaveCount(0);
+  const undo = toast.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeFocused();
+  await expect(undo).toHaveAccessibleDescription(/^lunch\/api is hidden from the list\./u);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+
+  await undo.press('Enter');
+  await expect(toast).toHaveCount(0);
+  await expect(page.locator('button.row[data-repository="lunch/api"]')).toBeFocused();
+
+  await select.uncheck();
+  await hideFromList(page, 'lunch/api');
+  await toast.getByRole('button', { name: 'Dismiss confirmation' }).press('Enter');
+  await expect(toast).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Repositories', exact: true })).toBeFocused();
+  await expect(page.getByText('Show hidden', { exact: false }).first()).toBeVisible();
+});
+
+test("a hide's Undo closes by itself after a tap, but waits for the keyboard", async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  const toast = page.locator('.toast-undoable');
+  await hideFromList(page, 'lunch/api');
+  await expect(toast).toBeVisible();
+  await page.clock.runFor(15_000);
+  await expect(toast).toHaveCount(0);
+
+  await page.getByRole('checkbox', { name: 'Select lunch/docs', exact: true }).check();
+  await page.getByRole('button', { name: 'Hide from list', exact: true }).press('Enter');
+  await expect(toast.getByRole('button', { name: 'Undo', exact: true })).toBeFocused();
+  await page.clock.runFor(60_000);
+  await expect(toast).toBeVisible();
+});
+
+test("a hide's Undo stays on another page and beside a later confirmation", async ({ page }) => {
+  await page.goto('/');
+  await hideFromList(page, 'lunch/a_repository_name_with_no_hyphens_in_it_at_all');
+  await openPage(page, 'Profiles');
+  await page.getByRole('link', { name: 'New profile', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('confirmed');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.toasts [role="status"]')).toContainText('confirmed created.');
+  const toast = page.locator('.toast-undoable');
+  await expect(toast).toBeVisible();
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await toast.getByRole('button', { name: 'Undo', exact: true }).click();
+  await openPage(page, 'Repositories');
+  await expect(
+    page.getByRole('checkbox', { name: 'Select lunch/a_repository_name_with_no_hyphens_in_it_at_all', exact: true }),
+  ).toBeVisible();
+});
+
+test("a batch action's Undo gives the keyboard back to the actions, and another change withdraws it", async ({
+  page,
+}) => {
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  const remove = page.getByRole('button', { name: 'Remove all: 1 setting in Features' });
+  await remove.press('Enter');
+  const toast = page.locator('.toast-undoable');
+  await expect(toast).toContainText('1 setting is no longer set in this profile.Nothing changes until you save.');
+  const undo = toast.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeFocused();
+  await undo.press('Enter');
+  await expect(toast).toHaveCount(0);
+  await expect(remove).toBeFocused();
+
+  await remove.press('Enter');
+  await expect(toast).toBeVisible();
+  await page.getByRole('textbox', { name: /^Default branch/u }).fill('develop');
+  await expect(toast).toHaveCount(0);
+});
+
+test("leaving a profile gives up a batch action's Undo", async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  await page.getByRole('button', { name: 'Remove all: 1 setting in Features' }).click();
+  const toast = page.locator('.toast-undoable');
+  await expect(toast).toBeVisible();
+  await openPage(page, 'Profiles');
+  await expect(toast).toHaveCount(0);
+  await page.getByText('website', { exact: true }).click();
+  const back = page.getByRole('button', { name: 'All profiles', exact: true });
+  await expect(back).toBeFocused();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  await expect(back).toBeFocused();
+  await expect(toast).toHaveCount(0);
+});
+
+test('Undo after hiding a repository from its details opens them again with the focus in them', async ({ page }) => {
+  await page.goto('/?repository=lunch/api');
+  await page.getByRole('button', { name: 'Hide from list', exact: true }).press('Enter');
+  const undo = page.locator('.toast-undoable').getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeFocused();
+  await undo.press('Enter');
+  await expect(page.getByRole('complementary', { name: 'lunch/api', exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.activeElement?.matches('.panel-back, button.row[data-repository="lunch/api"]')),
+    )
+    .toBe(true);
+});
+
+test('hiding selected repositories while hidden ones show moves the focus to Undo', async ({ page }) => {
+  await page.goto('/');
+  await hideFromList(page, 'lunch/docs');
+  await page.getByRole('checkbox', { name: /^Show hidden/u }).check();
+  await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).check();
+  await page.getByRole('button', { name: 'Hide from list', exact: true }).press('Enter');
+  const toast = page.locator('.toast-undoable');
+  await expect(toast).toContainText('lunch/api is hidden from the list.');
+  await expect(toast.getByRole('button', { name: 'Undo', exact: true })).toBeFocused();
+});
+
+test("Undo from another page gives the focus to that page's heading", async ({ page }) => {
+  await page.goto('/');
+  await hideFromList(page, 'lunch/api');
+  await openPage(page, 'Settings');
+  await page.locator('.toast-undoable').getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true, level: 1 })).toBeFocused();
+});
+
 test('a new profile and an import are listed while GitHub still answers, and the header says they are saving', async ({
   page,
 }) => {

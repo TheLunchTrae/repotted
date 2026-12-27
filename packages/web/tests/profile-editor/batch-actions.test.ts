@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { type BatchDone, ProfileEditor, profileStore } from '../../src/app/profile-editor/profile-editor.js';
 import { type SettingGroup, settingSections } from '../../src/app/profile-editor/setting-fields.js';
 import { mkdir, readFile, writeFile } from '../../src/engine/files.js';
-import { describeEntriesDone, describeSettingsDone } from '../../src/views/profile-editor/batch-actions.js';
+import { describeBatchDone } from '../../src/views/profile-editor/batch-actions.js';
 import { entry, field, heldSave, opened, row, write } from '../support/profile-editor.js';
 
 function group(title: string): SettingGroup {
@@ -438,17 +438,10 @@ test.each([
     name,
     store,
   );
-  const done = (action: BatchDone['action'], count: number): BatchDone => ({
-    scope: 'rulesets',
-    action,
-    count,
-    hiddenByGitHub: 0,
-  });
-  const describeRulesets = describeEntriesDone('ruleset', 'rulesets');
+  const said = (scope: BatchDone['scope'], action: BatchDone['action'], count: number): string =>
+    describeBatchDone({ scope, action, count, hiddenByGitHub: 0 }, editor.placeInProse);
 
-  expect(describeSettingsDone(done('removed', 2), editor.placeInProse)).toBe(
-    `2 settings are no longer set in ${place}.`,
-  );
-  expect(describeRulesets(done('taken-out', 1), editor.placeInProse)).toBe(`1 ruleset is out of ${place}.`);
-  expect(describeRulesets(done('put-back', 2), editor.placeInProse)).toBe(`2 rulesets are back in ${place}.`);
+  expect(said('found', 'removed', 2)).toBe(`2 settings are no longer set in ${place}.`);
+  expect(said('rulesets', 'taken-out', 1)).toBe(`1 ruleset is out of ${place}.`);
+  expect(said('rulesets', 'put-back', 2)).toBe(`2 rulesets are back in ${place}.`);
 });

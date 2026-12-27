@@ -34,9 +34,16 @@ function listed(...repositories: FakeGitRepository[]): Repository[] {
 function setUp(
   github: GitHub,
   preferences: Preferences = memory(),
-): { readonly profiles: Profiles; readonly discovery: ConfigDiscovery } {
+): { readonly profiles: Profiles; readonly discovery: ConfigDiscovery; readonly usedStraightAway: readonly string[] } {
   const profiles = new Profiles(github, preferences, () => undefined);
-  return { profiles, discovery: new ConfigDiscovery(github, profiles, () => undefined) };
+  const usedStraightAway: string[] = [];
+  const discovery = new ConfigDiscovery(
+    github,
+    profiles,
+    () => undefined,
+    (repository) => usedStraightAway.push(repository),
+  );
+  return { profiles, discovery, usedStraightAway };
 }
 
 test('an empty browser uses the one repository with the topic, in the folder its marker names', async () => {
@@ -45,12 +52,13 @@ test('an empty browser uses the one repository with the topic, in the folder its
     [markerFile]: '{ "folder": "profiles" }\n',
   });
   const preferences = memory();
-  const { profiles, discovery } = setUp(new FakeFleet([config]), preferences);
+  const { profiles, discovery, usedStraightAway } = setUp(new FakeFleet([config]), preferences);
   await profiles.refresh();
 
   await discovery.look(listed(config));
 
-  expect(discovery.state.value).toEqual({ status: 'found', repository: 'trae/config' });
+  expect(discovery.state.value).toEqual({ status: 'done' });
+  expect(usedStraightAway).toEqual(['trae/config']);
   expect(profiles.source.value).toEqual({ kind: 'repository', repository: 'trae/config', path: 'profiles' });
   expect(preferences.kept['profiles-source']).toEqual(profiles.source.value);
   expect(profiles.listings.value.map((listing) => listing.name)).toEqual(['base']);
@@ -270,9 +278,14 @@ test('a sign-in GitHub refuses while markers are read goes to the sign-in page',
   const github: GitHub = { request: () => Promise.reject(new GitHubError(401, 'Bad credentials')) };
   const profiles = new Profiles(github, memory(), () => undefined);
   let signedOut = 0;
-  const discovery = new ConfigDiscovery(github, profiles, () => {
-    signedOut += 1;
-  });
+  const discovery = new ConfigDiscovery(
+    github,
+    profiles,
+    () => {
+      signedOut += 1;
+    },
+    () => undefined,
+  );
 
   await discovery.look(listed(config));
 

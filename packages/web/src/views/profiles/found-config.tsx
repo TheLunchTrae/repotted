@@ -30,32 +30,6 @@ export function FoundConfig({ discovery, profiles }: FoundConfigProps): JSX.Elem
   const [typedFolder, setTypedFolder] = useState('');
   const [addBrowserProfiles, setAddBrowserProfiles] = useState(false);
 
-  const source = profiles.source.value;
-  const stillThere =
-    state.status === 'found' &&
-    source.kind === 'repository' &&
-    source.repository.toLowerCase() === state.repository.toLowerCase();
-  if (state.status === 'found' && stillThere) {
-    return (
-      <div class="notice shell-notice found-config" role="status">
-        <strong>
-          Your profiles are in <span class="mono found-config-name">{state.repository}</span>
-        </strong>
-        <p class="small">Repotted found it by its {configTopic} topic. Change where profiles are kept in Settings.</p>
-        <div class="notice-actions">
-          <button
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              discovery.dismiss();
-            }}
-          >
-            Dismiss
-          </button>
-        </div>
-      </div>
-    );
-  }
   // A choice made in Settings meanwhile answers the question.
   if (state.status !== 'asking' || profiles.chosen.value) {
     return null;

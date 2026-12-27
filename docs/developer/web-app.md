@@ -323,8 +323,22 @@ The signed-in shell owns its lifetime, so navigation preserves confirmations
 and sign-out disposes pending timers and ignores late completions. A batch
 apply saves each repository's applied-profile record without a confirmation,
 then confirms a successful batch once.
-`views/layout/notifications.tsx` draws one confirmation
-and pauses it while hovered, focused, obscured by a dialog, or in a hidden tab.
+`views/layout/notifications.tsx` draws them and pauses their countdowns while
+one is hovered or holds the keyboard's focus, a dialog obscures them, or the tab
+is hidden. A plain confirmation replaces the one before it.
+
+`Notifications.offerUndo` shows a confirmation with **Undo** that no other
+replaces. It returns the function that withdraws it, so an effect on the state
+that Undo needs, such as `Repositories.justHidden` or
+`ProfileEditor.batchDone`, offers it and withdraws it as that state comes and
+goes. `takesFocus` moves the focus to **Undo** where the pressed control
+goes away, and `focusAfterwards` names what takes the focus once the
+confirmation closes with it. `isOnlyWayBack` turns the countdown off, for work
+that nothing else can bring back. On a phone, `--toast-room` makes the page
+longer while a toast shows, so its last controls scroll clear.
+
+A confirmation of something just done is a toast. A notice stays on the page
+when it reports a problem, asks for a choice, or holds a step still to do.
 
 Empty states offer a next action and search resets return focus to the field
 without changing other filters. `Profiles.hasList` tells an empty list from one

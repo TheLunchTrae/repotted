@@ -607,7 +607,6 @@ export class Repositories {
     }
     this.loading.value = true;
     this.error.value = undefined;
-    this.#clearJustHidden();
     try {
       const [list] = await Promise.all([listRepositories(this.#github), this.preferences.reload()]);
       this.list.value = list;
@@ -665,7 +664,7 @@ export class Repositories {
 
   open(repository: Pick<Repository, 'full_name'> | undefined): void {
     this.#openedName.value = repository?.full_name;
-    this.#clearJustHidden();
+    this.#justClosed = undefined;
   }
 
   /**
@@ -682,7 +681,7 @@ export class Repositories {
 
   setShowHidden(shown: boolean): void {
     this.showHidden.value = shown;
-    this.#clearJustHidden();
+    this.forgetHide();
   }
 
   /** A hidden repository stays hidden when the list no longer has it, so it is still hidden if it returns. */
@@ -694,11 +693,13 @@ export class Repositories {
       return kept([...namesIn(current), ...adding.filter((name) => !have.has(name.toLowerCase()))]);
     });
     this.#forgetShownArchived(hiding);
-    this.justHidden.value = hiding.map((repository) => repository.full_name);
-    this.#justDeselected = repositories
-      .map((repository) => repository.full_name)
-      .filter((name) => this.#selectedNames.value.has(name));
-    this.#justClosed = undefined;
+    if (hiding.length > 0) {
+      this.justHidden.value = adding;
+      this.#justDeselected = repositories
+        .map((repository) => repository.full_name)
+        .filter((name) => this.#selectedNames.value.has(name));
+      this.#justClosed = undefined;
+    }
     this.selectEach(repositories, false);
   }
 
@@ -710,7 +711,13 @@ export class Repositories {
     this.#keepArchivedListed(
       this.#archived.value.filter((repository) => showing.has(repository.full_name.toLowerCase())),
     );
-    this.#clearJustHidden();
+    this.forgetHide();
+  }
+
+  forgetHide(): void {
+    this.justHidden.value = [];
+    this.#justDeselected = [];
+    this.#justClosed = undefined;
   }
 
   /** For a change that can take an archived repository out of its folder or off its profiles or variables, which alone kept it listed. */
@@ -1088,11 +1095,5 @@ export class Repositories {
     const next = change(this.#closedFolders.value);
     this.#closedFolders.value = next;
     this.#browser.write(closedFoldersKey, next.length > 0 ? next : undefined);
-  }
-
-  #clearJustHidden(): void {
-    this.justHidden.value = [];
-    this.#justDeselected = [];
-    this.#justClosed = undefined;
   }
 }

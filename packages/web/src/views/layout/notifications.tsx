@@ -1,7 +1,7 @@
 import { createContext, type JSX } from 'preact';
-import { useContext, useEffect, useRef } from 'preact/hooks';
+import { useContext, useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks';
 
-import type { Confirmation, Notifications } from '../../app/notifications.js';
+import type { Confirmation, Notifications, Shown, UndoableConfirmation } from '../../app/notifications.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 
 export const NotificationContext = createContext<Notifications | undefined>(undefined);
@@ -43,6 +43,88 @@ export function useProfileConfirmation(profiles: Profiles): (message: string) =>
   };
 }
 
+export function isFocusLost(): boolean {
+  return document.activeElement === null || document.activeElement === document.body;
+}
+
+function pageHeading(): HTMLElement | null {
+  const heading = document.querySelector<HTMLElement>('main h1');
+  if (heading !== null && !heading.hasAttribute('tabindex')) {
+    heading.tabIndex = -1;
+  }
+  return heading;
+}
+
+function ConfirmationCopy({ confirmation }: { readonly confirmation: Shown<Confirmation> }): JSX.Element {
+  return (
+    <div class="toast-copy">
+      <strong>{confirmation.message}</strong>
+      {confirmation.detail !== undefined && <span class="muted small">{confirmation.detail}</span>}
+    </div>
+  );
+}
+
+interface UndoToastProps {
+  readonly confirmation: Shown<UndoableConfirmation>;
+  readonly notifications: Notifications;
+}
+
+function UndoToast({ confirmation, notifications }: UndoToastProps): JSX.Element {
+  const toast = useRef<HTMLDivElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
+  const undone = useRef(false);
+  const copyId = useId();
+  useLayoutEffect(() => {
+    const element = toast.current;
+    if (confirmation.takesFocus) {
+      undo.current?.focus({ preventScroll: true });
+    }
+    return () => {
+      if (element?.contains(document.activeElement) !== true) {
+        return;
+      }
+      notifications.resume('focus');
+      // What Undo brings back is on the page only after the next render.
+      requestAnimationFrame(() => {
+        if (isFocusLost()) {
+          (confirmation.focusAfterwards() ?? pageHeading())?.focus({ preventScroll: !undone.current });
+        }
+      });
+    };
+  }, []);
+  return (
+    <div class="toast toast-undoable" ref={toast}>
+      <div id={copyId}>
+        <ConfirmationCopy confirmation={confirmation} />
+      </div>
+      <div class="toast-actions">
+        <button
+          class="button button-small"
+          type="button"
+          ref={undo}
+          aria-describedby={copyId}
+          onClick={() => {
+            undone.current = true;
+            notifications.undo(confirmation.id);
+          }}
+        >
+          Undo
+        </button>
+        <button
+          class="button button-quiet button-small"
+          type="button"
+          aria-label="Dismiss confirmation"
+          onClick={() => {
+            notifications.dismissUndoable(confirmation.id);
+          }}
+        >
+          Dismiss
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Toasts({ notifications }: { readonly notifications: Notifications }): JSX.Element {
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -55,6 +137,8 @@ export function Toasts({ notifications }: { readonly notifications: Notification
       const previous = Number.isFinite(stored) ? stored : 0;
       const edge = Number.parseFloat(getComputedStyle(element).bottom) - previous;
       const height = element.getBoundingClientRect().height;
+      // Before the bars are measured, since it can move them.
+      document.body.style.setProperty('--toast-room', `${height === 0 ? 0 : height + 16}px`);
       const bottom = window.innerHeight - edge;
       const top = bottom - height;
       const clearance = Math.max(
@@ -102,41 +186,58 @@ export function Toasts({ notifications }: { readonly notifications: Notification
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
       document.removeEventListener('visibilitychange', visibility);
+      document.body.style.removeProperty('--toast-room');
       notifications.dispose();
     };
   }, [notifications]);
   const confirmation = notifications.current.value;
+  // Undo reads the message out when it takes the focus, so announcing that one as well would say it twice.
+  const announced = notifications.undoable.value.filter((undoable) => !undoable.takesFocus);
   return (
-    <div
-      class="toasts"
-      ref={region}
-      onMouseEnter={() => notifications.pause('hover')}
-      onMouseLeave={() => notifications.resume('hover')}
-      onFocusIn={() => notifications.pause('focus')}
-      onFocusOut={(event) => {
-        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
-          notifications.resume('focus');
-        }
-      }}
-    >
-      <div role="status" aria-atomic="true">
-        {confirmation !== undefined && (
-          <div class="toast-copy" key={confirmation.id}>
-            <strong>{confirmation.message}</strong>
-            {confirmation.detail !== undefined && <span class="muted small">{confirmation.detail}</span>}
+    <>
+      <p class="visually-hidden" role="status">
+        {announced.map((undoable) => undoable.message).join(' ')}
+      </p>
+      <div
+        class="toasts"
+        ref={region}
+        onPointerEnter={(event) => {
+          if (event.pointerType === 'mouse') {
+            notifications.pause('hover');
+          }
+        }}
+        onPointerLeave={() => notifications.resume('hover')}
+        onFocusIn={(event) => {
+          // A press that moved the focus here isn't someone reading, so the countdown goes on.
+          if (event.target instanceof Element && event.target.matches(':focus-visible')) {
+            notifications.pause('focus');
+          }
+        }}
+        onFocusOut={(event) => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+            notifications.resume('focus');
+          }
+        }}
+      >
+        {notifications.undoable.value.map((undoable) => (
+          <UndoToast key={undoable.id} confirmation={undoable} notifications={notifications} />
+        ))}
+        <div class={confirmation === undefined ? undefined : 'toast'}>
+          <div role="status" aria-atomic="true">
+            {confirmation !== undefined && <ConfirmationCopy key={confirmation.id} confirmation={confirmation} />}
           </div>
-        )}
+          {confirmation !== undefined && (
+            <button
+              class="button button-quiet button-small"
+              type="button"
+              aria-label="Dismiss confirmation"
+              onClick={() => notifications.dismiss()}
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
       </div>
-      {confirmation !== undefined && (
-        <button
-          class="button button-quiet button-small"
-          type="button"
-          aria-label="Dismiss confirmation"
-          onClick={() => notifications.dismiss()}
-        >
-          Dismiss
-        </button>
-      )}
-    </div>
+    </>
   );
 }

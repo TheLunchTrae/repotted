@@ -1835,6 +1835,10 @@ export class ProfileEditor {
     await this.#replaceChanges(undo.edits, undo.typed);
   }
 
+  forgetBatchUndo(): void {
+    this.#batchUndo.value = undefined;
+  }
+
   /** Set before the change, so a change made while its preview runs clears it, as any other change does. */
   #holdUndo(done: BatchDone): void {
     this.#batchUndo.value = {
