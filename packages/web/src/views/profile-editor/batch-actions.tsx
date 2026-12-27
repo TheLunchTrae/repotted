@@ -1,8 +1,10 @@
 import type { JSX } from 'preact';
-import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect } from 'preact/hooks';
 
 import { counted } from '../../app/counted.js';
+import { entryNouns } from '../../app/profile-editor/entry-edits.js';
 import type { BatchDone, BatchScope, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
+import { useNotifications } from '../layout/notifications.js';
 import { run } from '../layout/run.js';
 
 export interface BatchAction {
@@ -19,148 +21,100 @@ interface BatchActionsProps {
   /** The group, as its heading names it, where the actions sit among other groups. */
   readonly name?: string;
   readonly actions: readonly BatchAction[];
-  readonly describeDone: DescribeDone;
 }
 
-type DescribeDone = (done: BatchDone, placeInProse: string) => string;
-
-export function describeSettingsDone(done: BatchDone, placeInProse: string): string {
-  if (done.action === 'reset') {
-    return `${counted(done.count, 'change is', 'changes are')} back to what is saved.`;
+export function describeBatchDone({ scope, action, count, hiddenByGitHub }: BatchDone, placeInProse: string): string {
+  if (scope === 'profile') {
+    return `${counted(count, 'unsaved change was', 'unsaved changes were')} discarded.`;
   }
-  const hidden = done.hiddenByGitHub > 0 ? `, ${done.hiddenByGitHub} of them hidden by GitHub` : '';
-  return `${counted(done.count, 'setting is', 'settings are')} no longer set in ${placeInProse}${hidden}.`;
-}
-
-export function describeEntriesDone(one: string, many: string): DescribeDone {
-  return (done, placeInProse) => {
-    const entriesCounted = counted(done.count, `${one} is`, `${many} are`);
-    if (done.action === 'reset') {
-      return `${entriesCounted} back to what is saved.`;
-    }
-    return `${entriesCounted} ${done.action === 'put-back' ? 'back in' : 'out of'} ${placeInProse}.`;
-  };
-}
-
-export function describePatternsDone(done: BatchDone): string {
-  return `${counted(done.count, 'pattern is', 'patterns are')} off the list.`;
-}
-
-export function describeProfileResetDone(done: BatchDone): string {
-  return `${counted(done.count, 'unsaved change was', 'unsaved changes were')} discarded.`;
-}
-
-interface BatchUndoNoticeProps {
-  readonly editor: ProfileEditor;
-  readonly scope: BatchScope;
-  readonly describeDone: DescribeDone;
-  /** False where the action left nothing to save, as the save bar's Reset does. */
-  readonly changesWaitForSave?: boolean;
-  /** Set once the action was pressed here, so the keyboard moves to Undo, which reads out what was done. */
-  readonly focusUndo: boolean;
-  readonly onUndoFocused: () => void;
-  readonly onUndo: () => void;
-}
-
-/** What the last batch action pressed in this place did, with Undo, while nothing else has changed since. */
-export function BatchUndoNotice({
-  editor,
-  scope,
-  describeDone,
-  changesWaitForSave = true,
-  focusUndo,
-  onUndoFocused,
-  onUndo,
-}: BatchUndoNoticeProps): JSX.Element | null {
-  const done = editor.batchDone.value;
-  const doneHere = done?.scope === scope ? done : undefined;
-  const undo = useRef<HTMLButtonElement>(null);
-  const doneId = useId();
-  useEffect(() => {
-    if (focusUndo && doneHere !== undefined) {
-      undo.current?.focus();
-      onUndoFocused();
-    }
-  }, [focusUndo, doneHere, onUndoFocused]);
-  if (doneHere === undefined) {
-    return null;
+  if (scope === 'patterns') {
+    return `${counted(count, 'pattern is', 'patterns are')} off the list.`;
   }
+  if (scope === 'found' || typeof scope === 'object') {
+    if (action === 'reset') {
+      return `${counted(count, 'change is', 'changes are')} back to what is saved.`;
+    }
+    const hidden = hiddenByGitHub > 0 ? `, ${hiddenByGitHub} of them hidden by GitHub` : '';
+    return `${counted(count, 'setting is', 'settings are')} no longer set in ${placeInProse}${hidden}.`;
+  }
+  const { one, many } = entryNouns[scope];
+  const entriesCounted = counted(count, `${one} is`, `${many} are`);
+  if (action === 'reset') {
+    return `${entriesCounted} back to what is saved.`;
+  }
+  return `${entriesCounted} ${action === 'put-back' ? 'back in' : 'out of'} ${placeInProse}.`;
+}
+
+function nameOf(scope: BatchScope): string {
+  return typeof scope === 'object' ? scope.title : scope;
+}
+
+/** The pressed action goes once it has nothing left to change, so the open tab stands in where no action is left. */
+function controlFor(scope: BatchScope): HTMLElement | null {
+  const actions = document.querySelector<HTMLElement>(`[data-batch-actions="${CSS.escape(nameOf(scope))}"]`);
+  // On a phone the save bar's Reset is in the closed More menu.
+  const closedMenu = actions?.closest('details:not([open])')?.querySelector<HTMLElement>('summary');
   return (
-    <div class="notice batch-done">
-      <p class="small" id={doneId}>
-        {describeDone(doneHere, editor.placeInProse)}
-        {changesWaitForSave && ' Nothing changes until you save.'}
-      </p>
-      <button
-        class="button button-small"
-        type="button"
-        ref={undo}
-        aria-describedby={doneId}
-        disabled={editor.saving.value}
-        onClick={() => {
-          onUndo();
-          run(editor.undoBatch());
-        }}
-      >
-        Undo
-      </button>
-    </div>
+    closedMenu ??
+    (actions?.matches('button:enabled') === true ? actions : actions?.querySelector<HTMLElement>('button:enabled')) ??
+    document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
   );
 }
 
-/**
- * Sits in a row that wraps: the actions, which show only when they would
- * change something, and once one is pressed, what it did with Undo on a
- * line of its own.
- */
-export function BatchActions({ editor, scope, name, actions, describeDone }: BatchActionsProps): JSX.Element {
-  const doneHere = editor.batchDone.value?.scope === scope;
+/** Says what the last batch action did, with Undo, while nothing else has changed since. */
+export function useBatchUndoConfirmation(editor: ProfileEditor): void {
+  const notifications = useNotifications();
+  const done = editor.batchDone.value;
+  useEffect(
+    () =>
+      done === undefined
+        ? undefined
+        : notifications?.offerUndo({
+            message: describeBatchDone(done, editor.placeInProse),
+            ...(done.scope === 'profile' ? {} : { detail: 'Nothing changes until you save.' }),
+            takesFocus: true,
+            isOnlyWayBack: true,
+            undo: () => {
+              run(editor.undoBatch());
+            },
+            onClosed: () => {
+              editor.forgetBatchUndo();
+            },
+            focusAfterwards: () => controlFor(done.scope),
+          }),
+    [editor, done, notifications],
+  );
+  // The editor outlasts its page, and opening it again shouldn't offer to undo what was left long ago.
+  useEffect(
+    () => () => {
+      editor.forgetBatchUndo();
+    },
+    [editor],
+  );
+}
+
+/** Sits in a row that wraps: the actions, which show only when they would change something. */
+export function BatchActions({ editor, scope, name, actions }: BatchActionsProps): JSX.Element | null {
   const shown = actions.filter((action) => action.count > 0);
-  const actionsHolder = useRef<HTMLDivElement>(null);
-  const [focusUndoOnceDone, setFocusUndoOnceDone] = useState(false);
-  const [focusActionsAfterUndo, setFocusActionsAfterUndo] = useState(false);
-  const undoFocused = useCallback(() => {
-    setFocusUndoOnceDone(false);
-  }, []);
-  const undone = useCallback(() => {
-    setFocusActionsAfterUndo(true);
-  }, []);
-  // The pressed action goes once it has nothing left to change, so the keyboard comes back to the actions after Undo.
-  useEffect(() => {
-    if (focusActionsAfterUndo && !doneHere) {
-      actionsHolder.current?.querySelector<HTMLButtonElement>('button')?.focus();
-      setFocusActionsAfterUndo(false);
-    }
-  }, [focusActionsAfterUndo, doneHere]);
+  if (shown.length === 0) {
+    return null;
+  }
   return (
-    <>
-      {shown.length > 0 && (
-        <div class="batch-actions" ref={actionsHolder}>
-          {shown.map((action) => (
-            <button
-              key={action.label}
-              class="button button-quiet button-small"
-              type="button"
-              disabled={editor.saving.value}
-              aria-label={`${action.label}: ${action.count} ${action.counted}${name === undefined ? '' : ` in ${name}`}`}
-              onClick={() => {
-                setFocusUndoOnceDone(true);
-                run(action.act());
-              }}
-            >
-              {action.label} <span class="count">({action.count})</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <BatchUndoNotice
-        editor={editor}
-        scope={scope}
-        describeDone={describeDone}
-        focusUndo={focusUndoOnceDone}
-        onUndoFocused={undoFocused}
-        onUndo={undone}
-      />
-    </>
+    <div class="batch-actions" data-batch-actions={nameOf(scope)}>
+      {shown.map((action) => (
+        <button
+          key={action.label}
+          class="button button-quiet button-small"
+          type="button"
+          disabled={editor.saving.value}
+          aria-label={`${action.label}: ${action.count} ${action.counted}${name === undefined ? '' : ` in ${name}`}`}
+          onClick={() => {
+            run(action.act());
+          }}
+        >
+          {action.label} <span class="count">({action.count})</span>
+        </button>
+      ))}
+    </div>
   );
 }

@@ -441,6 +441,22 @@ test('a hidden repository leaves the list, deselected and closed, until Undo or 
   expect(preferences.kept['hidden-repositories']).toBeUndefined();
 });
 
+test('opening another repository keeps the Undo of a hide, which then leaves that one open', async () => {
+  const preferences = memory();
+  const repositories = await opened(new FakeGitHub({ account: account(everyone) }), preferences);
+  const web = listed(repositories, 'acme/web');
+  repositories.open(web);
+  repositories.hide([web]);
+  repositories.dropOpened();
+
+  repositories.open(listed(repositories, 'zeta/site'));
+  expect(repositories.justHidden.value).toEqual(['acme/web']);
+
+  repositories.undoHide();
+  expect(names(repositories)).toContain('acme/web');
+  expect(repositories.opened.value?.full_name).toBe('zeta/site');
+});
+
 test('hidden repositories stay hidden across visits in any case, and one out of the list stays hidden', async () => {
   const preferences = memory({ 'hidden-repositories': ['ACME/WEB', 'gone/app'] });
   const repositories = await opened(new FakeGitHub({ account: account(everyone) }), preferences);

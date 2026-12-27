@@ -14,13 +14,19 @@ close the first and click **Reload**.
 
 Successful saves, moves, connections, and explicit refreshes show a brief
 confirmation. One for a change that is
-[still on its way to GitHub](#saves-to-github) says so. It closes after five seconds; hovering it or focusing its
-**Dismiss** button pauses the countdown. Errors, sync conflicts, capture
-omissions, and apply results stay with the action that produced them.
-Batch actions show one confirmation for the whole action. A successful batch
-apply confirms once every repository in the batch and its profile records have
-finished, with the number of repositories applied to. While some are left in the
-batch, its page says how each one ended instead.
+[still on its way to GitHub](#saves-to-github) says so. It closes after five
+seconds, or when you click **Dismiss**. One for a hidden repository, or one
+that says where Repotted found your profiles, stays for 15 seconds. One that
+can bring back unsaved changes to a profile stays until you act on it. Later
+confirmations show beside one with **Undo** instead of taking its place.
+Hovering a confirmation, or reaching its buttons with the keyboard, pauses the
+countdown.
+
+Errors, sync conflicts, capture omissions, and apply results stay with the
+action that produced them. Batch actions show one confirmation for the whole
+action. A successful batch apply confirms once every repository in the batch
+and its profile records have finished, with the number of repositories applied
+to. While some are left in the batch, its page says how each one ended instead.
 
 The links to the app's pages, at the top or in the menu, open each page at
 its top: **Profiles** opens the list rather than the profile you last had
@@ -209,7 +215,8 @@ and an owner that's new to the list shows.
 To set aside a repository you no longer use, open its panel and click
 **Hide from list**, or select several and click **Hide from list** in the
 panel for the selected repositories. Hiding deselects them, and **Undo** in the
-note above the list brings them back. **Show hidden**, beside the count,
+confirmation brings them back, from any page. Once it closes, or another hide
+takes its place, **Show hidden**, beside the count,
 shows the hidden repositories among the rest, marked **Hidden**; open one,
 or select several, and click **Show in list** to bring them back for good. If
 a search or a filter matches only hidden repositories, or every repository is
@@ -1233,16 +1240,17 @@ its heading while any of its settings has a change you haven't saved, and
 settings it changes. **Remove all** also counts the settings GitHub hides
 for the value of one above them, which have no **Remove** of their own;
 settings a profile an apply starts from sets aren't counted. Neither saves anything, and
-**Undo** under the heading brings back exactly what was there, until you
-change anything else, save, reset, or the profile is read again after a
+**Undo** in the confirmation brings back exactly what was there. This
+confirmation has no countdown: it stays until you dismiss it, change anything
+else, save, reset, or leave the profile, or the profile is read again after a
 sync. On a phone the actions sit beside the group's heading and wrap when
 needed, above its description. Among the settings **Find a setting** finds,
 **Reset all** and **Remove all** sit above the groups instead and change only
 the settings found, not one shown only for an option found under it.
 
 **Reset** in the save bar puts the whole profile back as saved, and says how
-many unsaved changes it discarded, with **Undo** to bring them back, until
-you change anything else, save, or the profile is read again after a sync.
+many unsaved changes it discarded, with **Undo** in the same kind of
+confirmation to bring them back.
 
 Options that GitHub only offers with a certain value of the setting above
 them follow that setting, and so do the options under them. Where GitHub
@@ -1576,10 +1584,10 @@ A browser that has never chosen where to keep profiles looks for the topic
 when your repository list first loads:
 
 - **One repository has it, and the browser holds no profiles:** Repotted
-  uses it straight away, in the folder `.repotted.json` names, and a notice
-  above the page says so.
+  uses it straight away, in the folder `.repotted.json` names, and a
+  confirmation says so.
 - **The browser already holds profiles, or several repositories have it:**
-  the notice asks which repository to use. Pick one, select the box to add
+  a notice above the page asks which repository to use. Pick one, select the box to add
   the browser's profiles to it if you like, and click **Use this
   repository**. **Keep profiles in this browser** answers for good, so later
   visits don't ask; **Not now** hides the notice until your next visit.

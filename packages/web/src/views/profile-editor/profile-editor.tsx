@@ -1,6 +1,6 @@
 import { type ConfigurationProblem, isDeepEqual, permissionsInProse } from '@repotted/core';
 import type { ComponentChildren, JSX } from 'preact';
-import { useCallback, useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import { sectionTitles } from '../../app/apply/comparison.js';
@@ -23,13 +23,7 @@ import { useModal } from '../layout/shell.js';
 import { TextList } from '../layout/text-list.js';
 import { SharedDefinition, type SharedDefinitions } from '../profiles/shared-definitions.js';
 import { ActionSearchBox } from './action-search.js';
-import {
-  BatchActions,
-  BatchUndoNotice,
-  describePatternsDone,
-  describeProfileResetDone,
-  describeSettingsDone,
-} from './batch-actions.js';
+import { BatchActions, useBatchUndoConfirmation } from './batch-actions.js';
 import { describeValue } from './describe-value.js';
 import { Entries, type EntryGoTo } from './entries.js';
 import { InvalidProfile } from './invalid-profile.js';
@@ -301,12 +295,11 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
       {listsPatterns &&
         row.missingPermissions.length === 0 &&
         row.greyedOutOnGitHubWhile === undefined &&
-        (editor.patternsMatchingNothing.value > 0 || editor.batchDone.value?.scope === 'patterns') && (
+        editor.patternsMatchingNothing.value > 0 && (
           <div class="batch-row">
             <BatchActions
               editor={editor}
               scope="patterns"
-              describeDone={describePatternsDone}
               actions={[
                 {
                   label: 'Remove those matching nothing',
@@ -541,25 +534,7 @@ export function ProfileSettings({
   const filtering = editor.definitionSection.value === undefined && editor.filtering.value;
   const preview = editor.preview.value;
   const search = useRef<HTMLInputElement>(null);
-  const saveBar = useRef<HTMLDivElement>(null);
-  const [focusUndoAfterReset, setFocusUndoAfterReset] = useState(false);
-  const [focusResetAfterUndo, setFocusResetAfterUndo] = useState(false);
-  const resetUndoShown = editor.batchDone.value?.scope === 'profile';
-  const undoAfterResetFocused = useCallback(() => {
-    setFocusUndoAfterReset(false);
-  }, []);
-  const resetUndone = useCallback(() => {
-    setFocusResetAfterUndo(true);
-  }, []);
-  // On a phone Reset is in the closed More menu, so the keyboard goes back to More.
-  useEffect(() => {
-    if (focusResetAfterUndo && !resetUndoShown) {
-      const reset = saveBar.current?.querySelector<HTMLElement>('[data-reset-all]');
-      const closedMenu = reset?.closest('details:not([open])');
-      (closedMenu?.querySelector<HTMLElement>('summary') ?? reset)?.focus();
-      setFocusResetAfterUndo(false);
-    }
-  }, [focusResetAfterUndo, resetUndoShown]);
+  useBatchUndoConfirmation(editor);
   const saveError = editor.saveError.value;
   const blocking = editor.problemsBlockingSave.value.length > 0;
   const tabs = useRef<HTMLDivElement>(null);
@@ -696,32 +671,28 @@ export function ProfileSettings({
             : `${editor.settingsHiddenForOwnerTypeCount.value} settings that only organizations have are hidden.`}
         </p>
       )}
-      {filtering &&
-        (editor.foundBatch.value.namedHere > 0 ||
-          editor.foundBatch.value.unsaved > 0 ||
-          editor.batchDone.value?.scope === 'found') && (
-          <div class="batch-row found-batch">
-            <BatchActions
-              editor={editor}
-              scope="found"
-              describeDone={describeSettingsDone}
-              actions={[
-                {
-                  label: 'Reset all',
-                  count: editor.foundBatch.value.unsaved,
-                  counted: editor.foundBatch.value.unsaved === 1 ? 'setting' : 'settings',
-                  act: () => editor.resetAllFound(),
-                },
-                {
-                  label: 'Remove all',
-                  count: editor.foundBatch.value.namedHere,
-                  counted: editor.foundBatch.value.namedHere === 1 ? 'setting' : 'settings',
-                  act: () => editor.removeAllFound(),
-                },
-              ]}
-            />
-          </div>
-        )}
+      {filtering && (editor.foundBatch.value.namedHere > 0 || editor.foundBatch.value.unsaved > 0) && (
+        <div class="batch-row found-batch">
+          <BatchActions
+            editor={editor}
+            scope="found"
+            actions={[
+              {
+                label: 'Reset all',
+                count: editor.foundBatch.value.unsaved,
+                counted: editor.foundBatch.value.unsaved === 1 ? 'setting' : 'settings',
+                act: () => editor.resetAllFound(),
+              },
+              {
+                label: 'Remove all',
+                count: editor.foundBatch.value.namedHere,
+                counted: editor.foundBatch.value.namedHere === 1 ? 'setting' : 'settings',
+                act: () => editor.removeAllFound(),
+              },
+            ]}
+          />
+        </div>
+      )}
       {filtering && (
         <div class="groups">
           {editor.found.value.map(({ tab: name, group, rows, missingPermissions }) => (
@@ -808,7 +779,6 @@ export function ProfileSettings({
                       editor={editor}
                       scope={group}
                       name={group.title}
-                      describeDone={describeSettingsDone}
                       actions={[
                         {
                           label: 'Reset all',
@@ -864,16 +834,7 @@ export function ProfileSettings({
           preview={preview}
         />
       )}
-      <div class="save-bar" ref={saveBar}>
-        <BatchUndoNotice
-          editor={editor}
-          scope="profile"
-          describeDone={describeProfileResetDone}
-          changesWaitForSave={false}
-          focusUndo={focusUndoAfterReset}
-          onUndoFocused={undoAfterResetFocused}
-          onUndo={resetUndone}
-        />
+      <div class="save-bar">
         {saveError !== undefined && (
           <p class="problem" role="alert">
             {saveError}
@@ -902,10 +863,9 @@ export function ProfileSettings({
               <button
                 class="button button-quiet"
                 type="button"
-                data-reset-all
+                data-batch-actions="profile"
                 disabled={!editor.dirty.value || editor.saving.value}
                 onClick={() => {
-                  setFocusUndoAfterReset(true);
                   run(editor.resetAll({ offerUndo: true }));
                 }}
               >

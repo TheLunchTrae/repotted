@@ -6,6 +6,7 @@ import { ChangeOnce } from '../apply/change-once.js';
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { ComparedProfile } from '../../app/apply/comparison.js';
 import type { AddressedRepository } from '../../app/navigation/addressed-repository.js';
+import type { Notifications } from '../../app/notifications.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { changedInView } from '../../app/repositories/profile-reviews.js';
 import {
@@ -34,7 +35,7 @@ import { FormDialog } from '../layout/form-dialog.js';
 import { loadingTexts } from '../layout/loading-lines.js';
 import { Loading, LoadingLine, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
-import { useNotifications } from '../layout/notifications.js';
+import { isFocusLost, useNotifications } from '../layout/notifications.js';
 import { usePhone } from '../layout/phone.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
@@ -1152,7 +1153,7 @@ function useListReturn(
         }
       } else if (phone) {
         // With the row out of the list, as after a hide or a move into a closed folder, the list stays at its
-        // top, and the heading, or Undo after it, takes the focus where it is.
+        // top, and the heading, or Undo in the hide's confirmation after it, takes the focus.
         if (lost) {
           heading.current?.focus();
         }
@@ -1335,6 +1336,37 @@ function SelectedPanel({
   );
 }
 
+/** Confirms a hide on whatever page is open, so leaving the list doesn't take its Undo away. */
+export function useHideConfirmation(repositories: Repositories, notifications: Notifications): void {
+  const justHidden = repositories.justHidden.value;
+  useEffect(() => {
+    const [first] = justHidden;
+    if (first === undefined) {
+      return undefined;
+    }
+    const isOne = justHidden.length === 1;
+    return notifications.offerUndo({
+      message: isOne
+        ? `${first} is hidden from the list.`
+        : `${justHidden.length} repositories are hidden from the list.`,
+      detail: `Show hidden still finds ${isOne ? 'it' : 'them'}.`,
+      // While hidden repositories show, one hidden from its details keeps them open, with the button that was pressed.
+      takesFocus: !repositories.showHidden.peek() || isFocusLost(),
+      undo: () => {
+        repositories.undoHide();
+      },
+      onClosed: () => {
+        repositories.forgetHide();
+      },
+      // On a phone, the details of an open repository cover the list.
+      focusAfterwards: () =>
+        [
+          ...document.querySelectorAll<HTMLElement>(`button.row[data-repository="${CSS.escape(first)}"], .panel-back`),
+        ].find((element) => element.getClientRects().length > 0),
+    });
+  }, [repositories, notifications, justHidden]);
+}
+
 function noMatch(search: string, filtering: boolean): string {
   if (!filtering) {
     return `No repository matches "${search}".`;
@@ -1359,17 +1391,7 @@ export function RepositoriesPage({
   const groups = repositories.groups.value;
   const folders = repositories.folders.value;
   const opened = repositories.opened.value;
-  const justHidden = repositories.justHidden.value;
   const hiddenMatches = repositories.hiddenMatches.value;
-  // A hide takes away the button that did it, unless hidden ones show, so focus moves to Undo, which also
-  // brings it into view on a phone.
-  const undo = useRef<HTMLButtonElement>(null);
-  const showingHidden = repositories.showHidden.value;
-  useEffect(() => {
-    if (justHidden.length > 0 && !showingHidden) {
-      undo.current?.focus();
-    }
-  }, [justHidden, showingHidden]);
   const [dialog, setDialog] = useState<FolderDialog | undefined>(undefined);
   const newFolderButton = useRef<HTMLButtonElement>(null);
   /**
@@ -1561,32 +1583,6 @@ export function RepositoriesPage({
             </div>
 
             <FilterChips repositories={repositories} search={search} />
-
-            {justHidden.length > 0 && (
-              <div class="notice" role="status">
-                <p>
-                  {justHidden.length === 1 ? (
-                    <>
-                      <span class="mono">{justHidden[0]}</span> is hidden from the list.
-                    </>
-                  ) : (
-                    `${justHidden.length} repositories are hidden from the list.`
-                  )}
-                </p>
-                <p class="notice-actions">
-                  <button
-                    ref={undo}
-                    class="button button-small"
-                    type="button"
-                    onClick={() => {
-                      repositories.undoHide();
-                    }}
-                  >
-                    Undo
-                  </button>
-                </p>
-              </div>
-            )}
 
             {repositories.everyOwnerHidden.value ? (
               <div class="empty">

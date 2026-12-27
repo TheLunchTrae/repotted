@@ -23,7 +23,6 @@ export type DiscoveryState =
       readonly busy: boolean;
       readonly error: string | undefined;
     }
-  | { readonly status: 'found'; readonly repository: string }
   | { readonly status: 'done' };
 
 /**
@@ -37,11 +36,14 @@ export class ConfigDiscovery {
   readonly #github: GitHub;
   readonly #profiles: Profiles;
   readonly #onSignedOut: () => void;
+  readonly #onUsed: (repository: string) => void;
 
-  constructor(github: GitHub, profiles: Profiles, onSignedOut: () => void) {
+  /** `onUsed` hears of a repository used straight away, without asking. */
+  constructor(github: GitHub, profiles: Profiles, onSignedOut: () => void, onUsed: (repository: string) => void) {
     this.#github = github;
     this.#profiles = profiles;
     this.#onSignedOut = onSignedOut;
+    this.#onUsed = onUsed;
   }
 
   async look(repositories: readonly Repository[]): Promise<void> {
@@ -122,7 +124,8 @@ export class ConfigDiscovery {
     }
     const source = this.#profiles.source.value;
     if (source.kind === 'repository' && source.repository.toLowerCase() === repository.toLowerCase()) {
-      this.state.value = { status: 'found', repository: source.repository };
+      this.state.value = { status: 'done' };
+      this.#onUsed(source.repository);
     } else if (this.#profiles.chosen.value) {
       // Chosen in Settings while the marker was read; that choice stands, with nothing to tell.
       this.state.value = { status: 'done' };

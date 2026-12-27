@@ -53,7 +53,7 @@ import { run } from '../layout/run.js';
 import { RulesetTypePill } from '../profiles/ruleset-type.js';
 import type { SharedDefinitions } from '../profiles/shared-definitions.js';
 import { VariableSummary } from '../profiles/variable-summary.js';
-import { type BatchAction, BatchActions, describeEntriesDone } from './batch-actions.js';
+import { type BatchAction, BatchActions } from './batch-actions.js';
 import { BypassList } from './bypass-list.js';
 import { Group, TextBox, type TextProps, text } from './entry-fields.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
@@ -1236,7 +1236,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
           New {noun.one}
         </button>
       </div>
-      {(rows.length > 0 || editor.batchDone.value?.scope === kind) && !previewingReferences && (
+      {rows.length > 0 && !previewingReferences && (
         <div class="selection-bar">
           {batch.selected > 0 && <span class="small">{batch.selected} selected</span>}
           {rows.length > 0 && (
@@ -1267,12 +1267,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
               Deselect all
             </button>
           )}
-          <BatchActions
-            editor={editor}
-            scope={kind}
-            describeDone={describeEntriesDone(noun.one, noun.many)}
-            actions={entryBatchActions(editor, kind, batch, noun)}
-          />
+          <BatchActions editor={editor} scope={kind} actions={entryBatchActions(editor, kind, batch, noun)} />
         </div>
       )}
       {rows.length > 0 && (

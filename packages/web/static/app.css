@@ -139,13 +139,16 @@ a {
   inset-inline-end: max(20px, env(safe-area-inset-right));
   bottom: calc(var(--toast-clearance, 0px) + 16px + env(safe-area-inset-bottom));
   z-index: 20;
+  display: grid;
+  justify-items: end;
+  max-width: min(420px, calc(100% - 40px));
+}
+
+.toast {
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: min(420px, calc(100vw - 32px));
-}
-
-.toasts:has(.toast-copy) {
+  margin-top: 8px;
   padding: 14px 16px;
   border: 1px solid var(--border);
   border-inline-start: 4px solid var(--add);
@@ -158,6 +161,22 @@ a {
   display: grid;
   gap: 2px;
   overflow-wrap: anywhere;
+}
+
+/* A long name keeps a readable width on a phone, and the buttons go under it. */
+.toast-undoable {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.toast-undoable > :first-child {
+  flex: 1 1 12rem;
+}
+
+.toast-actions {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
 }
 
 body:has(dialog[open]) .toasts {
@@ -621,7 +640,8 @@ summary::-webkit-details-marker {
 
 .menu-panel {
   position: absolute;
-  z-index: 10;
+  /* Over a toast, which is at 20. */
+  z-index: 21;
   top: calc(100% + 6px);
   left: 0;
   display: grid;
@@ -1983,19 +2003,6 @@ a.row {
   margin-inline-start: auto;
 }
 
-/* What a batch action did, with Undo, takes a line of its own in the row of the heading or the list's bar. */
-.batch-done {
-  display: flex;
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-}
-
-.batch-done p {
-  flex: 1 1 16rem;
-}
-
 /* Keep the description below the heading and actions, even when the actions wrap. */
 @media (max-width: 760px) {
   .group-head {
@@ -2023,10 +2030,6 @@ a.row {
   .group-head .batch-actions .button {
     padding-inline: 6px;
     border-color: transparent;
-  }
-
-  .group-head .batch-done {
-    order: 2;
   }
 }
 
@@ -2997,12 +3000,28 @@ select.field {
   background: var(--surface);
 }
 
+/* A phone's toast is as wide as the page, so the page can scroll its last controls clear of it. */
+@media (max-width: 760px) {
+  .shell-main:not(:has(.save-bar)) {
+    padding-bottom: calc(var(--toast-room, 0px) + env(safe-area-inset-bottom));
+  }
+
+  .save-bar {
+    margin-top: var(--toast-room, 0px);
+  }
+}
+
 /* Only a bar that ends the page reaches into its bottom padding. One with more
    after it, or after the section it ends, would overlap that, so views render
    their dialogs before the bar. */
 .save-bar:not(:last-child),
 .groups:not(:last-child) > .save-bar {
   margin-bottom: 0;
+}
+
+/* What opens upward from the bar would otherwise open under the toast that sits above it. */
+.save-bar:has(.menu[open], .bar-summary) {
+  z-index: 21;
 }
 
 /* The menu's panel lines up with the whole group, not with More, so a wide main button can't push it off the screen. */
