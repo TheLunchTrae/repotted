@@ -194,6 +194,75 @@ test('a branch policy being added is not also said to stay, and the rest of its 
   expect(searchReview(reviewed, 'deployment branches')?.amounts.differences).toBe(1);
 });
 
+test('a variable is found by its name and value, new or changed, and is not also said to stay', async () => {
+  const github = new FakeGitHub({ variables: [{ name: 'REGION', value: 'eu-west' }] });
+  const reviewed = await reviewOf(
+    {
+      variables: [
+        { name: 'REGION', value: 'us-east' },
+        { name: 'APPLE_TEAM_ID', value: 'A1B2C3D4E5' },
+      ],
+    },
+    github,
+  );
+
+  for (const search of ['apple_team', 'A1B2C3D4E5', 'team id a1b2']) {
+    expect(keys(searchReview(reviewed, search)), search).toEqual(['adds new variable']);
+  }
+  for (const search of ['region', 'eu-west', 'us-east']) {
+    expect(keys(searchReview(reviewed, search)), search).toEqual(['changes value']);
+  }
+  expect(searchReview(reviewed, 'variables')?.amounts).toEqual({ ...nothingFound, differences: 2 });
+  expect(searchReview(reviewed, 'name')?.amounts).toEqual(nothingFound);
+});
+
+test('a variable that stays is found by its value, each line of it', async () => {
+  const variables = [{ name: 'NOTES', value: 'first\nsecond' }];
+  const reviewed = await reviewOf({ variables }, new FakeGitHub({ variables }));
+
+  expect(keys(searchReview(reviewed, 'second'))).toEqual(['unchanged variable']);
+});
+
+test('a variable of an environment is found by its name and value, apart from those of it that stay', async () => {
+  const github = new FakeGitHub();
+  const production = {
+    name: 'production',
+    wait_timer: 15,
+    variables: [
+      { name: 'TEAM', value: 'reviewers' },
+      { name: 'REGION', value: 'eu-west' },
+    ],
+  };
+  const created = await reviewOf({ environments: [production] }, github);
+  expect(keys(searchReview(created, 'eu-west'))).toEqual(['adds new environment', 'adds new variable']);
+
+  await applyPlan(github, await createPlan(github, parseRepo('lunch/app'), { environments: [production] }));
+  const same = await reviewOf({ environments: [production] }, github);
+  expect(keys(searchReview(same, 'region eu-west'))).toEqual(['unchanged environment']);
+
+  const variables = [
+    { name: 'TEAM', value: 'design' },
+    { name: 'REGION', value: 'eu-west' },
+    { name: 'KEY', value: 'k1' },
+  ];
+  const reviewed = await reviewOf({ environments: [{ ...production, variables }] }, github);
+  expect(keys(searchReview(reviewed, 'design'))).toEqual(['changes value']);
+  expect(keys(searchReview(reviewed, 'team variable'))).toEqual(['changes value']);
+  expect(keys(searchReview(reviewed, 'k1'))).toEqual(['adds new variable']);
+  expect(keys(searchReview(reviewed, 'eu-west'))).toEqual(['unchanged rest of this environment']);
+  expect(searchReview(reviewed, 'required reviewers')?.amounts).toEqual(nothingFound);
+});
+
+test("an environment's variables that GitHub refused to show are found in the note that says so", async () => {
+  const github = new FakeGitHub();
+  const environments = [{ name: 'production', variables: [{ name: 'TEAM', value: 'design' }] }];
+  await applyPlan(github, await createPlan(github, parseRepo('lunch/app'), { environments }));
+  github.fail('GET /repos/lunch/app/environments/production/variables', answered(403, 'Forbidden'));
+  const reviewed = await reviewOf({ environments }, github);
+
+  expect(searchReview(reviewed, 'team design')?.amounts).toEqual({ ...nothingFound, notes: 1 });
+});
+
 test('a ruleset that applies to tags instead is found by the name of that choice', async () => {
   const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main')] });
   const reviewed = await reviewOf({ rulesets: [{ ...main, target: 'tag', rules: [{ type: 'deletion' }] }] }, github);

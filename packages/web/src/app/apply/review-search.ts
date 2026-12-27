@@ -69,12 +69,25 @@ function entriesOf(
 }
 
 function textOfEntry(section: string, entry: unknown): string {
-  const text = JSON.stringify(entry);
+  // Escaped, a line break in a variable's value would start the next word with an n.
+  const text = JSON.stringify(entry, (_key, value: unknown) =>
+    typeof value === 'string' ? value.replaceAll(/\s+/gu, ' ') : value,
+  );
   return [text, entryNamesIn(section, text)].join(' ');
 }
 
+const environmentVariableKeys = new Set(['new variable', 'value', 'variable removed']);
+
+function isEnvironmentVariable(section: string, { key }: Row): boolean {
+  return section === 'environments' && environmentVariableKeys.has(key);
+}
+
 /** The fields a row changes that its key doesn't name. */
-function fieldsBehindRow(section: string, { key }: Row): readonly string[] {
+function fieldsBehindRow(section: string, row: Row): readonly string[] {
+  if (isEnvironmentVariable(section, row)) {
+    return ['variables'];
+  }
+  const { key } = row;
   if (section === 'environments' && /\bpolicy(?: removed)?$/u.test(key)) {
     return ['deployment_branch_policy', 'branch_policies'];
   }
@@ -102,7 +115,7 @@ function textOfRow(review: SearchedReview, { section, title }: ReviewSection, ro
     return [
       shown,
       ...fields,
-      entryNamesIn(section, [row.key, ...fields, ...values].join('\n')),
+      entryNamesIn(section, [row.key, ...fields, ...(isEnvironmentVariable(section, row) ? [] : values)].join('\n')),
       whole === undefined ? '' : textOfEntry(section, whole.entry),
     ].join(' ');
   }
@@ -121,7 +134,9 @@ function textOfRow(review: SearchedReview, { section, title }: ReviewSection, ro
   return [shown, settingSearchText(row.key), addsPatterns ? settingSearchText(addedPatternsPath) : ''].join(' ');
 }
 
-/** The entry without the fields the plan changes or skipped, and without its branch policies that have rows of their own. */
+const listsWithRowsOfTheirOwn = new Set(['branch_policies', 'variables']);
+
+/** The entry without the fields the plan changes or skipped, and without its branch policies and variables that have rows of their own. */
 function restOfEntry(
   review: SearchedReview,
   section: string,
@@ -134,19 +149,19 @@ function restOfEntry(
     ),
     ...rows.filter((row) => row.label === name).flatMap((row) => [row.key, ...fieldsBehindRow(section, row)]),
   ]);
-  const isLeftToRows = (policy: unknown): boolean =>
-    rows.some((row) => row.label === `${name}: ${nameOfEntry(policy) ?? ''}`);
   return Object.fromEntries(
     Object.entries(isRecord(entry) ? entry : {}).flatMap(([field, value]) => {
       if (fieldsNotInRest.has(field)) {
         return [];
       }
-      if (field !== 'branch_policies' || !Array.isArray(value)) {
+      if (!listsWithRowsOfTheirOwn.has(field) || !Array.isArray(value)) {
         return [[field, value]];
       }
-      const unchangedPolicies = value.filter((policy) => !isLeftToRows(policy));
-      const policiesChange = rows.some((row) => row.label.startsWith(`${name}: `));
-      return unchangedPolicies.length === 0 && policiesChange ? [] : [[field, unchangedPolicies]];
+      const labelsOfChanged = rows
+        .filter((row) => row.label.startsWith(`${name}: `) && fieldsBehindRow(section, row).includes(field))
+        .map((row) => row.label);
+      const unchanged = value.filter((item) => !labelsOfChanged.includes(`${name}: ${nameOfEntry(item) ?? ''}`));
+      return unchanged.length === 0 && labelsOfChanged.length > 0 ? [] : [[field, unchanged]];
     }),
   );
 }
@@ -169,14 +184,18 @@ function entriesWithoutRows(
     .filter(({ name }) => !skipsWhole(name) && !unchanged.some((row) => row.label === name))
     .flatMap(({ name, entry }) => {
       const own = rows.filter((row) => row.label === name);
-      if (own.some((row) => row.wanted === 'Created' || row.wanted === 'Removed')) {
+      if (own.some((row) => row.key === `new ${noun}` || row.key === `${noun} removed`)) {
         return [];
       }
       const isAbsent = isRecord(entry) && entry['absent'] === true;
+      const rest = restOfEntry(review, section, { name, entry }, rows);
+      if (Object.keys(rest).every((field) => field === 'name' || field === 'key_prefix')) {
+        return [];
+      }
       return [
         {
           row: { label: name, key: isAbsent ? `${noun} already removed` : `rest of this ${noun}`, value: undefined },
-          text: textOfEntry(section, restOfEntry(review, section, { name, entry }, rows)),
+          text: textOfEntry(section, rest),
         },
       ];
     });

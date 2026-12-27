@@ -455,8 +455,8 @@ what it will have after the apply. From there you can:
 
 - Type in **Search this review** to see whether a setting is being changed. It
   finds settings and entries by name, key, or value, such as `block force
-  pushes` in a new ruleset, and says how many differences match, or that
-  nothing matching is being changed. It also finds what the review otherwise
+  pushes` in a new ruleset or the value of a variable in an environment, and
+  says how many differences match, or that nothing matching is being changed. It also finds what the review otherwise
   leaves off the page, a setting that needs no change, and marks it **No
   change**. It counts what isn't applied, what you left out, and what the
   review notes name. Something removed or left out whole is found only by its
