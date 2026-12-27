@@ -2,11 +2,11 @@ import { chmod, mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
+import { ProfileError } from '../../src/profiles/profile-error.js';
 import {
   editProfile,
   listProfiles,
   parseProfile,
-  ProfileError,
   resolveProfile,
   resolveProfilesTogether,
   stringifyProfile,
@@ -388,6 +388,7 @@ environments: [{ name: NPM, wait_timer: 5 }]
       rulesets: { Keep: base, Replace: own },
       environments: { NPM: own },
       variables: {},
+      secrets: {},
       labels: {},
       drafts: {
         repository: {},
@@ -401,6 +402,7 @@ environments: [{ name: NPM, wait_timer: 5 }]
         rulesets: {},
         environments: {},
         variables: {},
+        secrets: {},
         labels: {},
         unset: {},
       },
@@ -883,6 +885,7 @@ drafts:
       rulesets: { Unfinished: file },
       environments: { npm: file },
       variables: {},
+      secrets: {},
       labels: {},
       unset: {},
     });

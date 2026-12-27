@@ -8,10 +8,12 @@ export function SyncNote({ profiles }: { readonly profiles: Profiles }): JSX.Ele
   const sync = profiles.sync.value;
   const syncDestination = profiles.source.value.kind === 'folder' ? 'the folder' : 'GitHub';
   if (sync.status === 'failed') {
+    const problem = /[.!?]$/u.test(sync.message) ? sync.message : `${sync.message}.`;
     return (
       <p class="problem small" role="alert">
-        Not synced. {/[.!?]$/u.test(sync.message) ? sync.message : `${sync.message}.`} Profiles stay in this browser
-        until a sync works.{' '}
+        {sync.syncedOtherFiles === undefined
+          ? `Not synced. ${problem} Profiles stay in this browser until a sync works.`
+          : problem}{' '}
         {profiles.needsFolderAccess.value && (
           <button
             class="link link-in-text"

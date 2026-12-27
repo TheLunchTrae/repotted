@@ -7,9 +7,11 @@ import {
   editProfile,
   getIn,
   isDeepEqual,
+  listSections,
   type OwnerNeed,
   ownerHas,
   type OwnerType,
+  parseYaml,
   permissionsMissingForProfilePart,
   type ProfileEdit,
   type ProfileReferences,
@@ -26,7 +28,7 @@ import {
   type Variable,
   variableReferencesOf,
 } from '@repotted/core';
-import { parse as parseYaml, stringify } from 'yaml';
+import { stringify } from 'yaml';
 
 import { readFile } from '../../engine/files.js';
 import { basename, dirname, relative, resolve } from '../../engine/path.js';
@@ -1655,7 +1657,7 @@ export class ProfileEditor {
     }
     const usableReferences = section === 'references' ? this.#usableReferences(problem) : undefined;
     const target =
-      at !== undefined && ['autolinks', ...entryLists].some((list) => list === section)
+      at !== undefined && listSections.some((list) => list === section)
         ? [section ?? '', String(at)]
         : settingPath(path) !== undefined
           ? path
@@ -2383,7 +2385,7 @@ export class ProfileEditor {
                 if (
                   problem.file !== this.file ||
                   typeof index !== 'number' ||
-                  !['autolinks', ...entryLists].some((known) => known === list)
+                  !listSections.some((known) => known === list)
                 ) {
                   return problem;
                 }

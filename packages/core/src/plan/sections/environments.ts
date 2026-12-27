@@ -6,6 +6,7 @@ import { type Environment, type EnvironmentEntry, environmentKey } from '../../p
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches } from '../match.js';
+import { type LiveSecrets, type NamedSecret, namedSecrets, readSecrets, type SecretsPlan } from './secrets.js';
 import { type LiveVariables, readVariables, variableWrites } from './variables.js';
 
 type Reviewer = NonNullable<Environment['reviewers']>[number];
@@ -31,6 +32,8 @@ export interface LiveEnvironment {
   readonly branchPolicies: readonly BranchPolicy[];
   /** Undefined unless they were asked for. */
   readonly variables?: LiveVariables | undefined;
+  /** Undefined unless they were asked for. */
+  readonly secrets?: LiveSecrets | undefined;
 }
 
 export type LiveEnvironments =
@@ -91,12 +94,13 @@ interface EnvironmentReads {
   /** Leaves the other environments unread and out of the result, for a caller that looks at none of them. */
   readonly onlyNamed?: ReadonlySet<string> | undefined;
   readonly withVariables?: ReadonlySet<string> | undefined;
+  readonly withSecrets?: ReadonlySet<string> | undefined;
 }
 
 async function readAll(
   github: GitHub,
   repo: RepoRef,
-  { onlyNamed, withVariables }: EnvironmentReads,
+  { onlyNamed, withVariables, withSecrets }: EnvironmentReads,
 ): Promise<LiveEnvironment[]> {
   const listed = await readAllPages(`${repoPath(repo)}/environments`, async (url) => {
     const page = environmentList.parse(await github.request('GET', url));
@@ -109,6 +113,10 @@ async function readAll(
       withVariables?.has(environmentKey(entry.name)) === true
         ? begin(github, () => readVariables(github, environmentPath(repo, entry.name), 'its variables'))
         : undefined;
+    const secrets =
+      withSecrets?.has(environmentKey(entry.name)) === true
+        ? begin(github, () => readSecrets(github, repo, entry.name))
+        : undefined;
     const branchPolicies =
       settings.deployment_branch_policy?.custom_branch_policies === true
         ? await readAllPages(`${environmentPath(repo, entry.name)}/deployment-branch-policies`, async (url) => {
@@ -119,13 +127,13 @@ async function readAll(
             };
           })
         : [];
-    return { name: entry.name, settings, branchPolicies, variables: await variables?.() };
+    return { name: entry.name, settings, branchPolicies, variables: await variables?.(), secrets: await secrets?.() };
   });
 }
 
 /**
- * An environment's name patterns and its variables each take a read of their
- * own. The sets hold `environmentKey`s.
+ * An environment's name patterns, its variables and its secrets each take a
+ * read of their own. The sets hold `environmentKey`s.
  */
 export async function readEnvironments(
   github: GitHub,
@@ -170,8 +178,8 @@ function writeSettings(entry: Environment, current: EnvironmentSettings | undefi
   };
 }
 
-function desiredSettings(entry: Environment): Omit<Environment, 'name' | 'branch_policies' | 'variables'> {
-  const { name: _name, branch_policies: _policies, variables: _variables, ...settings } = entry;
+function desiredSettings(entry: Environment): Omit<Environment, 'name' | 'branch_policies' | 'variables' | 'secrets'> {
+  const { name: _name, branch_policies: _policies, variables: _variables, secrets: _secrets, ...settings } = entry;
   return settings;
 }
 
@@ -294,4 +302,26 @@ export function planEnvironments(
   }
 
   return { changes: [...writes, ...policyDeletes, ...policyCreates, ...variables, ...deletes], warnings };
+}
+
+/** Every secret named for an environment that the repository doesn't have yet is missing. */
+export function planEnvironmentSecrets(desired: readonly EnvironmentEntry[], live: LiveEnvironments): SecretsPlan {
+  if (!live.available) {
+    return { secrets: [], warnings: [] };
+  }
+  const byName = new Map(live.environments.map((entry) => [environmentKey(entry.name), entry]));
+  const secrets: NamedSecret[] = [];
+  const warnings: Warning[] = [];
+  for (const { name, ...entry } of desired) {
+    if (entry.absent === true || entry.secrets === undefined) {
+      continue;
+    }
+    const read = byName.get(environmentKey(name))?.secrets;
+    if (read?.available === false) {
+      warnings.push({ section: 'environments', key: name, field: 'secrets', ...warningForUnavailable(read) });
+    } else {
+      secrets.push(...namedSecrets(entry.secrets, read?.secrets ?? [], name));
+    }
+  }
+  return { secrets, warnings };
 }

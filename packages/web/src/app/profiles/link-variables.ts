@@ -3,7 +3,7 @@ import {
   environmentsAsWritten,
   isRecord,
   resolveProfile,
-  variableKey,
+  variableOrSecretKey,
   variableReferencesOf,
 } from '@repotted/core';
 
@@ -25,10 +25,12 @@ export async function linkVariables(
   }
   const folder = dirname(environmentFile);
   const filesLinked = new Set(variableReferencesOf(written).map((reference) => join(folder, reference)));
-  const variablesThere = new Map((environment.variables ?? []).map((entry) => [variableKey(entry.name), entry]));
+  const variablesThere = new Map(
+    (environment.variables ?? []).map((entry) => [variableOrSecretKey(entry.name), entry]),
+  );
   const outcomes = outcomesOfAdding(
     variables,
-    (listing) => variableKey(listing.variable?.name ?? listing.name),
+    (listing) => variableOrSecretKey(listing.variable?.name ?? listing.name),
     ({ file }, name) => {
       const there = variablesThere.get(name);
       if (there === undefined) {

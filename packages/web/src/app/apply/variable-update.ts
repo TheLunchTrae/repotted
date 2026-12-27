@@ -9,7 +9,7 @@ import {
   type Plan,
   planBatch,
   sameName,
-  variableKey,
+  variableOrSecretKey,
 } from '@repotted/core';
 
 import { mkdir, rm } from '../../engine/files.js';
@@ -75,7 +75,10 @@ function settingOnlyThe(
 }
 
 function scopeOf({ name }: SavedVariable, { places }: ReachedRepository): VariableUpdateScope {
-  return { variable: variableKey(name), places: places.map(({ environment = '' }) => environment.toLowerCase()) };
+  return {
+    variable: variableOrSecretKey(name),
+    places: places.map(({ environment = '' }) => environment.toLowerCase()),
+  };
 }
 
 const inTheWay = {
@@ -252,6 +255,7 @@ export class VariableUpdate {
                 repository: reached.repository,
                 desired: settingOnlyThe(variable, chosen),
                 changes,
+                secrets: [],
                 skipped: [],
                 warnings: [],
               },

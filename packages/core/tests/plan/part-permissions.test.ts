@@ -30,6 +30,10 @@ test('a part lacks nothing when the installation is all there, or not known', ()
   expect(permissionsMissingForProfilePart(installedWith({ actions: 'write' }), 'environments', 'variables')).toEqual([
     'Environments',
   ]);
+  expect(permissionsMissingForProfilePart(installedWith({ actions: 'write' }), 'secrets')).toEqual(['Secrets']);
+  expect(permissionsMissingForProfilePart(installedWith({ actions: 'write' }), 'environments', 'secrets')).toEqual([
+    'Environments',
+  ]);
   expect(permissionsMissingForProfilePart({ status: 'unknown' }, 'pages')).toEqual([]);
   expect(permissionsMissingForProfilePart({ status: 'not_installed' }, 'labels')).toEqual([]);
 });

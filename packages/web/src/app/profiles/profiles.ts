@@ -130,7 +130,27 @@ export type SyncState =
   | { readonly status: 'none' }
   | { readonly status: 'syncing' }
   | { readonly status: 'synced'; readonly pulled: number; readonly pushed: number }
-  | { readonly status: 'failed'; readonly message: string };
+  | {
+      readonly status: 'failed';
+      readonly message: string;
+      /** Only when every other file did sync. */
+      readonly syncedOtherFiles?: { readonly pulled: number; readonly pushed: number };
+    };
+
+function broughtNothingIn(sync: SyncState): boolean {
+  const synced = sync.status === 'failed' ? sync.syncedOtherFiles : sync.status === 'synced' ? sync : undefined;
+  return synced?.pulled === 0;
+}
+
+function syncEnded(pulled: number, pushed: number, refused: readonly { readonly reason: string }[]): SyncState {
+  return refused.length === 0
+    ? { status: 'synced', pulled, pushed }
+    : {
+        status: 'failed',
+        message: refused.map(({ reason }) => reason).join('. '),
+        syncedOtherFiles: { pulled, pushed },
+      };
+}
 
 export type NewProfileStart =
   | { readonly kind: 'empty' }
@@ -755,7 +775,7 @@ export class Profiles {
         await this.#syncBesideChanges();
         const sync = this.sync.value;
         // Reading an open profile again drops its Undo and its selected entries, so only what brought something in does.
-        if (sync.status !== 'synced' || sync.pulled > 0 || !this.listed.value) {
+        if (!broughtNothingIn(sync) || !this.listed.value) {
           await this.#folderTurns.run(() => this.#list());
         }
       })
@@ -996,12 +1016,13 @@ export class Profiles {
       }
       const second = copied.length === 0 ? undefined : await this.#syncWithRepository(target, source);
       this.#use(source);
-      this.sync.value = {
-        status: 'synced',
-        pulled: first.pulled.length + (second?.pulled.length ?? 0),
-        pushed: first.pushed.length + (second?.pushed.length ?? 0),
-      };
-      this.conflicts.value = (second ?? first).conflicts;
+      const last = second ?? first;
+      this.sync.value = syncEnded(
+        first.pulled.length + (second?.pulled.length ?? 0),
+        first.pushed.length + (second?.pushed.length ?? 0),
+        last.refused,
+      );
+      this.conflicts.value = last.conflicts;
       await this.#list();
       await this.#moveMark(previous);
       return undefined;
@@ -1480,7 +1501,7 @@ export class Profiles {
             return this.#folderTurns.run(async () => {
               const sync = this.sync.value;
               // Reading the open profiles again drops their Undo, so only what brought something in does.
-              if (sync.status !== 'synced' || sync.pulled > 0 || !this.listed.value) {
+              if (!broughtNothingIn(sync) || !this.listed.value) {
                 await this.#list();
               }
               try {
@@ -2759,17 +2780,14 @@ export class Profiles {
     const before = this.sync.value;
     await this.#sync({});
     const after = this.sync.value;
-    if (after.status !== 'synced') {
-      return;
-    }
-    if (before.status === 'synced') {
+    if (before.status === 'synced' && after.status === 'synced') {
       this.sync.value = {
         status: 'synced',
         pulled: before.pulled + after.pulled,
         pushed: before.pushed + after.pushed,
       };
     }
-    if (after.pulled > 0) {
+    if (!broughtNothingIn(after)) {
       await this.#list();
     }
   }
@@ -2817,7 +2835,7 @@ export class Profiles {
         },
         ...options,
       });
-      ended = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };
+      ended = syncEnded(result.pulled.length, result.pushed.length, result.refused);
       conflicts = result.conflicts;
     } catch (error) {
       ended = { status: 'failed', message: failureMessage(error, this.#onSignedOut) };

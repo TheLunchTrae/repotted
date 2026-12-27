@@ -7,7 +7,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
-import { ProfileError } from '../../src/profiles/profile.js';
+import { ProfileError } from '../../src/profiles/profile-error.js';
 import {
   createStagedApply,
   discardStagedApply,

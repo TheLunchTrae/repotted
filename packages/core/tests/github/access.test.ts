@@ -111,6 +111,16 @@ describe('lockChanges', () => {
     expect(requiredPermission('GET', '/repos/lunch/app/environments/production')).toBe('Actions read');
   });
 
+  test('needs Secrets for a repository secret and Environments for an environment’s', () => {
+    const [repository, environment] = ['/repos/lunch/app/actions', '/repos/lunch/app/environments/app%20store'];
+
+    expect(requiredPermission('GET', `${repository}/secrets?per_page=100`)).toBe('Secrets read');
+    expect(requiredPermission('PUT', `${repository}/secrets/NPM_TOKEN`)).toBe('Secrets write');
+    expect(requiredPermission('GET', `${environment}/secrets/public-key`)).toBe('Environments read');
+    expect(requiredPermission('PUT', `${environment}/secrets/SIGNING_KEY`)).toBe('Environments write');
+    expect(requiredPermission('PUT', '/repos/lunch/app/environments/secrets')).toBe('Administration write');
+  });
+
   test('locks every change on a repository without the App, or without admin there', () => {
     const changes = [settings, pages];
 

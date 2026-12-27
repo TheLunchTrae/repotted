@@ -9,6 +9,7 @@
       "repository": "lunch/app",
       "desired": {},
       "changes": [],
+      "secrets": [],
       "skipped": [],
       "warnings": [],
       "exclude": [
@@ -70,6 +71,7 @@
           }
         }
       ],
+      "secrets": [],
       "skipped": [],
       "warnings": [],
       "exclude": [

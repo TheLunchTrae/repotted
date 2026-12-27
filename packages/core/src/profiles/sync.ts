@@ -15,6 +15,7 @@ import {
 } from './commit-messages.js';
 import { joinProfileChanges } from './join-changes.js';
 import { repositoryOfOwnSettingsPath } from './own-settings-path.js';
+import { secretNamesProblem } from './secret-names.js';
 
 // JSON, so profile listings skip it.
 export const syncStateFile = '.repotted-sync.json';
@@ -72,6 +73,15 @@ export interface SyncResult {
   readonly pulled: readonly string[];
   readonly pushed: readonly string[];
   readonly conflicts: readonly string[];
+  /** Files kept from GitHub, where anyone who can read the repository could read a secret's value in one. */
+  readonly refused: readonly RefusedFile[];
+}
+
+export interface RefusedFile {
+  /** By its path in the folder. */
+  readonly file: string;
+  /** Never holds what the file says. */
+  readonly reason: string;
 }
 
 export class SyncError extends Error {
@@ -79,6 +89,13 @@ export class SyncError extends Error {
     super(message, options);
     this.name = 'SyncError';
   }
+}
+
+function refusalOf(file: string, content: Uint8Array): RefusedFile | undefined {
+  const problem = secretNamesProblem(new TextDecoder().decode(content));
+  return problem === undefined
+    ? undefined
+    : { file, reason: `${file} wasn't sent to GitHub because of its secrets: ${problem}` };
 }
 
 function explainSyncRefusal(error: unknown, repository: string, branch: string): unknown {
@@ -666,6 +683,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
       const toPull: { file: string; remoteId: string | undefined }[] = [];
       const toJoin: { file: string; remoteId: string; content: Uint8Array }[] = [];
       const conflicts: string[] = [];
+      const refused: RefusedFile[] = [];
       const next = new Map<string, string>();
       const leaveForNextSync = (file: string): void => {
         const kept = base.get(file);
@@ -676,6 +694,15 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
       const keep = (file: string): void => {
         conflicts.push(file);
         leaveForNextSync(file);
+      };
+      const push = (file: string, content: Uint8Array | undefined): void => {
+        const refusal = content === undefined ? undefined : refusalOf(file, content);
+        if (refusal === undefined) {
+          toPush.push(file);
+        } else {
+          refused.push(refusal);
+          leaveForNextSync(file);
+        }
       };
       const changedMeanwhile = options.joinsChanges === true ? leaveForNextSync : keep;
 
@@ -710,11 +737,11 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
             base.set(file, localId);
           }
         } else if (action === 'pull' && remoteId === undefined && Object.hasOwn(needed, file)) {
-          toPush.push(file);
+          push(file, ours);
         } else if (action === 'pull') {
           toPull.push({ file, remoteId });
         } else if (action === 'push') {
-          toPush.push(file);
+          push(file, ours);
         } else {
           keep(file);
         }
@@ -873,8 +900,8 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
 
       await inTurn(async () => {
         const neededSince = Object.entries(await readNeeded()).filter(
-          // What needs a file can itself be in conflict, and is not on GitHub before that is settled.
-          ([file, times]) => conflicts.length > 0 || needed[file] !== times,
+          // What needs a file can itself be in conflict or refused, and is not on GitHub before that is settled.
+          ([file, times]) => conflicts.length > 0 || refused.length > 0 || needed[file] !== times,
         );
         await record(commit, next, Object.fromEntries(neededSince));
       });
@@ -886,6 +913,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         pulled: [...pulled].sort(),
         pushed: [...pushed].sort(),
         conflicts: conflicts.sort(),
+        refused,
       };
     }
   } catch (error) {
@@ -961,7 +989,7 @@ export interface ProfileCommit {
  * commit, so neither lands without the other, then the same profiles in the
  * synced folder and its record. A profile GitHub holds another version of
  * than the last sync did is refused, as is a new one whose name is taken
- * there, and nothing is committed.
+ * there or whose secrets aren't only names, and nothing is committed.
  */
 export async function commitProfileChanges(
   github: GitHub,
@@ -972,6 +1000,12 @@ export async function commitProfileChanges(
   const saved = await readState(folder);
   if (saved === undefined) {
     throw new SyncError(`${folder} has not synced with a repository yet.`);
+  }
+  for (const [file, content] of files) {
+    const refusal = content === null ? undefined : refusalOf(file, new TextEncoder().encode(content));
+    if (refusal !== undefined) {
+      throw new SyncError(`${refusal.reason}. Nothing was committed.`);
+    }
   }
   const repo = parseRepo(saved.repository);
   const changeHere = async (commit = saved.commit): Promise<void> => {

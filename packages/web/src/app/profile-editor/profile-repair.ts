@@ -1,6 +1,5 @@
 import { computed, signal } from '@preact/signals';
-import { tidiedProfileText } from '@repotted/core';
-import { parse } from 'yaml';
+import { parseYaml, tidiedProfileText } from '@repotted/core';
 
 import { readFile, writeFile } from '../../engine/files.js';
 import { basename } from '../../engine/path.js';
@@ -18,7 +17,7 @@ export function reasonOf(error: unknown, file: string): string {
 
 function variablesInValidYaml(text: string): ReturnType<typeof variablesSetIn> {
   try {
-    return variablesSetIn(parse(text));
+    return variablesSetIn(parseYaml(text));
   } catch {
     return [];
   }

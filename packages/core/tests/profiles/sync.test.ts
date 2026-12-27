@@ -116,6 +116,60 @@ describe('syncFolder', () => {
     expect(result.commit).toBe(github.refs.get('main') ?? null);
   });
 
+  test("keeps a file whose secrets aren't only names from GitHub, says why without it, and sends the others", async () => {
+    const pasted = 'made-up-value-0123';
+    const held = {
+      'absent.yaml': `environments: [{ name: qa, absent: true, secrets: [{ name: KEY, value: ${pasted} }] }]\n`,
+      'base.yaml': `secrets: [{ name: KEY, value: ${pasted} }]\n`,
+      'drafts.yaml': `drafts: { secrets: [{ name: KEY, value: ${pasted} }] }\n`,
+      'environment.yaml': `environments: [{ draft: later, secrets: [{ name: KEY, valeu: ${pasted} }] }]\n`,
+      'map.yaml': `environments: { qa: { secrets: { KEY: ${pasted} } } }\n`,
+    };
+    const sent = {
+      'app.yaml': app,
+      'names.yaml': 'secrets: [{ name: KEY }]\nenvironments: [{ name: qa, draft: true, secrets: [{ name: KEY }] }]\n',
+      'unfinished.yaml': 'environments: wrong\ndrafts: { made_up: 1 }\nsecrets: [{ name: KEY, draft: true }]\n',
+      'broken.yaml': 'repository: [\n',
+    };
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    for (const [file, content] of Object.entries({ ...held, ...sent })) {
+      await writeFile(path.join(local, file), content);
+    }
+
+    const result = await syncFolder(github, local);
+
+    expect(result.pushed).toEqual(Object.keys(sent).sort());
+    expect(result.refused.map(({ file }) => file)).toEqual(Object.keys(held));
+    for (const { file, reason } of result.refused) {
+      expect(reason).toContain(`${file} wasn't sent to GitHub because of its secrets: `);
+      expect(reason).not.toContain(pasted);
+    }
+    expect(github.files()).toEqual({ 'base.yaml': base, ...sent });
+    expect(await profileTextsByPath(local)).toEqual({ ...held, ...sent });
+    expect((await profilesChangedSinceSync(local)).map(({ file }) => file)).toEqual(Object.keys(held));
+
+    await writeFile(path.join(local, 'base.yaml'), 'secrets: [{ name: KEY }]\n');
+    expect(await syncFolder(github, local)).toMatchObject({ pushed: ['base.yaml'] });
+  });
+
+  test('keeps a refused file that something here needs when GitHub deletes it, sync after sync', async () => {
+    const value = 'secrets: [{ name: KEY, value: made-up }]\n';
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': value });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    await keepOnNextSync(local, ['base.yaml']);
+    github.write({ 'base.yaml': null, 'app.yaml': app });
+
+    for (const _ of [1, 2]) {
+      expect(await syncFolder(github, local)).toMatchObject({ refused: [{ file: 'base.yaml' }] });
+      expect(await text(path.join(local, 'base.yaml'))).toBe(value);
+    }
+  });
+
   test('leaves a file changed on both sides alone until a side is preferred', async () => {
     const github = new FakeGitRepository();
     github.write({ 'base.yaml': base, 'app.yaml': app });
@@ -982,6 +1036,21 @@ describe('commitProfileChanges', () => {
     const commit = await commitOfLastSync(directory);
     expect(await syncFolder(github, directory)).toMatchObject({ commit, pulled: [], pushed: [], conflicts: [] });
     expect(await profileTextsByPath(directory)).toEqual({ 'app.yaml': app });
+  });
+
+  test("commits nothing when a file's secrets aren't only names", async () => {
+    const { github, directory } = await synced({ 'profiles/base.yaml': base });
+    const files = new Map([
+      ['base.yaml', null],
+      ['moved.yaml', 'secrets: [{ name: KEY, value: made-up }]\n'],
+    ]);
+
+    await expect(commitProfileChanges(github, directory, { files })).rejects.toThrow(
+      "moved.yaml wasn't sent to GitHub because of its secrets",
+    );
+
+    expect(github.files()).toEqual({ 'profiles/base.yaml': base });
+    expect(await profileTextsByPath(directory)).toEqual({ 'base.yaml': base });
   });
 
   test('builds on a commit that lands first, changing the file as that commit left it', async () => {

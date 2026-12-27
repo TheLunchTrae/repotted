@@ -38,6 +38,25 @@ export function describeWarning({ section, key, field, cause, message }: Warning
   return `Skipped ${where}: ${message}`;
 }
 
+/** Quoted where a shell would read it as more than one word. */
+function shellWord(text: string): string {
+  return /^[\w./-]+$/u.test(text) ? text : `'${text.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+/** Repotted never takes a secret's value, so the lines say how to set it with the GitHub CLI, which asks for it. */
+function missingSecretLines({ repository, secrets }: Plan): string[] {
+  const missing = secrets.filter(({ state }) => state === 'missing');
+  return missing.length === 0
+    ? []
+    : [
+        '  ? missing secrets, which Repotted leaves for you to set:',
+        ...missing.map(
+          ({ name, environment }) =>
+            `      gh secret set ${name} --repo ${repository}${environment === undefined ? '' : ` --env ${shellWord(environment)}`}`,
+        ),
+      ];
+}
+
 export function formatPlan(plan: Plan, locks: readonly Lock[] = []): string {
   const lines = [
     ...((plan.authoritative?.length ?? 0) > 0
@@ -56,6 +75,7 @@ export function formatPlan(plan: Plan, locks: readonly Lock[] = []): string {
       lines.push(`      ${field.field}: ${show(field.from)} -> ${show(field.to)}`);
     }
   }
+  lines.push(...missingSecretLines(plan));
   for (const draft of plan.skipped) {
     lines.push(`  · skip draft ${describeSkipped(draft)}`);
   }

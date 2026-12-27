@@ -3,7 +3,7 @@ import {
   getIn,
   looksLikeSecret,
   type Variable,
-  variableKey,
+  variableOrSecretKey,
   variableReferencesOf,
 } from '@repotted/core';
 
@@ -53,7 +53,9 @@ export function asVariableName(typed: string): string {
 
 export function isSameVariable(left: unknown, right: unknown): boolean {
   return (
-    typeof left === 'string' && typeof right === 'string' && variableKey(left.trim()) === variableKey(right.trim())
+    typeof left === 'string' &&
+    typeof right === 'string' &&
+    variableOrSecretKey(left.trim()) === variableOrSecretKey(right.trim())
   );
 }
 

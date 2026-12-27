@@ -204,6 +204,10 @@ describe('apply', () => {
       message:
         '--authoritative is autolinks, actions_policies, rulesets, environments, variables, or labels, each given once at most',
     },
+    {
+      args: ['stage', 'any.yaml', '--set', 'made-up-value-0123'],
+      message: '--set takes key=value, as in repository.has_wiki=false',
+    },
     { args: ['toString'], message: 'Unknown command: toString' },
     { args: ['__proto__'], message: 'Unknown command: __proto__' },
   ])('refuses as misuse: $message', async ({ args, message }) => {
@@ -1281,6 +1285,9 @@ describe('schema', () => {
     expect(accepts({ rulesets: [{ name: 'Old', absent: true, enforcement: 'active' }] })).toBe(true);
     expect(accepts({ pages: { absent: true, cname: 'docs.example.com' } })).toBe(true);
     expect(accepts({ environments: [{ name: 'npm', draft: false }] })).toBe(false);
+    expect(accepts({ secrets: [{ name: 'NPM_TOKEN' }, { name: 'LATER', draft: true }] })).toBe(true);
+    expect(accepts({ secrets: [{ name: 'NPM_TOKEN', value: 'x' }] })).toBe(false);
+    expect(accepts({ secrets: [{ name: 'NPM_TOKEN', absent: true }] })).toBe(false);
     expect(accepts({ repository: { has_wiki: 'yes' } })).toBe(false);
     expect(accepts({ security: { code_quality_setup: { runner_type: 'large' } } })).toBe(false);
     expect(accepts({ autolinks: [{ key_prefix: 'JIRA-', url_template: 'https://jira.example.com/' }] })).toBe(false);
@@ -1302,6 +1309,24 @@ describe('sync', () => {
     await fixture('sync-conflict', conflicted);
     await fixture('sync', settled);
     expect(github.files()).toEqual({ 'base.yaml': '# mine\n' });
+  });
+
+  test("names a file whose secrets aren't only names, which stays here, and exits 1", async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': '# base\n' });
+    const folder = await mkdtemp(path.join(directory, 'sync-'));
+    await writeFile(path.join(folder, 'app.yaml'), 'secrets: [{ name: KEY, value: made-up-value-0123 }]\n');
+
+    const result = await cli(github, 'sync', folder, '--repository', 'lunch/config');
+    const asJson = await cli(github, 'sync', folder, '--json');
+
+    expect(result.code).toBe(1);
+    expect(result.err).toBe(
+      "app.yaml wasn't sent to GitHub because of its secrets: A profile holds a secret's name, never its value, so name is all an entry can have.\n",
+    );
+    expect(asJson.code).toBe(1);
+    expect(document(asJson)).toMatchObject({ pushed: [], refused: [{ file: 'app.yaml' }] });
+    expect(github.files()).toEqual({ 'base.yaml': '# base\n' });
   });
 
   test("links GitHub's docs after a sync GitHub refused", async () => {
@@ -1429,6 +1454,72 @@ describe('stage', () => {
     expect(started.code).toBe(0);
     expect(started.err).toContain(`from ${node}, then ${docs}`);
     expect(started.out).toBe('repository:\n  has_issues: false\n  has_wiki: true\n');
+  });
+});
+
+describe('secret names', () => {
+  const updated_at = '2026-11-02T08:30:00Z';
+
+  test('a plan says which are missing and how to set them, and is saved and read as JSON with every one', async () => {
+    const github = new FakeGitHub({ secrets: [{ name: 'DEPLOY_KEY', updated_at }] });
+    const file = path.join(directory, 'secrets.yaml');
+    const out = path.join(directory, 'secrets-plan.json');
+    await writeFile(
+      file,
+      'secrets: [{ name: DEPLOY_KEY }, { name: NPM_TOKEN }]\nenvironments: [{ name: app store, secrets: [{ name: SIGNING_KEY }] }]\n',
+    );
+    const missing = [
+      '  ? missing secrets, which Repotted leaves for you to set:',
+      '      gh secret set NPM_TOKEN --repo lunch/app',
+      "      gh secret set SIGNING_KEY --repo lunch/app --env 'app store'",
+    ].join('\n');
+
+    const planned = await cli(github, 'plan', 'lunch/app', '--profile', file, '--out', out);
+    const asJson = await cli(github, 'plan', 'lunch/app', '--profile', file, '--json');
+    const applied = await cli(github, 'apply', out, '--yes');
+
+    expect(planned.out).toContain(missing);
+    await fixture('plan-secrets', asJson);
+    expect(applied.code).toBe(0);
+    expect(applied.out).toContain(missing);
+    expect(github.writes.map((call) => call.path)).toEqual(['/repos/lunch/app/environments/app%20store']);
+  });
+
+  test('that are missing leave a batch in line, with each repository naming its own', async () => {
+    const root = await mkdtemp(path.join(directory, 'secrets-batch-'));
+    const profile = path.join(root, 'profile.yaml');
+    const batch = path.join(root, 'batch');
+    await writeFile(profile, 'secrets: [{ name: NPM_TOKEN }]\n');
+    const fleet = new FakeFleet([
+      new FakeGitHub({}, 'lunch/app'),
+      new FakeGitHub({ secrets: [{ name: 'NPM_TOKEN', updated_at }] }, 'lunch/site'),
+    ]);
+    const members = ['--new', 'lunch/app', '--new', 'lunch/site'];
+    await cli(fleet, 'stage', batch, '--batch', ...members, '--profile', profile);
+    const out = path.join(root, 'plan.json');
+
+    const planned = await cli(fleet, 'plan', '--staged', batch, '--out', out);
+    const applied = await cli(fleet, 'apply', out, '--yes', '--json');
+
+    expect(planned.out).toContain('gh secret set NPM_TOKEN --repo lunch/app');
+    expect(planned.out).not.toContain('--repo lunch/site');
+    expect(applied.code).toBe(0);
+    expect(document(applied)).toMatchObject({ results: [{ status: 'in_line' }, { status: 'in_line' }] });
+  });
+
+  test('take no value, and an option that gives one does not repeat it', async () => {
+    const pasted = 'made-up-value-0123';
+    const file = path.join(directory, 'secret-value.yaml');
+    await writeFile(file, '{}\n');
+    const secrets = `"secrets":[{"name":"KEY","value":"${pasted}"}]`;
+
+    for (const environment of [`{"name":"production",${secrets}}`, `{${secrets}}`]) {
+      const result = await cli(new FakeGitHub(), 'profile', file, '--environment', environment);
+
+      expect(result.code).not.toBe(0);
+      expect(`${result.out}${result.err}`).not.toContain(pasted);
+    }
+    expect(await readFile(file, 'utf8')).toBe('{}\n');
   });
 });
 

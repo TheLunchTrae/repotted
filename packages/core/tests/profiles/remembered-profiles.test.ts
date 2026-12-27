@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { beforeEach, expect, test, vi } from 'vitest';
 import type * as Yaml from 'yaml';
-import { parse } from 'yaml';
+import { parseDocument } from 'yaml';
 
 import { layerSettings } from '../../src/profiles/layered-settings.js';
 import { listProfiles, parseProfile, resolveProfile } from '../../src/profiles/profile.js';
@@ -11,13 +11,13 @@ import { temporaryFolder } from '../support/temporary-folder.js';
 
 vi.mock('yaml', async (original) => {
   const yaml = await original<typeof Yaml>();
-  return { ...yaml, parse: vi.fn(yaml.parse) };
+  return { ...yaml, parseDocument: vi.fn(yaml.parseDocument) };
 });
 
 const { directory, write } = await temporaryFolder();
 
 beforeEach(() => {
-  vi.mocked(parse).mockClear();
+  vi.mocked(parseDocument).mockClear();
 });
 
 async function folderWith(name: string, texts: Readonly<Record<string, string>>): Promise<string> {
@@ -35,12 +35,12 @@ test('each file is parsed once, however many profiles reference it and however o
     'two.yaml': `${consumer}repository: { has_wiki: true }\n`,
   });
   await listProfiles(folder);
-  expect(parse).toHaveBeenCalledTimes(3);
+  expect(parseDocument).toHaveBeenCalledTimes(3);
 
   await writeFile(path.join(folder, 'one.yaml'), `${consumer}repository: { has_issues: true }\n`);
   await listProfiles(folder);
   await layerSettings([path.join(folder, 'one.yaml'), path.join(folder, 'two.yaml')]);
-  expect(parse).toHaveBeenCalledTimes(4);
+  expect(parseDocument).toHaveBeenCalledTimes(4);
 });
 
 test('a folder of more files than are kept otherwise is still parsed only the first time it is listed', async () => {
@@ -48,7 +48,7 @@ test('a folder of more files than are kept otherwise is still parsed only the fi
   const folder = await folderWith('large', Object.fromEntries(texts));
   await listProfiles(folder);
   await listProfiles(folder);
-  expect(parse).toHaveBeenCalledTimes(600);
+  expect(parseDocument).toHaveBeenCalledTimes(600);
 });
 
 test('a profile that has not changed resolves to the same frozen object, and to the same layer of settings', async () => {

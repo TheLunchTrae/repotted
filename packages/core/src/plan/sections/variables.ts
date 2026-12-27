@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
-import { type Variable, type VariableEntry, variableKey } from '../../profiles/schema.js';
+import { type Variable, type VariableEntry, variableOrSecretKey } from '../../profiles/schema.js';
 import { type Change, entryChange, type SectionPlan } from '../change.js';
 import { type Unavailable, unavailableFrom, warningForUnavailable } from '../endpoints.js';
 
@@ -63,13 +63,13 @@ export function variableWrites(
   owner: string,
 ): VariableWrite[] {
   const path = `${owner}/variables`;
-  const byKey = new Map(live.map((item) => [variableKey(item.name), item]));
+  const byKey = new Map(live.map((item) => [variableOrSecretKey(item.name), item]));
   const creates: VariableWrite[] = [];
   const updates: VariableWrite[] = [];
   const deletes: VariableWrite[] = [];
   for (const entry of desired) {
     const { name } = entry;
-    const current = byKey.get(variableKey(name));
+    const current = byKey.get(variableOrSecretKey(name));
     const currentPath = `${path}/${encodeURIComponent(current?.name ?? name)}`;
     if (entry.absent === true) {
       if (current !== undefined) {

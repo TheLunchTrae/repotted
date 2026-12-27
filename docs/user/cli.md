@@ -54,7 +54,8 @@ show it, and leaves out without a warning what the repository doesn't have,
 such as rulesets on a GitHub plan that lacks them. Without `--output`, it
 prints the profile. It leaves out
 [variables](profiles.md#variables), which `--kind variable --name <name>`
-captures one at a time. Capturing only reads from GitHub.
+captures one at a time, and the names of [secrets](profiles.md#secrets).
+Capturing only reads from GitHub.
 
 Edit the profile so it names only what you want Repotted to manage, then use
 it for any number of repositories. [Profiles](profiles.md) describes what a
@@ -70,6 +71,12 @@ npx repotted apply plan.json
 `plan` compares a repository with a profile and lists every change that would
 bring it in line, with every value each change writes. Planning only reads
 from GitHub. `--out` saves the plan to a file.
+
+When the profile lists [secrets](profiles.md#secrets) that GitHub doesn't have,
+the plan names them with the `gh secret set` command that sets each one. They
+aren't changes: a plan with nothing else says that the repository matches, and
+`apply` leaves them alone. No Repotted command takes a secret's value, because
+your shell's history or an agent's transcript would keep it.
 
 `apply` shows the saved plan and asks before it writes; `--yes` skips the
 question. Before it writes anything, it plans again from the same profile. It
@@ -132,12 +139,12 @@ for this apply, so give the whole entry. It also takes:
   repository keeps what it has: a section, as `pages`; a setting or a group
   of settings, as `repository.has_wiki` or `actions.selected_actions`; or one
   entry of a list, as `rulesets/Main`, `environments/production`,
-  `variables/APPLE_TEAM_ID`, `labels/bug`, or `autolinks/JIRA-`. `--include key` takes it back. A value can't be both
+  `variables/APPLE_TEAM_ID`, `secrets/NPM_TOKEN`, `labels/bug`, or `autolinks/JIRA-`. `--include key` takes it back. A value can't be both
   excluded and edited, and an exclusion has to name something the profile
   sets, so a mistyped name is refused, as is one already left out by a wider
   exclusion, or one the profile no longer sets. In a section the apply fully
   owns, any entry can be excluded, which keeps one the profile doesn't have
-  from being deleted. An environment's, a variable's or a label's
+  from being deleted. An environment's, a variable's, a secret's or a label's
   name matches in any case, as GitHub's does; a ruleset's name and an autolink's prefix
   match as written. The profile is checked once the exclusions are out, so an edit
   that only fits without an excluded value is fine.
@@ -249,6 +256,8 @@ reusable definitions it references. With these options, it edits the file instea
 - `--ruleset json`, `--environment json`, `--variable json` and `--label json`
   write one ruleset, environment, variable or label, given as a JSON object with a `name`. It replaces the file's own entry of
   that name, or goes after the others when the file has none.
+  An environment is given with its variables and secret names. The profile's own
+  list of secret names has no option of its own: edit it in the file.
 - `--drop-ruleset name`, `--drop-environment name`, `--drop-variable name` and
   `--drop-label name`
   remove the file's own
@@ -395,8 +404,12 @@ need only the folder.
   out of it on both sides. A sync never reads or writes through a link, so it
   never reaches a file outside the folder: a pull into a linked folder stops
   the sync with an error. Two names that differ only in case also stop it,
-  since macOS and Windows cannot keep both. Profiles hold no secrets, and a
-  config repository should hold none.
+  since macOS and Windows cannot keep both.
+- A file whose `secrets` hold anything but names, such as a value typed there
+  by mistake, stays on this computer. `sync` names the file, says why without
+  repeating the value, exits 1, and still syncs the others. It looks only at
+  `secrets`, in a file that is valid YAML, so never put a secret's value
+  anywhere in a profile.
 - An empty repository starts with the folder's profiles.
 
 Syncing needs the Contents permission on the config repository, read to pull
@@ -410,7 +423,10 @@ and write to push (see [Sign in](sign-in.md#give-the-app-your-repositories)).
   (`actions-policy`, `ruleset`, `environment`, or `variable`) and a `name`, that one item
   as a reusable definition.
 - `plan` compares a repository with a profile, given as YAML or a file path,
-  and returns the plan with a `plan_id`. It writes nothing.
+  and returns the plan with a `plan_id`. It writes nothing. For a profile that
+  lists [secrets](profiles.md#secrets), it also returns `secrets`, which says
+  which are set and which are missing, as in [JSON output](json-output.md).
+  No tool takes a secret's value, since the agent's transcript would keep it.
 - `apply` applies one plan from `plan`, by its `plan_id`, with the same check
   as `repotted apply`. An agent can only apply changes it has already shown as
   a plan, and each plan applies once.

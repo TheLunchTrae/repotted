@@ -1,7 +1,7 @@
 import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { parse, stringify } from 'yaml';
+import { Document } from 'yaml';
 import { z } from 'zod';
 
 import { type GitHub, parseRepo, repoPattern } from '../github/client.js';
@@ -13,6 +13,8 @@ import {
   type SettingsByKey,
   settingsByKey,
 } from '../profiles/layered-settings.js';
+import { ProfileError } from '../profiles/profile-error.js';
+import { tidyProfileDocument } from '../profiles/profile-fields.js';
 import {
   type Adjust,
   type Drafts,
@@ -25,7 +27,6 @@ import {
   parseUnset,
   previewLayer,
   type ProfileEdit,
-  ProfileError,
   type ProfileSources,
   referencePath,
   type ResolvedLayer,
@@ -49,6 +50,7 @@ import {
   profileFile,
   type ProfileFile,
 } from '../profiles/schema.js';
+import { parseYaml } from '../profiles/yaml-text.js';
 import { isDeepEqual } from '../shared/equal.js';
 import { getIn, isRecord, removeAtPathAndPruneEmptyParents } from '../shared/records.js';
 
@@ -269,6 +271,11 @@ async function withoutWhatOthersOverride(
   };
 }
 
+/** Its schema refuses a section it doesn't know, where a profile's goes. */
+function tidyStagedDocument(document: Document): void {
+  tidyProfileDocument(document, { keepsUnknownSections: true });
+}
+
 const stagedLayer: Layer<StagedRead> = {
   noun: 'staged apply',
   schema: stagedFile.transform((own): StagedRead => {
@@ -294,6 +301,7 @@ const stagedLayer: Layer<StagedRead> = {
   }),
   settle: withoutWhatOthersOverride,
   ownTopLevelKeys: new Set(['exclude', 'authoritative', 'assigned_profiles']),
+  tidyBeforeSave: tidyStagedDocument,
   check: () => undefined,
 };
 
@@ -347,13 +355,13 @@ export interface StagedApply {
 }
 
 async function readStagedFile(file: string): Promise<StagedFile> {
-  let data: unknown;
+  let text: string;
   try {
-    data = parse(await readFile(file, 'utf8')) ?? {};
+    text = await readFile(file, 'utf8');
   } catch (error) {
     throw new ProfileError(`Cannot read staged apply ${file}`, { cause: error });
   }
-  const result = stagedFile.safeParse(data);
+  const result = stagedFile.safeParse(parseYaml(text, file) ?? {});
   if (!result.success) {
     throw new ProfileError(`${file} is not a valid staged apply:\n${z.prettifyError(result.error)}`);
   }
@@ -441,8 +449,10 @@ export async function createStagedApply(
     const relativePaths = await pathsFrom(file, profiles);
     data['extends'] = relativePaths.length === 1 ? relativePaths[0] : relativePaths;
   }
+  const document = new Document({ ...data, ...edits });
+  tidyStagedDocument(document);
   try {
-    await writeFile(file, `${lines.join('\n')}\n${stringify({ ...data, ...edits }, { lineWidth: 0 })}`, { flag: 'wx' });
+    await writeFile(file, `${lines.join('\n')}\n${document.toString({ lineWidth: 0 })}`, { flag: 'wx' });
   } catch (error) {
     throw new ProfileError(`Cannot start a staged apply in ${file}`, { cause: error });
   }
@@ -565,7 +575,7 @@ function layerEdits(layer: ProfileFile, folders?: { readonly from: string; reado
   if (layer.autolinks !== undefined) {
     throw new ProfileError('Cannot save autolinks to a profile from a staged apply; copy them into the profile file');
   }
-  for (const list of ['actions_policies', 'rulesets', 'environments', 'variables', 'labels'] as const) {
+  for (const list of ['actions_policies', 'rulesets', 'environments', 'variables', 'secrets', 'labels'] as const) {
     for (const entry of layer[list] ?? []) {
       edits.push({
         list,

@@ -1,5 +1,5 @@
 import type { Method } from '../github/client.js';
-import { type ListSection, listSections } from '../profiles/schema.js';
+import { type ListSection, listSections, type WrittenListSection } from '../profiles/schema.js';
 import type { FieldChange } from './match.js';
 
 export interface Request {
@@ -38,7 +38,7 @@ interface Write {
 }
 
 export type Change =
-  | (Write & { readonly section: ListSection; readonly entry: ChangeEntry })
+  | (Write & { readonly section: WrittenListSection; readonly entry: ChangeEntry })
   | (Write & { readonly section: SettingsSection; readonly entry?: never });
 
 /** Whether the change is to the entry itself, rather than to a branch policy or variable of an environment. */
@@ -48,7 +48,7 @@ export function changesWholeEntry({ entry }: Change): boolean {
 
 /** A change to the list entry that `name` targets. */
 export function entryChange(
-  section: ListSection,
+  section: WrittenListSection,
   action: Write['action'],
   name: string,
   fields: readonly FieldChange[],

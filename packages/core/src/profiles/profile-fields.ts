@@ -1,21 +1,10 @@
-import {
-  type Document,
-  isAlias,
-  isMap,
-  isNode,
-  isScalar,
-  isSeq,
-  parseDocument,
-  type Node,
-  type Pair,
-  visit,
-  YAMLMap,
-} from 'yaml';
+import { type Document, isAlias, isMap, isNode, isScalar, isSeq, type Node, type Pair, visit, YAMLMap } from 'yaml';
 import { z } from 'zod';
 
 import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
 import { listSectionEntries, isListSection, profileFile } from './schema.js';
+import { yamlDocument } from './yaml-text.js';
 
 type FieldPath = readonly (string | number)[];
 
@@ -54,26 +43,54 @@ function schemaForValue(schema: z.core.$ZodType, value: unknown): z.core.$ZodTyp
   return schema;
 }
 
-export function profileFields(value: unknown): { readonly known: unknown; readonly unknown: readonly FieldPath[] } {
+export function holdsSecrets(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (Object.hasOwn(value, 'secrets') || Object.values(value).some(holdsSecrets))
+  );
+}
+
+/**
+ * The schema refuses these whole, wherever they are: a misspelled kind of
+ * reference must not silently stop managing what it names, and a secret's value
+ * in a place that can't have one has to be seen rather than dropped.
+ */
+function isLeftToSchema([section, second, key, ...deeper]: FieldPath, value: unknown): boolean {
+  if (section === 'drafts') {
+    return key === undefined && (second === 'secrets' || (second === 'environments' && holdsSecrets(value)));
+  }
+  const part = second === undefined ? section : section === 'environments' && deeper.length === 0 ? key : undefined;
+  return part === 'references' || part === 'secrets';
+}
+
+export interface ProfileFieldsOptions {
+  /** For a file whose schema says which sections it takes and refuses any other. */
+  readonly keepsUnknownSections?: boolean;
+}
+
+export function profileFields(
+  value: unknown,
+  { keepsUnknownSections = false }: ProfileFieldsOptions = {},
+): { readonly known: unknown; readonly unknown: readonly FieldPath[] } {
   const unknown: FieldPath[] = [];
   const read = (schema: z.core.$ZodType, value: unknown, path: FieldPath): unknown => {
-    // References are instructions to load another file; a misspelled kind must not silently stop managing it.
-    const [section, , key] = path;
-    if (path.length === 1 ? section === 'references' : section === 'environments' && key === 'references') {
-      return value;
-    }
     const field = schemaForValue(schemaAt(schema, path), value);
     if (field instanceof z.ZodObject && isRecord(value)) {
       return Object.fromEntries(
         Object.entries(value).flatMap(([key, item]) => {
+          const at = [...path, key];
           const child: unknown = field.shape[key];
-          if (child instanceof z.ZodType) {
-            return [[key, read(child, item, [...path, key])]];
-          }
-          if (field.def.catchall instanceof z.ZodUnknown) {
+          if (isLeftToSchema(at, item) && (key !== 'references' || child instanceof z.ZodType)) {
             return [[key, item]];
           }
-          unknown.push([...path, key]);
+          if (child instanceof z.ZodType) {
+            return [[key, read(child, item, at)]];
+          }
+          if (field.def.catchall instanceof z.ZodUnknown || (keepsUnknownSections && path.length === 0)) {
+            return [[key, item]];
+          }
+          unknown.push(at);
           return [];
         }),
       );
@@ -121,8 +138,8 @@ export function removeTopLevelKey(document: Document, name: string): void {
 }
 
 /** Only keys go; known values, their comments, and list positions stay. Returns whether any went. */
-export function removeUnknownProfileFields(document: Document): boolean {
-  const { known, unknown } = profileFields(document.toJS());
+export function removeUnknownProfileFields(document: Document, options?: ProfileFieldsOptions): boolean {
+  const { known, unknown } = profileFields(document.toJS(), options);
   if (unknown.length === 0) {
     return false;
   }
@@ -201,17 +218,13 @@ export function documentText(document: Document, source: string): string {
 }
 
 /** Returns whether it changed anything. */
-export function tidyProfileDocument(document: Document): boolean {
-  const removedAny = removeUnknownProfileFields(document);
+export function tidyProfileDocument(document: Document, options?: ProfileFieldsOptions): boolean {
+  const removedAny = removeUnknownProfileFields(document, options);
   const settledAny = settleIgnoredBypassActorIds(document);
   return removedAny || settledAny;
 }
 
 export function tidiedProfileText(text: string): string {
-  const document: Document = parseDocument(text);
-  const [error] = document.errors;
-  if (error !== undefined) {
-    throw error;
-  }
+  const document: Document = yamlDocument(text);
   return tidyProfileDocument(document) ? documentText(document, text) : text;
 }

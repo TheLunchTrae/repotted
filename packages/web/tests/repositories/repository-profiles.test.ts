@@ -3,7 +3,13 @@ import { listProfiles } from '@repotted/core';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { answered, FakeFleet, FakeGitHub, liveRuleset } from '../../../core/tests/support/fake-github.js';
+import {
+  answered,
+  FakeFleet,
+  FakeGitHub,
+  liveEnvironment,
+  liveRuleset,
+} from '../../../core/tests/support/fake-github.js';
 import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { Apply } from '../../src/app/apply/apply.js';
 import { BatchApply } from '../../src/app/apply/batch-apply.js';
@@ -587,6 +593,31 @@ test('an apply that leaves a change out records no versions, and a profile added
 
   expect(assignments.profilesOf('lunch/app')).toEqual(['node.yaml']);
   expect(assignments.status('lunch/app')).toEqual({ kind: 'not-applied' });
+});
+
+test('a profile counts as applied though GitHub refuses to list its secrets, unlike anything it could change', async () => {
+  const listings = await profiles({
+    'base.yaml':
+      'repository: { has_wiki: false }\nsecrets: [{ name: KEY }]\nenvironments: [{ name: qa, secrets: [{ name: KEY }] }]\n',
+  });
+  const refused = answered(403, 'Resource not accessible by integration');
+  const reviewed = async (...refusedReads: readonly string[]): Promise<Apply> => {
+    const assignments = new RepositoryProfiles(store(), { listings, listed: signal(true), folder: signal(folder) });
+    assignments.setProfiles('lunch/app', ['base.yaml']);
+    const github = new FakeGitHub({ environments: [liveEnvironment('qa')] });
+    for (const read of refusedReads) {
+      github.fail(`GET /repos/lunch/app/${read}`, refused);
+    }
+    const apply = new Apply(github, () => undefined, undefined, assignments);
+    await apply.startFromProfiles('lunch/app', [`${folder}/base.yaml`]);
+    await apply.review();
+    return apply;
+  };
+
+  const secretsRefused = await reviewed('environments/qa/secrets', 'actions/secrets');
+  expect(secretsRefused.state.value).toMatchObject({ assignment: { kind: 'own', recordsVersions: true } });
+  const environmentsRefused = await reviewed('environments');
+  expect(environmentsRefused.state.value).toMatchObject({ assignment: { kind: 'own', recordsVersions: false } });
 });
 
 test('an apply with a one-off edit records no versions', async () => {

@@ -11,7 +11,7 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   [warnings](#warnings) describes. With `--output`, it also writes the YAML
   to that file.
 - `plan` prints the plan, the same document `--out` saves:
-  `{ repository, desired, changes, skipped, warnings, source, access, locks }`.
+  `{ repository, desired, changes, secrets, skipped, warnings, source, access, locks }`.
   With [full section ownership](profiles.md#full-section-ownership) it also has
   `authoritative`, the sections it owns. A staged plan that leaves anything out
   also has `exclude`, the keys of what it leaves alone.
@@ -30,6 +30,13 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   than by `target`, since two targets can read the same. GitHub can't edit an
   autolink, so a plan changes one with a `delete` and a `create` of the same
   `entry`, and the `create`'s `fields` say what differs.
+  `secrets` lists each [secret](profiles.md#secrets) the profile names, as
+  `{ name, environment, state, updated_at }`, with the names as the profile
+  writes them. `environment` is there for a secret of an environment, `state`
+  is `set` or `missing`, and `updated_at` is there for one that is set. It
+  leaves out those that GitHub refused to list, which have a warning. No value is
+  ever in it, and a missing secret is no change, so a plan with nothing else
+  has empty `changes`.
   `warnings` lists what the plan left out and what a change does beyond its
   fields, as [warnings](#warnings) describes. `skipped` lists the profile's
   drafts as `{ section, target, unset }`, where `target` is a draft setting's key,
@@ -104,7 +111,7 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   [drafts](profiles.md#drafts): what a plan applies. `drafts` holds them, as
   `repository`, `merge`, `actions`, `security`, `custom_properties` and
   `pages` objects of draft settings and `autolinks`, `actions_policies`,
-  `rulesets`, `environments`, `variables` and `labels` lists of draft entries, each with
+  `rulesets`, `environments`, `variables`, `secrets` and `labels` lists of draft entries, each with
   `draft: true`,
   and an `unset` list of what finishing the draft stops managing; a member
   with no drafts is left out. `warnings` says what stops each draft from
@@ -116,7 +123,7 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   `pages` by key, with the keys inside an object of settings as
   `<object>.<key>`, such as `selected_actions.verified_allowed` under
   `actions`, `autolinks` by key prefix, `actions_policies`, `rulesets`,
-  `environments`, `variables` and `labels` by name, and `drafts` the same way for drafts,
+  `environments`, `variables`, `secrets` and `labels` by name, and `drafts` the same way for drafts,
   with `unset` by
   each key it lists. A value whose file is `chain[0]` is set in the profile
   itself. `profile.owner_type` is the chain's [owner type](profiles.md#owner-type),
@@ -186,9 +193,11 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   [The command line](cli.md#edit-profiles-with-completion) says how an editor
   uses it.
 - `sync` prints `{ repository, path, branch, commit, pulled, pushed,
-  conflicts }`, where the last three list files by their path in the folder,
-  and `commit` is the branch's commit after the sync, or null for an empty
-  repository. It exits 1 when `conflicts` is not empty.
+  conflicts, refused }`. `pulled`, `pushed` and `conflicts` list files by their
+  path in the folder, and `commit` is the branch's commit after the sync, or
+  null for an empty repository. `refused` lists `{ file, reason }` for each file
+  kept from GitHub because its `secrets` hold more than names. It exits 1 when
+  `conflicts` or `refused` is not empty.
 - `repos` prints `{ source, repositories, missing_permissions,
   refused_installations }`, each repository as
   `{ full_name, private, archived, topics, pushed_at }`, sorted by name: the

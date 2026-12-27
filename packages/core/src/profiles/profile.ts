@@ -9,8 +9,6 @@ import {
   isNode,
   isScalar,
   isSeq,
-  parse,
-  parseDocument,
   stringify,
   visit,
   type YAMLMap,
@@ -26,6 +24,7 @@ import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
 import { variableReferencesOf, withLinkedVariables, withRewrittenVariableReferences } from './environment-variables.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
+import { ProfileError } from './profile-error.js';
 import {
   documentText,
   moveLeadingCommentAndBlankLine,
@@ -67,6 +66,7 @@ import {
   ruleset,
   type RulesetEntry,
   type RulesetTarget,
+  type SecretEntry,
   securitySettings,
   type ValueProblem,
   type Variable,
@@ -74,16 +74,7 @@ import {
 } from './schema.js';
 import { activeProfileSettings, activeSettings } from './setting-dependencies.js';
 import { variablesLikeSecrets } from './variable-values.js';
-
-export class ProfileError extends Error {
-  readonly problems: readonly ConfigurationProblem[];
-
-  constructor(message: string, options?: ErrorOptions & { readonly problems?: readonly ConfigurationProblem[] }) {
-    super(message, options);
-    this.name = 'ProfileError';
-    this.problems = options?.problems ?? [];
-  }
-}
+import { parseYaml, yamlDocument, yamlDocumentIfValid } from './yaml-text.js';
 
 function schemaError(source: string, noun: string, error: z.ZodError): ProfileError {
   return new ProfileError(`${source} is not a valid ${noun}:\n${z.prettifyError(error)}`, {
@@ -106,6 +97,7 @@ type OwnProfile = Omit<ProfileFile, ListSection | 'drafts'> & {
   rulesets?: RulesetEntry[] | undefined;
   environments?: EnvironmentEntryInFile[] | undefined;
   variables?: VariableEntry[] | undefined;
+  secrets?: SecretEntry[] | undefined;
   labels?: LabelEntry[] | undefined;
 };
 
@@ -115,6 +107,7 @@ export interface Drafts extends Partial<Record<SettingsSection, Readonly<Record<
   rulesets?: DraftEntry[] | undefined;
   environments?: DraftEntry[] | undefined;
   variables?: DraftEntry[] | undefined;
+  secrets?: DraftEntry[] | undefined;
   labels?: DraftEntry[] | undefined;
   unset?: string[] | undefined;
 }
@@ -387,18 +380,12 @@ interface ParsedLayer<Read extends LayerRead> {
 
 const parsedTexts = new RecentResults<{ readonly data: unknown }>();
 
-function parsedText(text: string): unknown {
-  return parsedTexts.get(text, () => ({ data: parse(text) })).data;
+function parsedText(text: string, source?: string): unknown {
+  return parsedTexts.get(text, () => ({ data: parseYaml(text, source) })).data;
 }
 
 function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, kind: Layer<Read>): ParsedLayer<Read> {
-  let data: unknown;
-  try {
-    data = parsedText(text) ?? {};
-  } catch (error) {
-    throw new ProfileError(`${source} is not valid YAML`, { cause: error });
-  }
-  const result = kind.schema.safeParse(data);
+  const result = kind.schema.safeParse(parsedText(text, source) ?? {});
   if (!result.success) {
     throw schemaError(source, kind.noun, result.error);
   }
@@ -421,7 +408,8 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
       throw new ProfileError(`${source}: ${layer.kind} definitions must describe exactly one target name`);
     }
   }
-  const { autolinks, actions_policies, rulesets, environments, variables, labels, drafts, ...settings } = layer;
+  const { autolinks, actions_policies, rulesets, environments, variables, secrets, labels, drafts, ...settings } =
+    layer;
   const [ownAutolinks, draftAutolinks] = partition<AutolinkEntry, DraftAutolink>(autolinks, isDraftAutolink);
   const [ownPolicies, draftPolicies] = partition<ActionPolicyEntry, DraftEntry>(actions_policies, isDraftEntry);
   const [ownRulesets, draftRulesets] = partition<RulesetEntry, DraftEntry>(rulesets, isDraftEntry);
@@ -430,6 +418,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     isDraftEntry,
   );
   const [ownVariables, draftVariables] = partition<VariableEntry, DraftEntry>(variables, isDraftEntry);
+  const [ownSecrets, draftSecrets] = partition<SecretEntry, DraftEntry>(secrets, isDraftEntry);
   const [ownLabels, draftLabels] = partition<LabelEntry, DraftEntry>(labels, isDraftEntry);
   const own = {
     autolinks: ownAutolinks,
@@ -437,6 +426,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     rulesets: ownRulesets,
     environments: ownEnvironments,
     variables: ownVariables,
+    secrets: ownSecrets,
     labels: ownLabels,
   };
   const ownDrafts = {
@@ -446,6 +436,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     rulesets: draftRulesets,
     environments: draftEnvironments,
     variables: draftVariables,
+    secrets: draftSecrets,
     labels: draftLabels,
   };
   // Checked in each file, since a merge pairs entries by name and would keep only the last of two.
@@ -585,8 +576,8 @@ function mergeSections(
 
 /**
  * Settings merge key by key, and so do the settings inside a group such as
- * `selected_actions`; an autolink, ruleset, environment, variable or label
- * in the override replaces the base entry of the same name whole. Drafts never merge
+ * `selected_actions`; an autolink, ruleset, environment, variable, secret or
+ * label in the override replaces the base entry of the same name whole. Drafts never merge
  * with what applies.
  */
 function mergeLayers<Layer extends OwnProfile | Drafts>(
@@ -752,7 +743,7 @@ function draftWarnings(drafts: Drafts): string[] {
 /**
  * Settings go by key, and a setting inside a group by `<group>.<key>`, as
  * `selected_actions.verified_allowed` under `actions`. Autolinks go by prefix,
- * and rulesets, environments, variables and labels by name.
+ * and rulesets, environments, variables, secrets and labels by name.
  */
 export type ProfileSources = Readonly<
   Record<SettingsSection | ListSection, Record<string, string>> & {
@@ -1062,6 +1053,7 @@ export function sourcesOf(
     rulesets: entryFiles<{ name: string }>(merged.rulesets, (entry) => entry.name),
     environments: entryFiles<{ name: string }>(merged.environments, (entry) => entry.name),
     variables: entryFiles<{ name: string }>(merged.variables, (entry) => entry.name),
+    secrets: entryFiles<{ name: string }>(merged.secrets, (entry) => entry.name),
     labels: entryFiles<{ name: string }>(merged.labels, (entry) => entry.name),
   };
 }
@@ -1510,8 +1502,8 @@ async function listFolder(
     let shownVariable: Variable | undefined;
     try {
       const text = await readFile(file, 'utf8');
+      const raw = parsedText(text, file);
       references = declaredReferences(text).map((reference) => path.resolve(path.dirname(file), reference));
-      const raw = parsedText(text);
       kind = isRecord(raw) ? profileFileKind.safeParse(raw['kind']).data : undefined;
       repository = kind === 'repository' ? repositoryNamedIn(raw) : undefined;
       // One that names no repository is nobody's own settings, so it lists as a file with a problem like any other.
@@ -1830,10 +1822,7 @@ async function editChain<Read extends LayerRead>(
 ): Promise<EditedLayer<Read>> {
   const own = await readText(path.resolve(file), layer.noun, layer.textWhenMissing);
   const original = own.text;
-  const document: Document = parseDocument(original);
-  if (document.errors.length > 0) {
-    throw new ProfileError(`${own.file} is not valid YAML`);
-  }
+  const document: Document = yamlDocument(original, own.file);
   const changes = typeof edits === 'function' ? edits(parseLayer(original, own.file, layer).read) : edits;
   if (!isMap(document.contents)) {
     document.contents = document.createNode({});
@@ -2072,7 +2061,7 @@ function ownSettingsLayer({ repository, profiles }: OwnSettings): Layer<LayerRea
 
 /** Throws unless the text is the repository's own settings, whatever values in it still need putting right. */
 export function assertOwnSettings(text: string, repository: string): void {
-  const file: unknown = parse(text);
+  const file = parseYaml(text);
   const named = getIn(file, ['apply_to']);
   if (
     !isRecord(file) ||
@@ -2127,8 +2116,8 @@ export async function previewOwnSettings(own: OwnSettings, edits: readonly Profi
 
 /** The text as it is when no reference changes, or when it is no valid YAML. */
 export function withRewrittenReferences(text: string, rewrite: (reference: string) => string): string {
-  const document: Document = parseDocument(text);
-  if (document.errors.length > 0) {
+  const document: Document | undefined = yamlDocumentIfValid(text);
+  if (document === undefined) {
     return text;
   }
   const environments = document.get('environments', true);

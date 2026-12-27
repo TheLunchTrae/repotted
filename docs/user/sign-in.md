@@ -47,11 +47,12 @@ The App asks for these repository permissions:
 - **Variables**, read and write: to manage a repository's GitHub Actions
   variables.
 - **Environments**, read and write: to manage the variables of deployment
-  environments.
-- **Secrets**, read and write: for setting secrets that a profile names, which
-  Repotted can't do yet. The App asks now so that you accept its permissions
-  once. Repotted reads and writes no secrets today, and GitHub never shows an
-  app the value of one.
+  environments, and to read the names of their secrets.
+- **Secrets**, read and write: to read the names of a repository's secrets, so
+  that a plan can say which of [those a profile lists](profiles.md#secrets) are
+  missing. GitHub never gives an app the value of one. Repotted writes no
+  secrets yet; the App asks for write too so that you accept its permissions
+  once.
 - **Contents**, read and write: to keep profiles in a GitHub repository and
   commit your changes to them. Repotted reads and writes only YAML profiles
   there, and the web app's `.repotted.json` and `.repotted-preferences.json`.

@@ -30,7 +30,6 @@ export {
   previewOwnSettings,
   previewProfile,
   previewProfileChanges,
-  ProfileError,
   resolveOwnSettings,
   resolveProfilesTogether,
   assertOwnSettings,
@@ -40,6 +39,8 @@ export {
   settingValueProblems,
   stringifyProfile,
 } from './profiles/profile.js';
+export { ProfileError } from './profiles/profile-error.js';
+export { parseYaml } from './profiles/yaml-text.js';
 export { layerSettings, sectionOfSettingKey } from './profiles/layered-settings.js';
 export type { LayeredSettings, OverriddenSetting, SettingsByKey } from './profiles/layered-settings.js';
 export { branchPatternProblem } from './profiles/ref-names.js';
@@ -65,7 +66,7 @@ export {
   policyActorTypes,
   profileFileJsonSchema,
   profileReferences,
-  variableKey,
+  variableOrSecretKey,
 } from './profiles/schema.js';
 export type { DefinitionKind, ProfileReferences, RulesetTarget, Variable } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';

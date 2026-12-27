@@ -621,7 +621,7 @@ async function sync(io: Io, args: string[]): Promise<number> {
     ...(values.only === undefined ? {} : { only: values.only }),
     ...(values.message === undefined ? {} : { message: values.message }),
   });
-  const exitCode = result.conflicts.length > 0 ? 1 : 0;
+  const exitCode = result.conflicts.length > 0 || result.refused.length > 0 ? 1 : 0;
   if (values.json === true) {
     json(io, result);
     return exitCode;
@@ -633,6 +633,9 @@ async function sync(io: Io, args: string[]): Promise<number> {
   for (const file of result.conflicts) {
     io.err(`${file} changed here and on GitHub. Keep one with --prefer local or --prefer remote.\n`);
   }
+  for (const { reason } of result.refused) {
+    io.err(`${reason}.\n`);
+  }
   return exitCode;
 }
 
@@ -642,7 +645,7 @@ function parseSettingEdit(argument: string, unset: boolean): ProfileEdit {
   }
   const separator = argument.indexOf('=');
   if (separator === -1) {
-    throw new UsageError(`--set takes key=value, as in repository.has_wiki=false: ${argument}`);
+    throw new UsageError(`--set takes key=value, as in repository.has_wiki=false`);
   }
   const text = argument.slice(separator + 1);
   let value: unknown;
@@ -664,7 +667,7 @@ function parseEntryEdit(list: EntryEdit['list'], text: string): EntryEdit {
   }
   const entry = z.looseObject({ name: z.string().min(1) }).safeParse(value);
   if (!entry.success) {
-    throw new UsageError(`--${list.slice(0, -1)} takes a JSON object with a name, as in {"name":"Main"}: ${text}`);
+    throw new UsageError(`--${list.slice(0, -1)} takes a JSON object with a name, as in {"name":"Main"}`);
   }
   return { list, name: entry.data.name, draft: entry.data['draft'] === true, entry: entry.data };
 }
