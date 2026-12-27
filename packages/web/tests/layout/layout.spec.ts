@@ -414,7 +414,7 @@ const screens: Readonly<Record<string, Screen>> = {
   'apply edits with the list of profiles open': {
     path: '/?repository=lunch/a_repository_name_with_no_hyphens_in_it_at_all',
     reachFromPath: async (page) => {
-      await page.locator('.panel-profiles').getByRole('button', { name: 'Review apply', exact: true }).click();
+      await page.getByRole('button', { name: 'Review apply', exact: true }).click();
       await page.getByText('2 profiles', { exact: true }).click();
     },
     visibleOnceDrawn: (page) => page.getByRole('list', { name: 'Profiles, in the order they apply', exact: true }),
@@ -1570,7 +1570,7 @@ test("a repository's own settings go over its profiles from its panel to its rev
 
   const layers = page.locator('.panel-profiles .layers');
   await expect(layers.getByRole('listitem').last()).toContainText('Own settings');
-  await page.locator('.panel-profiles').getByRole('button', { name: 'Review apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Review apply', exact: true }).click();
   const title = page.getByRole('heading', { level: 1 });
   await expect(title).toHaveText('Apply to a_repository_name_with_no_hyphens_in_it_at_all');
   await expect(title).toHaveAccessibleName('Apply to lunch/a_repository_name_with_no_hyphens_in_it_at_all');
