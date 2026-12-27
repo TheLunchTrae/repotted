@@ -425,9 +425,12 @@ profile whose path to a definition changes, with core's
 repository its commit comes before any file changes here, and elsewhere a
 write that fails takes back the writes before it. `views/profiles/folders.tsx`
 draws the folders and their dialogs for every one of these pages. The batch
-selection, `Profiles.batch`, and which folders are closed are kept for the
-visit only, never in shared preferences, so opening a folder or selecting a
-profile commits nothing.
+selection, `Profiles.batch`, which folders are closed, and the ruleset type
+that the Rulesets page shows, `Profiles.rulesetTypeShown`, are kept for the
+visit only, never in shared preferences, so opening a folder, selecting a
+profile or filtering rulesets commits nothing. A ruleset's type comes from
+its listing's `ruleset_target`, which core reads even from a file with a
+problem.
 
 A config repository is marked so a new browser can find it
 (`src/app/profiles/config-marker.ts`): the `repotted-config` topic, set through

@@ -867,6 +867,19 @@ is in `definitions` in your profiles folder, under its library and its
 folder, such as `definitions/ruleset/Branches/main.yaml`. One kept anywhere
 else shows under **Not in a folder**.
 
+Each ruleset in the **Rulesets** library is marked **Branch**, **Tag** or
+**Push** for what it applies to. **No type** marks one that sets none, only
+removes a ruleset, or has a type Repotted can't read. A ruleset that sets no
+type keeps the one each repository's ruleset has, and is made for branches
+where the repository has no such ruleset. The buttons above the list show only
+the rulesets of one type, each with how many there are. **Pushes** and
+**No type** show once a ruleset has them. While one is chosen, the count says
+how many of the rulesets match, folders with none of them don't show, and
+**Select all** takes only what shows. Rulesets you selected before stay
+selected, and the panel names them. **All** brings back the whole list, and so
+does adding a ruleset or a folder that the chosen type would hide. The choice
+stays in this tab until you reload the page.
+
 ### Make a profile
 
 Click **New profile** above the list, name it, and choose what it starts
@@ -1084,8 +1097,10 @@ The browser also asks in the moment after any change to your profiles,
 while it is still storing that change.
 
 **Rulesets**, **Environments**, and **Labels** each list what the profile
-names, with **New ruleset**, **New environment**, or **New label**. Click
-one to open it. Its form changes only what you edit, so anything it doesn't
+names, with **New ruleset**, **New environment**, or **New label**. Each
+ruleset is marked with its type, as in the
+[**Rulesets** library](#shared-definitions). Click one to open it. Its form
+changes only what you edit, so anything it doesn't
 show, such as the merge methods a pull request rule allows or a rule the form
 has no box for, stays as the profile's file has it. Required reviewers can
 be kept as the file has them or cleared. **Leave it to GitHub** clears a choice, so each

@@ -5,7 +5,7 @@
 // has one: a change back to what is saved gives the saved shape again, so an
 // entry typed in and put back is no change.
 
-import { branchPatternProblem, entryValueProblems } from '@repotted/core';
+import { branchPatternProblem, entryValueProblems, type RulesetTarget } from '@repotted/core';
 
 export type Entry = Readonly<Record<string, unknown>>;
 
@@ -79,7 +79,7 @@ function isNamedRefTarget(name: string): boolean {
   return name === defaultBranchTarget || name === allRefsTarget;
 }
 
-export function rulesetTarget(entry: Entry): 'branch' | 'tag' | 'push' | undefined {
+export function rulesetTarget(entry: Entry): RulesetTarget | undefined {
   const target = entry['target'];
   return target === 'branch' || target === 'tag' || target === 'push' ? target : undefined;
 }

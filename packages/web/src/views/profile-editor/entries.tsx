@@ -49,6 +49,7 @@ import type { EntryListBatch, ProfileEditor } from '../../app/profile-editor/pro
 import { Check } from '../layout/check.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
+import { RulesetTypePill } from '../profiles/ruleset-type.js';
 import { type BatchAction, BatchActions, describeEntriesDone } from './batch-actions.js';
 import { BypassList } from './bypass-list.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
@@ -955,7 +956,7 @@ function summary(row: EntryRow): string {
   if (row.list === 'rulesets' || row.list === 'actions_policies') {
     const rules = items(entry['rules']).length;
     return [
-      text(entry['target']),
+      row.list === 'rulesets' ? '' : text(entry['target']),
       text(entry['enforcement']),
       entry['rules'] === undefined ? '' : `${rules} ${rules === 1 ? 'rule' : 'rules'}`,
     ]
@@ -1380,6 +1381,9 @@ export function Entries({ editor, list: kind, goTo, single }: EntriesProps): JSX
                     <span class={entry === undefined ? 'row-name struck' : 'row-name'}>
                       {name === '' ? `New ${noun.one}` : name}
                     </span>
+                  )}
+                  {kind === 'rulesets' && entry !== undefined && entry['absent'] !== true && (
+                    <RulesetTypePill target={rulesetTarget(entry)} />
                   )}
                   <span class="muted small entry-summary">{summary(row)}</span>
                   {row.outOfDate ? (

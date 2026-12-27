@@ -864,6 +864,7 @@ export type CustomProperties = z.infer<typeof customProperties>;
 export type AutolinkEntry = z.infer<typeof autolinkEntry>;
 export type PagesEntry = z.infer<typeof pagesEntry>;
 export type Ruleset = z.infer<typeof ruleset>;
+export type RulesetTarget = NonNullable<Ruleset['target']>;
 export type RulesetEntry = z.infer<typeof rulesetEntry>;
 export type Environment = z.infer<typeof environment>;
 export type EnvironmentEntry = z.infer<typeof environmentEntry>;

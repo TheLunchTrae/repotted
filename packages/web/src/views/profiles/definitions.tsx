@@ -19,6 +19,7 @@ import { ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
 import { Banners, CapturesUnderWay, ChangingPill, DeleteProfiles, Profile, type ProfilesDialog } from './profiles.js';
 import { useRelocations } from './relocations.js';
+import { RulesetTypeFilter, RulesetTypePill } from './ruleset-type.js';
 
 export function DefinitionsPage({
   library,
@@ -47,7 +48,8 @@ export function DefinitionsPage({
   const shown = shownIn(tree);
   const everyShownSelected = profiles.everySelected(shown);
   const { noun, nouns } = nounsOf(kind);
-  const nothingToList = definitions.length === 0 && tree.folders.length === 0;
+  const rulesetTypeShown = kind === 'ruleset' ? profiles.rulesetTypeShown.value : undefined;
+  const nothingToList = definitions.length === 0 && profiles.foldersIn(kind).length === 0;
   const busy = profiles.profileWorkUnderWay.value;
   const readFailed = profiles.listingError.value !== undefined || profiles.sync.value.status === 'failed';
   const listing = definitions.find((item) => item.file === resolve(profiles.folder.value, named ?? ''));
@@ -213,8 +215,21 @@ export function DefinitionsPage({
           <CapturesUnderWay profiles={profiles} kind={kind} />
           {profiles.hasList.value && !nothingToList && (
             <div class="toolbar">
+              {kind === 'ruleset' && (
+                <RulesetTypeFilter
+                  rulesets={definitions}
+                  shownType={rulesetTypeShown}
+                  onChange={(type) => {
+                    profiles.rulesetTypeShown.value = type;
+                  }}
+                />
+              )}
               <span class="muted" role="status">
-                {definitions.length === 1 ? `1 ${noun}` : `${definitions.length} ${nouns}`}
+                {tree.count < definitions.length
+                  ? `${tree.count} of ${definitions.length} ${nouns}`
+                  : definitions.length === 1
+                    ? `1 ${noun}`
+                    : `${definitions.length} ${nouns}`}
               </span>
               {shown.length > 0 && (
                 <button
@@ -238,6 +253,24 @@ export function DefinitionsPage({
               </button>
             </div>
           )}
+          {profiles.hasList.value && !nothingToList && rulesetTypeShown !== undefined && tree.count === 0 && (
+            <div class="empty">
+              <h2>No rulesets found</h2>
+              <p>No ruleset matches this filter.</p>
+              <button
+                class="button"
+                type="button"
+                onClick={() => {
+                  profiles.rulesetTypeShown.value = undefined;
+                  requestAnimationFrame(() => {
+                    document.querySelector<HTMLElement>('.ruleset-type-filter input:checked')?.focus();
+                  });
+                }}
+              >
+                Clear filter
+              </button>
+            </div>
+          )}
           {profiles.hasList.value && (
             <FolderedList
               tree={tree}
@@ -258,17 +291,18 @@ export function DefinitionsPage({
                       onChange={(event) => profiles.selectForBatch([definition], event.currentTarget.checked)}
                     />
                     <Link
-                      class="row"
+                      class="row profile-row"
                       router={router}
                       to={`${library.path}?definition=${encodeURIComponent(profiles.pathOf(definition))}`}
                     >
                       <span class="row-name">{definition.name}</span>
-                      <span class="muted small">
-                        Used by {count} {count === 1 ? 'profile' : 'profiles'}
-                      </span>
                       <ChangingPill change={profiles.backgroundChanges.changeTo(definition.file)} />
                       {profiles.unsaved.value.has(definition.file) && <span class="pill pill-drift">Not saved</span>}
                       {definition.problem !== null && <span class="pill pill-drift">Needs repair</span>}
+                      {kind === 'ruleset' && <RulesetTypePill target={definition.ruleset_target} />}
+                      <span class="profile-row-details definition-row-users muted small">
+                        Used by {count} {count === 1 ? 'profile' : 'profiles'}
+                      </span>
                     </Link>
                   </li>
                 );
