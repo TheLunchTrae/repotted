@@ -40,7 +40,7 @@ function Wording({ question }: { readonly question: LeaveQuestion }): JSX.Elemen
         <>
           <h2 id="leave-question-heading">Discard the secret values you entered?</h2>
           <p>
-            What you entered for {repositoriesNamed([question.repository])} isn't set on GitHub yet. Repotted never
+            What you entered for {repositoriesNamed(question.repositories)} isn't set on GitHub yet. Repotted never
             keeps values, so leaving this page discards them with the apply.
           </p>
         </>

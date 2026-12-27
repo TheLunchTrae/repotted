@@ -244,7 +244,7 @@ export class Apply {
     return state.kind === 'reviewed'
       ? state.secretGroups
           .flatMap((group) => group.secrets)
-          .filter((secret) => secret.lockReason === undefined && this.secretValues.valueFor(secret) !== undefined)
+          .filter((secret) => secret.lockReason === undefined && this.secretValues.hasValueFor(secret))
       : [];
   });
 
@@ -784,7 +784,7 @@ export class Apply {
         await this.#moveOnIfLeftWhileApplying(turn);
       }
       if (turn === this.#turn) {
-        this.#queue.giveBackSecretValues(this, this.secretValues);
+        this.#queue.giveBackSecretValues(this, () => this.secretValues);
         this.state.value = next.kind === 'reviewed' ? this.#withTypedSecrets(next) : next;
         if (kind === 'applying') {
           const shown = this.#queue.shownBy(this);
@@ -803,7 +803,7 @@ export class Apply {
         await this.#moveOnIfLeftWhileApplying(turn);
       }
       if (turn === this.#turn) {
-        this.#queue.giveBackSecretValues(this, this.secretValues);
+        this.#queue.giveBackSecretValues(this, () => this.secretValues);
         this.state.value = {
           kind: 'failed',
           repository,

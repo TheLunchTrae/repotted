@@ -2960,8 +2960,44 @@ select.field {
   overflow-wrap: anywhere;
 }
 
-.secret-row-head > .button {
+.secret-row-head > .button,
+.secret-row-actions {
   margin-inline-start: auto;
+}
+
+.secret-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+}
+
+/* As long as a list of repositories elsewhere, with its own scroll once a batch is large. */
+.secret-repositories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  max-height: min(12rem, 35dvh);
+  padding: 4px;
+  margin-inline: -4px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+.secret-repositories > li {
+  min-width: 0;
+}
+
+.secret-repositories-with-fields {
+  display: grid;
+  gap: 10px;
+  max-height: min(24rem, 50dvh);
+}
+
+.secret-repositories-with-fields > li {
+  display: grid;
+  gap: 6px;
 }
 
 .secret-field {

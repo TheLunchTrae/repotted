@@ -158,6 +158,18 @@ async function enterSecretAgain(page: Page): Promise<void> {
   await page.getByRole('textbox', { name: longestSecret, exact: true }).fill('a made-up value\nof two lines');
 }
 
+const longestRepository = 'lunch/a_repository_name_with_no_hyphens_in_it_at_all';
+
+/** A batch of three repositories that lack the longest-named secret and have the other. */
+async function reviewSecretsOfSeveral(page: Page): Promise<void> {
+  for (const name of ['lunch/app', longestRepository, 'lunch/api']) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  const selected = page.getByRole('complementary', { name: 'Selected repositories' });
+  await selected.getByRole('combobox', { name: 'Apply a profile to them' }).selectOption({ label: 'release' });
+  await selected.getByRole('button', { name: 'Review apply' }).click();
+}
+
 const screens: Readonly<Record<string, Screen>> = {
   'a secret an earlier visit left unset': {
     path: '/?secrets-to-enter',
@@ -169,6 +181,15 @@ const screens: Readonly<Record<string, Screen>> = {
     reachFromPath: async (page) => {
       await enterSecretAgain(page);
       await page.getByRole('button', { name: /^Repository secrets/u }).click();
+      await page.getByRole('button', { name: 'Change NPM_TOKEN', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('textbox', { name: 'NPM_TOKEN', exact: true }),
+  },
+  'batch apply review that asks for secrets': {
+    path: '/?secrets-to-enter',
+    reachFromPath: async (page) => {
+      await reviewSecretsOfSeveral(page);
+      await page.getByRole('button', { name: `Separate values: ${longestSecret}`, exact: true }).click();
       await page.getByRole('button', { name: 'Change NPM_TOKEN', exact: true }).click();
     },
     visibleOnceDrawn: (page) => page.getByRole('textbox', { name: 'NPM_TOKEN', exact: true }),
@@ -2046,6 +2067,42 @@ test('a secret entered again is masked, is asked about before it is left, and is
   await expect.poll(() => keptFilesUnder(page, '/queue/')).toBe(0);
 });
 
+test('one value for several repositories is masked, can be separated, and is set by the apply in those selected', async ({
+  page,
+}) => {
+  await page.goto('/?secrets-to-enter');
+  await reviewSecretsOfSeveral(page);
+  const field = page.getByRole('textbox', { name: longestSecret, exact: true });
+  await field.fill('a made-up value\nof two lines');
+  expect(await field.evaluate((element) => getComputedStyle(element).getPropertyValue('-webkit-text-security'))).toBe(
+    'disc',
+  );
+
+  const ownField = page.getByRole('textbox', { name: `${longestSecret} in ${longestRepository}`, exact: true });
+  await page.getByRole('button', { name: `Separate values: ${longestSecret}`, exact: true }).press('Enter');
+  await expect(ownField).toBeFocused();
+  await expect(ownField).toHaveValue('');
+  await page.getByRole('button', { name: `One value for all: ${longestSecret}`, exact: true }).press('Enter');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('a made-up value\nof two lines');
+  await page.getByRole('checkbox', { name: `${longestSecret} in lunch/api, missing`, exact: true }).uncheck();
+  await expect(page.getByText('3 repositories to write to, with 2 secrets to set.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Back to repositories', exact: true }).click();
+  const question = page.getByRole('dialog', { name: 'Discard the secret values you entered?', exact: true });
+  await expect(question).toContainText('What you entered for 2 repositories');
+  await question.getByRole('button', { name: 'Stay', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Apply to 3 repositories', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Apply to 3 repositories?', exact: true });
+  await expect(confirmation).toContainText('sets 2 secrets');
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await confirmation.getByRole('button', { name: 'Apply now', exact: true }).click();
+  await expect(page.locator('.toasts')).toContainText('Applied to 3 repositories.');
+  // What stays is the secret that an earlier visit left unset.
+  await expect.poll(() => keptFilesUnder(page, '/queue/')).toBe(1);
+});
+
 test('a batch keeps its reviewed action width while applying', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).check();
@@ -3584,9 +3641,8 @@ test("a repository's checkbox takes taps across a 44px target", async ({ page })
 test('a batch shows labels and the affected repositories, keeping the confirmation in step with exclusions', async ({
   page,
 }) => {
-  const longName = 'lunch/a_repository_name_with_no_hyphens_in_it_at_all';
   await page.goto('/');
-  for (const name of ['lunch/app', longName, 'lunch/api']) {
+  for (const name of ['lunch/app', longestRepository, 'lunch/api']) {
     await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
   }
   const selected = page.getByRole('complementary', { name: 'Selected repositories' });
@@ -3599,15 +3655,15 @@ test('a batch shows labels and the affected repositories, keeping the confirmati
   const wiki = all.getByRole('list', { name: 'Repositories affected by Wiki', exact: true });
   await expect(all.getByText('Wiki', { exact: true })).toBeVisible();
   await expect(all).not.toContainText('repository.has_wiki');
-  await expect(wiki.getByRole('listitem')).toHaveText([longName, 'lunch/api', 'lunch/app']);
+  await expect(wiki.getByRole('listitem')).toHaveText([longestRepository, 'lunch/api', 'lunch/app']);
   expect(await page.evaluate(elementsPastViewportEdges), 'the batch and repository lists fit').toEqual([]);
 
   await page
     .getByRole('region', { name: 'lunch/app', exact: true })
     .getByRole('button', { name: 'Leave out Wiki, repository.has_wiki, for lunch/app', exact: true })
     .click();
-  await expect(wiki.getByRole('listitem')).toHaveText([longName, 'lunch/api']);
-  await page.getByRole('checkbox', { name: `Apply to ${longName} in this batch`, exact: true }).uncheck();
+  await expect(wiki.getByRole('listitem')).toHaveText([longestRepository, 'lunch/api']);
+  await page.getByRole('checkbox', { name: `Apply to ${longestRepository} in this batch`, exact: true }).uncheck();
   await expect(wiki.getByRole('listitem')).toHaveText(['lunch/api']);
   await expect(
     page.getByRole('list', { name: 'Repositories to change', exact: true }).getByRole('listitem'),

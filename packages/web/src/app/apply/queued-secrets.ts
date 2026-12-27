@@ -75,11 +75,13 @@ export interface SecretsRequest {
 /** The changes of an apply are written, and some of its secrets aren't set. */
 export class SecretsNotSetError extends Error {
   readonly changes: number;
+  readonly secretsSet: number;
 
-  constructor(changes: number, secretsNotSet: string) {
+  constructor(written: { readonly changes: number; readonly secretsSet: number }, secretsNotSet: string) {
     super(secretsNotSet);
     this.name = 'SecretsNotSetError';
-    this.changes = changes;
+    this.changes = written.changes;
+    this.secretsSet = written.secretsSet;
   }
 }
 
@@ -342,12 +344,12 @@ export class QueuedSecrets {
   }
 
   /** For a page that shows its review again, with the values still typed in it. */
-  giveBackValues(ids: readonly string[], values: SecretValues): void {
-    for (const id of ids) {
-      const held = this.#valuesByApply.get(id);
-      this.#valuesByApply.delete(id);
+  giveBackValues(ids: readonly string[], holderFor: (repository: string) => SecretValues): void {
+    for (const apply of this.#applies.peek().filter(({ id }) => ids.includes(id))) {
+      const held = this.#valuesByApply.get(apply.id);
+      this.#valuesByApply.delete(apply.id);
       if (held !== undefined) {
-        values.takeFrom(held);
+        holderFor(apply.repository).takeFrom(held);
       }
     }
   }

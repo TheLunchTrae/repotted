@@ -10,8 +10,8 @@
 // on GitHub. lunch/infra has another value for one of them there, and lunch/app
 // uses it in environments too.
 // `?config-limits` keeps the config repository from having rulesets, and the App from reading its Pages site.
-// `?secrets-to-enter` gives lunch/infra a profile that lists secrets, one of them
-// set, and an earlier visit that closed before it set the longest-named one.
+// `?secrets-to-enter` adds a profile that lists secrets, one of them set in every
+// repository, gives it to lunch/infra, and has an earlier visit that closed before it set the longest-named one.
 // `?archived-hidden` leaves its archived repository out of the list, as it is until someone shows it.
 
 import type { GitHub } from '@repotted/core';

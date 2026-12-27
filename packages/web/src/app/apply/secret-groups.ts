@@ -26,6 +26,10 @@ function isMadeBy(plan: Plan, environment: string): boolean {
   );
 }
 
+export function secretGroupTitle(environment: string | undefined): string {
+  return environment === undefined ? 'Repository secrets' : `Secrets for ${environment}`;
+}
+
 /** Each environment's, under the review's environments, and then the repository's own. */
 export function secretGroupsOf(
   plan: Plan,
@@ -42,7 +46,7 @@ export function secretGroupsOf(
         : [
             {
               section: environment === undefined ? 'repository secrets' : `secrets for ${environment}`,
-              title: environment === undefined ? 'Repository secrets' : `Secrets for ${environment}`,
+              title: secretGroupTitle(environment),
               environment,
               isMadeByApply: environment !== undefined && isMadeBy(plan, environment),
               secrets,

@@ -36,7 +36,7 @@ export type LeaveQuestion =
       readonly savable: boolean;
       readonly withSecretValues?: boolean;
     }
-  | { readonly kind: 'secret-values'; readonly repository: string }
+  | { readonly kind: 'secret-values'; readonly repositories: readonly string[] }
   | { readonly kind: 'new-profile'; readonly name: string }
   | { readonly kind: 'import'; readonly name: string };
 

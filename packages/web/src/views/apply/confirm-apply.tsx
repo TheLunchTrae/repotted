@@ -1,9 +1,12 @@
 import type { ComponentChildren, JSX } from 'preact';
 
+import type { SecretToSet } from '../../app/apply/batch-secrets.js';
 import type { ReviewedSecret } from '../../app/apply/secret-groups.js';
-import { secretInWords } from '../../app/apply/secret-values.js';
+import { secretInWords, secretPlaceKey } from '../../app/apply/secret-values.js';
+import { counted } from '../../app/counted.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { useModal } from '../layout/shell.js';
+import { TextList } from '../layout/text-list.js';
 
 interface ConfirmApplyProps {
   readonly heading: string;
@@ -13,8 +16,12 @@ interface ConfirmApplyProps {
   readonly children: ComponentChildren;
 }
 
+function inWords(items: readonly string[]): string {
+  return new Intl.ListFormat('en').format(items);
+}
+
 function listed(secrets: readonly ReviewedSecret[]): string {
-  return new Intl.ListFormat('en').format(secrets.map(secretInWords));
+  return inWords(secrets.map(secretInWords));
 }
 
 /** For one repository. */
@@ -39,6 +46,62 @@ export function WhatIsWritten({
         <p>
           Replaces {listed(replaced)}. GitHub can't bring the old {replaced.length === 1 ? 'value' : 'values'} back.
         </p>
+      )}
+    </>
+  );
+}
+
+/** Each secret once, with the repositories, named up to a few or all of them. */
+function withRepositories(secrets: readonly SecretToSet[], mostNamed: number): string[] {
+  return [...Map.groupBy(secrets, ({ secret }) => secretPlaceKey(secret)).values()].flatMap((ofSecret) => {
+    const [first] = ofSecret;
+    const repositories = ofSecret.map(({ repository }) => repository);
+    return first === undefined
+      ? []
+      : [
+          `${secretInWords(first.secret)} in ${
+            repositories.length > mostNamed
+              ? counted(repositories.length, 'repository', 'repositories')
+              : inWords(repositories)
+          }`,
+        ];
+  });
+}
+
+/** For several repositories. A value that is replaced is gone, so every repository that loses one is named. */
+export function WhatIsWrittenToSeveral({
+  hasChanges,
+  secrets,
+}: {
+  readonly hasChanges: boolean;
+  readonly secrets: readonly SecretToSet[];
+}): JSX.Element {
+  const replaced = secrets.filter(({ secret }) => secret.state === 'set');
+  const what = [
+    ...(hasChanges ? ['writes the changes you reviewed'] : []),
+    ...(secrets.length > 0 ? [`sets ${counted(secrets.length, 'secret')}`] : []),
+  ].join(' and ');
+  return (
+    <>
+      <p>
+        This {what}, one repository at a time. Repotted checks each on GitHub first, and writes nothing to one whose
+        settings changed since the review.
+        {secrets.length > 0 && ' A secret that was set, changed or deleted since then is left as it is.'}
+      </p>
+      {secrets.length > 0 && (
+        <>
+          <p>Secrets it sets:</p>
+          <TextList items={withRepositories(secrets, 3)} />
+        </>
+      )}
+      {replaced.length > 0 && (
+        <>
+          <p>
+            It replaces {counted(replaced.length, 'value')}. GitHub can't bring the old{' '}
+            {replaced.length === 1 ? 'value' : 'values'} back:
+          </p>
+          <TextList items={withRepositories(replaced, replaced.length)} />
+        </>
       )}
     </>
   );

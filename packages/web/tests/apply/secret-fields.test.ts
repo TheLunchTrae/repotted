@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { GitHub } from '@repotted/core';
-import { h, type JSX, render } from 'preact';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { h } from 'preact';
+import { expect, test, vi } from 'vitest';
 
 import { answered, FakeGitHub, installedAccount, liveEnvironment } from '../../../core/tests/support/fake-github.js';
 import { Account } from '../../src/app/account/account.js';
@@ -21,61 +21,13 @@ import { ApplyPage } from '../../src/views/apply/apply.js';
 import { WhatIsWritten } from '../../src/views/apply/confirm-apply.js';
 import { QueueStatus } from '../../src/views/apply/queue-status.js';
 import { LeaveQuestionDialog } from '../../src/views/layout/leave-question.js';
+import { draw, pageDrawn } from '../support/drawn-page.js';
 import { browser } from '../support/fake-browser.js';
-import { type FakeNode, stubDocument } from '../support/fake-document.js';
 import { memory } from '../support/preferences.js';
 import { writeFiles } from '../support/profile-files.js';
 import { environmentSecret, repositorySecret, reviewOn, tabOn, textWithSecrets } from '../support/secret-review.js';
 
 const updated_at = '2026-10-04T12:00:00Z';
-
-function pageDrawn(): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve);
-  });
-}
-
-function draw(element: JSX.Element, { masks = true }: { readonly masks?: boolean } = {}) {
-  const body = stubDocument();
-  vi.stubGlobal('CSS', { supports: () => masks });
-  vi.stubGlobal('reportError', (error: unknown) => {
-    throw error;
-  });
-  // eslint-disable-next-line typescript/no-unsafe-type-assertion -- Preact uses only what the fake has
-  const parent = body as unknown as Element;
-  onTestFinished(async () => {
-    render(null, parent);
-    // Preact runs effects up to 35 ms after it draws, and those of a page that is gone still name the document.
-    await new Promise((resolve) => {
-      setTimeout(resolve, 50);
-    });
-    vi.unstubAllGlobals();
-  });
-  render(element, parent);
-  const labeled = (label: string): FakeNode | undefined =>
-    body.all((node) => node.attributes.get('aria-label') === label)[0];
-  const press = async (label: string): Promise<void> => {
-    const found = labeled(label) ?? body.all((node) => node.localName === 'button' && node.text === label)[0];
-    if (found === undefined) {
-      throw new Error(`There is no ${label} to press.`);
-    }
-    found.fire('click');
-    await pageDrawn();
-  };
-  const fields = (): FakeNode[] => body.all((node) => node.localName === 'textarea');
-  /** The label of each open field, which is what it is read out by. */
-  const fieldNames = (): (string | undefined)[] =>
-    fields().map(
-      (field) =>
-        body.all((node) => node.localName === 'label' && node.attributes.get('for') === field.attributes.get('id'))[0]
-          ?.text,
-    );
-  const type = async (name: string, typed: string): Promise<void> => {
-    fields()[fieldNames().indexOf(name)]?.fire('input', { currentTarget: { value: typed } });
-    await pageDrawn();
-  };
-  return { body, labeled, press, fields, fieldNames, type };
-}
 
 async function reviewPage(github: FakeGitHub, options: { readonly masks?: boolean; readonly text?: string } = {}) {
   const { apply, queue } = tabOn(github);
@@ -254,7 +206,7 @@ test('leaving with a typed value asks first, and staying keeps it', async () => 
   router.go('/apply');
   await type('NPM_TOKEN', 'token');
   router.go('/');
-  expect(router.leaving.value?.question).toEqual({ kind: 'secret-values', repository: 'lunch/app' });
+  expect(router.leaving.value?.question).toEqual({ kind: 'secret-values', repositories: ['lunch/app'] });
   router.stay();
   expect(router.path.value).toBe('/apply');
   expect(apply.secretValues.valueFor(repositorySecret)).toBe('token');

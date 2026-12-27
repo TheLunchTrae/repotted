@@ -284,6 +284,7 @@ function SignedIn({
       if (
         profiles.unsaved.value.size > 0 ||
         !apply.secretValues.isEmpty ||
+        !batch.secrets.values.isEmpty ||
         queue.holdsSecretValues.value ||
         apply.editor.value?.dirty.value === true ||
         batch.editor.value?.dirty.value === true ||
@@ -306,9 +307,10 @@ function SignedIn({
   useEffect(
     () => () => {
       run(apply.close());
+      run(batch.close());
       run(queue.forgetSecretValues());
     },
-    [apply, queue],
+    [apply, batch, queue],
   );
   const path = router.path.value;
   useEffect(() => {

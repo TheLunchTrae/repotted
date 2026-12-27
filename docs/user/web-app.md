@@ -550,9 +550,10 @@ the apply, leave its page, which asks first, sign out, or close the tab.
 When GitHub refuses a secret, the changes and the other secrets stay written.
 The page says which one wasn't set and why, with its value still in the field.
 A field is off, with the reason, when the Repotted App or you may not set that
-secret; the rest still applies. [Applying to several
-repositories](#apply-a-profile-to-several-repositories) doesn't ask for secrets
-yet.
+secret; the rest still applies.
+
+When you apply to several repositories, the review asks for each secret
+[once for all of them](#enter-secrets-for-several-repositories).
 
 ### Queued applies
 
@@ -964,10 +965,45 @@ Then the page lists the repositories that didn't finish first, with why.
 Those that finished, or needed nothing, have left the batch, and the batch ends
 with the last of them. Until then the page stays, and **Review again** plans
 what is still in the batch, with those you left out to put back. Leaving the
-page, reloading, or clicking **Discard batch** discards the pending batch.
+page, reloading, or clicking **Discard batch** discards the pending batch and
+the values you entered for secrets.
 The repositories you clicked **Apply now** for are [queued](#queued-applies):
 they are written even if you leave the page, and the rest carry on if the tab
 closes.
+
+#### Enter secrets for several repositories
+
+When the profiles of a batch list the names of [secrets](profiles.md#secrets),
+**Secrets** at the top of its review has a row for each name and place: the
+repository, or an environment by name. What
+[a single review](#enter-the-values-of-secrets) says of fields and values holds
+here too.
+
+- **Missing in 2** says how many of the repositories lack the secret. Under the
+  field is a checkbox for each repository that lists it. Those that lack it
+  start selected, and the others say when theirs was set. One value goes to
+  every repository you select. When there are many, **Select all** selects them
+  at once.
+- **Set in all 3** means that none lacks it. Click **Change** to replace it in
+  the repositories you then select, and **Keep it as it is** to leave it alone
+  after all.
+- **Separate values** gives each selected repository a field of its own, which
+  starts empty. **One value for all** goes back. What you entered the other way
+  isn't used, and is still there when you switch back.
+
+An empty field, or no repository selected, changes nothing on GitHub. A
+repository that is left out of the batch, couldn't be compared, or whose
+environment is left out isn't in the row and gets no value. A checkbox is off, with the
+reason, when the Repotted App or you may not set the secret there, or when the
+repository waits for access to one of its changes.
+
+A value alone is enough to make a repository part of the apply. **Apply to N
+repositories** counts it, and the question that follows names each secret it
+sets, and every repository in which it replaces a value. When a secret can't be
+set in one repository, the others still get theirs. The page says which one and
+why, and **Review again** keeps its value. If you have left the page by then,
+[the card in the header](#queued-applies) says so for each repository, and
+**Try again** works while the tab is open.
 
 ### Change settings once on several repositories
 

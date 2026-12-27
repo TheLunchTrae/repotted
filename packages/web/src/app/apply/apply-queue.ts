@@ -32,7 +32,13 @@ import { counted } from '../counted.js';
 import { messageOf, succeeds } from '../failure.js';
 import { assignmentKey, type ProfileAssignments } from '../repositories/assignment-review.js';
 import { applyQueueFolder } from '../storage/kept-files.js';
-import { idOfSecretsFile, QueuedSecrets, SecretsNotSetError, type SecretsRequest } from './queued-secrets.js';
+import {
+  idOfSecretsFile,
+  QueuedSecrets,
+  SecretsNotSetError,
+  type SecretsOfApply,
+  type SecretsRequest,
+} from './queued-secrets.js';
 import type { SecretValues } from './secret-values.js';
 
 /** A queue older than this waits to be asked for, rather than carrying on by itself when the app opens. */
@@ -619,9 +625,12 @@ export class ApplyQueue {
     ]).catch(() => undefined);
   }
 
-  /** Gives a page back the values of the applies it waited for that ended without writing them, to be reviewed again. */
-  giveBackSecretValues(page: object, values: SecretValues): void {
-    this.#secrets.giveBackValues(this.#idsWatchedBy(page), values);
+  /**
+   * Gives a page back the values of the applies it waited for that ended without writing them, to be reviewed again.
+   * `holderFor` says what holds those of a repository.
+   */
+  giveBackSecretValues(page: object, holderFor: (repository: string) => SecretValues): void {
+    this.#secrets.giveBackValues(this.#idsWatchedBy(page), holderFor);
   }
 
   /**
@@ -864,9 +873,9 @@ export class ApplyQueue {
       return;
     }
     try {
-      const secretsNotSet = await this.#setSecrets(entry.id, writes);
-      if (secretsNotSet !== undefined) {
-        throw new SecretsNotSetError(entry.plan.changes.length, secretsNotSet);
+      const notAllSet = await this.#setSecrets(entry.id, writes);
+      if (notAllSet !== undefined) {
+        throw new SecretsNotSetError(notAllSet, this.#secrets.whyNotSet(notAllSet));
       }
     } catch (error) {
       waiter?.reject(error);
@@ -882,8 +891,8 @@ export class ApplyQueue {
     waiter?.resolve(outcome);
   }
 
-  /** Answers why some aren't set, if so. Throws only GitHub's refusal of the sign-in, once what that ends is put away. */
-  async #setSecrets(id: string, writes: number): Promise<string | undefined> {
+  /** Answers with what is left of the apply when some aren't set. Throws only GitHub's refusal of the sign-in, once what that ends is put away. */
+  async #setSecrets(id: string, writes: number): Promise<SecretsOfApply | undefined> {
     try {
       await this.#secrets.write(id);
     } catch (error) {
@@ -893,8 +902,7 @@ export class ApplyQueue {
       this.#writing.value = undefined;
       this.#finished.value = new Map([...this.#finished.value, [id, writes]]);
     }
-    const left = this.#secrets.of(id);
-    return left === undefined ? undefined : this.#secrets.whyNotSet(left);
+    return this.#secrets.of(id);
   }
 
   async #setSecretsAgain(id: string): Promise<void> {

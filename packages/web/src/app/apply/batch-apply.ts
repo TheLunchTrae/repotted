@@ -15,10 +15,12 @@ import {
   leaveOut,
   oneTimeSettings,
   type OneTimeSettings,
+  parseRepo,
   planBatch,
   readBatch,
   readProfileImport,
   resolveStagedApply,
+  secretLockReason,
   StalePlanError,
 } from '@repotted/core';
 
@@ -53,7 +55,11 @@ import {
   editorOfOneOffEdits,
   withoutProfileFolders,
 } from './apply.js';
+import { BatchSecrets } from './batch-secrets.js';
 import { type ComparedProfile, exclusionLabel, type PlanReview, reviewOfPlan } from './comparison.js';
+import { SecretsNotSetError } from './queued-secrets.js';
+import { type ReviewedSecret, secretGroupsOf } from './secret-groups.js';
+import { SecretValues } from './secret-values.js';
 
 export interface BatchMemberView extends PlanReview {
   readonly repository: string;
@@ -63,6 +69,8 @@ export interface BatchMemberView extends PlanReview {
   readonly changes: number;
   readonly comparisonFailureMessage: string | undefined;
   readonly leftOut: readonly string[];
+  /** Undefined when it isn't known which ones its profiles list, as for one left out or not compared. */
+  readonly secrets: readonly ReviewedSecret[] | undefined;
 }
 
 /** `key` leaves the change out everywhere; `repositories` names those whose plans include it. */
@@ -144,15 +152,38 @@ function cleaned(message: string): string {
   return withoutProfileFolders(message.replaceAll(/\/apply\/[^/\s]+\/batch/gu, 'the batch'));
 }
 
+function writtenInWords(changes: number, secrets: number): string {
+  return [
+    ...(changes > 0 ? [`${counted(changes, 'change')} written.`] : []),
+    ...(secrets > 0 ? [`${counted(secrets, 'secret')} set.`] : []),
+  ].join(' ');
+}
+
 function failureOf(repository: string, error: unknown): BatchResult {
   if (error instanceof StalePlanError) {
     return { repository, finished: false, said: 'Not written: the repository changed since the review.' };
+  }
+  if (error instanceof SecretsNotSetError) {
+    return {
+      repository,
+      finished: false,
+      said: [writtenInWords(error.changes, error.secretsSet), error.message].join(' ').trim(),
+    };
   }
   return {
     repository,
     finished: false,
     said: error instanceof ApplyError ? partlyWritten(error) : cleaned(messageOf(error)),
   };
+}
+
+/** A repository with a change GitHub would refuse isn't written at all, so its secrets wait too. */
+function secretsOf(member: BatchPlan['plans'][number]): readonly ReviewedSecret[] {
+  const waits = member.locks.length > 0 ? 'Waits for access to its other changes' : undefined;
+  return secretGroupsOf(
+    member,
+    (secret) => secretLockReason(member.access, parseRepo(member.repository), secret) ?? waits,
+  ).flatMap(({ secrets }) => secrets);
 }
 
 function membersOf(plan: BatchPlan, assignments: ProfileAssignments): BatchMemberView[] {
@@ -172,8 +203,11 @@ function membersOf(plan: BatchPlan, assignments: ProfileAssignments): BatchMembe
       changes: member.changes.length,
       comparisonFailureMessage: undefined,
       ...review,
+      // Listed in a section of their own, once for all the repositories.
+      matching: review.matching.filter(({ section }) => section !== 'secrets'),
       warnings: [...review.warnings, ...missingProfileNotes(assignments, member.repository, member.staged.profiles)],
       leftOut: member.staged.exclude,
+      secrets: secretsOf(member),
     };
   });
   const rest = (repository: string, status: 'failed' | 'left-out', message: string | undefined): BatchMemberView => ({
@@ -190,6 +224,7 @@ function membersOf(plan: BatchPlan, assignments: ProfileAssignments): BatchMembe
     skippedSettings: [],
     matching: [],
     desired: {},
+    secrets: undefined,
   });
   return [
     ...planned,
@@ -227,12 +262,16 @@ export class BatchApply {
 
   /** The file a one-time batch's edits came from, while the batch lasts. */
   readonly imported = signal<ImportedEdits | undefined>(undefined);
+  /** What is typed for them is kept while the batch is: until it is queued, the batch is discarded, or the page is left. */
+  readonly secrets = new BatchSecrets();
 
   readonly #github: GitHub;
   readonly #onSignedOut: () => void;
   readonly #assignments: ProfileAssignments;
   readonly #queue: ApplyQueue;
   readonly #onApplied: ((repositories: number) => void) | undefined;
+  /** Its page is gone, so the queue is what can say that something wasn't written. */
+  #leftWhileApplying = false;
   /** Counts what the state can go out of date by, so work that lands late changes nothing. */
   #turn = 0;
   #folder: string | undefined;
@@ -257,11 +296,20 @@ export class BatchApply {
     this.#queue = queue;
   }
 
-  /** Those with changes and none GitHub would refuse. */
+  /** Those with a change or a secret to write, and no change GitHub would refuse. */
   readonly ready = computed(() => {
     const state = this.state.value;
-    return state.kind === 'reviewed' ? state.members.filter((member) => member.status === 'changes') : [];
+    return state.kind === 'reviewed'
+      ? state.members.filter(
+          (member) =>
+            member.status === 'changes' ||
+            (member.status === 'in-line' && this.secrets.toSetIn(member.repository).length > 0),
+        )
+      : [];
   });
+
+  /** Not while GitHub would refuse a value for its size. */
+  readonly canApply = computed(() => this.ready.value.length > 0 && !this.secrets.hasProblem.value);
 
   /** Deselected, an apply of one profile is a one-time apply: the repositories keep no record of it. */
   readonly addToRepositoryProfiles = signal(true);
@@ -551,9 +599,7 @@ export class BatchApply {
         if (batch === null) {
           await rm(dirname(folder), { recursive: true, force: true });
           if (current()) {
-            this.#edits = undefined;
-            this.editor.value = undefined;
-            this.imported.value = undefined;
+            this.#forgetWhatWasEntered();
           }
           return { kind: 'idle' };
         }
@@ -600,7 +646,7 @@ export class BatchApply {
     if (
       state.kind !== 'reviewed' ||
       folder === undefined ||
-      (this.ready.value.length === 0 && !this.canRecordWithoutChanges.value)
+      !(this.canApply.value || this.canRecordWithoutChanges.value)
     ) {
       return;
     }
@@ -609,7 +655,10 @@ export class BatchApply {
     const turn = (this.#turn += 1);
     const results: BatchResult[] = [];
     const records: Promise<boolean>[] = [];
+    this.#leftWhileApplying = false;
+    // Read before the queue takes the values over, since a value alone can make a repository ready.
     const ready = this.ready.value;
+    const secrets = this.secrets.handOver();
     const countedMembers = ready.length > 0 ? ready : state.members.filter((member) => member.status === 'in-line');
     const countedRepositories = new Set(countedMembers.map((member) => member.repository));
     const showProgress = (): void => {
@@ -653,6 +702,7 @@ export class BatchApply {
                 plan: member,
                 assignmentKey: state.assignments.get(member.repository),
                 record: recordOf(member),
+                secrets: secrets.get(member.repository) ?? { secrets: [], values: new SecretValues() },
               },
               this,
             )
@@ -671,59 +721,53 @@ export class BatchApply {
           results.push(failureOf(repository, settled.error));
         } else {
           records.push(settled.outcome.recorded);
+          const written = writtenInWords(settled.outcome.applied.length, secrets.get(repository)?.secrets.length ?? 0);
           // The repository is in line now; a failure to end its staged apply only leaves it to plan again.
           await discardBatchMember(folder, repository).catch(() => undefined);
           results.push({
             repository,
             finished: true,
-            said:
-              member.changes.length > 0
-                ? `${counted(settled.outcome.applied.length, 'change')} written.`
-                : 'Already in line: nothing to write.',
+            said: written === '' ? 'Already in line: nothing to write.' : written,
           });
         }
         if (turn === this.#turn) {
           showProgress();
         }
       }
-      if (turn !== this.#turn) {
-        // The page moved on to another batch, so this one's files have no more use.
-        await rm(dirname(folder), { recursive: true, force: true });
-        return;
-      }
       const left = (await isBatch(folder)) ? (await readBatch(folder)).members.length : 0;
       if (left === 0) {
         await rm(dirname(folder), { recursive: true, force: true });
       }
-      if (left === 0 && turn === this.#turn) {
-        this.#edits = undefined;
-        this.editor.value = undefined;
-        this.imported.value = undefined;
-      }
       // Those that didn't finish come first, since they are what is left to do.
       const ordered = [...results.filter((result) => !result.finished), ...results.filter((result) => result.finished)];
+      const isFinished = left === 0 && results.length > 0 && results.every((result) => result.finished);
       const saved = await Promise.all(records);
+      if (!isFinished) {
+        await this.#moveOnIfLeftWhileApplying(turn);
+      }
       if (turn !== this.#turn) {
+        // The page moved on, so this batch's files have no more use.
         await rm(dirname(folder), { recursive: true, force: true });
         return;
       }
+      if (left === 0) {
+        this.#forgetWhatWasEntered();
+      } else {
+        this.#takeBackSecretValues();
+      }
       this.state.value = { kind: 'applied', profileName: profile, results: ordered, left };
       const shown = this.#queue.shownBy(this);
-      if (
-        left === 0 &&
-        results.length > 0 &&
-        results.every((result) => result.finished) &&
-        saved.every((written) => written)
-      ) {
+      if (isFinished && saved.every((written) => written)) {
         this.#onApplied?.(countedRepositories.size);
       }
       await shown;
     } catch (error) {
+      await this.#moveOnIfLeftWhileApplying(turn);
       if (turn !== this.#turn) {
         await rm(dirname(folder), { recursive: true, force: true });
         return;
       }
-      // How each repository ended is lost with the results, so the queue says it.
+      // How each repository ended is lost with the results, so the queue says it, and keeps the values not written.
       this.#queue.letGo(this);
       this.state.value = {
         kind: 'failed',
@@ -732,6 +776,23 @@ export class BatchApply {
         message: cleaned(messageOf(error)),
       };
     }
+  }
+
+  /** A page that is gone can show no problem and hold no value, so the queue keeps both. */
+  async #moveOnIfLeftWhileApplying(turn: number): Promise<void> {
+    if (turn === this.#turn && this.#leftWhileApplying) {
+      await this.#moveOn();
+    }
+  }
+
+  #takeBackSecretValues(): void {
+    const notWritten = new Map<string, SecretValues>();
+    this.#queue.giveBackSecretValues(this, (repository) => {
+      const values = new SecretValues();
+      notWritten.set(repository, values);
+      return values;
+    });
+    this.secrets.takeBack(notWritten);
   }
 
   /**
@@ -751,6 +812,8 @@ export class BatchApply {
   /** Leaving discards the pending batch, but a write already under way finishes. */
   async close(): Promise<void> {
     if (this.#writing()) {
+      this.#leftWhileApplying = true;
+      this.secrets.forgetAll();
       return;
     }
     const folder = this.#forget();
@@ -764,12 +827,17 @@ export class BatchApply {
     this.#turn += 1;
     const folder = this.#folder;
     this.#folder = undefined;
-    this.#edits = undefined;
-    this.editor.value = undefined;
-    this.imported.value = undefined;
+    this.#forgetWhatWasEntered();
     this.#members = noMembers();
     this.state.value = { kind: 'idle' };
     return folder;
+  }
+
+  #forgetWhatWasEntered(): void {
+    this.#edits = undefined;
+    this.editor.value = undefined;
+    this.imported.value = undefined;
+    this.secrets.forgetAll();
   }
 
   #writing(): boolean {
@@ -884,6 +952,9 @@ export class BatchApply {
     try {
       const next = await work(folder, () => turn === this.#turn);
       if (turn === this.#turn) {
+        if (next.kind === 'reviewed') {
+          this.secrets.review(next.members);
+        }
         this.state.value = next;
       }
     } catch (error) {

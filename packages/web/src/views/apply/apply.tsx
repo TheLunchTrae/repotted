@@ -108,7 +108,7 @@ export function ApplyPage({
           withSecretValues,
         }
       : withSecretValues
-        ? { kind: 'secret-values', repository: current.repository }
+        ? { kind: 'secret-values', repositories: [current.repository] }
         : undefined;
   });
   const editor = apply.editor.value;

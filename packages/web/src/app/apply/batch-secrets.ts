@@ -1,0 +1,249 @@
+import { computed, signal } from '@preact/signals';
+import type { SecretPlace } from '@repotted/core';
+
+import type { SecretsRequest } from './queued-secrets.js';
+import type { ReviewedSecret } from './secret-groups.js';
+import { secretPlaceKey, SecretValues, type ValuePlace, valuePlaceKey } from './secret-values.js';
+
+export interface SecretOfRepository {
+  readonly repository: string;
+  readonly secret: ReviewedSecret;
+}
+
+/** One name in one place, the repository or an environment by name, in all the repositories that list it. */
+export interface BatchSecret extends SecretPlace {
+  readonly key: string;
+  /** Those that lack it first. */
+  readonly repositories: readonly SecretOfRepository[];
+}
+
+export interface SecretToSet extends SecretOfRepository {
+  readonly value: ValuePlace;
+}
+
+interface ReviewedRepository {
+  readonly repository: string;
+  /** Undefined when the review doesn't say, as for one left out of the batch or that couldn't be compared. */
+  readonly secrets: readonly ReviewedSecret[] | undefined;
+}
+
+interface Choices {
+  /** Of a secret that is set everywhere, which nothing is asked for until then. */
+  readonly isBeingChanged: boolean;
+  readonly hasSeparateValues: boolean;
+  /** By repository, in lower case, where the person or a typed value decided. */
+  readonly selected: ReadonlyMap<string, boolean>;
+}
+
+const noChoices: Choices = { isBeingChanged: false, hasSeparateValues: false, selected: new Map() };
+
+export function lacksSecret({ secret }: SecretOfRepository): boolean {
+  return secret.state === 'missing';
+}
+
+function batchSecretsOf(repositories: readonly ReviewedRepository[]): readonly BatchSecret[] {
+  const byPlace = Map.groupBy(
+    repositories.flatMap(({ repository, secrets = [] }) => secrets.map((secret) => ({ repository, secret }))),
+    ({ secret }) => secretPlaceKey(secret),
+  );
+  const missingFirst = (left: SecretOfRepository, right: SecretOfRepository): number =>
+    Number(lacksSecret(right)) - Number(lacksSecret(left));
+  return [...byPlace]
+    .flatMap(([key, listing]): BatchSecret[] => {
+      const [first] = listing;
+      return first === undefined
+        ? []
+        : [
+            {
+              key,
+              name: first.secret.name,
+              environment: first.secret.environment,
+              repositories: listing.toSorted(missingFirst),
+            },
+          ];
+    })
+    .toSorted(
+      (left, right) => Number(right.repositories.some(lacksSecret)) - Number(left.repositories.some(lacksSecret)),
+    );
+}
+
+/**
+ * What a batch asks for the secrets its repositories list, each once for all of them: which repositories get a value,
+ * and whether it is one for all or one for each. What is typed stays in `values` until an apply takes it over.
+ */
+export class BatchSecrets {
+  readonly values = new SecretValues();
+  readonly #secrets = signal<readonly BatchSecret[]>([]);
+  readonly #choices = signal<ReadonlyMap<string, Choices>>(new Map());
+  /** By repository, what its last review that says so listed: one that is left out for now can be put back. */
+  #listed: ReadonlyMap<string, readonly SecretPlace[]> = new Map();
+  #handedOver: readonly SecretToSet[] = [];
+
+  readonly list = computed(() => this.#secrets.value);
+
+  /** What applying sets now. Never a value: `values` has those. */
+  readonly toSet = computed((): readonly SecretToSet[] =>
+    this.#secrets.value.flatMap((secret) =>
+      this.isAskedFor(secret)
+        ? secret.repositories
+            .filter((item) => this.isSelected(secret, item))
+            .map((item) => ({ ...item, value: this.valuePlaceOf(secret, item.repository) }))
+            .filter(({ value }) => this.values.hasValueFor(value))
+        : [],
+    ),
+  );
+
+  readonly #repositoriesToSet = computed(() => Map.groupBy(this.toSet.value, ({ repository }) => repository));
+
+  readonly hasProblem = computed(() => {
+    // One value can go to many repositories, and is long to look at each time a key is pressed.
+    const places = new Map(this.toSet.value.map(({ value }) => [valuePlaceKey(value), value]));
+    return [...places.values()].some((place) => this.values.problemWith(place) !== undefined);
+  });
+
+  toSetIn(repository: string): readonly SecretToSet[] {
+    return this.#repositoriesToSet.value.get(repository) ?? [];
+  }
+
+  #choicesFor({ key }: BatchSecret): Choices {
+    return this.#choices.value.get(key) ?? noChoices;
+  }
+
+  #choose({ key }: BatchSecret, choices: Partial<Choices>): void {
+    this.#choices.value = new Map(this.#choices.peek()).set(key, {
+      ...(this.#choices.peek().get(key) ?? noChoices),
+      ...choices,
+    });
+  }
+
+  isAskedFor(secret: BatchSecret): boolean {
+    return secret.repositories.some(lacksSecret) || this.#choicesFor(secret).isBeingChanged;
+  }
+
+  hasSeparateValues(secret: BatchSecret): boolean {
+    return this.#choicesFor(secret).hasSeparateValues;
+  }
+
+  isSelected(batchSecret: BatchSecret, item: SecretOfRepository): boolean {
+    return (
+      item.secret.lockReason === undefined &&
+      (this.#choicesFor(batchSecret).selected.get(item.repository.toLowerCase()) ?? lacksSecret(item))
+    );
+  }
+
+  valuePlaceOf(secret: BatchSecret, repository: string): ValuePlace {
+    const { name, environment } = secret;
+    return this.hasSeparateValues(secret) ? { name, environment, repository } : { name, environment };
+  }
+
+  /** Whether something is typed that the way of entering values now shown leaves unused. */
+  holdsUnusedValues(secret: BatchSecret): boolean {
+    const { name, environment } = secret;
+    return this.hasSeparateValues(secret)
+      ? this.values.hasValueFor({ name, environment })
+      : secret.repositories.some(({ repository }) => this.values.hasValueFor({ name, environment, repository }));
+  }
+
+  select(secret: BatchSecret, repositories: readonly string[], isSelected: boolean): void {
+    const { selected } = this.#choices.peek().get(secret.key) ?? noChoices;
+    this.#choose(secret, {
+      selected: new Map([...selected, ...repositories.map((name) => [name.toLowerCase(), isSelected] as const)]),
+    });
+  }
+
+  /** Each way keeps what is typed in it, so going back finds it again. */
+  separateValues(secret: BatchSecret, hasSeparateValues: boolean): void {
+    this.#choose(secret, { hasSeparateValues });
+  }
+
+  startChanging(secret: BatchSecret): void {
+    this.#choose(secret, { isBeingChanged: true });
+  }
+
+  keepAsSet(secret: BatchSecret): void {
+    const { name, environment, key, repositories } = secret;
+    this.values.forget({ name, environment });
+    for (const { repository } of repositories) {
+      this.values.forget({ name, environment, repository });
+    }
+    this.#choices.value = new Map([...this.#choices.peek()].filter(([other]) => other !== key));
+  }
+
+  /** Keeps what is typed and selected for names still listed. */
+  review(repositories: readonly ReviewedRepository[]): void {
+    this.#keepSelectionsOfTypedValues();
+    this.#listed = new Map(
+      repositories.map(({ repository, secrets }) => [repository, secrets ?? this.#listed.get(repository) ?? []]),
+    );
+    const places = [...this.#listed].flatMap(([repository, listed]) =>
+      listed.map(({ name, environment }) => ({ name, environment, repository })),
+    );
+    this.values.forgetAllBut([...places.map(({ name, environment }) => ({ name, environment })), ...places]);
+    const listedKeys = new Set(places.map(secretPlaceKey));
+    this.#choices.value = new Map([...this.#choices.peek()].filter(([key]) => listedKeys.has(key)));
+    this.#secrets.value = batchSecretsOf(repositories);
+  }
+
+  /** What is missing starts selected, and must stay so once a value is typed for it, even if GitHub has it by then. */
+  #keepSelectionsOfTypedValues(): void {
+    const toSet = this.toSet.peek();
+    for (const secret of this.#secrets.peek()) {
+      const typedFor = toSet.filter(({ value }) => secretPlaceKey(value) === secret.key);
+      if (typedFor.length > 0) {
+        this.#choose(secret, { isBeingChanged: true });
+        this.select(
+          secret,
+          typedFor.map(({ repository }) => repository),
+          true,
+        );
+      }
+    }
+  }
+
+  /** By repository, what to set there. What an apply takes over is no longer held here. */
+  handOver(): ReadonlyMap<string, SecretsRequest> {
+    this.#handedOver = this.toSet.peek();
+    const requests = new Map(
+      [...this.#repositoriesToSet.peek()].map(([repository, toSet]) => {
+        const values = new SecretValues();
+        for (const { secret, value } of toSet) {
+          values.type(secret, this.values.typedFor(value));
+        }
+        return [repository, { secrets: toSet.map(({ secret }) => secret), values }] as const;
+      }),
+    );
+    for (const { value } of this.#handedOver) {
+      this.values.forget(value);
+    }
+    return requests;
+  }
+
+  /** By repository, what an apply took over and didn't write. Only those stay selected for it. */
+  takeBack(notWritten: ReadonlyMap<string, SecretValues>): void {
+    const typedAgainFor = ({ repository, secret }: SecretToSet): string =>
+      notWritten.get(repository)?.typedFor(secret) ?? '';
+    for (const batchSecret of this.#secrets.peek()) {
+      const handedOver = this.#handedOver.filter(({ value }) => secretPlaceKey(value) === batchSecret.key);
+      if (handedOver.length === 0) {
+        continue;
+      }
+      for (const item of handedOver) {
+        const typed = typedAgainFor(item);
+        if (typed !== '') {
+          this.values.type(item.value, typed);
+        }
+        this.select(batchSecret, [item.repository], typed !== '');
+      }
+      this.#choose(batchSecret, { isBeingChanged: handedOver.some((item) => typedAgainFor(item) !== '') });
+    }
+    this.#handedOver = [];
+  }
+
+  forgetAll(): void {
+    this.values.forgetAll();
+    this.#secrets.value = [];
+    this.#choices.value = new Map();
+    this.#listed = new Map();
+    this.#handedOver = [];
+  }
+}

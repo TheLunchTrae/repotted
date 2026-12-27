@@ -6,6 +6,7 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ImportedNotice } from './imported-notice.js';
 
 import type { BatchApply, BatchMemberView, BatchProgress } from '../../app/apply/batch-apply.js';
+import { lacksSecret } from '../../app/apply/batch-secrets.js';
 import { exclusionLabel, type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
 import { foundAnything, type FoundInReview, searchAnswer, searchBatch } from '../../app/apply/review-search.js';
 import { counted } from '../../app/counted.js';
@@ -22,6 +23,7 @@ import { TextList } from '../layout/text-list.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { AppliedProfiles } from './applied-profiles.js';
 import { waitingForEarlier } from './apply.js';
+import { BatchSecretCounts, BatchSecretFields } from './batch-secrets.js';
 import { ChangeRow } from './change-row.js';
 import {
   CollapseAll,
@@ -29,7 +31,7 @@ import {
   CollapsibleSection,
   useCollapsedSections,
 } from './collapsible-section.js';
-import { ConfirmApply } from './confirm-apply.js';
+import { ConfirmApply, WhatIsWrittenToSeveral } from './confirm-apply.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 import { ReviewSearch, unsearchedEntries } from './review-search.js';
 import { Count, RowsToNotice } from './section-counts.js';
@@ -51,6 +53,7 @@ function statusOf(member: BatchMemberView): { readonly text: string; readonly to
 }
 
 const allRepositories = 'All repositories';
+const secretsSection = 'Secrets';
 
 type About = NonNullable<LinkedReviewNote['about']>;
 
@@ -94,6 +97,7 @@ function Member({
           <span class={status.tone}>{status.text}</span>{' '}
           {member.status === 'needs-access' && <Count amount={member.changes} one="change" />}
           <RowsToNotice rows={[...member.sections.flatMap((section) => section.rows), ...member.skippedSettings]} />
+          <Count amount={batch.secrets.toSetIn(member.repository).length} one="secret to set" many="secrets to set" />
           <Count amount={member.warnings.length + member.skippedDrafts.length} one="note" />
           <Count amount={shownLeftOut.length} one="left out" many="left out" />
         </>
@@ -228,6 +232,29 @@ function progressText({ writes, finished, total, checksTheRest }: BatchProgress)
   return checksTheRest ? `${done}. Checking those already in line…` : `${done}…`;
 }
 
+function whatIsReady(batch: BatchApply): string {
+  const ready = batch.ready.value;
+  const secrets = batch.secrets.toSet.value.length;
+  if (ready.length === 0) {
+    const lacksSecrets = batch.secrets.list.value.some(({ repositories }) => repositories.some(lacksSecret));
+    return `No repository has changes that can be written${lacksSecrets ? ', but some lack a secret' : ''}.`;
+  }
+  const repositories = counted(ready.length, 'repository', 'repositories');
+  return `${
+    secrets === 0
+      ? `${repositories} with changes to write`
+      : `${repositories} to write to, with ${counted(secrets, 'secret')} to set`
+  }. Nothing is written until you apply.`;
+}
+
+function whatIsLeft(left: number, holdsValues: boolean): string {
+  return left === 0
+    ? 'Every repository is finished, and the batch has ended.'
+    : `${counted(left, 'repository', 'repositories')} ${left === 1 ? 'is' : 'are'} still in the batch.${
+        holdsValues ? " What you entered for secrets that aren't set is still here. Review again to use it." : ''
+      }`;
+}
+
 interface BatchProps {
   readonly batch: BatchApply;
   readonly profiles: Profiles;
@@ -242,7 +269,10 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   const [reviewing, review] = usePendingAction();
   const state = batch.state.value;
   const [confirming, setConfirming] = useState(false);
-  const collapsed = useCollapsedSections();
+  const { secrets } = batch;
+  const collapsed = useCollapsedSections(
+    secrets.list.value.some((secret) => secrets.isAskedFor(secret)) ? [] : [secretsSection],
+  );
   const [search, setSearch] = useState('');
   const showEverything = (): void => {
     collapsed.startAfresh();
@@ -257,8 +287,15 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   );
   useLeaveQuestion(router, () => {
     const current = batch.state.peek();
+    // Once applying, the queue has the values it is to set, whatever page is open.
+    const withSecretValues = current.kind !== 'applying' && !secrets.values.isEmpty;
     if (!batch.holdsOneOffEdits.peek()) {
-      return undefined;
+      return withSecretValues
+        ? {
+            kind: 'secret-values',
+            repositories: [...new Set(secrets.toSet.peek().map(({ repository }) => repository))],
+          }
+        : undefined;
     }
     const repositories =
       current.kind === 'editing'
@@ -266,7 +303,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
         : current.kind === 'reviewing' || current.kind === 'reviewed'
           ? current.members.map((member) => member.repository)
           : [];
-    return { kind: 'one-off-edits', repositories, savable: false };
+    return { kind: 'one-off-edits', repositories, savable: false, withSecretValues };
   });
   const back = (
     <Link class="link back-link" router={router} to="/">
@@ -292,7 +329,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   const reviewingOrApplying = state.kind === 'reviewing' || state.kind === 'applying';
   const members = batch.members.value;
   const searched = members.filter((member) => member.status !== 'left-out' && member.status !== 'failed');
-  const found = searchBatch(searched, search);
+  const found = searchBatch(searched, search, secrets.list.value);
   const searching = found !== undefined;
   const shownMembers = members.filter((member) => {
     const foundHere = found?.byRepository.get(member.repository);
@@ -300,10 +337,15 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   });
   const shownChanges = batch.changes.value.filter(({ key }) => !searching || found.leaveOutKeys.has(key));
   const shownLeftOut = batch.leftOut.value.filter((key) => !searching || found.leaveOutKeys.has(key));
+  const shownSecrets = found?.secrets ?? secrets.list.value;
   const notSearched = members.length - searched.length;
   const collapseAll = (
     <CollapseAll
-      sections={[...(editor === undefined ? [allRepositories] : []), ...members.map((member) => member.repository)]}
+      sections={[
+        ...(secrets.list.value.length > 0 ? [secretsSection] : []),
+        ...(editor === undefined ? [allRepositories] : []),
+        ...members.map((member) => member.repository),
+      ]}
       collapsed={collapsed}
     />
   );
@@ -349,12 +391,8 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                     : state.kind === 'failed'
                       ? "The batch couldn't be reviewed."
                       : state.kind === 'applied'
-                        ? state.left === 0
-                          ? 'Every repository is finished, and the batch has ended.'
-                          : `${counted(state.left, 'repository', 'repositories')} ${state.left === 1 ? 'is' : 'are'} still in the batch.`
-                        : ready.length === 0
-                          ? 'No repository has changes that can be written.'
-                          : `${counted(ready.length, 'repository', 'repositories')} with changes to write. Nothing is written until you apply.`}
+                        ? whatIsLeft(state.left, !secrets.values.isEmpty)
+                        : whatIsReady(batch)}
             </p>
             {state.kind === 'editing' && <RepositoriesToChange repositories={state.repositories} muted />}
             {state.kind === 'applying' && (
@@ -482,6 +520,19 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                 {collapseAll}
               </ReviewSearch>
             )}
+            {shownSecrets.length > 0 && (
+              <CollapsibleSection
+                name={secretsSection}
+                summary={<BatchSecretCounts secrets={secrets} />}
+                open={searching || collapsed.isOpen(secretsSection)}
+                disabled={searching}
+                onToggle={() => {
+                  collapsed.toggle(secretsSection);
+                }}
+              >
+                <BatchSecretFields secrets={secrets} shown={shownSecrets} />
+              </CollapsibleSection>
+            )}
             {editor === undefined && (!searching || shownChanges.length + shownLeftOut.length > 0) && (
               <CollapsibleSection
                 name={allRepositories}
@@ -592,10 +643,11 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
               setConfirming(false);
             }}
           >
-            <p>
-              This writes the changes you reviewed, one repository at a time. Repotted checks each on GitHub first, and
-              writes nothing to one that changed since the review.
-            </p>
+            <WhatIsWrittenToSeveral
+              hasChanges={ready.some((member) => member.changes > 0)}
+              secrets={secrets.toSet.value}
+            />
+            {secrets.toSet.value.length > 0 && <p>Repositories it writes to:</p>}
             <RepositoriesToChange repositories={readyRepositories} />
           </ConfirmApply>
         )}
@@ -607,7 +659,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                   pending={state.kind === 'applying'}
                   class="button button-primary"
                   type="button"
-                  disabled={state.kind !== 'reviewed' || (ready.length === 0 && !batch.canRecordWithoutChanges.value)}
+                  disabled={!(batch.canApply.value || batch.canRecordWithoutChanges.value)}
                   onClick={() => {
                     if (batch.canRecordWithoutChanges.value) {
                       run(batch.apply());
