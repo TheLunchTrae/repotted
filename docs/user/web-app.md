@@ -105,8 +105,9 @@ of their own to change. To take a repository out of its folder, pick
 
 ### Drag profiles and reusable definitions
 
-The **Profiles**, **Actions policies**, **Rulesets** and **Environments**
-pages drag the same way, by a row or its dots, once the page has a folder:
+The **Profiles**, **Actions policies**, **Rulesets**, **Environments** and
+**Variables** pages drag the same way, by a row or its dots, once the page has
+a folder:
 
 - **Into a folder**: drop it on the folder, open or closed. With folders
   inside others, the innermost one under the pointer takes it, as the frame

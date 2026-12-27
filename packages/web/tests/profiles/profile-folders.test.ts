@@ -385,6 +385,22 @@ test('folders in the same one are listed in the order chosen for them, with late
   );
 });
 
+test('folders of shared variables are put in an order of their own', async () => {
+  const { profiles } = await opened({
+    'definitions/variable/Apple/TEAM.yaml': 'kind: variable\nvariables: [{ name: TEAM, value: A1 }]\n',
+  });
+  expect(await profiles.createFolder('variable', 'Google')).toBeUndefined();
+
+  expect(
+    await profiles.reorderFolders('definitions/variable', [
+      'definitions/variable/Google',
+      'definitions/variable/Apple',
+    ]),
+  ).toBeUndefined();
+
+  expect(drawn(profiles.libraryTree('variable'))).toEqual(['Google/ 0', 'Apple/ 1', '  TEAM']);
+});
+
 test('a folder that is there only for the empty one in it is put in order too', async () => {
   const { profiles } = await opened({ 'alpha/a.yaml': profile, 'beta/b.yaml': profile });
   expect(await profiles.createFolder(undefined, 'gamma/desktop')).toBeUndefined();
