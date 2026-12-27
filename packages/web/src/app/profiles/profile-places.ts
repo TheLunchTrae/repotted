@@ -84,3 +84,9 @@ export function placesAfter(
     savedFolders: savedFoldersIn(withSavedFolders(savedFolders, { added, move: folder, ordered })),
   };
 }
+
+export function placesWithout({ listings, savedFolders }: Places, files: ReadonlySet<string>): Places {
+  const staying = listings.filter(({ file }) => !files.has(file));
+  const added = foldersEmptied(listings, staying);
+  return { listings: staying, savedFolders: savedFoldersIn(withSavedFolders(savedFolders, { added })) };
+}

@@ -389,20 +389,20 @@ is in memory only, so the page asks before it is closed while one is under way.
 `BackgroundWork` (`background-work.ts`) keeps such a list, and
 `views/profiles/background-work-status.tsx` draws it in the header's card.
 
-The page shows a move or a change of folders before it is made. Nothing is
-written for that: `Profiles.listings` and the saved folders stay as the profiles
-folder has them, and `BackgroundChanges.shownPlaces` lays each change under way
-over them, in the order they are made in, with its `effectOn`. That plans the
-change anew over what is under it each time (`profile-places.ts`), so what a
-sync brings in is placed too, and it also names the files that `changeTo` locks.
-One that fails leaves the list of those under way, which takes it off the page.
-While one is being written, the changes are laid over `placesBefore` instead, so
-the page never shows it half made or made twice. The tree, `foldersIn` and
-`orderIn` read these places, and a new request is checked and planned against
-them, since it is made after the others. The turn that makes a change checks and
-plans it against the real ones, and refuses a change of a folder that still has
-a profile which an earlier change was to take out of it. In the places shown, a
-listing's `folder` is ahead of its `file`, which is still the path to read.
+The page shows such a change before it is made. Nothing is written for that:
+`Profiles.listings` and the saved folders stay as the profiles folder has them,
+and `BackgroundChanges.shownPlaces` lays each change under way over them, in the
+order they are made in, with its `effectOn`. That plans the change anew over
+what is under it each time (`profile-places.ts`), so what a sync brings in is
+placed too, and it also names the files that `changeTo` locks. One that fails
+leaves the list of those under way, which takes it off the page. While one is
+being written, the changes are laid over `placesBefore` instead, so the page
+never shows it half made or made twice. The tree, `foldersIn` and `orderIn` read
+these places, and a new request is checked and planned against them, since it is
+made after the others. The turn that makes a change checks and plans it against
+the real ones, and refuses a change of a folder that still has a profile which
+an earlier change was to take out of it. In the places shown, a listing's
+`folder` is ahead of its `file`, which is still the path to read.
 
 A capture reads GitHub with the engine's `captureProfile` before it takes its
 turn, so a slow read holds nothing up. The new-profile form starts it with

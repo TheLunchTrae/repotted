@@ -7,6 +7,7 @@ import { Profiles } from '../../src/app/profiles/profiles.js';
 import { AssignedProfiles } from '../../src/app/repositories/assigned-profiles.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { memory } from '../support/preferences.js';
+import { field } from '../support/profile-editor.js';
 import { drawn, listed } from '../support/profile-files.js';
 import { SlowRepository } from '../support/slow-repository.js';
 
@@ -15,6 +16,18 @@ const ruleset = 'kind: ruleset\nrulesets: [{ name: Main, target: branch }]\n';
 const tagRuleset = ruleset.replace('branch', 'tag');
 const unreachable = "GitHub can't be reached.";
 const ignore = (): void => undefined;
+
+async function openedFrom(github: SlowRepository): Promise<Profiles> {
+  const browser = memory({ 'profiles-source': { kind: 'repository', repository: 'lunch/config', path: '' } });
+  const profiles = new Profiles(github, browser, ignore);
+  const preferences = new SharedPreferences(github, browser, ignore);
+  profiles.trackUse(
+    new AssignedProfiles(preferences, new RepositoryProfiles(preferences, profiles), { unfinishedWith: () => [] }),
+  );
+  await preferences.use(profiles.source.value);
+  await profiles.refresh();
+  return profiles;
+}
 
 async function opened(
   paths: readonly string[],
@@ -30,15 +43,7 @@ async function opened(
     ),
     ...(savedFolders.length === 0 ? {} : { [preferencesFile]: JSON.stringify({ [profileFoldersKey]: savedFolders }) }),
   });
-  const browser = memory({ 'profiles-source': { kind: 'repository', repository: 'lunch/config', path: '' } });
-  const profiles = new Profiles(github, browser, ignore);
-  const preferences = new SharedPreferences(github, browser, ignore);
-  profiles.trackUse(
-    new AssignedProfiles(preferences, new RepositoryProfiles(preferences, profiles), { unfinishedWith: () => [] }),
-  );
-  await preferences.use(profiles.source.value);
-  await profiles.refresh();
-  return { github, profiles };
+  return { github, profiles: await openedFrom(github) };
 }
 
 function onPage(profiles: Profiles): string[] {
@@ -313,6 +318,23 @@ test('deleting a closed folder leaves an open one of its own name in it open', a
   await ended(profiles);
 });
 
+test('a folder can be deleted after a profile in it made way for another by being deleted', async () => {
+  const { github, profiles } = await opened(['web.yaml', 'apps/web.yaml']);
+  const [atRoot, inApps] = ['', 'apps'].map((folder) =>
+    profiles.listings.value.filter((listing) => listing.folder === folder),
+  );
+  github.hold();
+  await profiles.remove(inApps ?? [], [], ignore);
+  await profiles.move(atRoot ?? [], 'apps', ignore);
+  await profiles.deleteFolder('apps', ignore);
+
+  github.release();
+  await ended(profiles);
+
+  expect(profiles.backgroundChanges.list.value).toEqual([]);
+  expect(onPage(profiles)).toEqual(['web']);
+});
+
 test('a folder that a delete leaves elsewhere takes no new profile until it is there', async () => {
   const { github, profiles } = await opened(['apps/x/sub/web.yaml', 'definitions/ruleset/old/main.yaml']);
   github.hold();
@@ -362,6 +384,80 @@ test('a closed folder stays closed under its new name, and under the old one if 
   await profiles.renameFolder('apps', 'services', ignore);
   expect(onPage(profiles)).toEqual(['services/ 1', '  web']);
   await ended(profiles);
+});
+
+test('a deleted profile leaves the page at once, and comes back with its changes when GitHub refuses it', async () => {
+  const { github, profiles } = await opened(['base.yaml', 'apps/web.yaml']);
+  await profiles.select(listed(profiles, 'web'));
+  await profiles.editor.value!.set(field('repository.has_issues'), true);
+  await profiles.select(undefined);
+  github.hold();
+  github.refuse(new Error(unreachable));
+
+  expect(await profiles.remove([listed(profiles, 'web')], [], ignore)).toBeUndefined();
+  expect(onPage(profiles)).toEqual(['base', 'apps/ 0']);
+  expect(profiles.listingsOnPage(undefined).map(({ name }) => name)).toEqual(['base']);
+
+  github.release();
+  await ended(profiles);
+  expect(onPage(profiles)).toEqual(['base', 'apps/ 1', '  web']);
+  expect(profiles.unsavedNames.value).toEqual(['apps/web']);
+
+  github.refuse(undefined);
+  const pages = watched(profiles);
+  await profiles.backgroundChanges.tryAgain(profiles.backgroundChanges.list.value[0]?.id ?? 0);
+  expect(pages).toEqual([
+    ['base', 'apps/ 1', '  web'],
+    ['base', 'apps/ 0'],
+  ]);
+  expect(profiles.unsavedNames.value).toEqual([]);
+});
+
+test('what a deleted profile leaves free can be used by the next change, but not by a new profile', async () => {
+  const { github, profiles } = await opened(['web.yaml', 'apps/web.yaml']);
+  const inApps = profiles.listings.value.filter(({ folder }) => folder === 'apps');
+  const atRoot = profiles.listings.value.filter(({ folder }) => folder === '');
+  github.hold();
+  await profiles.remove(inApps, [], ignore);
+
+  expect(await profiles.create({ name: 'web', folder: 'apps', start: { kind: 'empty' }, ownerType: undefined })).toBe(
+    "web is still being moved or deleted. Try again once that's done.",
+  );
+  expect(await profiles.move(atRoot, 'apps', ignore)).toBeUndefined();
+  expect(onPage(profiles)).toEqual(['apps/ 1', '  web']);
+
+  github.release();
+  await ended(profiles);
+  expect(profiles.backgroundChanges.list.value).toEqual([]);
+  expect(onPage(profiles)).toEqual(['apps/ 1', '  web']);
+});
+
+test('a ruleset can be deleted right after the one profile that uses it, and stays if that profile does', async () => {
+  const github = new SlowRepository();
+  github.write({
+    'site.yaml': 'references: { rulesets: [definitions/ruleset/main.yaml] }\n',
+    'definitions/ruleset/main.yaml': ruleset,
+  });
+  const profiles = await openedFrom(github);
+  const [site, main] = [listed(profiles, 'site'), listed(profiles, 'main')];
+  const theirs = 'references: { rulesets: [definitions/ruleset/main.yaml] }\nrepository: { has_wiki: true }\n';
+  github.write({ 'site.yaml': theirs });
+  github.hold();
+  expect(await profiles.remove([main], [], ignore)).toBe('Remove the references in site first.');
+  expect(await profiles.remove([site], [], ignore)).toBeUndefined();
+  expect(profiles.dependents(main)).toEqual([]);
+  expect(await profiles.remove([main], [], ignore)).toBeUndefined();
+  expect(drawn(profiles.libraryTree('ruleset'))).toEqual([]);
+
+  github.release();
+  await ended(profiles);
+
+  expect(profiles.backgroundChanges.list.value.map(({ progress }) => progress.problem)).toEqual([
+    'site.yaml changed on GitHub, so nothing was deleted. Look at what changed, then delete again.',
+    'Remove the references in site first.',
+  ]);
+  expect(github.files()).toMatchObject({ 'site.yaml': theirs, 'definitions/ruleset/main.yaml': ruleset });
+  expect(drawn(profiles.libraryTree('ruleset'))).toEqual(['main']);
 });
 
 test("a library's folders show their changes at once too, without touching the profiles'", async () => {

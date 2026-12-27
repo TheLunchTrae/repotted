@@ -560,7 +560,7 @@ export function ProfilesPage({
   const selected = profiles.selected.value?.kind === undefined ? profiles.selected.value : undefined;
   const batch = profiles.batch.value.filter((listing) => listing.kind === undefined);
   const busy = profiles.profileWorkUnderWay.value;
-  const total = profiles.listings.value.filter((listing) => listing.kind === undefined).length;
+  const total = profiles.listingsOnPage(undefined).length;
   const searching = profiles.search.value.trim() !== '';
   const nothingToList = total === 0 && profiles.foldersIn(undefined).length === 0;
   const shown = shownIn(tree);

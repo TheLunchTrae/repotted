@@ -100,6 +100,7 @@ import {
   pathInPlaces,
   type Places,
   placesAfter,
+  placesWithout,
 } from './profile-places.js';
 import { rulesetTypeOf, type RulesetType } from './ruleset-types.js';
 import { saveReusableDefinitions } from './save-reusable-definitions.js';
@@ -560,7 +561,7 @@ export class Profiles {
 
   #treeOf(kind: DefinitionKind | undefined, search: string, onlyRulesetTypeShown = false): ProfileFolderNode {
     const words = search.trim().toLowerCase();
-    const listings = this.backgroundChanges.shownPlaces.value.listings.filter((listing) => listing.kind === kind);
+    const listings = this.listingsOnPage(kind);
     const shown = listings.filter(
       (listing) =>
         (!onlyRulesetTypeShown || this.#hasRulesetTypeShown(listing)) &&
@@ -617,6 +618,11 @@ export class Profiles {
   readonly savingToGitHub = computed(
     () => this.syncUnderWay.value && (this.savesToGitHub.value?.changes.length ?? 0) > 0,
   );
+
+  /** Those of a library, or the profiles with no kind, that its page has, whatever a search or filter shows. */
+  listingsOnPage(kind: DefinitionKind | undefined): readonly ProfileListing[] {
+    return this.backgroundChanges.shownPlaces.value.listings.filter((listing) => listing.kind === kind);
+  }
 
   /** What is directly in the folder, whatever a search shows: by name, and in the order chosen for it, if any. */
   orderIn(folder: string): {
@@ -1227,6 +1233,10 @@ export class Profiles {
 
   /** The profiles that stop loading without these definitions, counting the unsaved references of open editors. */
   dependents(...listings: readonly ProfileListing[]): readonly ProfileListing[] {
+    return this.#dependentsIn(this.backgroundChanges.shownPlaces.value, listings);
+  }
+
+  #dependentsIn(places: Places, listings: readonly ProfileListing[]): readonly ProfileListing[] {
     const gone = new Set(listings.map((listing) => listing.file));
     const found = new Set<string>();
     for (const editor of this.#editors.value) {
@@ -1235,12 +1245,12 @@ export class Profiles {
         found.add(editor.file);
       }
     }
-    for (const other of this.listings.value) {
+    for (const other of places.listings) {
       if ((other.references ?? []).some((source) => gone.has(source))) {
         found.add(other.file);
       }
     }
-    return this.listings.value.filter((other) => !gone.has(other.file) && found.has(other.file));
+    return places.listings.filter((other) => !gone.has(other.file) && found.has(other.file));
   }
 
   repositoriesUsing(definition: ProfileListing): readonly string[] {
@@ -1270,7 +1280,8 @@ export class Profiles {
       const hasDefinition = listings.some((listing) => listing.kind !== undefined);
       return this.#makeWhileAsked(hasDefinition || this.source.value.kind === 'folder', make, onMade);
     }
-    const refused = this.#stillChanging(files) ?? this.#removeRefused(listings);
+    const refused =
+      this.#stillChanging(files) ?? this.#removeRefused(listings, this.backgroundChanges.shownPlaces.value);
     if (refused !== undefined) {
       return Promise.resolve(refused);
     }
@@ -1280,7 +1291,7 @@ export class Profiles {
       {
         name: commitSubject(listings.map((listing) => this.#deletionOf(listing))),
         filesAre: 'Deleting',
-        effectOn: (places) => ({ files: new Set(files), after: places }),
+        effectOn: (places) => ({ files: new Set(files), after: placesWithout(places, new Set(files)) }),
       },
       async (startsWriting) => {
         if (haveGoneElsewhere()) {
@@ -1432,10 +1443,10 @@ export class Profiles {
       : `The folder ${shownFolder(changing)} is still being changed. Try again once that's done.`;
   }
 
-  #removeRefused(listings: readonly ProfileListing[]): string | undefined {
+  #removeRefused(listings: readonly ProfileListing[], places: Places): string | undefined {
     const definitions = listings.some((listing) => listing.kind !== undefined) ? listings : [];
     for (const listing of definitions) {
-      const current = this.listings.value.find((item) => item.file === listing.file);
+      const current = places.listings.find((item) => item.file === listing.file);
       if (current !== undefined && current.kind !== listing.kind) {
         return 'This definition changed. Refresh before deleting it.';
       }
@@ -1443,7 +1454,7 @@ export class Profiles {
         return unsavedFirst;
       }
     }
-    const dependent = this.dependents(...listings);
+    const dependent = this.#dependentsIn(places, listings);
     return dependent.length === 0
       ? undefined
       : `Remove the references in ${dependent.map((listing) => listing.name).join(', ')} first.`;
@@ -1473,7 +1484,7 @@ export class Profiles {
       }
     };
     refuseChangeNotShown();
-    const refused = this.#removeRefused(listings);
+    const refused = this.#removeRefused(listings, this.#places.value);
     if (refused !== undefined) {
       return refused;
     }
