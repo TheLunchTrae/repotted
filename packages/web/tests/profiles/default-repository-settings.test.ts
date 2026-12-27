@@ -326,4 +326,16 @@ rulesets:
 
     expect(defaults.state.value).toMatchObject({ kind: 'checked', rulesetsThatBlockSyncs: blocking });
   });
+
+  test('two stars with no slash after them stay within one part of a branch name', async () => {
+    const { github, defaults } = await using({
+      [place]:
+        'kind: repository\napply_to: lunch/app\nrulesets: [{ name: Mine, target: branch, rules: [{ type: pull_request }], conditions: { ref_name: { include: [refs/heads/**], exclude: [] } } }]\n',
+    });
+    github.state.repository['default_branch'] = 'release/next';
+
+    await defaults.check('lunch/app');
+
+    expect(defaults.state.value).toMatchObject({ kind: 'checked', rulesetsThatBlockSyncs: [] });
+  });
 });

@@ -17,6 +17,10 @@ interface DefaultSettingsProps {
   readonly onReview: (repository: string) => void;
 }
 
+function partLeftOut(limits: readonly string[]): string {
+  return limits.length === 0 ? '' : ` Some of it can't be checked or set here: ${limits.join(', and ')}.`;
+}
+
 /** The offer of the default settings for the repository the profiles were just put in, until it is taken or put off. */
 export function DefaultSettingsOffer({
   defaults,
@@ -36,6 +40,7 @@ export function DefaultSettingsOffer({
       <p class="small">
         They block deleting and force pushing the default branch, and turn off what Repotted doesn't use there: Actions,
         issues, projects, the wiki, discussions, and Pages. You review the changes before anything is applied.
+        {partLeftOut(state.limits)}
       </p>
       <div class="notice-actions">
         <button
@@ -132,7 +137,6 @@ export function DefaultSettingsRow({
     return null;
   }
   const isChanged = assignments.editableOwnSettingsOf(repository) !== undefined;
-  const limits = state.kind === 'checked' ? state.limits.join(', and ') : '';
   const blocking = state.kind === 'checked' ? state.rulesetsThatBlockSyncs : [];
   return (
     <div class="setting-row">
@@ -153,12 +157,10 @@ export function DefaultSettingsRow({
         ) : (
           <span class="muted small" role="status">
             {state.changeCount === 0
-              ? limits === ''
+              ? state.limits.length === 0
                 ? 'Applied.'
-                : `Applied, except for what can't be checked or set here: ${limits}.`
-              : `${state.changeCount === 1 ? '1 change' : `${state.changeCount} changes`} to review.${
-                  limits === '' ? '' : ` Some of it can't be checked or set here: ${limits}.`
-                }`}
+                : `Applied, except for what can't be checked or set here: ${state.limits.join(', and ')}.`
+              : `${state.changeCount === 1 ? '1 change' : `${state.changeCount} changes`} to review.${partLeftOut(state.limits)}`}
           </span>
         )}
         {blocking.length > 0 && (
