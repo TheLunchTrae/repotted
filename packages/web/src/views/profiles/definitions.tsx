@@ -16,6 +16,7 @@ import { Link } from '../layout/link.js';
 import { definitionsLoadingText, loadingTexts } from '../layout/loading-lines.js';
 import { LoadingLine, LoadingList } from '../layout/loading.js';
 import { run } from '../layout/run.js';
+import { focusRowOfClosedPanel } from '../layout/side-panel.js';
 import { AddVariablesTo } from './add-variables-to.js';
 import { BackToList, focusBackToList } from './back-to-list.js';
 import { FolderDialogs, FolderedList, ListingRow, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
@@ -392,6 +393,14 @@ export function DefinitionsPage({
           onDeselectAll={() => {
             profiles.selectForBatch(batch, false);
             heading.current?.focus();
+          }}
+          onClose={() => {
+            profiles.selectForBatch(batch, false);
+            focusRowOfClosedPanel(
+              batch.map((listing) => listing.file),
+              '.select-box',
+              heading,
+            );
           }}
         >
           {kind === 'variable' && (

@@ -1489,6 +1489,54 @@ a.row {
   overflow-wrap: anywhere;
 }
 
+/* As tall as the panel, so the button in it stays in view while a long panel scrolls by. */
+.panel-close-track {
+  position: absolute;
+  inset: 20px 24px;
+  pointer-events: none;
+}
+
+.panel-close {
+  position: sticky;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.panel-close:hover {
+  background: var(--tint);
+  color: var(--fg);
+}
+
+.panel-close > svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+
+.panel-close-track + *,
+.panel-close-track ~ h2 {
+  padding-inline-end: 44px;
+}
+
+@media (pointer: coarse) {
+  .panel-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 @media (max-width: 760px) {
   .page-details > .page-body {
     display: none;

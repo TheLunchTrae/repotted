@@ -260,8 +260,8 @@ repositories are deselected once they are in the folder; a repository's own
 **Folder** leaves the selection as it is. Each open folder with repositories
 in it has **Select all** beside its name, which turns into **Deselect all**
 once everything in it is selected, and **Deselect all**, beside **New
-folder** and in the panel, clears the whole selection. A repository is in
-one folder at most, and **No folder** takes it out. Folders show above the
+folder** and in the panel, clears the whole selection, as closing that panel
+with its **×** does. A repository is in one folder at most, and **No folder** takes it out. Folders show above the
 owners, by name or in [an order of your own](#drag-folders); click a
 folder's name to close or open it, and use
 its **Edit** menu to rename or delete it. Deleting a folder puts its
@@ -355,7 +355,9 @@ remembered by this browser alone, so changing them commits nothing.
 
 Click a repository to open its panel. **Open on GitHub** opens it there, and
 **Capture as a new profile** starts [a profile](#make-a-profile) that
-describes it. Click the repository again to close the panel.
+describes it. To close the panel, click the **×** in its corner, or the
+repository again. The list gets the whole page back, and the panel stays
+closed until you open a repository.
 
 ### Compare a repository with a profile
 
@@ -933,9 +935,9 @@ beside the list, or under it on a phone, names them. **Select all** beside
 the count selects every profile the list shows, leaving out those in closed
 folders, and each open folder has its own **Select all**, which takes in the
 open folders inside it; each turns into **Deselect all** once everything it
-covers is selected. **Deselect all** in the panel clears the selection. The
-selection stays in this tab, while you open profiles or other pages, until
-you reload the page.
+covers is selected. **Deselect all** in the panel, or its **×**, clears the
+selection. The selection stays in this tab, while you open profiles or other
+pages, until you reload the page.
 
 Folders work as they do for repositories. Click **New folder** beside the
 count and name it; give a path such as `apps/desktop` for a folder inside

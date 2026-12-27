@@ -22,6 +22,7 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
+import { focusRowOfClosedPanel } from '../layout/side-panel.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
 import { backToListClass, focusBackToList } from './back-to-list.js';
@@ -881,6 +882,14 @@ export function ProfilesPage({
           }}
           onMoved={focusFolder}
           onDeselectAll={deselectAll}
+          onClose={() => {
+            profiles.selectForBatch(batch, false);
+            focusRowOfClosedPanel(
+              batch.map((listing) => listing.file),
+              '.select-box',
+              heading,
+            );
+          }}
         />
       )}
       {dialog?.kind === 'delete' && (

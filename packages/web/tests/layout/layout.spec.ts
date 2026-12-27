@@ -2579,6 +2579,94 @@ test.describe('with a mouse', () => {
     );
     await expect(page.locator('.no-folder').getByText('invalid', { exact: true })).toBeVisible();
   });
+
+  test("closing a repository's panel gives the list the page, its scroll and the keyboard, until one is opened", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await page.goto('/');
+    const row = page.locator('button.row[data-repository="lunch/mobile"]');
+    await row.click();
+    const panel = page.getByRole('complementary', { name: 'lunch/mobile', exact: true });
+    const close = panel.getByRole('button', { name: 'Close the panel', exact: true });
+    await expect(close).toBeVisible();
+    await expect(page).toHaveURL(/\?repository=lunch\/mobile$/u);
+
+    await page.evaluate(() => {
+      scrollTo(0, document.documentElement.scrollHeight);
+    });
+    await expect(close).toBeInViewport({ ratio: 1 });
+
+    await page.evaluate(() => {
+      scrollTo(0, 120);
+    });
+    await close.click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.locator('.page-with-panel')).toHaveCount(0);
+    await expect(row).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(120);
+    await expect(page).toHaveURL('https://repotted.test/');
+
+    await page.reload();
+    await expect(row).toBeVisible();
+    await expect(page.locator('.panel')).toHaveCount(0);
+  });
+
+  test('closing the panel of selected repositories deselects them, and shows no repository opened before', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.locator('button.row[data-repository="lunch/docs"]').click();
+    const chosen = page.getByRole('checkbox', { name: 'Select lunch/api', exact: true });
+    await chosen.check();
+    await page.getByRole('checkbox', { name: 'Select trae/dotfiles', exact: true }).check();
+    await page
+      .getByRole('complementary', { name: 'Selected repositories', exact: true })
+      .getByRole('button', { name: 'Deselect all and close', exact: true })
+      .press('Enter');
+    await expect(page.locator('.panel')).toHaveCount(0);
+    await expect(page.locator('.select-box:checked')).toHaveCount(0);
+    await expect(chosen).toBeFocused();
+    await expect(chosen).toBeInViewport({ ratio: 1 });
+  });
+
+  test('closing the panel of a selected profile or definition deselects it', async ({ page }) => {
+    for (const [path, name, panel] of [
+      ['/profiles', 'base', 'Selected profiles'],
+      ['/rulesets', 'Main', 'Selected rulesets'],
+      ['/environments', 'production', 'Selected environments'],
+      ['/actions-policies', 'Approved', 'Selected Actions policies'],
+    ] as const) {
+      await page.goto(path);
+      const checkbox = page.getByRole('checkbox', { name: `Select ${name}`, exact: true });
+      await checkbox.check();
+      await page
+        .getByRole('complementary', { name: panel, exact: true })
+        .getByRole('button', { name: 'Deselect all and close', exact: true })
+        .click();
+      await expect(page.locator('.panel')).toHaveCount(0);
+      await expect(checkbox).not.toBeChecked();
+      await expect(checkbox).toBeFocused();
+    }
+  });
+});
+
+test('a panel has a close button only where it sits beside the list', async ({ page }) => {
+  await page.goto('/');
+  const phone = await page.evaluate(() => matchMedia('(max-width: 760px)').matches);
+  await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).check();
+  await expect(page.getByRole('heading', { name: '1 repository selected', exact: true })).toBeVisible();
+  const close = page.locator('.panel-close');
+  await expect(close).toHaveCount(phone ? 0 : 1);
+  if (!phone) {
+    const box = await close.boundingBox();
+    expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+  }
+  await page.getByRole('checkbox', { name: 'Select lunch/api', exact: true }).uncheck();
+  await page.locator('button.row[data-repository="lunch/api"]').click();
+  await expect(page.getByRole('heading', { name: 'api', exact: true })).toBeVisible();
+  await expect(close).toHaveCount(phone ? 0 : 1);
+  await expect(page.getByRole('button', { name: 'Back to repositories', exact: true })).toHaveCount(phone ? 1 : 0);
 });
 
 test('unsaved reference changes preview their entries before saving', async ({ page }) => {

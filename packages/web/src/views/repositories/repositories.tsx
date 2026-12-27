@@ -41,6 +41,7 @@ import { ProblemNotice } from '../layout/problem-notice.js';
 import { ReorderDialog, type ReorderItem } from '../layout/reorder-dialog.js';
 import { run } from '../layout/run.js';
 import { useDismissibleMenu, useModal } from '../layout/shell.js';
+import { focusRowOfClosedPanel, SidePanel } from '../layout/side-panel.js';
 import { useComputedFrom } from '../layout/use-computed-from.js';
 import { FolderProfilesDialog, FolderProfileTags } from './folder-profiles.js';
 import {
@@ -895,6 +896,7 @@ interface PanelProps {
   readonly variablesOnGitHub: VariablesOnGitHub;
   /** Goes back to the list, given when the panel is a screen of its own, as on a phone. */
   readonly onBack?: (() => void) | undefined;
+  readonly onClose: () => void;
 }
 
 function RepositoryPanel({
@@ -906,6 +908,7 @@ function RepositoryPanel({
   assignments,
   variablesOnGitHub,
   onBack,
+  onClose,
 }: PanelProps): JSX.Element {
   const [editing, setEditing] = useState<'profiles' | 'variables' | undefined>(undefined);
   const editOwnSettings = (): void => {
@@ -926,7 +929,7 @@ function RepositoryPanel({
     }
   }, [screen, repository.full_name]);
   return (
-    <aside class="panel" aria-label={repository.full_name}>
+    <SidePanel label={repository.full_name} closeLabel="Close the panel" onClose={onClose}>
       {onBack !== undefined && (
         <button ref={back} class="panel-back" type="button" aria-label="Back to repositories" onClick={onBack}>
           Repositories
@@ -1065,7 +1068,7 @@ function RepositoryPanel({
       >
         {hidden ? 'Show in list' : 'Hide from list'}
       </button>
-    </aside>
+    </SidePanel>
   );
 }
 
@@ -1192,6 +1195,7 @@ interface SelectedProps {
   readonly handlers: Pick<StartHandlers, 'onBatch' | 'onBatchImport'>;
   readonly onMoved: (folder: string | undefined) => void;
   readonly onDeselectAll: () => void;
+  readonly onClose: () => void;
 }
 
 function SelectedPanel({
@@ -1202,12 +1206,13 @@ function SelectedPanel({
   handlers,
   onMoved,
   onDeselectAll,
+  onClose,
 }: SelectedProps): JSX.Element {
   const selected = repositories.selected.value;
   const hidden = selected.filter((repository) => repositories.isHidden(repository));
   const target = repositories.moveTarget.value;
   return (
-    <aside class="panel" aria-label="Selected repositories">
+    <SidePanel label="Selected repositories" closeLabel="Deselect all and close" onClose={onClose}>
       <h2>{selected.length === 1 ? '1 repository selected' : `${selected.length} repositories selected`}</h2>
       <ul class="muted small selected-names">
         {selected.map((repository) => (
@@ -1332,7 +1337,7 @@ function SelectedPanel({
           </button>
         )}
       </div>
-    </aside>
+    </SidePanel>
   );
 }
 
@@ -1450,6 +1455,16 @@ export function RepositoriesPage({
   const toList = useAddressedRepository(address, repositories, phone);
   const details = phone && opened !== undefined && !toList;
   const heading = useListReturn(details, phone, opened?.full_name);
+  // Lets go of a repository opened before the selection too, whose panel would take the place of the closed one.
+  const closeSelection = (): void => {
+    repositories.dropOpened();
+    repositories.deselectAll();
+    focusRowOfClosedPanel(
+      selected.map((repository) => repository.full_name),
+      '.select-box',
+      newFolderButton,
+    );
+  };
 
   return (
     <div
@@ -1712,6 +1727,7 @@ export function RepositoriesPage({
             focusFolder(folder, 'toggle');
           }}
           onDeselectAll={deselectAll}
+          onClose={closeSelection}
         />
       ) : (
         opened !== undefined && (
@@ -1730,6 +1746,10 @@ export function RepositoriesPage({
                   }
                 : undefined
             }
+            onClose={() => {
+              repositories.open(undefined);
+              focusRowOfClosedPanel([opened.full_name], '.row', heading);
+            }}
           />
         )
       )}

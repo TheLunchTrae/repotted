@@ -366,6 +366,12 @@ prompts need.
 button beside **Cancel**. While `pending`, neither Escape nor **Cancel** closes
 it, so it can show why its work failed.
 
+`views/layout/side-panel.tsx` draws the panel beside a list, for one repository
+or for what is selected, with the button that closes it. The panel shows what
+the page holds, so closing lets go of the opened repository or clears the
+selection, and `focusRowOfClosedPanel` puts the focus back on its row. On a
+phone the panel isn't beside the list and has no such button.
+
 `views/layout/sync-button.tsx` is the header's one control for reading again. It
 runs `Profiles.refresh` and `Repositories.refresh`, and draws its own pending
 state by turning its icon. Pages have no sync button of their own, except the
