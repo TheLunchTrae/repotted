@@ -782,8 +782,9 @@ function FolderSection({
       {folder.open &&
         (folder.holdsNoListedRepository ? (
           <p class="empty-folder">
-            Nothing in this folder yet. {drag === undefined ? 'Select' : 'Drag repositories here, or select them'}
-            repositories, then pick this folder under <strong>Move to a folder</strong>.
+            Nothing in this folder yet.{' '}
+            {drag === undefined ? 'Select repositories' : 'Drag repositories here, or select them'}, then pick this
+            folder under <strong>Move to a folder</strong>.
           </p>
         ) : (
           <ul class="rows repository-rows">

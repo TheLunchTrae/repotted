@@ -71,7 +71,7 @@ function rowDrag<Place>(rules: RefObject<RowDragRules<Place>>): RowDrag<Place> &
     document.addEventListener('dragover', showPlace, { signal: stopped });
     document.addEventListener('drop', drop, { signal: stopped });
     document.addEventListener('dragend', end, { signal: stopped });
-    // A row that a sync takes off the page while it is dragged gets no dragend, and the pointer moves only after a drag.
+    // A row that a sync takes off the page while it is dragged gets no dragend, so the first move with no button pressed ends it.
     document.addEventListener(
       'pointermove',
       (moved) => {

@@ -1711,8 +1711,13 @@ function repositoryRow(page: Page, name: string): Locator {
 }
 
 test('a touch screen drags no repository', async ({ page }) => {
-  await keepFolders(page, [{ name: 'Work', repositories: ['lunch/api', 'lunch/docs'] }]);
-  await expect(repositoryRow(page, 'lunch/docs')).toBeVisible();
+  await keepFolders(page, [
+    { name: 'Empty', repositories: [] },
+    { name: 'Work', repositories: ['lunch/api', 'lunch/docs'] },
+  ]);
+  await expect(page.locator('.empty-folder')).toHaveText(
+    'Nothing in this folder yet. Select repositories, then pick this folder under Move to a folder.',
+  );
   await expect(page.locator('[draggable=true]')).toHaveCount(0);
 });
 
