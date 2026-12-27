@@ -536,6 +536,17 @@ repository straight away when its marker names a folder and the browser holds
 no profiles, and otherwise offers the marked repositories through
 `views/profiles/found-config.tsx`, above every page.
 
+`ConfigCreation` (`src/app/profiles/config-creation.ts`) creates a repository
+with `POST /user/repos` and then has `Profiles.connect` move the profiles into
+it. GitHub's docs give Administration write, which the Repotted App has, as
+enough for that endpoint, and say that an App gets access to every repository
+it creates. Creating can't be undone, so what would hold the move back
+(`Profiles.whyHeldBack`) is asked first, and a repository that is created but not
+connected stays in `created` for the next try. GitHub refuses a name the account
+already has, so trying again with the same name after a lost answer creates
+nothing. The form's values are kept in it too, so a look at another page
+meanwhile changes nothing, and signing out waits while it works.
+
 `ProfileEditor` (`src/app/profile-editor/profile-editor.ts`) is the open profile's settings
 and its unsaved changes. `setting-fields.ts` lists the settings it offers,
 tab by tab, with what each depends on; a test sets every one through the

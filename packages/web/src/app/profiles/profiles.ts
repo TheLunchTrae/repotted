@@ -929,6 +929,11 @@ export class Profiles {
     return (await unsyncedFiles(this.folder.value)).size > 0 ? unsyncedFirst : undefined;
   }
 
+  /** Why profiles can't move elsewhere now, for a caller that first does something that can't be undone. */
+  whyHeldBack(): Promise<string | undefined> {
+    return this.#work(() => this.#heldBack());
+  }
+
   /** `local` keeps this browser's versions, `remote` takes GitHub's or the folder's, of the conflicts shown now. */
   keep(prefer: 'local' | 'remote'): Promise<void> {
     const only = this.conflicts.value;

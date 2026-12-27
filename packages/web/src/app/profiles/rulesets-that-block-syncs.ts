@@ -10,11 +10,11 @@ const rulesThatRefuseDirectCommits: ReadonlySet<string> = new Set([
   'workflows',
 ]);
 
-/** GitHub matches them with fnmatch, where only `**` reaches past a slash. */
+// GitHub matches them with fnmatch, where only `**/` reaches past a slash.
 function matchesRef(pattern: string, ref: string): boolean {
   const wildcards = new Map([
     ['**/', '(?:.*/)?'],
-    ['**', '.*'],
+    ['**', '[^/]*'],
     ['*', '[^/]*'],
     ['?', '[^/]'],
   ]);

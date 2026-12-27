@@ -4,6 +4,7 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import type { Account, User } from '../../app/account/account.js';
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
+import type { ConfigCreation } from '../../app/profiles/config-creation.js';
 import type { DefaultRepositorySettings } from '../../app/profiles/default-repository-settings.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
@@ -14,24 +15,36 @@ import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { Banners } from '../profiles/profiles.js';
 import { SyncNote } from '../profiles/sync-note.js';
+import { AddProfilesChoice } from './add-profiles-choice.js';
+import { CreateRepositoryForm } from './create-repository.js';
 import { DefaultSettingsOffer, DefaultSettingsRow } from './default-repository-settings.js';
+
+interface SuggestedRepository {
+  readonly repository: string;
+  readonly addProfiles: boolean;
+}
 
 interface ConnectFormProps {
   readonly profiles: Profiles;
   readonly repositories: Repositories;
+  /** What the form opens with, in place of the repository the profiles are in. */
+  readonly suggested: SuggestedRepository | undefined;
   readonly onClose: () => void;
   readonly onConnected: () => void;
 }
 
-function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFormProps): JSX.Element {
+function ConnectForm({ profiles, repositories, suggested, onClose, onConnected }: ConnectFormProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const source = profiles.source.value;
-  const [repository, setRepository] = useState(source.kind === 'repository' ? source.repository : '');
-  const [path, setPath] = useState(source.kind === 'repository' ? source.path : '');
-  const [addLocal, setAddLocal] = useState(false);
+  const [repository, setRepository] = useState(
+    suggested?.repository ?? (source.kind === 'repository' ? source.repository : ''),
+  );
+  const [path, setPath] = useState(suggested === undefined && source.kind === 'repository' ? source.path : '');
+  const [addLocal, setAddLocal] = useState(suggested?.addProfiles ?? false);
   const [working, startConnecting] = usePendingAction();
   const error = profiles.connectError.value;
   const count = profiles.listings.value.length;
+  const isPublic = repositories.publicRepositoryNamed(repository.trim()) !== undefined;
   const alreadyKeptThere =
     source.kind === 'repository' &&
     source.repository.toLowerCase() === repository.trim().toLowerCase() &&
@@ -79,6 +92,11 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
         <span class="muted small">
           Any repository the Repotted App is installed on, with the Contents permission. An empty one works.
         </span>
+        {isPublic && (
+          <span class="small">
+            This repository is public: anyone can read everything in it, the names of your secrets included.
+          </span>
+        )}
       </label>
       <label class="form-field">
         <span>Folder in the repository</span>
@@ -95,23 +113,7 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
         </span>
       </label>
       {count > 0 && !alreadyKeptThere && (
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={addLocal}
-            onChange={(event) => {
-              setAddLocal(event.currentTarget.checked);
-            }}
-          />
-          <span>
-            Add the {count === 1 ? 'profile' : `${count} profiles`} from{' '}
-            {source.kind === 'browser' ? (
-              'this browser'
-            ) : (
-              <span class="mono">{source.kind === 'folder' ? source.name : source.repository}</span>
-            )}
-          </span>
-        </label>
+        <AddProfilesChoice source={source} count={count} checked={addLocal} onChange={setAddLocal} />
       )}
       <ProblemNotice>{error}</ProblemNotice>
       <div class="form-actions">
@@ -137,6 +139,7 @@ interface SettingsProps {
   readonly profiles: Profiles;
   readonly repositories: Repositories;
   readonly keeping: Keeping;
+  readonly creation: ConfigCreation;
   readonly assignments: RepositoryProfiles;
   readonly defaults: DefaultRepositorySettings;
   readonly onReviewDefaults: (repository: string) => void;
@@ -150,6 +153,7 @@ export function SettingsPage({
   profiles,
   repositories,
   keeping,
+  creation,
   assignments,
   defaults,
   onReviewDefaults,
@@ -159,7 +163,8 @@ export function SettingsPage({
   const confirm = useProfileConfirmation(profiles);
   const [choosingFolder, chooseFolder] = usePendingAction();
   const [movingToBrowser, moveToBrowser] = usePendingAction();
-  const [connecting, setConnecting] = useState(false);
+  const [form, setForm] = useState<'connect' | 'create' | undefined>(undefined);
+  const [suggested, setSuggested] = useState<SuggestedRepository | undefined>(undefined);
   // The repository the profiles were just put in, which the default settings are offered for until they are put off.
   const [offered, setOffered] = useState<string | undefined>(undefined);
   const source = profiles.source.value;
@@ -224,13 +229,34 @@ export function SettingsPage({
             <h2 id="settings-profiles">Profiles</h2>
             <p class="muted small">Where your profiles are kept.</p>
           </div>
-          {connecting ? (
+          {form === 'create' || creation.unfinished.value ? (
+            <div class="settings">
+              <CreateRepositoryForm
+                creation={creation}
+                login={user.login}
+                profiles={profiles}
+                onUseExisting={(repository) => {
+                  setSuggested({ repository, addProfiles: creation.asked.value.addProfiles });
+                  creation.forget();
+                  setForm('connect');
+                }}
+                onClose={() => {
+                  setForm(undefined);
+                }}
+                onConnected={(repository) => {
+                  setOffered(repository);
+                  setForm(undefined);
+                }}
+              />
+            </div>
+          ) : form === 'connect' ? (
             <div class="settings">
               <ConnectForm
                 profiles={profiles}
                 repositories={repositories}
+                suggested={suggested}
                 onClose={() => {
-                  setConnecting(false);
+                  setForm(undefined);
                 }}
                 onConnected={() => {
                   // Read when the form closes, by when the profiles are kept in the repository.
@@ -319,7 +345,20 @@ export function SettingsPage({
                     disabled={busy}
                     onClick={() => {
                       profiles.connectError.value = undefined;
-                      setConnecting(true);
+                      creation.forget();
+                      setForm('create');
+                    }}
+                  >
+                    Create a repository…
+                  </button>
+                  <button
+                    class="button button-quiet"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      profiles.connectError.value = undefined;
+                      setSuggested(undefined);
+                      setForm('connect');
                     }}
                   >
                     {onGitHub ? 'Change repository…' : 'Use a GitHub repository…'}
