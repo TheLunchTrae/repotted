@@ -89,16 +89,23 @@ export function FolderSection({ folder, label, rowDrag, folderDrag, children }: 
 interface FolderHeadingProps {
   readonly folder: string;
   readonly name: string;
-  /** Undefined for a folder that stays where it is. */
+  /** Undefined for a folder with no others to put it in order with. */
   readonly drag: FolderOrderDrag | undefined;
+  readonly staysWhereItIs?: boolean;
   readonly children: ComponentChildren;
 }
 
-export function FolderHeading({ folder, name, drag, children }: FolderHeadingProps): JSX.Element {
+export function FolderHeading({
+  folder,
+  name,
+  drag,
+  staysWhereItIs = false,
+  children,
+}: FolderHeadingProps): JSX.Element {
   return (
     <div
       class="folder-heading"
-      draggable={drag?.byWholeRow === true}
+      draggable={!staysWhereItIs && drag?.byWholeRow === true}
       onDragStart={(event) => {
         // A press that slips a little on another of its buttons is still a click, and an open menu stays where it is.
         if (
@@ -110,7 +117,9 @@ export function FolderHeading({ folder, name, drag, children }: FolderHeadingPro
         drag?.start(event, folder, name);
       }}
     >
-      {drag !== undefined && <DragGrip class="folder-grip" drag={drag} rowKey={folder} label={name} />}
+      {drag !== undefined && (
+        <DragGrip class="folder-grip" drag={drag} rowKey={folder} label={name} off={staysWhereItIs} />
+      )}
       {children}
     </div>
   );

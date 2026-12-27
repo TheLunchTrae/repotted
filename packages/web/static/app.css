@@ -2768,9 +2768,14 @@ select.field {
 
 .drag-grip {
   cursor: grab;
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
+}
+
+.drag-grip-off {
+  cursor: auto;
+}
+
+:is(.row-grip, .folder-grip).drag-grip-off {
+  visibility: hidden;
 }
 
 /* In the space before the checkbox, shown under the pointer alone. */
@@ -3927,7 +3932,6 @@ select.field {
 .layers li {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
@@ -3937,8 +3941,12 @@ select.field {
   counter-increment: layer;
 }
 
-/* Narrower than this, a name leaves the line to itself, and its buttons go on the next. */
-.layers .layer-name {
+/* A name with less room than this gets a line to itself, with the buttons under it. */
+.layers li:has(> .layer-buttons) {
+  flex-wrap: wrap;
+}
+
+.layer-name:has(~ .layer-buttons) {
   flex-basis: 6rem;
 }
 
@@ -4000,7 +4008,7 @@ select.field {
 /* Above the finger that drags it, which hides what is under it. */
 .drag-label {
   inset: auto;
-  max-width: min(20rem, calc(100vw - 72px));
+  max-width: min(20rem, calc(100vw - 16px));
   margin: 0;
   padding: 6px 10px;
   overflow: hidden;
@@ -4013,7 +4021,6 @@ select.field {
   pointer-events: none;
   text-overflow: ellipsis;
   white-space: nowrap;
-  translate: 20px calc(-100% - 20px);
 }
 
 /* A drop goes to what is under a toast, not to the toast. */
@@ -4024,6 +4031,12 @@ select.field {
 /* A finger shows no grip by pointing at its row, and needs more to press. The row's grip reaches into the space
    beside the list, so it takes less from the row. */
 @media not ((hover: hover) and (pointer: fine)) {
+  .drag-grip {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
   .row-grip,
   .folder-grip {
     opacity: 1;

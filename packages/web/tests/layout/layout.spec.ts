@@ -2844,6 +2844,7 @@ test('a finger on a row scrolls and taps as before, and only a drag by its dots 
   });
   const beforeDrag = await scrolled();
   await finger.press(row.locator('.row-grip'));
+  await page.waitForTimeout(700);
   await finger.moveToHeight(12);
   await expect(dragged).not.toHaveCount(0);
   await expect.poll(scrolled).toBe(0);
@@ -2854,6 +2855,81 @@ test('a finger on a row scrolls and taps as before, and only a drag by its dots 
 
   await row.getByRole('button').tap();
   await expect(page.getByRole('heading', { name: 'mobile', exact: true })).toBeVisible();
+});
+
+test('a dialog scrolls near its edges under a drag, the page behind it stays, and Escape leaves the order', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 420 });
+  const rows = await openProfilesOfApp(page);
+  const dialog = page.getByRole('dialog');
+  const base = rows.filter({ hasText: 'base' });
+  const finger = await fingerOn(page);
+  const pageScroll = await page.evaluate(() => scrollY);
+  const names = ['teams/website', 'teams/mobile', 'archived'];
+
+  await finger.press(base.locator('.layer-grip'));
+  await finger.moveToHeight(410);
+  await expect(rows.filter({ hasText: 'archived' })).toBeInViewport({ ratio: 1 });
+  await expect(base).toHaveClass(/layer-dragged/u);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.layer-dragged, .drag-label')).toHaveCount(0);
+  await finger.lift();
+  await expect(dialog).toBeVisible();
+  await expect(rows).toContainText(['base', ...names]);
+
+  await finger.press(base.locator('.layer-grip'));
+  await finger.moveToHeight(410);
+  await expect(rows.last()).toHaveClass(/layer-drop-after/u);
+  await finger.lift();
+  await expect(rows).toContainText([...names, 'base']);
+  expect(await page.evaluate(() => scrollY)).toBe(pageScroll);
+});
+
+test('rows keep their place while a sync holds back their dots, even one that a finger is dragging', async ({
+  page,
+}) => {
+  await moveProfilesToGitHub(page);
+  await page.goto('/profiles');
+  const base = rowNamed(page, 'base');
+  const dots = base.locator('.row-grip');
+  const checkbox = base.getByRole('checkbox');
+  const teams = page.getByRole('region', { name: 'teams', exact: true });
+  const finger = await fingerOn(page);
+  await expect(dots).toBeVisible();
+  const start = (await checkbox.boundingBox())?.x;
+
+  await finger.press(dots);
+  await finger.moveTo(rowNamed(page, 'shared-web'), { x: 4, y: 20 });
+  await expect(base).toHaveClass(/row-dragged/u);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('hold-config'));
+    document.querySelector<HTMLButtonElement>('button[aria-label="Sync"]')?.click();
+  });
+  await expect(dots).toBeHidden();
+  expect((await checkbox.boundingBox())?.x).toBe(start);
+  await page.evaluate(() => window.dispatchEvent(new Event('release-config')));
+  await expect(dots).toBeVisible();
+  await finger.moveTo(teams.locator('.folder-heading'), { x: 4, y: 20 });
+  await expect(teams).toHaveClass(/folder-drop/u);
+  await finger.lift();
+  await expect(page.locator('.row-dragged, .folder-drop, .drag-label')).toHaveCount(0);
+  await expect(teams.getByText('base', { exact: true })).toBeVisible();
+});
+
+test("a long name from a repository's folder stays beside its number", async ({ page }) => {
+  await keepFolders(page, [
+    { name: 'Work', repositories: ['lunch/app'], profiles: ['teams/a-name-too-long-for-one-line-on-a-phone.yaml'] },
+  ]);
+  await openProfilesOfApp(page);
+  const inherited = page.getByRole('dialog').locator('.layers').first().getByRole('listitem');
+  await expect(inherited).toBeVisible();
+  const indent = await inherited.evaluate((row) => {
+    const text = document.createRange();
+    text.selectNodeContents(row);
+    return Math.min(...[...text.getClientRects()].map((line) => line.left)) - row.getBoundingClientRect().left;
+  });
+  expect(indent).toBeGreaterThan(30);
 });
 
 function rowNamed(page: Page, name: string): Locator {

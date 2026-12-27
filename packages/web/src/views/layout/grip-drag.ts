@@ -15,6 +15,8 @@ const slipInPixels = 5;
 const scrollZoneInPixels = 72;
 const slowestScroll = 120;
 const fastestScroll = 900;
+const gapToFinger = 20;
+const gapToEdge = 8;
 
 function scrollerAround(element: Element): Element | undefined {
   for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
@@ -31,8 +33,11 @@ function scrollerAround(element: Element): Element | undefined {
 /** In pixels a second, faster the nearer the pointer is to the edge. */
 function scrollSpeed(scroller: Element, pointerY: number, pressedY: number): number {
   const edges = scroller === document.scrollingElement ? undefined : scroller.getBoundingClientRect();
-  const top = Math.max(edges?.top ?? 0, 0);
-  const bottom = Math.min(edges?.bottom ?? innerHeight, innerHeight);
+  // Without what the phone's keyboard covers.
+  const screenTop = visualViewport?.offsetTop ?? 0;
+  const screenBottom = screenTop + (visualViewport?.height ?? innerHeight);
+  const top = Math.max(edges?.top ?? screenTop, screenTop);
+  const bottom = Math.min(edges?.bottom ?? screenBottom, screenBottom);
   const speedAt = (distanceFromEdge: number): number =>
     distanceFromEdge >= scrollZoneInPixels
       ? 0
@@ -52,13 +57,13 @@ function showDragLabel(text: string, stopped: AbortSignal): (spot: PointerSpot) 
   label.popover = 'manual';
   document.body.append(label);
   label.showPopover();
-  const highest = label.offsetHeight + 24;
+  const { offsetWidth, offsetHeight } = label;
   stopped.addEventListener('abort', () => {
     label.remove();
   });
   return ({ clientX, clientY }) => {
-    label.style.left = `${clientX}px`;
-    label.style.top = `${Math.max(clientY, highest)}px`;
+    label.style.left = `${Math.min(clientX + gapToFinger, innerWidth - offsetWidth - gapToEdge)}px`;
+    label.style.top = `${Math.max(clientY - gapToFinger - offsetHeight, gapToEdge)}px`;
   };
 }
 
@@ -85,14 +90,19 @@ export function dragByGrip(
   const spot = (): PointerSpot => ({ clientX: Math.max(pointer.clientX, rowMiddle), clientY: pointer.clientY });
 
   let lastFrame: number | undefined;
+  let distanceToScroll = 0;
   const scrollNearEdges = (now: number): void => {
     if (stopped.aborted || scroller === undefined) {
       return;
     }
     const seconds = Math.min(now - (lastFrame ?? now), 100) / 1000;
     lastFrame = now;
+    distanceToScroll += scrollSpeed(scroller, pointer.clientY, pressedY) * seconds;
+    // Safari drops the fraction of a pixel, which is much of a slow scroll at 120 frames a second.
+    const wholePixels = Math.trunc(distanceToScroll);
+    distanceToScroll -= wholePixels;
     const before = scroller.scrollTop;
-    scroller.scrollTop += scrollSpeed(scroller, pointer.clientY, pressedY) * seconds;
+    scroller.scrollTop += wholePixels;
     if (scroller.scrollTop !== before) {
       steps.onMove(spot());
     }
@@ -131,6 +141,17 @@ export function dragByGrip(
     }
   });
   onPointer('pointercancel', steps.onCancel);
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape') {
+        // Or a dialog that the row is in would close too.
+        event.preventDefault();
+        steps.onCancel();
+      }
+    },
+    { signal: stopped },
+  );
 
   // The grip could leave the page during the drag, as when a sync draws its row again, and take the events with it.
   document.documentElement.setPointerCapture(pointerId);

@@ -10,21 +10,25 @@ interface Props {
   readonly rowKey: string;
   /** Shown beside the finger. */
   readonly label: string;
+  /** Keeps its place while the row can't be dragged. */
   readonly off?: boolean;
 }
 
 /** The dots at the start of what can be dragged. The arrows do the same for a screen reader. */
 export function DragGrip({ class: className, drag, rowKey, label, off = false }: Props): JSX.Element {
+  const dragsFromHere = !off && !drag.byWholeRow;
   return (
     <span
-      class={`drag-grip ${className}`}
+      class={['drag-grip', className, off ? 'drag-grip-off' : undefined].filter(Boolean).join(' ')}
       aria-hidden="true"
       onTouchStart={(event) => {
         // Or holding it still would select text or open a menu before the drag.
-        event.preventDefault();
+        if (dragsFromHere) {
+          event.preventDefault();
+        }
       }}
       onPointerDown={(event) => {
-        if (!off && !(drag.byWholeRow && event.pointerType === 'mouse')) {
+        if (dragsFromHere) {
           drag.startByGrip(event, event.currentTarget, rowKey, label);
         }
       }}

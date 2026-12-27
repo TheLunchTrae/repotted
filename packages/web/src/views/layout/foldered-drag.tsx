@@ -155,7 +155,9 @@ export function FolderedRow({
         drag?.start(event, rowKey, name);
       }}
     >
-      {canDrag && <DragGrip class="row-grip" drag={drag} rowKey={rowKey} label={name} />}
+      {drag !== undefined && (
+        <DragGrip class="row-grip" drag={drag} rowKey={rowKey} label={name} off={staysWhereItIs} />
+      )}
       {children}
     </li>
   );

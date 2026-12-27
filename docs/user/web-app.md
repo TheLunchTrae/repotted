@@ -85,7 +85,7 @@ Drag a row of a list you can reorder, such as the profiles of a repository or
 a folder. A line shows where it will go, and a long list scrolls as you near
 its edge. **↑** and **↓** do the same from the keyboard.
 
-- **With a mouse or trackpad**: drag the row itself. Press Escape before you
+- **On a computer**: drag the row itself. Press Escape before you
   let go to leave the order as it was.
 - **On a phone or tablet**: drag the row by the dots at its start. Its name
   goes along above your finger. To leave the order as it was, bring the row

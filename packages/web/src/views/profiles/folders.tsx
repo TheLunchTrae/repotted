@@ -203,7 +203,8 @@ function ListedFolder({ node, drag, folderDrag, ...list }: ListedFolderProps): J
       <FolderHeading
         folder={node.path}
         name={name}
-        drag={canBeReordered && !profiles.profileWorkUnderWay.value ? folderDrag : undefined}
+        drag={canBeReordered ? folderDrag : undefined}
+        staysWhereItIs={profiles.profileWorkUnderWay.value}
       >
         <Title class="folder-title">
           <FolderToggle
