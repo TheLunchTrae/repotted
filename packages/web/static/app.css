@@ -2766,6 +2766,13 @@ select.field {
   position: relative;
 }
 
+.drag-grip {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* In the space before the checkbox, shown under the pointer alone. */
 .row-grip {
   position: absolute;
@@ -2775,7 +2782,6 @@ select.field {
   place-items: center;
   width: 13px;
   opacity: 0;
-  cursor: grab;
 }
 
 .selectable-row:hover > .row-grip {
@@ -2822,7 +2828,6 @@ select.field {
   place-items: center;
   width: 11px;
   opacity: 0;
-  cursor: grab;
 }
 
 .folder-heading:hover > .folder-grip {
@@ -3920,7 +3925,9 @@ select.field {
 }
 
 .layers li {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
@@ -3928,6 +3935,17 @@ select.field {
   border-radius: var(--control-radius);
   background: var(--bg);
   counter-increment: layer;
+}
+
+/* Narrower than this, a name leaves the line to itself, and its buttons go on the next. */
+.layers .layer-name {
+  flex-basis: 6rem;
+}
+
+.layer-buttons {
+  display: flex;
+  gap: 10px;
+  margin-inline-start: auto;
 }
 
 .layers li::before {
@@ -3939,17 +3957,16 @@ select.field {
 }
 
 .layers .layer-draggable {
-  position: relative;
   cursor: grab;
 }
 
 .layer-grip {
+  display: grid;
+  place-items: center;
   order: -1;
 }
 
-.layer-grip,
-.row-grip::before,
-.folder-grip::before {
+.drag-grip::before {
   content: '';
   width: 8px;
   height: 14px;
@@ -3978,6 +3995,71 @@ select.field {
 
 .layer-drop-after::after {
   bottom: -6px;
+}
+
+/* Above the finger that drags it, which hides what is under it. */
+.drag-label {
+  inset: auto;
+  max-width: min(20rem, calc(100vw - 72px));
+  margin: 0;
+  padding: 6px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgb(20 40 26 / 0.18);
+  color: var(--fg);
+  font-weight: 500;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  translate: 20px calc(-100% - 20px);
+}
+
+/* A drop goes to what is under a toast, not to the toast. */
+:root:has(.drag-label) .toasts {
+  pointer-events: none;
+}
+
+/* A finger shows no grip by pointing at its row, and needs more to press. The row's grip reaches into the space
+   beside the list, so it takes less from the row. */
+@media not ((hover: hover) and (pointer: fine)) {
+  .row-grip,
+  .folder-grip {
+    opacity: 1;
+  }
+
+  .row-grip {
+    inset-inline-start: -13px;
+    width: 32px;
+    padding-inline-start: 8px;
+  }
+
+  .row-grip + input.select-box {
+    margin-inline-start: 31px;
+  }
+
+  .folder-heading:has(> .folder-grip) {
+    position: relative;
+    padding-inline-start: 20px;
+  }
+
+  .folder-grip {
+    inset-inline-start: -10px;
+    width: 34px;
+    padding-inline-start: 6px;
+  }
+
+  .layers li:has(> .layer-grip) {
+    padding-inline-start: 36px;
+  }
+
+  .layer-grip {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 36px;
+  }
 }
 
 .reorder-by-name {

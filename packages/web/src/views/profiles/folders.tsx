@@ -84,7 +84,7 @@ interface NodeProps extends ListProps {
 }
 
 interface ListedFolderProps extends NodeProps {
-  readonly folderDrag: FolderOrderDrag | undefined;
+  readonly folderDrag: FolderOrderDrag;
 }
 
 /** Waits for a drop to be made, and says why when it can't be. */
@@ -165,7 +165,7 @@ export function ListingRow({
   );
 }
 
-function useFolderDrag(profiles: Profiles): FolderOrderDrag | undefined {
+function useFolderDrag(profiles: Profiles): FolderOrderDrag {
   const confirm = useProfileConfirmation(profiles);
   const tellRefusal = useRefusalNotice();
   return useFolderOrderDrag({

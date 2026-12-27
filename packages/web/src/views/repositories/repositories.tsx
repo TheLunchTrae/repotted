@@ -617,7 +617,7 @@ function useRepositoryDrag(repositories: Repositories): FolderedDrag | undefined
   return useFolderedDrag(rules, repositories.folderNames.value.length > 0);
 }
 
-function useRepositoryFolderDrag(repositories: Repositories): FolderOrderDrag | undefined {
+function useRepositoryFolderDrag(repositories: Repositories): FolderOrderDrag {
   return useFolderOrderDrag({
     orderAround: () => repositories.folderNames.value,
     onReorder: (_folder, order) => {
@@ -702,7 +702,7 @@ function ListedFolder({
   readonly assignments: RepositoryProfiles;
   readonly phone: boolean;
   readonly drag: FolderedDrag | undefined;
-  readonly folderDrag: FolderOrderDrag | undefined;
+  readonly folderDrag: FolderOrderDrag;
   readonly onDialog: (dialog: FolderDialog) => void;
 }): JSX.Element {
   const searching = repositories.search.value.trim() !== '';

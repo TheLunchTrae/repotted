@@ -3,7 +3,8 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useMemo } from 'preact/hooks';
 
 import type { FolderDrop } from '../../app/chosen-order.js';
-import { rowsAbovePointer, useRowDrag, useRowsCanDrag } from './row-drag.js';
+import { DragGrip } from './drag-grip.js';
+import { type RowDrag, rowsAbovePointer, useRowDrag } from './row-drag.js';
 import { useComputedFrom } from './use-computed-from.js';
 
 interface DropPlace {
@@ -28,10 +29,8 @@ interface FolderedDragRules<Item> {
   readonly onReorder: (folder: string, order: readonly Item[]) => void;
 }
 
-export interface FolderedDrag {
+export interface FolderedDrag extends Omit<RowDrag<DropPlace>, 'draggedKey'> {
   readonly draggedKeys: ReadonlySignal<ReadonlySet<string>>;
-  readonly place: ReadonlySignal<DropPlace | undefined>;
-  readonly start: (event: DragEvent, key: string, name: string) => void;
 }
 
 /**
@@ -41,10 +40,9 @@ export interface FolderedDrag {
  * the next. Undefined while no row can be dragged.
  */
 export function useFolderedDrag<Item>(rules: FolderedDragRules<Item>, hasFolders: boolean): FolderedDrag | undefined {
-  const canDrag = useRowsCanDrag() && hasFolders;
   const rowDrag = useRowDrag<DropPlace>({
-    placeAt: (key, event) => {
-      const section = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-folder]');
+    placeAt: (key, { clientX, clientY }) => {
+      const section = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-folder]');
       const folder = section?.dataset['folder'];
       if (folder === undefined) {
         return undefined;
@@ -59,7 +57,7 @@ export function useFolderedDrag<Item>(rules: FolderedDragRules<Item>, hasFolders
           ':scope > .rows > [data-row], :scope > .folder-body > .rows > [data-row]',
         ) ?? []),
       ];
-      const rowsAbove = rowsAbovePointer(rows, event.clientY);
+      const rowsAbove = rowsAbovePointer(rows, clientY);
       if (rules.orderAfterDrop(folder, dragged, rowsAbove) === undefined) {
         return undefined;
       }
@@ -92,11 +90,16 @@ export function useFolderedDrag<Item>(rules: FolderedDragRules<Item>, hasFolders
         return new Set(key === undefined ? [] : rules.draggedWith(key).map(rules.keyOf));
       }),
       place: rowDrag.place,
+      byWholeRow: rowDrag.byWholeRow,
       start: rowDrag.start,
+      startByGrip: (pressed: PointerEvent, grip: Element, key: string, name: string) => {
+        const others = rules.draggedWith(key).length - 1;
+        rowDrag.startByGrip(pressed, grip, key, others > 0 ? `${name} and ${others} more` : name);
+      },
     }),
     [rules, rowDrag],
   );
-  return canDrag ? drag : undefined;
+  return hasFolders ? drag : undefined;
 }
 
 /** Whether the folder takes the rows in where they are now, rather than putting its own in order. */
@@ -142,7 +145,7 @@ export function FolderedRow({
         .filter((className) => className !== undefined)
         .join(' ')}
       data-row={rowKey}
-      draggable={canDrag}
+      draggable={canDrag && drag.byWholeRow}
       onDragStart={(event) => {
         // A press that slips a little on the checkbox is still a click.
         if (event.currentTarget.querySelector('.select-box:active') !== null) {
@@ -152,7 +155,7 @@ export function FolderedRow({
         drag?.start(event, rowKey, name);
       }}
     >
-      {canDrag && <span class="row-grip" aria-hidden="true" />}
+      {canDrag && <DragGrip class="row-grip" drag={drag} rowKey={rowKey} label={name} />}
       {children}
     </li>
   );

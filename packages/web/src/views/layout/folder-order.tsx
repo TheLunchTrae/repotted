@@ -1,9 +1,9 @@
-import type { ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren, JSX } from 'preact';
 
 import { orderAfterDrop } from '../../app/chosen-order.js';
+import { DragGrip } from './drag-grip.js';
 import { type FolderedDrag, useTakesDrop } from './foldered-drag.js';
-import { rowsAbovePointer, useRowDrag, useRowsCanDrag } from './row-drag.js';
+import { type RowDrag, rowsAbovePointer, useRowDrag } from './row-drag.js';
 import { useComputedFrom } from './use-computed-from.js';
 
 interface FolderPlace {
@@ -13,11 +13,7 @@ interface FolderPlace {
   readonly side: 'before' | 'after';
 }
 
-export interface FolderOrderDrag {
-  readonly draggedKey: ReadonlySignal<string | undefined>;
-  readonly place: ReadonlySignal<FolderPlace | undefined>;
-  readonly start: (event: DragEvent, folder: string, name: string) => void;
-}
+export type FolderOrderDrag = RowDrag<FolderPlace>;
 
 interface FolderOrderRules {
   /** The folder and those it is put in order with, as listed, with any that a search or filter leaves out. */
@@ -32,18 +28,17 @@ function sectionsBeside(folder: string): readonly HTMLElement[] {
   return [...(section?.parentElement?.querySelectorAll<HTMLElement>(':scope > section.folder') ?? [])];
 }
 
-/** Drags the folders that `FolderSection` draws into order among those in the same place. Undefined while none can be dragged. */
-export function useFolderOrderDrag({ orderAround, onReorder }: FolderOrderRules): FolderOrderDrag | undefined {
-  const canDrag = useRowsCanDrag();
-  const drag = useRowDrag<FolderPlace>({
-    placeAt: (folder, event) => {
+/** Drags the folders that `FolderSection` draws into order among those in the same place. */
+export function useFolderOrderDrag({ orderAround, onReorder }: FolderOrderRules): FolderOrderDrag {
+  return useRowDrag<FolderPlace>({
+    placeAt: (folder, { clientX, clientY }) => {
       const sections = sectionsBeside(folder);
-      const under = document.elementFromPoint(event.clientX, event.clientY);
+      const under = document.elementFromPoint(clientX, clientY);
       if (under === null || sections[0]?.parentElement?.contains(under) !== true) {
         return undefined;
       }
       const shown = sections.map((section) => section.dataset['folder'] ?? '');
-      const foldersAbove = rowsAbovePointer(sections, event.clientY);
+      const foldersAbove = rowsAbovePointer(sections, clientY);
       const order = orderAfterDrop({
         order: orderAround(folder),
         shown,
@@ -60,7 +55,6 @@ export function useFolderOrderDrag({ orderAround, onReorder }: FolderOrderRules)
       onReorder(folder, order);
     },
   });
-  return canDrag ? drag : undefined;
 }
 
 interface FolderSectionProps {
@@ -68,15 +62,15 @@ interface FolderSectionProps {
   readonly folder: string;
   readonly label: string;
   readonly rowDrag: FolderedDrag | undefined;
-  readonly folderDrag: FolderOrderDrag | undefined;
+  readonly folderDrag: FolderOrderDrag;
   readonly children: ComponentChildren;
 }
 
 export function FolderSection({ folder, label, rowDrag, folderDrag, children }: FolderSectionProps): JSX.Element {
   const takesDrop = useTakesDrop(rowDrag, folder);
-  const dragged = useComputedFrom(() => folderDrag?.draggedKey.value === folder, [folderDrag, folder]);
+  const dragged = useComputedFrom(() => folderDrag.draggedKey.value === folder, [folderDrag, folder]);
   const dropLine = useComputedFrom(() => {
-    const place = folderDrag?.place.value;
+    const place = folderDrag.place.value;
     return place?.beside === folder ? `folder-drop-${place.side}` : undefined;
   }, [folderDrag, folder]);
   return (
@@ -104,7 +98,7 @@ export function FolderHeading({ folder, name, drag, children }: FolderHeadingPro
   return (
     <div
       class="folder-heading"
-      draggable={drag !== undefined}
+      draggable={drag?.byWholeRow === true}
       onDragStart={(event) => {
         // A press that slips a little on another of its buttons is still a click, and an open menu stays where it is.
         if (
@@ -116,7 +110,7 @@ export function FolderHeading({ folder, name, drag, children }: FolderHeadingPro
         drag?.start(event, folder, name);
       }}
     >
-      {drag !== undefined && <span class="folder-grip" aria-hidden="true" />}
+      {drag !== undefined && <DragGrip class="folder-grip" drag={drag} rowKey={folder} label={name} />}
       {children}
     </div>
   );

@@ -340,7 +340,7 @@ export function DefinitionsPage({
                     <Link
                       class="row profile-row"
                       router={router}
-                      draggable={drag === undefined ? undefined : false}
+                      draggable={drag?.byWholeRow === true ? false : undefined}
                       to={`${library.path}?definition=${encodeURIComponent(profiles.pathOf(definition))}`}
                     >
                       {kind === 'variable' ? (
