@@ -1105,7 +1105,7 @@ summary::-webkit-details-marker {
 }
 
 .page-with-panel {
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 420px);
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 640px);
 }
 
 .page-body {
@@ -1156,6 +1156,12 @@ summary::-webkit-details-marker {
 .toolbar .field {
   flex: 1 1 16rem;
   max-width: 26rem;
+}
+
+@media (min-width: 761px) {
+  .page-with-panel .toolbar .field {
+    flex-basis: 12rem;
+  }
 }
 
 .empty {
