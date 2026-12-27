@@ -27,6 +27,12 @@ async function keepProfilesOnGitHub(page: Page): Promise<void> {
   );
 }
 
+async function useConfigRepositoryFromOpenSettings(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Use a GitHub repository…' }).click();
+  await page.getByRole('combobox', { name: 'Repository' }).fill('trae/repotted-config');
+  await page.getByRole('button', { name: 'Use this repository' }).click();
+}
+
 async function moveProfilesToGitHub(page: Page): Promise<void> {
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Use a GitHub repository…', exact: true }).click();
@@ -447,13 +453,17 @@ const screens: Readonly<Record<string, Screen>> = {
         .getByRole('textbox', { name: 'Folder in the repository' }),
   },
   settings: { path: '/settings', visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Account' }) },
+  "settings with what the config repository's protection can't have": {
+    path: '/settings?config-limits',
+    reachFromPath: useConfigRepositoryFromOpenSettings,
+    visibleOnceDrawn: (page) =>
+      page.getByText(
+        /^Not fully protected: 3 changes to review\. Some of it can't be checked or set here: GitHub refused to read GitHub Pages .* that needs the Pages read permission, and this repository’s plan does not support rulesets\.$/u,
+      ),
+  },
   'settings with the protection offer': {
     path: '/settings',
-    reachFromPath: async (page) => {
-      await page.getByRole('button', { name: 'Use a GitHub repository…' }).click();
-      await page.getByRole('combobox', { name: 'Repository' }).fill('trae/repotted-config');
-      await page.getByRole('button', { name: 'Use this repository' }).click();
-    },
+    reachFromPath: useConfigRepositoryFromOpenSettings,
     visibleOnceDrawn: (page) =>
       page
         .getByRole('region', { name: 'Protect trae/repotted-config?' })
@@ -1668,7 +1678,7 @@ test('a failed sync shows in Settings while its repository form is open', async 
   await page.goto('/settings');
   await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeEnabled();
   // The protection check reads the same repository, so it ends first or it would take the failure.
-  await expect(page.getByText(/^(?:Not protected|Protected)/u)).toBeVisible();
+  await expect(page.getByText(/^(?:Not fully protected|Protected)/u)).toBeVisible();
   await page.getByRole('button', { name: 'Change repository…', exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new Event('fail-next-sync')));
   await page.getByRole('button', { name: 'Sync', exact: true }).click();

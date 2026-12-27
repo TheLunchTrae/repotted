@@ -8,6 +8,7 @@
 // `?assigned-variables` gives lunch/mobile and its folder shared variables, and
 // lets the App read the ones that are only on GitHub. lunch/infra has another
 // value for one of them there, and lunch/app uses it in environments too.
+// `?config-limits` keeps the config repository from having rulesets, and the App from reading its Pages site.
 // `?archived-hidden` leaves its archived repository out of the list, as it is until someone shows it.
 
 import type { GitHub } from '@repotted/core';
@@ -121,6 +122,14 @@ const fakes = names.map((name) => {
 const configName = 'trae/repotted-config';
 const configFiles = new FakeGitRepository(configName);
 const configSettings = new FakeGitHub({ account, ownerType: 'User' }, configName);
+if (new URLSearchParams(location.search).has('config-limits')) {
+  configSettings
+    .fail(`GET /repos/${configName}/pages`, answered(403, 'Resource not accessible by integration'))
+    .fail(
+      `GET /repos/${configName}/rulesets`,
+      answered(403, 'Upgrade to GitHub Pro or make this repository public to enable this feature.'),
+    );
+}
 const config: GitHub = {
   request: async (method, path, body) => {
     const route = path.split('?')[0] ?? '';

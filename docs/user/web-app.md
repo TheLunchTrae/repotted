@@ -1631,7 +1631,8 @@ Repotted has a built-in protection for a personal repository that keeps
 your profiles. It stops the default branch from being deleted or force
 pushed, and turns off what Repotted doesn't use there: Actions, issues,
 projects, the wiki, discussions, and GitHub Pages. Should Actions be turned on
-again, workflows get a read-only token and can't approve pull requests.
+again, workflows get a read-only token by default and can't approve pull
+requests.
 
 Pull requests stay as they are, so a change to your profiles, such as one an
 agent makes, can still come as one that you [preview](#preview-a-branch). They

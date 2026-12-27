@@ -31,8 +31,8 @@ repository:
 pages:
   absent: true
 
-# Should Actions be turned on again, workflows get a read-only token and can't
-# approve pull requests.
+# Should Actions be turned on again, workflows get a read-only token by
+# default and can't approve pull requests.
 actions:
   enabled: false
   default_workflow_permissions: read
