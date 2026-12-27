@@ -1185,6 +1185,22 @@ test('two saves of the same profile replace the live announcement', async ({ pag
   await expect(message).toHaveText('website saved.Available in this tab.');
 });
 
+test('Sign out lines up with the rest of the account menu', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.account-menu > summary').click();
+  const startOfText = (item: Locator): Promise<number> =>
+    item.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element.querySelector('.pending-label > span') ?? element);
+      return Math.round(text.getBoundingClientRect().left);
+    });
+  const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+  await expect(signOut).toBeVisible();
+  expect(await startOfText(signOut)).toBe(
+    await startOfText(page.locator('.account-menu').getByRole('link', { name: 'Add repositories', exact: true })),
+  );
+});
+
 test('clearing a repository search keeps active filters and restores keyboard focus', async ({ page }) => {
   await page.goto('/');
   await page.locator('summary', { hasText: 'Filter' }).click();
