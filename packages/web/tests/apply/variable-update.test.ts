@@ -595,6 +595,25 @@ test('an update that failed is replaced by the next value of its variable, and l
   expect(await namesIn('/queue')).toEqual([]);
 });
 
+test('an update that failed is dropped when the value is put back to the one GitHub has', async () => {
+  const fake = app(teamAndOther.live()).fail(/^PATCH .*TEAM/u, answered(422, 'Validation Failed'), 1);
+  const { finished, markApplied, queue, rows, save, update } = await open(
+    [fake],
+    teamAndOther.start,
+    teamAndOther.files,
+  );
+  await markApplied();
+  await save(variable('first'));
+  update.update();
+  await finished();
+  expect(queue.applies.value).toMatchObject([{ profileName: 'TEAM', status: 'failed' }]);
+
+  await save(variable('old'));
+  expect(rows()).toEqual([]);
+  expect(queue.applies.value).toEqual([]);
+  expect(await namesIn('/queue')).toEqual([]);
+});
+
 test('an apply that failed is never dropped for an update: its repository cannot be selected until it is settled', async () => {
   const fake = app(withTeam('old')).fail('PATCH /repos/lunch/app', answered(422, 'Validation Failed'), 1);
   const other = app(withTeam('old'), 'lunch/other');

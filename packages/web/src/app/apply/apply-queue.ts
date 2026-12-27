@@ -582,6 +582,15 @@ export class ApplyQueue {
     }
   }
 
+  /** For when GitHub already has all that an update would write, so an earlier one of it has nothing left to put right. */
+  async dropSupersededBy(repository: string, update: VariableUpdateScope): Promise<void> {
+    await this.#remove(
+      this.#entries.value
+        .filter(isOf(repository))
+        .filter((entry) => (entry.held || entry.problem !== undefined) && supersedes(update, entry)),
+    );
+  }
+
   /** For an entry with a problem, which is then left as it is on GitHub. */
   async dismiss(id: string): Promise<void> {
     await this.#remove(this.#entries.value.filter((entry) => entry.id === id && entry.problem !== undefined));

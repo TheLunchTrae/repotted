@@ -213,17 +213,15 @@ export class VariableUpdate {
       ),
     );
     this.state.value = { kind: 'read', variable, ...read };
-    await this.#assignments
-      .recordNothingToApply(
-        new Map(
-          read.repositories.flatMap(({ reached, toUpdate, needsReview, record }) =>
-            toUpdate.length === 0 && needsReview.length === 0
-              ? [[reached.repository.toLowerCase(), record] as const]
-              : [],
-          ),
-        ),
-      )
-      .catch(() => undefined);
+    const upToDate = read.repositories.filter(
+      ({ toUpdate, needsReview }) => toUpdate.length === 0 && needsReview.length === 0,
+    );
+    await Promise.all([
+      ...upToDate.map(({ reached }) => this.#queue.dropSupersededBy(reached.repository, scopeOf(variable, reached))),
+      this.#assignments.recordNothingToApply(
+        new Map(upToDate.map(({ reached, record }) => [reached.repository.toLowerCase(), record] as const)),
+      ),
+    ]).catch(() => undefined);
   }
 
   close(): void {

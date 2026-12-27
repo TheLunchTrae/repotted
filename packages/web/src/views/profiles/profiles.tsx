@@ -301,7 +301,8 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
         onLeave();
       }
       if (before !== undefined) {
-        await applyAfterSave.offerApply(listing.name, before);
+        // It can wait for the list of repositories, which the save has nothing to do with.
+        run(applyAfterSave.offerApply(listing.name, before));
       }
     }
   };
