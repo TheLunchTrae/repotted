@@ -270,10 +270,8 @@ function valueOf(item: unknown): unknown {
 
 type NamedVariable = Readonly<Record<string, unknown>> & { readonly name: string };
 
-function namedVariablesIn(list: unknown): NamedVariable[] {
-  return (Array.isArray(list) ? list : []).filter(
-    (item): item is NamedVariable => isRecord(item) && typeof item['name'] === 'string' && item['draft'] !== true,
-  );
+function isNamedVariable(item: unknown): item is NamedVariable {
+  return isRecord(item) && typeof item['name'] === 'string' && item['draft'] !== true;
 }
 
 function entryKey(section: DefinitionSection, entry: unknown): string | undefined {
@@ -299,11 +297,24 @@ function writeCarriedVariablesInto(
   const { references: _references, ...rest } = entry;
   const left = references.filter((reference) => !carriedVariables.has(reference));
   const linked = references.flatMap((reference) => carriedVariables.get(reference) ?? []);
+  const own: unknown[] = Array.isArray(rest['variables']) ? rest['variables'] : [];
+  const variables = [
+    ...joinedVariables(linked, own.filter(isNamedVariable)),
+    ...own.filter((item) => !isNamedVariable(item)),
+  ];
   updateMap(document, environment, {
     ...rest,
     ...(left.length === 0 ? {} : { references: { variables: left } }),
-    variables: joinedVariables(linked, namedVariablesIn(rest['variables'])),
+    ...(variables.length === 0 ? {} : { variables }),
   });
+}
+
+/** An entry can't be rewritten apart from the anchors it shares with others, so each alias becomes a copy. */
+function parseWithoutAliases(text: string): Document {
+  const document = parseDocument(text);
+  return holdsYamlAnchorOrAlias(document)
+    ? parseDocument(stringify(document.toJS(), { aliasDuplicateObjects: false, lineWidth: 0 }))
+    : document;
 }
 
 /**
@@ -316,7 +327,7 @@ export function withBundledInside(imported: ProfileImport): string {
   if (imported.bundled.length === 0) {
     return imported.text;
   }
-  const document = parseDocument(imported.text);
+  const document = parseWithoutAliases(imported.text);
   const inside = new Set(imported.bundled.map((item) => item.reference));
   const ownReferences = referencesOfOwnIn(document.toJS());
   for (const section of Object.values(definitionSections)) {
@@ -387,7 +398,10 @@ export function withBundledInside(imported: ProfileImport): string {
   const carriedVariables = new Map(
     imported.bundled
       .filter((item) => item.section === 'variables')
-      .map((item) => [item.reference, namedVariablesIn(getIn(parse(item.text), ['variables']))]),
+      .map((item) => {
+        const variables = getIn(parse(item.text), ['variables']);
+        return [item.reference, Array.isArray(variables) ? variables.filter(isNamedVariable) : []];
+      }),
   );
   const environments = document.get('environments');
   for (const environment of isSeq(environments) ? environments.items : []) {

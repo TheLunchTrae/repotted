@@ -56,6 +56,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
   const importing = profiles.importing.value;
   const bundled = importing?.imported.bundled ?? [];
   const choiceInFile = importing?.imported.keepBundled;
+  const { noun } = nounsOf(importing?.imported.kind);
   const [choice, setChoice] = useState<BundledChoice>(choiceInFile ?? 'reusable');
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const [placed, setPlaced] = useState<readonly ImportedDefinition[]>([]);
@@ -161,7 +162,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
           <RadioChoice
             name="bundled"
             title="Save as reusable"
-            help="Each one goes to its library, and the profile uses it from there, as other profiles can."
+            help={`Each one goes to its library, and the ${noun} uses it from there, as others can.`}
             checked={choice === 'reusable'}
             onPick={() => pick('reusable')}
           >
@@ -169,8 +170,8 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
           </RadioChoice>
           <RadioChoice
             name="bundled"
-            title="Keep in the profile"
-            help="Their settings are written into this profile, and nothing is added to the libraries."
+            title={`Keep in the ${noun}`}
+            help={`Their settings are written into this ${noun}, and nothing is added to the libraries.`}
             checked={choice === 'inside'}
             onPick={() => pick('inside')}
           >
@@ -185,7 +186,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
                 <li key={item.bundled.reference}>
                   {item.state === 'same' && !renaming.current.has(item.bundled.reference) ? (
                     <>
-                      <strong>{item.name}</strong> has the same settings, so the profile uses the one you have.
+                      <strong>{item.name}</strong> has the same settings, so the {noun} uses the one you have.
                     </>
                   ) : (
                     <label class="form-field">
@@ -203,7 +204,7 @@ function ReusableChoice({ profiles, onChosen }: { readonly profiles: Profiles; r
                       {item.state === 'taken' && <span class="problem small">A different one has this name.</span>}
                       {item.state === 'same' && (
                         <span class="muted small">
-                          One with the same settings has this name, so the profile uses it.
+                          One with the same settings has this name, so the {noun} uses it.
                         </span>
                       )}
                     </label>

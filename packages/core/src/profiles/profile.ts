@@ -801,8 +801,8 @@ export function environmentsAsWritten({
 }): readonly unknown[] {
   const environments = getIn(profile, ['environments']);
   return (Array.isArray(environments) ? environments : []).map((entry: unknown) => {
-    const name = isRecord(entry) ? entry['name'] : undefined;
-    return (typeof name === 'string' ? linked?.[environmentKey(name)] : undefined) ?? entry;
+    const key = isRecord(entry) && typeof entry['name'] === 'string' ? environmentKey(entry['name']) : undefined;
+    return key !== undefined && linked !== undefined && Object.hasOwn(linked, key) ? linked[key] : entry;
   });
 }
 
@@ -1322,7 +1322,10 @@ function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adj
     );
   }
   const applied = checked.data;
-  const linked = linkedEnvironments(chain);
+  const appliedEnvironments = new Set((applied.environments ?? []).map((entry) => environmentKey(entry.name)));
+  const linked = Object.fromEntries(
+    Object.entries(linkedEnvironments(chain)).filter(([key]) => appliedEnvironments.has(key)),
+  );
   // Draft settings must suit the owner type too, as they apply once finished.
   const draftConflicts = draftOwnerConflicts(drafts, owner?.type);
   if (draftConflicts.length > 0) {

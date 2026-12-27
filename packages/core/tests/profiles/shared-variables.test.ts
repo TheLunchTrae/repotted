@@ -298,3 +298,38 @@ test('a resolved profile warns of variables that look like secrets, drafts inclu
   ]);
   expect(warnings.join('\n')).not.toContain(token);
 });
+
+test('an environment named like a built-in property is written as it is', async () => {
+  const file = await write(
+    'apps/built-in.yaml',
+    [
+      'environments:',
+      '  - { name: constructor, wait_timer: 5 }',
+      '  - { name: linked, references: { variables: [../definitions/variable/TEAM.yaml] } }',
+      '',
+    ].join('\n'),
+  );
+  expect(environmentsAsWritten(await resolveProfile(file))).toEqual([
+    { name: 'constructor', wait_timer: 5 },
+    { name: 'linked', references: { variables: ['../definitions/variable/TEAM.yaml'] } },
+  ]);
+});
+
+test('variables are written into environments that share their references through a YAML anchor', async () => {
+  const file = await write(
+    'apps/anchored.yaml',
+    [
+      'environments:',
+      '  - { name: first, references: &shared { variables: [../definitions/variable/TEAM.yaml] } }',
+      '  - { name: second, references: *shared }',
+      '',
+    ].join('\n'),
+  );
+  const inside = parse(withBundledInside(readProfileImport(await exportProfile(file)))) as unknown;
+  expect(inside).toEqual({
+    environments: [
+      { name: 'first', variables: [{ name: 'TEAM', value: 'shared' }] },
+      { name: 'second', variables: [{ name: 'TEAM', value: 'shared' }] },
+    ],
+  });
+});
