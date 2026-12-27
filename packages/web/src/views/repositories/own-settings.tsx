@@ -196,7 +196,7 @@ export function OwnSettingsPage({
         ) : (
           <SecretNamesNotice.Provider
             value={
-              listedRepository && (
+              listedRepository === undefined ? null : (
                 <PublicSecretNamesNotice
                   repository={listedRepository}
                   profiles={profiles}
