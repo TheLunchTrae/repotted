@@ -1,7 +1,8 @@
 import type { JSX } from 'preact';
 import { useRef, useState } from 'preact/hooks';
 
-import type { DefaultRepositorySettings } from '../../app/profiles/default-repository-settings.js';
+import { counted } from '../../app/counted.js';
+import type { CheckedDefaults, DefaultRepositorySettings } from '../../app/profiles/default-repository-settings.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import { FormDialog } from '../layout/form-dialog.js';
@@ -19,6 +20,20 @@ interface DefaultSettingsProps {
 
 function partLeftOut(limits: readonly string[]): string {
   return limits.length === 0 ? '' : ` Some of it can't be checked or set here: ${limits.join(', and ')}.`;
+}
+
+function checkedInWords({ changeCount, missingSecretCount, limits }: CheckedDefaults): string {
+  const missing =
+    missingSecretCount === 0 ? undefined : `${counted(missingSecretCount, 'secret is', 'secrets are')} missing`;
+  if (changeCount > 0) {
+    return `${counted(changeCount, 'change')} to review${missing === undefined ? '' : `, and ${missing}`}.${partLeftOut(limits)}`;
+  }
+  if (missing !== undefined) {
+    return `Applied, but ${missing}.${partLeftOut(limits)}`;
+  }
+  return limits.length === 0
+    ? 'Applied.'
+    : `Applied, except for what can't be checked or set here: ${limits.join(', and ')}.`;
 }
 
 /** The offer of the default settings for the repository the profiles were just put in, until it is taken or put off. */
@@ -156,11 +171,7 @@ export function DefaultSettingsRow({
           </span>
         ) : (
           <span class="muted small" role="status">
-            {state.changeCount === 0
-              ? state.limits.length === 0
-                ? 'Applied.'
-                : `Applied, except for what can't be checked or set here: ${state.limits.join(', and ')}.`
-              : `${state.changeCount === 1 ? '1 change' : `${state.changeCount} changes`} to review.${partLeftOut(state.limits)}`}
+            {checkedInWords(state)}
           </span>
         )}
         {blocking.length > 0 && (
@@ -182,7 +193,7 @@ export function DefaultSettingsRow({
             </button>
           ) : (
             state.kind === 'checked' &&
-            state.changeCount > 0 && (
+            state.changeCount + state.missingSecretCount > 0 && (
               <button
                 class="button button-quiet"
                 type="button"

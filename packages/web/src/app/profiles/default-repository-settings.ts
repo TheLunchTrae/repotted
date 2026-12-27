@@ -24,20 +24,24 @@ import {
 import { defaultRepositorySettingsFile, writeDefaultRepositorySettings } from './built-in-profile.js';
 import { rulesetsThatBlockSyncs } from './rulesets-that-block-syncs.js';
 
+export interface CheckedDefaults {
+  readonly kind: 'checked';
+  readonly repository: string;
+  readonly changeCount: number;
+  /** Listed in the repository's own settings or profiles, and not a change since only a review can take their values. */
+  readonly missingSecretCount: number;
+  /** Why part of them can't be had there, such as a plan with no rulesets, or can't be checked. */
+  readonly limits: readonly string[];
+  /** Rulesets the user's own settings or profiles give the repository that would refuse a sync's commits. */
+  readonly rulesetsThatBlockSyncs: readonly string[];
+}
+
 export type DefaultsState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'checking'; readonly repository: string }
   /** Repotted has no defaults for what owns the repository, so none are offered. */
   | { readonly kind: 'none'; readonly repository: string }
-  | {
-      readonly kind: 'checked';
-      readonly repository: string;
-      readonly changeCount: number;
-      /** Why part of them can't be had there, such as a plan with no rulesets, or can't be checked. */
-      readonly limits: readonly string[];
-      /** Rulesets the user's own settings or profiles give the repository that would refuse a sync's commits. */
-      readonly rulesetsThatBlockSyncs: readonly string[];
-    }
+  | CheckedDefaults
   | { readonly kind: 'failed'; readonly repository: string; readonly message: string };
 
 function isPersonalWithAdminAccess(repository: unknown): boolean {
@@ -100,6 +104,7 @@ export class DefaultRepositorySettings {
         kind: 'checked',
         repository,
         changeCount: plan.changes.length,
+        missingSecretCount: plan.secrets.filter(({ state }) => state === 'missing').length,
         limits: plan.warnings
           .filter((warning) => warning.cause === 'unavailable' || warning.cause === 'refused')
           .map((warning) => warning.message),

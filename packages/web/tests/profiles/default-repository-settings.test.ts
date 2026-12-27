@@ -1,16 +1,20 @@
 import { signal } from '@preact/signals';
 import { listProfiles } from '@repotted/core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { h, render } from 'preact';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { answered, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { Apply } from '../../src/app/apply/apply.js';
 import { defaultRepositorySettingsFile } from '../../src/app/profiles/built-in-profile.js';
 import { DefaultRepositorySettings } from '../../src/app/profiles/default-repository-settings.js';
+import { Profiles } from '../../src/app/profiles/profiles.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
 import { readFile, rm } from '../../src/engine/files.js';
-import { store } from '../support/preferences.js';
+import { DefaultSettingsRow } from '../../src/views/settings/default-repository-settings.js';
+import { stubDocument } from '../support/fake-document.js';
+import { memory, store } from '../support/preferences.js';
 import { field } from '../support/profile-editor.js';
 import { writeFiles } from '../support/profile-files.js';
 
@@ -29,6 +33,7 @@ test("checking a personal repository counts the default settings' changes and wr
     kind: 'checked',
     repository: 'lunch/app',
     changeCount: 5,
+    missingSecretCount: 0,
     limits: [],
     rulesetsThatBlockSyncs: [],
   });
@@ -208,6 +213,48 @@ rulesets:
     expect(defaults.state.value).toMatchObject({ kind: 'checked', changeCount: 0 });
     await assignments.check();
     expect(assignments.status('lunch/app')).toEqual({ kind: 'current' });
+  });
+
+  test("a missing secret of the repository's own settings is said beside the changes, until a review sets it", async () => {
+    const { assignments, defaults, apply } = await using({
+      [place]: 'kind: repository\napply_to: lunch/app\nsecrets: [{ name: NPM_TOKEN }]\n',
+    });
+    const body = stubDocument();
+    // eslint-disable-next-line typescript/no-unsafe-type-assertion -- Preact uses only what the fake has
+    const parent = body as unknown as Element;
+    onTestFinished(() => {
+      render(null, parent);
+      vi.unstubAllGlobals();
+    });
+    const textOfTheRow = async (): Promise<string> => {
+      await defaults.check('lunch/app');
+      render(
+        h(DefaultSettingsRow, {
+          defaults,
+          repository: 'lunch/app',
+          profiles: new Profiles(new FakeGitHub(), memory(), () => undefined),
+          assignments,
+          onReview: () => undefined,
+          onEdit: () => undefined,
+        }),
+        parent,
+      );
+      return body.text;
+    };
+
+    expect(await textOfTheRow()).toContain('5 changes to review, and 1 secret is missing.');
+    await apply.startReview('lunch/app', [defaultRepositorySettingsFile]);
+    await apply.apply();
+    const applied = await textOfTheRow();
+    expect(applied).toContain('Applied, but 1 secret is missing.');
+    expect(applied).toContain('Apply default repository settings…');
+    await apply.startReview('lunch/app', [defaultRepositorySettingsFile]);
+    apply.secretValues.type({ name: 'NPM_TOKEN' }, 'made-up');
+    await apply.apply();
+    const set = await textOfTheRow();
+
+    expect(set).toContain('Applied.');
+    expect(set).not.toContain('Apply default repository settings…');
   });
 
   test('a profile the repository uses wins over the defaults, which leave what it sets alone', async () => {

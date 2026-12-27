@@ -1786,8 +1786,9 @@ already have them all. Click **Review changes…** to see each change before you
 
 While profiles are kept in a personal repository, the **Default repository
 settings** row in Settings says **Applied**, or how many changes are left to
-review. **Apply default repository settings…** opens the review; nothing is
-written before you apply it. If the check fails, the row says why, with
+review, and how many [secrets](#list-secrets) you list for it are missing.
+**Apply default repository settings…** opens the review, which also asks for
+those; nothing is written before you apply it. If the check fails, the row says why, with
 **Check again**. A newer Repotted can add to the defaults, and the row then
 shows what is left to review.
 
