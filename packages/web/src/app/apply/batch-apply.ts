@@ -123,7 +123,13 @@ export type BatchState =
       readonly progress: BatchProgress;
       readonly results: readonly BatchResult[];
     } & Named)
-  | ({ readonly kind: 'applied'; readonly results: readonly BatchResult[]; readonly left: number } & Named);
+  | ({
+      readonly kind: 'applied';
+      readonly results: readonly BatchResult[];
+      readonly left: number;
+      /** The repositories whose comparison failed, which the apply passed over. */
+      readonly notCompared: readonly string[];
+    } & Named);
 
 /** Of the repositories the apply writes to, or of those already in line when none has changes to write. */
 export interface BatchProgress {
@@ -771,7 +777,13 @@ export class BatchApply {
       } else {
         this.#takeBackSecretValues();
       }
-      this.state.value = { kind: 'applied', profileName: profile, results: ordered, left };
+      this.state.value = {
+        kind: 'applied',
+        profileName: profile,
+        results: ordered,
+        left,
+        notCompared: plan.failures.map(({ repository }) => repository),
+      };
       // While the page has a value for what isn't set, the queue keeps the name, until another review shows it.
       const shown = this.secrets.values.isEmpty
         ? this.#queue.shownBy(

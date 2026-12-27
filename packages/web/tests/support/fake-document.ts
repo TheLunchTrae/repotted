@@ -86,8 +86,11 @@ export class FakeNode {
     return { top: 0, bottom: 0, height: 0 };
   }
 
-  showModal(): undefined {
-    return undefined;
+  /** Of a dialog, which a browser also closes as its form is sent. */
+  open = false;
+
+  showModal(): void {
+    this.open = true;
   }
 
   focus(): void {

@@ -306,7 +306,8 @@ repository: what a page last had open is state in `Profiles` and
 `Repositories`, not in the address, so it would come back otherwise. A page
 whose work leaving would lose registers a question with `useLeaveQuestion`,
 which calls `Router.holdWhileLeaving`. `Router.go` then holds the address
-in `leaving` until `leave` or `stay`. `popstate` can't be cancelled, so each
+in `leaving` until `leave` or `stay`. `leave` asks again when the question is by
+then another one, as when an apply ended behind it. `popstate` can't be cancelled, so each
 entry the router pushes holds its place in the history, and a back or forward
 away from held work is undone with `history.go` while it asks.
 `LeaveQuestionDialog` draws the question. Closing the tab still asks through

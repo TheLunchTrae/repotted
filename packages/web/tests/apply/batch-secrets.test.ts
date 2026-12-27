@@ -20,6 +20,7 @@ import { LeaveQuestionDialog } from '../../src/views/layout/leave-question.js';
 import { namesIn, writes } from '../support/applies.js';
 import { draw, pageDrawn } from '../support/drawn-page.js';
 import { browser } from '../support/fake-browser.js';
+import type { FakeNode } from '../support/fake-document.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
 import { memory } from '../support/preferences.js';
 import { writeFiles } from '../support/profile-files.js';
@@ -750,6 +751,52 @@ test('leaving a batch with a typed value asks first, before the apply and after 
   );
   router.go('/');
   expect(router.leaving.value?.question).toEqual({ kind: 'secret-values', repositories: [app] });
+});
+
+test('leaving asks again when a secret failed while the question was open', async () => {
+  const held = new GitHubWithHeldRequests({}, app);
+  const { body, batch, type, check, router } = await batchPage(new FakeFleet([held, new FakeGitHub({}, api)]), {
+    repositories: [app, api],
+  });
+  await type('NPM_TOKEN', 'token');
+  await type('SIGNING_KEY for production', 'key');
+  await check('SIGNING_KEY for production in lunch/app, missing', false);
+  await check('SIGNING_KEY for production in lunch/api, missing', false);
+  held.fail(/^PUT .*NPM_TOKEN$/u, answered(422, 'Validation Failed'), 1);
+  held.hold();
+  const applying = batch.apply();
+  router.go('/');
+  const dialogShown = async (): Promise<FakeNode | undefined> => {
+    let shown: FakeNode | undefined;
+    await vi.waitFor(() => {
+      shown = body.all((node) => node.localName === 'dialog' && node.open)[0];
+      expect(shown).toBeDefined();
+    });
+    return shown;
+  };
+  const dialog = await dialogShown();
+  expect(dialog?.text).toContain("Discard the secret values this apply doesn't use?");
+  await held.release();
+  await applying;
+
+  Object.assign(dialog ?? {}, { open: false });
+  router.leave();
+
+  expect((await dialogShown())?.text).toContain('Discard the secret values you entered?');
+  expect(router.path.value).toBe('/batch');
+  router.leave();
+  expect(router.path.value).toBe('/');
+});
+
+test('a repository that could not be compared is named once the others are applied', async () => {
+  const { github, of } = fleetOf([{}, {}]);
+  of(app).fail('GET /repos/lunch/app', answered(502, 'Bad gateway'), 1);
+  const { body, batch } = await batchPage(github, { repositories: [app, api] });
+  await batch.apply();
+  await pageDrawn();
+  expect(body.text).toContain(
+    "1 repository is still in the batch. lunch/app couldn't be compared, so nothing was set there.",
+  );
 });
 
 test('leaving while the batch applies asks about a value the queue didn’t take', async () => {

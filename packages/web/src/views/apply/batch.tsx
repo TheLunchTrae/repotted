@@ -252,12 +252,26 @@ function whatIsReady(batch: BatchApply): string {
   }. Nothing is written until you apply.`;
 }
 
-function whatIsLeft(left: number, holdsValues: boolean): string {
-  return left === 0
-    ? 'Every repository is finished, and the batch has ended.'
-    : `${counted(left, 'repository', 'repositories')} ${left === 1 ? 'is' : 'are'} still in the batch.${
-        holdsValues ? " What you entered for secrets that aren't set is still here. Review again to use it." : ''
-      }`;
+function whatIsLeft(
+  { left, notCompared }: Extract<BatchApply['state']['value'], { kind: 'applied' }>,
+  holdsValues: boolean,
+): string {
+  if (left === 0) {
+    return 'Every repository is finished, and the batch has ended.';
+  }
+  return [
+    `${counted(left, 'repository is', 'repositories are')} still in the batch.`,
+    ...(notCompared.length === 0
+      ? []
+      : [
+          `${
+            notCompared.length > 3
+              ? counted(notCompared.length, 'repository', 'repositories')
+              : new Intl.ListFormat('en').format(notCompared)
+          } couldn't be compared, so nothing was set there.`,
+        ]),
+    ...(holdsValues ? ["What you entered for secrets that aren't set is still here. Review again to use it."] : []),
+  ].join(' ');
 }
 
 interface BatchProps {
@@ -402,7 +416,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                     : state.kind === 'failed'
                       ? "The batch couldn't be reviewed."
                       : state.kind === 'applied'
-                        ? whatIsLeft(state.left, !secrets.values.isEmpty)
+                        ? whatIsLeft(state, !secrets.values.isEmpty)
                         : whatIsReady(batch)}
             </p>
             {state.kind === 'editing' && <RepositoriesToChange repositories={state.repositories} muted />}
