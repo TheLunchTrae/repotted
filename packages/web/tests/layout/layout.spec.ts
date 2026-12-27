@@ -1670,6 +1670,65 @@ test('a folder is put in an order of its own from the keyboard, for profiles and
   await expect(page.getByLabel('Edit Work', { exact: true })).toBeFocused();
 });
 
+async function openProfilesOfApp(page: Page): Promise<Locator> {
+  await page.goto('/');
+  await page.getByText('app', { exact: true }).click();
+  await page.getByRole('button', { name: 'Edit the profiles of lunch/app', exact: true }).click();
+  return page.getByRole('dialog').getByRole('listitem');
+}
+
+test('a touch screen orders profiles with the arrows alone', async ({ page }) => {
+  const rows = await openProfilesOfApp(page);
+  await expect(rows).toHaveCount(4);
+  await expect(page.locator('[draggable=true]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Move base down', exact: true }).click();
+  await expect(rows).toContainText(['teams/website', 'base', 'teams/mobile', 'archived']);
+});
+
+async function dragOver(page: Page, row: Locator, target: Locator, position: { x: number; y: number }): Promise<void> {
+  await row.hover({ position: { x: 120, y: 20 } });
+  await page.mouse.down();
+  await page.mouse.move(0, 0);
+  await expect(row).toHaveClass(/layer-dragged/u);
+  await target.hover({ position });
+}
+
+test.describe('with a mouse', () => {
+  test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
+
+  test('profiles are dragged into order, and Escape leaves the order as it was', async ({ page }) => {
+    const rows = await openProfilesOfApp(page);
+    const base = rows.filter({ hasText: 'base' });
+    const upperHalf = { x: 120, y: 8 };
+    const lowerHalf = { x: 120, y: 40 };
+    await dragOver(page, base, rows.filter({ hasText: 'teams/mobile' }), lowerHalf);
+    await page.mouse.up();
+    await expect(rows).toContainText(['teams/website', 'teams/mobile', 'base', 'archived']);
+
+    await dragOver(page, base, rows.first(), upperHalf);
+    await expect(rows.first()).toHaveClass(/layer-drop-before/u);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('.layer-dragged, .layer-drop-before')).toHaveCount(0);
+    await expect(rows).toContainText(['teams/website', 'teams/mobile', 'base', 'archived']);
+
+    const heading = page.getByRole('heading', { name: 'Profiles for lunch/app', exact: true });
+    await dragOver(page, base, heading, upperHalf);
+    await page.mouse.up();
+    await expect(rows).toContainText(['base', 'teams/website', 'teams/mobile', 'archived']);
+
+    await dragOver(page, base, rows.last(), lowerHalf);
+    await page.mouse.up();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('.panel-profiles').getByRole('listitem')).toContainText([
+      'teams/website',
+      'teams/mobile',
+      'archived',
+      'base',
+    ]);
+  });
+});
+
 test('unsaved reference changes preview their entries before saving', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByText('shared-api', { exact: true }).click();

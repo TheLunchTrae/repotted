@@ -73,6 +73,14 @@ meanwhile.
 If something fails, or a profile changed in both places, a notice says so on
 the page you're on.
 
+## Drag a list into order
+
+With a mouse or trackpad, drag a row of a list you can reorder, such as the
+profiles of a repository or a folder. A line shows where it will go, and a
+long list scrolls as you near its edge. Press Escape before you let go to
+leave the order as it was. **↑** and **↓** do the same from the keyboard, and
+on a phone or tablet, where rows don't drag.
+
 ## On a phone
 
 In a window 760 pixels wide or less, such as a phone's, the app lays itself
@@ -184,14 +192,16 @@ everything in it.
 
 A folder lists its repositories by name. To put them in an order of your
 own, choose **Reorder** in its **Edit** menu, move each with **↑** and
-**↓**, and click **Save order**. A repository added later goes to the end.
-**Sort A to Z** in the same dialog goes back to listing them by name. The
-order is saved with the folder, and shows while **Sort** is **Name, A to
-Z**; any other sort covers it until you switch back. It changes nothing but
-the list: the order that profiles apply in is the one under **Profiles**.
+**↓**, or [drag it](#drag-a-list-into-order), and click **Save order**. A
+repository added later goes to the end. **Sort A to Z** in the same dialog
+goes back to listing them by name. The order is saved with the folder, and
+shows while **Sort** is **Name, A to Z**; any other sort covers it until you
+switch back. It changes nothing but the list: the order that profiles apply
+in is the one under **Profiles**.
 
 Choose **Profiles** in a folder's **Edit** menu to give it profiles in the
-order they apply. Each repository in the folder starts with those profiles,
+order they apply; [drag them](#drag-a-list-into-order) or use **↑** and
+**↓** to change it. Each repository in the folder starts with those profiles,
 then its own; later profiles override earlier ones, and a profile reached
 more than once counts once. Its panel marks the inherited profiles
 **From folder**. Change them in the folder's **Profiles** dialog; **Edit** in the
@@ -546,9 +556,10 @@ applying the profiles, so the repository still shows them as not applied or
 changed.
 
 The repository's panel lists its profiles under **Profiles**. Click
-**Edit** to reorder them, remove one or add one, then **Save**. Saving
-changes only the list: nothing is applied until you review an apply. Click
-**Review apply** to apply them all together, in their order.
+**Edit** to reorder them, by [dragging](#drag-a-list-into-order) or with
+**↑** and **↓**, remove one or add one, then **Save**. Saving changes only
+the list: nothing is applied until you review an apply. Click **Review
+apply** to apply them all together, in their order.
 
 #### Profiles that override each other
 

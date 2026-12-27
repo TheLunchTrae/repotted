@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 // The phone breakpoint in app.css.
 export const phoneMediaQuery = '(max-width: 760px)';
 
-export function usePhone(mediaQuery = phoneMediaQuery): boolean {
+export function useMediaQuery(mediaQuery: string): boolean {
   const [matches, setMatches] = useState(() => matchMedia(mediaQuery).matches);
   useEffect(() => {
     const query = matchMedia(mediaQuery);
@@ -17,4 +17,8 @@ export function usePhone(mediaQuery = phoneMediaQuery): boolean {
     };
   }, [mediaQuery]);
   return matches;
+}
+
+export function usePhone(mediaQuery = phoneMediaQuery): boolean {
+  return useMediaQuery(mediaQuery);
 }

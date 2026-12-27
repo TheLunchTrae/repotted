@@ -3356,6 +3356,42 @@ select.field {
   text-align: end;
 }
 
+.layers .layer-draggable {
+  position: relative;
+  cursor: grab;
+}
+
+.layer-grip {
+  order: -1;
+  width: 8px;
+  height: 14px;
+  background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.7px) 0 0 / 4px 5px;
+  forced-color-adjust: none;
+}
+
+.layers .layer-dragged {
+  border-style: dashed;
+  opacity: 0.5;
+}
+
+.layer-drop-before::after,
+.layer-drop-after::after {
+  position: absolute;
+  inset-inline: 0;
+  border-top: 3px solid var(--rail);
+  border-radius: 2px;
+  content: '';
+}
+
+/* In the middle of the gap between two rows. */
+.layer-drop-before::after {
+  top: -6px;
+}
+
+.layer-drop-after::after {
+  bottom: -6px;
+}
+
 .reorder-by-name {
   justify-self: start;
 }
