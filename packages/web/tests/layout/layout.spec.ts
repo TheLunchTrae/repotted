@@ -450,7 +450,6 @@ const screens: Readonly<Record<string, Screen>> = {
         .getByRole('form', { name: 'Which config repository holds your profiles?' })
         .getByRole('textbox', { name: 'Folder in the repository' }),
   },
-  settings: { path: '/settings', visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Account' }) },
   'settings with the form to create a repository': {
     path: '/settings',
     reachFromPath: openFormToCreateRepository,
@@ -474,6 +473,7 @@ const screens: Readonly<Record<string, Screen>> = {
     },
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Try again' }),
   },
+  settings: { path: '/settings', visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Account' }) },
   'settings with the protection offer': {
     path: '/settings',
     reachFromPath: async (page) => {
