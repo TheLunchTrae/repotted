@@ -19,6 +19,7 @@ import {
   editLayer,
   type OverrideWarning,
   editProfile,
+  environmentMovedBetweenFolders,
   flattenSettings,
   type Layer,
   parseUnset,
@@ -26,7 +27,9 @@ import {
   type ProfileEdit,
   ProfileError,
   type ProfileSources,
+  referencePath,
   type ResolvedLayer,
+  type ResolvedProfile,
   resolveLayer,
   resolveProfile,
   resolveProfilesTogether,
@@ -335,9 +338,10 @@ export interface StagedApply {
   readonly exclude: readonly string[];
   readonly chain: readonly string[];
   readonly profile: Profile;
+  readonly linked_environments?: ResolvedProfile['linked_environments'];
   /** The drafts of the profile it starts from. The staged apply itself holds none. */
   readonly drafts: Drafts;
-  /** What stops each of those drafts from applying as it stands. */
+  /** What stops each of those drafts from applying as it stands, and each variable that looks like a secret. */
   readonly warnings: readonly string[];
   readonly sources: ProfileSources;
 }
@@ -374,6 +378,7 @@ function staged({
     exclude,
     chain: resolved.chain,
     profile: resolved.profile,
+    ...(resolved.linked_environments === undefined ? {} : { linked_environments: resolved.linked_environments }),
     drafts: resolved.drafts,
     warnings: [
       ...resolved.warnings,
@@ -395,8 +400,7 @@ async function pathsFrom(file: string, profiles: readonly string[]): Promise<str
   const relativePaths: string[] = [];
   for (const profile of profiles) {
     const base = (await resolveProfile(profile)).chain[0] ?? path.resolve(profile);
-    const relative = path.relative(folder, base);
-    relativePaths.push(path.isAbsolute(relative) ? base : relative.split(path.sep).join('/'));
+    relativePaths.push(referencePath(folder, base));
   }
   return relativePaths;
 }
@@ -525,7 +529,14 @@ export async function copyStagedEdits(from: string, to: string): Promise<StagedA
   if (uncopied.length > 0) {
     throw new ProfileError(`Cannot copy the edits of ${from}: it sets ${uncopied.join(', ')}`);
   }
-  const edits = copiedEditKeys.map((key): ProfileEdit => ({ path: [key], value: layer[key] }));
+  const [folder, destination] = [path.dirname(await realpath(from)), path.dirname(await realpath(to))];
+  const edits = copiedEditKeys.map((key): ProfileEdit => ({
+    path: [key],
+    value:
+      key === 'environments'
+        ? layer.environments?.map((entry) => environmentMovedBetweenFolders(entry, folder, destination))
+        : layer[key],
+  }));
   return staged(await editLayer(to, edits, stagedLayer));
 }
 
@@ -538,7 +549,9 @@ export async function previewStagedApply(
   return { before: staged(before), after: staged(after) };
 }
 
-function layerEdits(layer: ProfileFile, clear: boolean): ProfileEdit[] {
+/** `folders` are the staged apply's and the profile's; without them, the edits clear what the layer sets. */
+function layerEdits(layer: ProfileFile, folders?: { readonly from: string; readonly to: string }): ProfileEdit[] {
+  const clear = folders === undefined;
   const edits: ProfileEdit[] = [];
   for (const section of settingsSections) {
     const settings: unknown = layer[section];
@@ -552,9 +565,13 @@ function layerEdits(layer: ProfileFile, clear: boolean): ProfileEdit[] {
   if (layer.autolinks !== undefined) {
     throw new ProfileError('Cannot save autolinks to a profile from a staged apply; copy them into the profile file');
   }
-  for (const list of ['actions_policies', 'rulesets', 'environments', 'labels'] as const) {
+  for (const list of ['actions_policies', 'rulesets', 'environments', 'variables', 'labels'] as const) {
     for (const entry of layer[list] ?? []) {
-      edits.push({ list, name: entry.name, entry: clear ? undefined : entry });
+      edits.push({
+        list,
+        name: entry.name,
+        entry: clear ? undefined : environmentMovedBetweenFolders(entry, folders.from, folders.to),
+      });
     }
   }
   return edits;
@@ -603,7 +620,7 @@ export async function saveStagedEdits(file: string): Promise<StagedApply> {
     );
   }
   const layer = read.head.layer;
-  const edits = layerEdits(layer, false);
+  const edits = layerEdits(layer, { from: path.dirname(before.file), to: path.dirname(base) });
   if (edits.length === 0) {
     return before;
   }
@@ -639,7 +656,7 @@ export async function saveStagedEdits(file: string): Promise<StagedApply> {
           `${file} changed after its edits were read, so they are saved to ${base} but not cleared from ${file}`,
         );
       }
-      return layerEdits(layer, true);
+      return layerEdits(layer);
     },
     stagedLayer,
   );

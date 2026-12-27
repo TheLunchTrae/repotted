@@ -13,11 +13,15 @@
 - **Section**: one area of a repository's setup that a profile can manage:
   repository settings, merge methods, Actions settings, Actions policies, security settings,
   custom properties, GitHub Pages, autolinks, rulesets, deployment
-  environments, or labels. Each section has one adapter that reads it and plans its
+  environments, variables, or labels. Each section has one adapter that reads it and plans its
   writes.
+- **Variable**: a GitHub Actions variable, a name and a value that workflows
+  read, of a repository or of one of its environments. It isn't hidden, so it is
+  never a secret. A **shared variable** is one in a file of its own that profiles
+  and environments reference, so its value changes in one place.
 - **Full section ownership**: an explicit apply choice that makes the complete
   resolved combination the desired set for selected list sections: autolinks,
-  Actions policies, rulesets, environments, or labels. It removes unlisted
+  Actions policies, rulesets, environments, variables, or labels. It removes unlisted
   repository entries. Retained entries keep omitted fields, and exclusions
   protect their targets. Partial management remains the default.
 - **Owner type**: what owns the repositories a profile is for, a personal
@@ -36,7 +40,7 @@
   profile, with the writes each one makes. Planning only reads.
 - **Change**: one create, update, or delete of one target, such as the merge
   methods or a ruleset, with the fields it changes. A change to an autolink,
-  ruleset, environment, or label names that entry.
+  ruleset, environment, variable, or label names that entry.
 - **Apply**: making a reviewed plan's changes. Apply plans again first and
   writes only when that yields the same changes.
 - **Apply queue**: the web app's list of reviewed plans waiting to be
@@ -57,6 +61,6 @@
   reviewed and applied as its staged apply is, one at a time, and a
   repository **left out** stays in the batch but out of its plans.
 - **Drift**: a difference between a repository and its profile.
-- **Draft**: an autolink, ruleset, environment, label, or setting saved in a
+- **Draft**: an autolink, ruleset, environment, variable, label, or setting saved in a
   profile but left out of plans until it is finished. It may be unfinished
   or invalid.

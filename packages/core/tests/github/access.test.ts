@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { GitHubError, responseError } from '../../src/github/client.js';
-import { lockChanges } from '../../src/github/permissions.js';
+import { lockChanges, requiredPermission } from '../../src/github/permissions.js';
 import { readAccess } from '../../src/github/repositories.js';
 import { ApplyError } from '../../src/plan/apply.js';
 import type { Change } from '../../src/plan/change.js';
@@ -92,6 +92,23 @@ describe('lockChanges', () => {
       { change: 1, reason: 'Needs Pages write' },
       { change: 2, reason: 'Needs Actions write' },
     ]);
+  });
+
+  test('needs Variables for a repository variable, Environments for an environment’s, and Administration for the environment', () => {
+    const locks = lockChanges({ role: 'admin', app: installed({ actions: 'write' }) }, [
+      change('PATCH', '/repos/lunch/app/actions/variables/TEAM'),
+      change('POST', '/repos/lunch/app/environments/app%20store/variables'),
+      change('PUT', '/repos/lunch/app/environments/variables'),
+    ]);
+
+    expect(locks.map((lock) => lock.reason)).toEqual([
+      'Needs Variables write',
+      'Needs Environments write',
+      'Needs Administration write',
+    ]);
+    expect(requiredPermission('GET', '/repos/lunch/app/actions/variables?per_page=30')).toBe('Variables read');
+    expect(requiredPermission('GET', '/repos/lunch/app/environments/production/variables')).toBe('Environments read');
+    expect(requiredPermission('GET', '/repos/lunch/app/environments/production')).toBe('Actions read');
   });
 
   test('locks every change on a repository without the App, or without admin there', () => {

@@ -672,10 +672,10 @@ never ownership defaults. Two repositories using the same profiles can own
 different sections. An owned empty section deliberately removes every
 repository-owned entry in that section; leaving ownership off preserves
 unlisted entries. You can own Actions policies, rulesets, environments, and
-labels, and each choice says what it deletes. Autolinks can be owned only from
+labels, and each choice says what it deletes. Autolinks and variables can be owned only from
 the [CLI](cli.md#choose-full-section-ownership), because the web app doesn't
-edit them; the web app ignores autolink ownership saved for a repository and
-leaves its autolinks alone. See [Full section ownership](profiles.md#full-section-ownership)
+edit them; the web app ignores ownership of either saved for a repository and
+leaves its unlisted autolinks and variables alone. See [Full section ownership](profiles.md#full-section-ownership)
 for what ownership keeps and removes.
 
 **Review apply** starts with the saved ownership, and batch reviews use each
@@ -1256,7 +1256,9 @@ requests keep the label. When you rename a label, **Rename it on GitHub too**
 adds its old name there. See [Labels](profiles.md#labels) for what apply does
 with renames.
 
-Topics, custom properties, and autolinks are not edited here yet.
+Topics, custom properties, autolinks, and [variables](profiles.md#variables) are
+not edited here yet. A profile keeps those it has, and reviews show what
+they change.
 
 A problem already saved in a draft offers **Go to it**. **Reset** only
 resets unsaved edits; edit that draft entry or use **Discard draft**.
@@ -1265,8 +1267,9 @@ resets unsaved edits; edit that draft entry or use **Discard draft**.
 
 **Export** on a profile's page, or on a definition's, downloads its saved
 file. A profile's file includes each Actions policy, ruleset, and
-environment it uses from a library, so it imports where those
-definitions aren't.
+environment it uses from a library, and each shared variable it or an
+environment uses, so it imports where those definitions aren't. A reusable
+environment's file includes its shared variables too.
 
 **Import** beside **New profile**, and beside **New Actions policy**,
 **New ruleset**, and **New environment** in each library, takes a YAML

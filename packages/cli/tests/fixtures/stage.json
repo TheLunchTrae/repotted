@@ -32,6 +32,7 @@
     "actions_policies": {},
     "rulesets": {},
     "environments": {},
+    "variables": {},
     "labels": {},
     "drafts": {
       "repository": {},
@@ -44,6 +45,7 @@
       "actions_policies": {},
       "rulesets": {},
       "environments": {},
+      "variables": {},
       "labels": {},
       "unset": {}
     }

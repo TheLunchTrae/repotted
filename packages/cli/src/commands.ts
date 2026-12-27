@@ -105,8 +105,8 @@ const usage = `Usage: repotted <command> [options]
 
 Commands:
   capture <owner/repo> [--output file]          Write the repository's setup as a YAML profile
-          [--kind actions-policy|ruleset|environment] Capture one reusable definition instead
-          [--name target]                     The GitHub policy, ruleset, or environment name to capture
+          [--kind actions-policy|ruleset|environment|variable]
+          [--name target]                       Capture one reusable definition instead, by its name on GitHub
   plan <owner/repo> --profile file [--out file]  Show the changes a profile needs; --out saves the plan;
        [--authoritative section]...              --authoritative deletes what the section holds and the
                                                  profile doesn't
@@ -119,10 +119,12 @@ Commands:
        [--path folder] [--prefer local|remote]   (or a folder in it); --prefer settles files changed on both,
        [--only file] [--message text]            or only the files --only names
   profile <file> [--set key=json] [--unset key]  Show a profile with what it references; edit its settings
-          [--ruleset json] [--drop-ruleset name]  and its rulesets, environments and labels;
-          [--environment json] [--drop-environment name]  drafts.<section>.<key> keys and "draft": true
-          [--label json] [--drop-label name]      entries are drafts
-          [--drop-draft-ruleset name] [--drop-draft-environment name] [--drop-draft-label name]
+          [--ruleset json] [--drop-ruleset name]  and its rulesets, environments, variables and
+          [--environment json] [--drop-environment name]  labels; drafts.<section>.<key> keys
+          [--variable json] [--drop-variable name]  and "draft": true entries are drafts
+          [--label json] [--drop-label name]
+          [--drop-draft-ruleset name] [--drop-draft-environment name] [--drop-draft-variable name]
+          [--drop-draft-label name]
           [--preview]                             --preview shows what applies before and after the edits,
                                                  and saves nothing
   profile <file> --owner-type user|organization|any  Change who the profile is for; what that owner
@@ -667,11 +669,15 @@ function parseEntryEdit(list: EntryEdit['list'], text: string): EntryEdit {
   return { list, name: entry.data.name, draft: entry.data['draft'] === true, entry: entry.data };
 }
 
+const entryOptions = ['ruleset', 'environment', 'variable', 'label'] as const;
+
 const drops: Readonly<Record<string, Pick<EntryEdit, 'list' | 'draft'>>> = {
   'drop-ruleset': { list: 'rulesets', draft: false },
   'drop-environment': { list: 'environments', draft: false },
   'drop-draft-ruleset': { list: 'rulesets', draft: true },
   'drop-draft-environment': { list: 'environments', draft: true },
+  'drop-variable': { list: 'variables', draft: false },
+  'drop-draft-variable': { list: 'variables', draft: true },
   'drop-label': { list: 'labels', draft: false },
   'drop-draft-label': { list: 'labels', draft: true },
 };
@@ -688,12 +694,13 @@ function profileEdits(tokens: readonly { kind: string; name?: string; value?: st
       continue;
     }
     const drop = drops[token.name];
+    const written = entryOptions.find((option) => option === token.name);
     if (token.name === 'set' || token.name === 'unset') {
       edits.push(parseSettingEdit(value, token.name === 'unset'));
     } else if (drop !== undefined) {
       edits.push({ ...drop, name: value, entry: undefined });
-    } else if (token.name === 'ruleset' || token.name === 'environment' || token.name === 'label') {
-      const edit = parseEntryEdit(`${token.name}s`, value);
+    } else if (written !== undefined) {
+      const edit = parseEntryEdit(`${written}s`, value);
       if (previous !== undefined && 'list' in previous && previous.list === edit.list && previous.entry === undefined) {
         edits[edits.length - 1] = { ...edit, name: previous.name, draft: previous.draft === true };
       } else {
@@ -729,6 +736,9 @@ async function profile(io: Io, args: string[]): Promise<number> {
       'drop-environment': { type: 'string', multiple: true },
       'drop-draft-ruleset': { type: 'string', multiple: true },
       'drop-draft-environment': { type: 'string', multiple: true },
+      variable: { type: 'string', multiple: true },
+      'drop-variable': { type: 'string', multiple: true },
+      'drop-draft-variable': { type: 'string', multiple: true },
       label: { type: 'string', multiple: true },
       'drop-label': { type: 'string', multiple: true },
       'drop-draft-label': { type: 'string', multiple: true },
@@ -1008,6 +1018,8 @@ async function stage(io: Io, args: string[]): Promise<number> {
       'drop-ruleset': { type: 'string', multiple: true },
       environment: { type: 'string', multiple: true },
       'drop-environment': { type: 'string', multiple: true },
+      variable: { type: 'string', multiple: true },
+      'drop-variable': { type: 'string', multiple: true },
       label: { type: 'string', multiple: true },
       'drop-label': { type: 'string', multiple: true },
       exclude: { type: 'string', multiple: true },

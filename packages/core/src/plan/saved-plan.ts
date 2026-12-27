@@ -34,6 +34,7 @@ const savedChange = z.union([
     entry: z.object({
       name: z.string(),
       branch_policy: z.object({ name: z.string(), type: z.enum(['branch', 'tag']) }).exactOptional(),
+      variable: z.object({ name: z.string() }).exactOptional(),
     }),
     ...savedWrite,
   }),

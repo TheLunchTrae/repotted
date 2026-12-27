@@ -344,16 +344,19 @@ export function shownFileName(profilePath: string): string {
   return repository === undefined ? profileDisplayName(profilePath) : `${repository}'s own settings`;
 }
 
-/** None for a file that isn't there or isn't valid YAML. */
+/** With what those reference in turn. None for a file that isn't there or isn't valid YAML. */
 async function referencedFiles(file: string | undefined): Promise<readonly string[]> {
-  if (file === undefined) {
-    return [];
+  const found = new Set(file === undefined ? [] : [file]);
+  for (const holder of found) {
+    try {
+      for (const reference of declaredReferences(await readFile(holder, 'utf8'))) {
+        found.add(join(dirname(holder), reference));
+      }
+    } catch {
+      continue;
+    }
   }
-  try {
-    return declaredReferences(await readFile(file, 'utf8')).map((reference) => join(dirname(file), reference));
-  } catch {
-    return [];
-  }
+  return [...found].filter((each) => each !== file);
 }
 
 /** `profilesUnder` gives the files of the profiles they apply over, as the assignments have them at each read. */
@@ -1263,7 +1266,13 @@ export class Profiles {
   }
 
   repositoriesUsing(definition: ProfileListing): readonly string[] {
-    const files = [definition, ...this.dependents(definition)].map((listing) => listing.file);
+    const uses = new Set([definition]);
+    for (const listing of uses) {
+      for (const dependent of this.dependents(listing)) {
+        uses.add(dependent);
+      }
+    }
+    const files = [...uses].map((listing) => listing.file);
     return this.#profileUse.value?.repositoriesUsing(files) ?? [];
   }
 
@@ -2266,10 +2275,22 @@ export class Profiles {
     return imported.bundled.length > 0 ? undefined : this.chooseImport('inside');
   }
 
+  #importDestination(folder: string, { imported, name }: ImportInProgress): string {
+    const library = definitionTypes.find((item) => item.kind === imported.kind);
+    return join(folder, libraryFolder(library?.kind), `${name}.yaml`);
+  }
+
   /** Where the carried definitions would go if saved as reusable, as the choice shows them. */
   async importedDefinitions(names?: Readonly<Record<string, string>>): Promise<readonly ImportedDefinition[]> {
-    const imported = this.importing.value?.imported;
-    return imported === undefined ? [] : placeBundledDefinitions(this.folder.value, imported, names);
+    const importing = this.importing.value;
+    return importing === undefined
+      ? []
+      : placeBundledDefinitions(
+          this.folder.value,
+          dirname(this.#importDestination(this.folder.value, importing)),
+          importing.imported,
+          names,
+        );
   }
 
   /**
@@ -2284,7 +2305,6 @@ export class Profiles {
       if (importing === undefined) {
         return 'Choose a file to import.';
       }
-      const library = definitionTypes.find((item) => item.kind === importing.imported.kind);
       let staged: StagedImport;
       try {
         staged = await this.#folderTurns.run(() => {
@@ -2292,7 +2312,7 @@ export class Profiles {
           return stageProfileImport({
             folder,
             staging: importStaging,
-            destination: join(folder, libraryFolder(library?.kind), `${importing.name}.yaml`),
+            destination: this.#importDestination(folder, importing),
             imported: importing.imported,
             choice,
             ...(names === undefined ? {} : { names }),

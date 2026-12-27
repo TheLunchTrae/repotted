@@ -7,6 +7,7 @@ export type ResolvedProfile = Pick<EditableProfile, 'chain' | 'profile' | 'draft
       EditableProfile,
       | 'kind'
       | 'references'
+      | 'linked_environments'
       | 'owner_source'
       | 'owner_changes'
       | 'problems'

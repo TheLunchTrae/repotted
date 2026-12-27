@@ -52,7 +52,9 @@ capture leaves that value out and warns about it, so the profile always
 loads. It also warns about each setting or section that GitHub refuses to
 show it, and leaves out without a warning what the repository doesn't have,
 such as rulesets on a GitHub plan that lacks them. Without `--output`, it
-prints the profile. Capturing only reads from GitHub.
+prints the profile. It leaves out
+[variables](profiles.md#variables), which `--kind variable --name <name>`
+captures one at a time. Capturing only reads from GitHub.
 
 Edit the profile so it names only what you want Repotted to manage, then use
 it for any number of repositories. [Profiles](profiles.md) describes what a
@@ -123,19 +125,19 @@ exists, and when edits given with `--new` fail, it leaves no file behind.
 
 `stage <file>` prints the profile the staged apply brings the repository to.
 It takes the editing options of `profile`, described below, for one-off edits.
-A ruleset, environment or label you edit replaces the profile's entry of that name
+A ruleset, environment, variable or label you edit replaces the profile's entry of that name
 for this apply, so give the whole entry. It also takes:
 
 - `--exclude key` leaves a value of the profile out of this apply, so the
   repository keeps what it has: a section, as `pages`; a setting or a group
   of settings, as `repository.has_wiki` or `actions.selected_actions`; or one
   entry of a list, as `rulesets/Main`, `environments/production`,
-  `labels/bug`, or `autolinks/JIRA-`. `--include key` takes it back. A value can't be both
+  `variables/APPLE_TEAM_ID`, `labels/bug`, or `autolinks/JIRA-`. `--include key` takes it back. A value can't be both
   excluded and edited, and an exclusion has to name something the profile
   sets, so a mistyped name is refused, as is one already left out by a wider
   exclusion, or one the profile no longer sets. In a section the apply fully
   owns, any entry can be excluded, which keeps one the profile doesn't have
-  from being deleted. An environment's or a label's
+  from being deleted. An environment's, a variable's or a label's
   name matches in any case, as GitHub's does; a ruleset's name and an autolink's prefix
   match as written. The profile is checked once the exclusions are out, so an edit
   that only fits without an excluded value is fine.
@@ -240,19 +242,21 @@ reusable definitions it references. With these options, it edits the file instea
   The value is JSON, or a bare word as a string.
 - `--unset section.key` removes a setting from the file, so the repository
   keeps its own.
-- `--ruleset json`, `--environment json` and `--label json` write one
-  ruleset, environment or label, given as a JSON object with a `name`. It replaces the file's own entry of
+- `--ruleset json`, `--environment json`, `--variable json` and `--label json`
+  write one ruleset, environment, variable or label, given as a JSON object with a `name`. It replaces the file's own entry of
   that name, or goes after the others when the file has none.
-- `--drop-ruleset name`, `--drop-environment name` and `--drop-label name`
+- `--drop-ruleset name`, `--drop-environment name`, `--drop-variable name` and
+  `--drop-label name`
   remove the file's own
   entry, so an entry of that name in a reusable definition it references
   applies again.
 - `--set drafts.section.key=value` and `--unset drafts.section.key` set and
   remove a [draft](profiles.md#drafts) setting. A draft value is saved even
   when it wouldn't apply, and its problems print as warnings.
-- `--ruleset`, `--environment` or `--label` with `"draft": true` in the JSON
+- `--ruleset`, `--environment`, `--variable` or `--label` with `"draft": true` in the JSON
   writes a draft, and `--drop-draft-ruleset name`,
-  `--drop-draft-environment name` and `--drop-draft-label name` remove one.
+  `--drop-draft-environment name`, `--drop-draft-variable name` and
+  `--drop-draft-label name` remove one.
 - `--set drafts.unset=json` sets the list of what finishing the draft stops
   managing, such as `["repository.has_wiki","rulesets/Legacy"]`, and
   `--unset drafts.unset` empties it.
@@ -266,9 +270,9 @@ reusable definitions it references. With these options, it edits the file instea
 
 You can give several options at once; they apply in order. A write right after
 a drop from the same list renames the dropped entry in place, which can also
-change only the case of an environment's or a label's name. Dropping a draft and then
+change only the case of an environment's, a variable's or a label's name. Dropping a draft and then
 writing the entry without `"draft": true` finishes the draft in place.
-GitHub knows rulesets and environments by name, so applying a renamed entry
+GitHub knows rulesets, environments and variables by name, so applying a renamed entry
 creates a new one and leaves the old one on the repository, unless an
 `absent: true` entry removes it. A label keeps its issues through a rename
 only when its old name is in [`renamed_from`](profiles.md#labels).
@@ -399,7 +403,7 @@ and write to push (see [Sign in](sign-in.md#give-the-app-your-repositories)).
 `repotted mcp` runs an MCP server that gives an AI agent these tools:
 
 - `capture` returns a repository's profile as YAML, or, given a `kind`
-  (`actions-policy`, `ruleset`, or `environment`) and a `name`, that one item
+  (`actions-policy`, `ruleset`, `environment`, or `variable`) and a `name`, that one item
   as a reusable definition.
 - `plan` compares a repository with a profile, given as YAML or a file path,
   and returns the plan with a `plan_id`. It writes nothing.

@@ -186,25 +186,32 @@ export function createGitHub(auth: string | typeof fetch): GitHub {
   };
 }
 
-const pageSize = 100;
+const usualPageSize = 100;
 
 interface Page<Item> {
   readonly items: readonly Item[];
   readonly total?: number;
 }
 
-function pageUrl(path: string, page: number): string {
+function pageUrl(path: string, page: number, pageSize: number): string {
   return `${path}${path.includes('?') ? '&' : '?'}per_page=${pageSize}&page=${page}`;
 }
 
 export async function readAllPages<Item>(
   path: string,
   fetchPage: (url: string) => Promise<Page<Item>>,
-  pagesAlreadyRead: readonly Page<Item>[] = [],
+  {
+    pagesAlreadyRead = [],
+    pageSize = usualPageSize,
+  }: {
+    readonly pagesAlreadyRead?: readonly Page<Item>[];
+    /** The most GitHub gives at once, for a list whose own limit is lower. */
+    readonly pageSize?: number;
+  } = {},
 ): Promise<Item[]> {
   const items: Item[] = [];
   for (let page = 1; ; page += 1) {
-    const { items: pageItems, total } = pagesAlreadyRead[page - 1] ?? (await fetchPage(pageUrl(path, page)));
+    const { items: pageItems, total } = pagesAlreadyRead[page - 1] ?? (await fetchPage(pageUrl(path, page, pageSize)));
     items.push(...pageItems);
     if (total !== undefined && pageItems.length < pageSize && items.length < total) {
       throw new Error(`GitHub listed only ${items.length} of ${total} entries for ${path}`);
@@ -226,11 +233,11 @@ export async function readAllPagesOfLists<Item>(
   fetchPage: (url: string) => Promise<Page<Item>>,
 ): Promise<Item[][]> {
   const lists = await mapConcurrently(paths, limit, async (path) => {
-    const firstPage = await fetchPage(pageUrl(path, 1));
+    const firstPage = await fetchPage(pageUrl(path, 1, usualPageSize));
     return {
       path,
       firstPage,
-      pageCount: firstPage.items.length < pageSize ? 1 : Math.ceil((firstPage.total ?? 0) / pageSize),
+      pageCount: firstPage.items.length < usualPageSize ? 1 : Math.ceil((firstPage.total ?? 0) / usualPageSize),
     };
   });
   const laterPages = await mapConcurrently(
@@ -238,13 +245,13 @@ export async function readAllPagesOfLists<Item>(
       Array.from({ length: pageCount - 1 }, (_, index) => ({ path, page: index + 2 })),
     ),
     limit,
-    async ({ path, page }) => ({ path, ...(await fetchPage(pageUrl(path, page))) }),
+    async ({ path, page }) => ({ path, ...(await fetchPage(pageUrl(path, page, usualPageSize))) }),
   );
   const complete: Item[][] = [];
   for (const { path, firstPage } of lists) {
     const pages = laterPages.filter((page) => page.path === path);
     const totalHeld = pages.every((page) => page.total === firstPage.total);
-    complete.push(await readAllPages(path, fetchPage, totalHeld ? [firstPage, ...pages] : []));
+    complete.push(await readAllPages(path, fetchPage, { pagesAlreadyRead: totalHeld ? [firstPage, ...pages] : [] }));
   }
   return complete;
 }

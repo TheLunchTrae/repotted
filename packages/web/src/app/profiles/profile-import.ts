@@ -38,6 +38,8 @@ export interface ImportedDefinition {
 export interface StagedImport {
   readonly folder: string;
   readonly staging: string;
+  /** What the references in the imported file and the definitions it carries are relative to. */
+  readonly importedInto: string;
   /** The staged profile or definition, which the editor opens. */
   readonly file: string;
   readonly definitions: readonly ImportedDefinition[];
@@ -75,12 +77,18 @@ function parsedIfValid(text: string): unknown {
   }
 }
 
-async function placed(folder: string, bundled: BundledDefinition, name: string): Promise<ImportedDefinition> {
+/** `textAt` gives the definition as it would be written at a path, which its references depend on. */
+async function placed(
+  folder: string,
+  bundled: BundledDefinition,
+  name: string,
+  textAt: (file: string) => string,
+): Promise<ImportedDefinition> {
   const library = join(folder, libraryFolder(bundled.kind));
   const trimmed = name.trim();
   const existing = await definitionsNamed(library, trimmed);
   for (const file of existing) {
-    if (isDeepEqual(parsedIfValid(await readFile(file, 'utf8')), parse(bundled.text))) {
+    if (isDeepEqual(parsedIfValid(await readFile(file, 'utf8')), parse(textAt(file)))) {
       return { bundled, name: trimmed, file, state: 'same' };
     }
   }
@@ -90,24 +98,54 @@ async function placed(folder: string, bundled: BundledDefinition, name: string):
     : { bundled, name: trimmed, file: inTheWay, state: 'taken' };
 }
 
-/** Where each carried definition would be saved, by its reference's name or the one `names` gives it. */
+/** A definition that references others is compared with what is there once those have their places. */
+async function placedTogether(
+  folder: string,
+  importedInto: string,
+  definitions: readonly Pick<ImportedDefinition, 'bundled' | 'name'>[],
+): Promise<ImportedDefinition[]> {
+  const referencesOthers = ({ bundled }: Pick<ImportedDefinition, 'bundled'>): boolean =>
+    declaredReferences(bundled.text).length > 0;
+  const places = new Map<string, string>();
+  const placedByReference = new Map<string, ImportedDefinition>();
+  for (const { bundled, name } of [
+    ...definitions.filter((item) => !referencesOthers(item)),
+    ...definitions.filter(referencesOthers),
+  ]) {
+    const definition = await placed(folder, bundled, name, (file) =>
+      reRooted(bundled.text, importedInto, dirname(file), (target) => places.get(target) ?? target),
+    );
+    places.set(resolve(importedInto, bundled.reference), definition.file);
+    placedByReference.set(bundled.reference, definition);
+  }
+  return definitions.flatMap(({ bundled }) => placedByReference.get(bundled.reference) ?? []);
+}
+
+/**
+ * Where each carried definition would be saved, by its reference's name or
+ * the one `names` gives it. `importedInto` is the folder the import goes to.
+ */
 export async function placeBundledDefinitions(
   folder: string,
+  importedInto: string,
   imported: ProfileImport,
   names: Readonly<Record<string, string>> = {},
 ): Promise<ImportedDefinition[]> {
-  const definitions: ImportedDefinition[] = [];
-  for (const bundled of imported.bundled) {
-    const name = Object.hasOwn(names, bundled.reference) ? (names[bundled.reference] ?? bundled.name) : bundled.name;
+  const named = imported.bundled.map((bundled) => ({
+    bundled,
+    name: Object.hasOwn(names, bundled.reference) ? (names[bundled.reference] ?? bundled.name) : bundled.name,
+  }));
+  for (const { name } of named) {
     const problem = profileNameProblem(name, 'reusable definition');
     if (problem !== undefined) {
       throw new Error(problem);
     }
-    const definition = await placed(folder, bundled, name);
-    if (definitions.some((other) => other.file.toLowerCase() === definition.file.toLowerCase())) {
-      throw new Error(`Two definitions would be saved as ${relative(folder, definition.file)}.`);
+  }
+  const definitions = await placedTogether(folder, importedInto, named);
+  for (const [index, { file }] of definitions.entries()) {
+    if (definitions.slice(0, index).some((other) => other.file.toLowerCase() === file.toLowerCase())) {
+      throw new Error(`Two definitions would be saved as ${relative(folder, file)}.`);
     }
-    definitions.push(definition);
   }
   return definitions;
 }
@@ -127,7 +165,9 @@ export async function stageProfileImport(options: {
   readonly names?: Readonly<Record<string, string>>;
 }): Promise<StagedImport> {
   const { folder, staging, destination, imported, choice } = options;
-  const definitions = choice === 'reusable' ? await placeBundledDefinitions(folder, imported, options.names) : [];
+  const importedInto = dirname(destination);
+  const definitions =
+    choice === 'reusable' ? await placeBundledDefinitions(folder, importedInto, imported, options.names) : [];
   const taken = definitions.filter((item) => item.state === 'taken');
   if (taken.length > 0) {
     throw new Error(
@@ -136,23 +176,23 @@ export async function stageProfileImport(options: {
   }
   const text = choice === 'inside' ? withBundledInside(imported) : imported.text;
   const stagedFile = join(staging, relative(folder, destination));
-  const carried = new Map(
-    definitions.map((item) => [resolve(dirname(destination), item.bundled.reference), item] as const),
-  );
+  const carried = new Map(definitions.map((item) => [resolve(importedInto, item.bundled.reference), item] as const));
   // A carried definition goes to its library, or to the one already there; staged new ones sit where they go.
-  const staged = reRooted(text, dirname(destination), dirname(stagedFile), (target) => {
-    const definition = carried.get(target);
-    if (definition === undefined) {
-      return target;
-    }
-    return definition.state === 'new' ? join(staging, relative(folder, definition.file)) : definition.file;
-  });
+  const stagedText = (original: string, at: string): string =>
+    reRooted(original, importedInto, dirname(at), (target) => {
+      const definition = carried.get(target);
+      if (definition === undefined) {
+        return target;
+      }
+      return definition.state === 'new' ? join(staging, relative(folder, definition.file)) : definition.file;
+    });
   await rm(staging, { recursive: true, force: true });
-  await writeFileMakingFolder(stagedFile, staged);
+  await writeFileMakingFolder(stagedFile, stagedText(text, stagedFile));
   for (const definition of definitions.filter((item) => item.state === 'new')) {
-    await writeFileMakingFolder(join(staging, relative(folder, definition.file)), definition.bundled.text);
+    const stagedDefinition = join(staging, relative(folder, definition.file));
+    await writeFileMakingFolder(stagedDefinition, stagedText(definition.bundled.text, stagedDefinition));
   }
-  return { folder, staging, file: stagedFile, definitions };
+  return { folder, staging, importedInto, file: stagedFile, definitions };
 }
 
 /**
@@ -166,9 +206,11 @@ export async function stageProfileImport(options: {
  */
 export async function saveStagedImport(staged: StagedImport, destination: string): Promise<readonly string[]> {
   // Placed again, since a sync may have brought in a definition of the same name since the import was staged.
-  const definitions = await Promise.all(
-    staged.definitions.map((item) => placed(staged.folder, item.bundled, item.name).then((now) => ({ item, now }))),
-  );
+  const placedNow = await placedTogether(staged.folder, staged.importedInto, staged.definitions);
+  const definitions = staged.definitions.flatMap((item, index) => {
+    const now = placedNow[index];
+    return now === undefined ? [] : [{ item, now }];
+  });
   const gone = definitions.filter(({ item, now }) => item.state === 'same' && now.state === 'new');
   if (gone.length > 0) {
     throw new Error(
@@ -193,7 +235,9 @@ export async function saveStagedImport(staged: StagedImport, destination: string
   const fromStaging = (target: string): string =>
     moved.get(target) ??
     (isInFolder(target, staged.staging) ? join(staged.folder, relative(staged.staging, target)) : target);
-  const text = reRooted(await readFile(staged.file, 'utf8'), dirname(staged.file), dirname(destination), fromStaging);
+  const textMovedFrom = async (file: string, to: string): Promise<string> =>
+    reRooted(await readFile(file, 'utf8'), dirname(file), dirname(to), fromStaging);
+  const text = await textMovedFrom(staged.file, destination);
   const writes = definitions
     .filter(({ item, now }) => item.state === 'new' && now.state === 'new')
     .map(({ item, now }) => ({ from: join(staged.staging, relative(staged.folder, item.file)), to: now.file }));
@@ -202,7 +246,7 @@ export async function saveStagedImport(staged: StagedImport, destination: string
   try {
     for (const write of writes) {
       writing = write.to;
-      await writeFileMakingFolder(write.to, await readFile(write.from, 'utf8'), { flag: 'wx' });
+      await writeFileMakingFolder(write.to, await textMovedFrom(write.from, write.to), { flag: 'wx' });
       created.push(write.to);
     }
     writing = destination;

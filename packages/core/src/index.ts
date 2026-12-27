@@ -21,6 +21,8 @@ export {
   declaredReferences,
   withRewrittenReferences,
   editOwnSettings,
+  environmentMovedBetweenFolders,
+  environmentsAsWritten,
   editProfile,
   entryValueProblems,
   listProfiles,
@@ -44,6 +46,7 @@ export { branchPatternProblem } from './profiles/ref-names.js';
 export { isDeepEqual } from './shared/equal.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
+export { withRewrittenVariableReferences } from './profiles/environment-variables.js';
 export { tidiedProfileText } from './profiles/profile-fields.js';
 export type { ConfigurationProblem, EditableProfile } from './profiles/editing.js';
 export { ownerHas, ownerTypes, partOwnerTypeCannotHold, settingRules } from './profiles/owner.js';

@@ -4,6 +4,7 @@ import { repoPattern } from '../github/client.js';
 import { ownerConflicts, ownerTypes } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
 import { activeSettings } from './setting-dependencies.js';
+import { variableValueProblem } from './variable-values.js';
 
 /** Refuses a string the check has a problem with, in the check's own words. */
 function checkedWith(check: (text: string) => string | undefined): (text: string, context: z.RefinementCtx) => void {
@@ -505,6 +506,32 @@ export const ruleset = z.object({
 
 export const rulesetEntry = entryOf({ name: z.string().min(1) }, ruleset);
 
+const variableName = z
+  .string()
+  .regex(/^[A-Z_a-z]\w*$/u, 'A variable name is letters, digits and underscores, and cannot start with a digit')
+  .refine(
+    (name) => !/^GITHUB_/iu.test(name),
+    'A variable name cannot start with GITHUB_, which GitHub keeps for itself',
+  );
+
+export const variable = z.object({
+  name: variableName,
+  // YAML reads 42 and true as a number and a boolean, so such a value has to be quoted.
+  value: z
+    .string({
+      error: (issue) =>
+        issue.input === undefined ? undefined : "value is text, so put a number, true or false in quotes, as '42'",
+    })
+    .superRefine(checkedWith(variableValueProblem)),
+});
+
+export const variableEntry = entryOf({ name: variableName }, variable);
+
+/** GitHub treats variable names as case-insensitive and stores them in uppercase, so entries pair by this key. */
+export function variableKey(name: string): string {
+  return name.toUpperCase();
+}
+
 export const environmentReviewer = z.object({
   type: z.enum(['User', 'Team']),
   id: z.number().int(),
@@ -533,8 +560,20 @@ export const environment = z
     reviewers: z.array(environmentReviewer).max(6).optional(),
     deployment_branch_policy: deploymentBranchPolicy.nullable().optional(),
     branch_policies: z.array(branchPolicy).optional(),
+    variables: z.array(variableEntry).optional(),
   })
   .superRefine((value, context) => {
+    const variableKeys = new Set<string>();
+    for (const [index, { name }] of (value.variables ?? []).entries()) {
+      if (variableKeys.has(variableKey(name))) {
+        context.addIssue({
+          code: 'custom',
+          message: `Variable "${name}" appears more than once`,
+          path: ['variables', index, 'name'],
+        });
+      }
+      variableKeys.add(variableKey(name));
+    }
     // Name patterns only apply, and GitHub only accepts them, under custom policies.
     if (value.branch_policies !== undefined && value.deployment_branch_policy?.custom_branch_policies !== true) {
       context.addIssue({
@@ -566,6 +605,14 @@ export const environment = z
   });
 
 export const environmentEntry = entryOf({ name: z.string().min(1) }, environment);
+
+const referencePaths = z.array(z.string().min(1));
+
+/** Resolving a file replaces the references with the variables they bring. */
+export const environmentEntryInFile = entryOf(
+  { name: z.string().min(1) },
+  environment.extend({ references: z.strictObject({ variables: referencePaths.optional() }).optional() }),
+);
 
 /** GitHub treats environment names as case-insensitive, so entries pair by this key. */
 export function environmentKey(name: string): string {
@@ -602,7 +649,14 @@ export function labelKey(name: string): string {
  * The sections that are lists of named entries. Their order shows: a plan's
  * sections end with them, and problems and warnings list entries in it.
  */
-export const listSections = ['autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'] as const;
+export const listSections = [
+  'autolinks',
+  'actions_policies',
+  'rulesets',
+  'environments',
+  'variables',
+  'labels',
+] as const;
 
 export type ListSection = (typeof listSections)[number];
 
@@ -619,7 +673,8 @@ export const listSectionEntries: Readonly<Record<ListSection, ListSectionEntries
   autolinks: { noun: 'autolink', nameField: 'key_prefix', key: (name) => name, schema: autolinkEntry },
   actions_policies: { noun: 'Actions policy', nameField: 'name', key: (name) => name, schema: actionPolicyEntry },
   rulesets: { noun: 'ruleset', nameField: 'name', key: (name) => name, schema: rulesetEntry },
-  environments: { noun: 'environment', nameField: 'name', key: environmentKey, schema: environmentEntry },
+  environments: { noun: 'environment', nameField: 'name', key: environmentKey, schema: environmentEntryInFile },
+  variables: { noun: 'variable', nameField: 'name', key: variableKey, schema: variableEntry },
   labels: { noun: 'label', nameField: 'name', key: labelKey, schema: labelEntry },
 };
 
@@ -717,6 +772,7 @@ export const profile = z
     actions_policies: z.array(actionPolicyEntry),
     rulesets: z.array(rulesetEntry),
     environments: z.array(environmentEntry),
+    variables: z.array(variableEntry),
     labels: z.array(labelEntry),
   })
   .partial()
@@ -784,9 +840,10 @@ export const definitionSections = {
   'actions-policy': 'actions_policies',
   ruleset: 'rulesets',
   environment: 'environments',
+  variable: 'variables',
 } as const;
 export type DefinitionKind = keyof typeof definitionSections;
-export const definitionKind = z.enum(['actions-policy', 'ruleset', 'environment']);
+export const definitionKind = z.enum(['actions-policy', 'ruleset', 'environment', 'variable']);
 
 /** A `repository` file holds one repository's own settings, which apply over its profiles. */
 export const profileFileKind = z.enum([...definitionKind.options, 'repository']);
@@ -800,9 +857,10 @@ export function definitionSectionOf(
 }
 export const profileReferences = z
   .object({
-    actions_policies: z.array(z.string().min(1)).optional(),
-    rulesets: z.array(z.string().min(1)).optional(),
-    environments: z.array(z.string().min(1)).optional(),
+    actions_policies: referencePaths.optional(),
+    rulesets: referencePaths.optional(),
+    environments: referencePaths.optional(),
+    variables: referencePaths.optional(),
   })
   .strict();
 export type ProfileReferences = z.infer<typeof profileReferences>;
@@ -834,8 +892,9 @@ export const profileFile = z.object({
     .optional(),
   rulesets: z.array(z.discriminatedUnion('draft', [draftEntry, rulesetEntry], markingKeyError('draft'))).optional(),
   environments: z
-    .array(z.discriminatedUnion('draft', [draftEntry, environmentEntry], markingKeyError('draft')))
+    .array(z.discriminatedUnion('draft', [draftEntry, environmentEntryInFile], markingKeyError('draft')))
     .optional(),
+  variables: z.array(z.discriminatedUnion('draft', [draftEntry, variableEntry], markingKeyError('draft'))).optional(),
   labels: z.array(z.discriminatedUnion('draft', [draftEntry, labelEntry], markingKeyError('draft'))).optional(),
   drafts: draftSettings.optional(),
 });
@@ -868,6 +927,9 @@ export type RulesetTarget = NonNullable<Ruleset['target']>;
 export type RulesetEntry = z.infer<typeof rulesetEntry>;
 export type Environment = z.infer<typeof environment>;
 export type EnvironmentEntry = z.infer<typeof environmentEntry>;
+export type EnvironmentEntryInFile = z.infer<typeof environmentEntryInFile>;
+export type Variable = z.infer<typeof variable>;
+export type VariableEntry = z.infer<typeof variableEntry>;
 export type Label = z.infer<typeof label>;
 export type LabelEntry = z.infer<typeof labelEntry>;
 export type Profile = z.infer<typeof profile>;

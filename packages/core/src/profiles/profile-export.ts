@@ -5,9 +5,17 @@ import { type Document, isMap, isNode, isSeq, parse, parseDocument, stringify, Y
 import { z } from 'zod';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
-import { isRecord } from '../shared/records.js';
+import { getIn, isRecord } from '../shared/records.js';
+import { joinedVariables, variableReferencesOf } from './environment-variables.js';
 import { documentText, moveLeadingCommentAndBlankLine, removeTopLevelKey } from './profile-fields.js';
-import { declaredReferences, holdsYamlAnchorOrAlias, ProfileError } from './profile.js';
+import {
+  declaredReferences,
+  holdsYamlAnchorOrAlias,
+  ProfileError,
+  referencePath,
+  updateMap,
+  withRewrittenReferences,
+} from './profile.js';
 import {
   definitionKind,
   definitionSections,
@@ -34,7 +42,7 @@ export type BundledChoice = z.infer<typeof bundledChoice>;
 type DefinitionSection = (typeof definitionSections)[DefinitionKind];
 
 export interface BundledDefinition {
-  /** As the exported profile's `references` writes it. */
+  /** As everything in the exported file writes it, the other definitions it carries included. */
   readonly reference: string;
   readonly kind: DefinitionKind;
   readonly section: DefinitionSection;
@@ -72,26 +80,41 @@ function contentsWithAllComments({ contents, commentBefore, comment }: Document.
 }
 
 /**
- * The profile's saved file with each definition its own `references` name
- * carried under `bundled`. A definition exports as its file is, since it
- * holds nothing it needs from elsewhere.
+ * The saved file with each definition it needs carried under `bundled`, those
+ * its environments and its reusable environments reference included. Every
+ * reference to a definition is written the same way, from the exported file's
+ * folder, so the file imports without knowing where the definitions were.
  */
 export async function exportProfile(file: string): Promise<string> {
-  const text = await readFile(file, 'utf8');
+  const saved = await readFile(file, 'utf8');
+  const [error] = parseDocument(saved).errors;
+  if (error !== undefined) {
+    throw new ProfileError(`${file} is not valid YAML`, { cause: error });
+  }
+  const folder = path.dirname(file);
+  const referencesByTarget = new Map<string, string>();
+  const withItsReferencesCarried = (text: string, directory: string): string => {
+    const carried = (reference: string): string => {
+      const target = path.resolve(directory, reference);
+      const written =
+        referencesByTarget.get(target) ?? (directory === folder ? reference : referencePath(folder, target));
+      referencesByTarget.set(target, written);
+      return written;
+    };
+    declaredReferences(text).forEach(carried);
+    return withRewrittenReferences(text, carried);
+  };
+  const text = withItsReferencesCarried(saved, folder);
+  if (referencesByTarget.size === 0) {
+    return saved;
+  }
   const document = parseDocument(text);
-  if (document.errors.length > 0) {
-    throw new ProfileError(`${file} is not valid YAML`, { cause: document.errors[0] });
-  }
-  const references = declaredReferences(text);
-  if (references.length === 0) {
-    return text;
-  }
   if (document.has(bundledKey)) {
     throw new ProfileError(`${file} already has a ${bundledKey} key`);
   }
   const bundled = new YAMLMap();
-  for (const reference of references) {
-    const target = path.resolve(path.dirname(file), reference);
+  // Reading an environment adds the variables it references, which the loop comes to after it.
+  for (const [target, reference] of referencesByTarget) {
     let definition: string;
     try {
       definition = await readFile(target, 'utf8');
@@ -99,7 +122,7 @@ export async function exportProfile(file: string): Promise<string> {
       throw new ProfileError(`Cannot read reusable definition ${reference}`, { cause: error });
     }
     try {
-      parse(definition);
+      definition = withItsReferencesCarried(definition, path.dirname(target));
     } catch (error) {
       throw new ProfileError(`The reusable definition ${reference} is not valid YAML`, { cause: error });
     }
@@ -109,21 +132,41 @@ export async function exportProfile(file: string): Promise<string> {
   return documentText(document, text);
 }
 
-function referencedSections(value: Record<string, unknown>): Map<string, DefinitionSection> {
-  const found = new Map<string, DefinitionSection>();
-  const references = value['references'];
-  if (!isRecord(references)) {
-    return found;
-  }
-  for (const section of Object.values(definitionSections)) {
-    const listed = references[section];
-    for (const reference of Array.isArray(listed) ? listed : []) {
-      if (typeof reference === 'string') {
-        found.set(reference, section);
-      }
+function referencesOfOwnIn(value: unknown): Map<string, DefinitionSection> {
+  const references = getIn(value, ['references']);
+  return new Map(
+    Object.values(definitionSections).flatMap((section) => {
+      const listed = getIn(references, [section]);
+      return (Array.isArray(listed) ? listed : [])
+        .filter((reference): reference is string => typeof reference === 'string')
+        .map((reference) => [reference, section] as const);
+    }),
+  );
+}
+
+function environmentsIn(value: unknown): readonly unknown[] {
+  const environments = getIn(value, ['environments']);
+  return Array.isArray(environments) ? environments : [];
+}
+
+/** What the file and the definitions it carries reference, each with the section it is for. */
+function sectionsOfReferences(
+  value: Record<string, unknown>,
+  carried: Readonly<Record<string, unknown>>,
+): ReadonlyMap<string, DefinitionSection> {
+  const sections = referencesOfOwnIn(value);
+  const addVariablesOf = (environments: readonly unknown[]): void => {
+    for (const reference of environments.flatMap(variableReferencesOf)) {
+      sections.set(reference, 'variables');
+    }
+  };
+  addVariablesOf(environmentsIn(value));
+  for (const [reference, section] of [...sections]) {
+    if (section === 'environments' && Object.hasOwn(carried, reference)) {
+      addVariablesOf(environmentsIn(carried[reference]));
     }
   }
-  return found;
+  return sections;
 }
 
 /** With its comments, unless it shares parts through YAML anchors, which can lie outside it. */
@@ -135,9 +178,9 @@ function definitionText(carriedNodes: unknown, reference: string, definition: un
 /**
  * Reads an imported file as a profile or a definition, taking out the
  * definitions an exported profile carries and its `keep_bundled`. Each
- * definition must be one the profile references, of the kind its reference
- * is for. The rest of the file is checked where it is saved, as any profile
- * is.
+ * definition must be one the file or another it carries references, of the
+ * kind its reference is for. The rest of the file is checked where it is
+ * saved, as any profile is.
  */
 export function readProfileImport(text: string): ProfileImport {
   const document = parseDocument(text);
@@ -178,7 +221,8 @@ export function readProfileImport(text: string): ProfileImport {
   if (carried === undefined && keepBundledValue === undefined) {
     return { kind, text, bundled: [], keepBundled: undefined };
   }
-  if (kind !== undefined) {
+  // An environment is the one definition that can take variables from others.
+  if (kind !== undefined && kind !== 'environment') {
     throw new ProfileError(
       carried === undefined
         ? `A reusable definition cannot set ${keepBundledKey}, which is for a profile that carries definitions`
@@ -196,7 +240,7 @@ export function readProfileImport(text: string): ProfileImport {
   if (!isRecord(carried)) {
     throw new ProfileError(`${bundledKey} must map each reference to its definition`);
   }
-  const sections = referencedSections(value ?? {});
+  const sections = sectionsOfReferences(value ?? {}, carried);
   const carriedNodes = document.get(bundledKey);
   const bundled: BundledDefinition[] = [];
   for (const [reference, definition] of Object.entries(carried)) {
@@ -224,6 +268,14 @@ function valueOf(item: unknown): unknown {
   return isNode(item) ? (item.toJSON() as unknown) : item;
 }
 
+type NamedVariable = Readonly<Record<string, unknown>> & { readonly name: string };
+
+function namedVariablesIn(list: unknown): NamedVariable[] {
+  return (Array.isArray(list) ? list : []).filter(
+    (item): item is NamedVariable => isRecord(item) && typeof item['name'] === 'string' && item['draft'] !== true,
+  );
+}
+
 function entryKey(section: DefinitionSection, entry: unknown): string | undefined {
   if (!isRecord(entry) || typeof entry['name'] !== 'string') {
     return undefined;
@@ -231,6 +283,27 @@ function entryKey(section: DefinitionSection, entry: unknown): string | undefine
   const name = listSectionEntries[section].key(entry['name']);
   // A draft and an applying entry of one name stand side by side, so they replace only their own kind.
   return `${entry['draft'] === true ? 'draft' : 'entry'}:${name}`;
+}
+
+/** The rest of what the entry references stays as references. */
+function writeCarriedVariablesInto(
+  document: Document,
+  environment: YAMLMap,
+  carriedVariables: ReadonlyMap<string, readonly NamedVariable[]>,
+): void {
+  const entry = valueOf(environment);
+  const references = variableReferencesOf(entry);
+  if (!isRecord(entry) || !references.some((reference) => carriedVariables.has(reference))) {
+    return;
+  }
+  const { references: _references, ...rest } = entry;
+  const left = references.filter((reference) => !carriedVariables.has(reference));
+  const linked = references.flatMap((reference) => carriedVariables.get(reference) ?? []);
+  updateMap(document, environment, {
+    ...rest,
+    ...(left.length === 0 ? {} : { references: { variables: left } }),
+    variables: joinedVariables(linked, namedVariablesIn(rest['variables'])),
+  });
 }
 
 /**
@@ -245,8 +318,11 @@ export function withBundledInside(imported: ProfileImport): string {
   }
   const document = parseDocument(imported.text);
   const inside = new Set(imported.bundled.map((item) => item.reference));
+  const ownReferences = referencesOfOwnIn(document.toJS());
   for (const section of Object.values(definitionSections)) {
-    const definitions = imported.bundled.filter((item) => item.section === section);
+    const definitions = imported.bundled.filter(
+      (item) => item.section === section && ownReferences.has(item.reference),
+    );
     if (definitions.length === 0) {
       continue;
     }
@@ -308,6 +384,17 @@ export function withBundledInside(imported: ProfileImport): string {
       }
     }
   }
+  const carriedVariables = new Map(
+    imported.bundled
+      .filter((item) => item.section === 'variables')
+      .map((item) => [item.reference, namedVariablesIn(getIn(parse(item.text), ['variables']))]),
+  );
+  const environments = document.get('environments');
+  for (const environment of isSeq(environments) ? environments.items : []) {
+    if (isMap(environment)) {
+      writeCarriedVariablesInto(document, environment, carriedVariables);
+    }
+  }
   // A definition's owner type applies to the profile that references it, so one written in keeps it.
   const owners = new Set(
     imported.bundled.flatMap((item) => {
@@ -362,9 +449,10 @@ export function oneTimeSettings(imported: ProfileImport): OneTimeSettings {
   const value: unknown = parse(withBundledInside(imported));
   const read: Record<string, unknown> = isRecord(value) ? value : {};
   const { references = {} } = read;
-  const named: unknown[] = (isRecord(references) ? Object.values(references) : [references])
-    .flat()
-    .filter((reference) => reference !== null);
+  const named: unknown[] = [
+    ...(isRecord(references) ? Object.values(references) : [references]).flat(),
+    ...environmentsIn(read).flatMap(variableReferencesOf),
+  ].filter((reference) => reference !== null);
   if (named.length > 0) {
     throw new ProfileError(
       `The file references ${named.join(', ')} without carrying ${named.length === 1 ? 'it' : 'them'}. Export the profile from Repotted to carry its definitions.`,

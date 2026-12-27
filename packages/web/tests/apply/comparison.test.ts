@@ -195,6 +195,32 @@ test("an environment's branch policy is what is made or removed, not the environ
   ]);
 });
 
+test('a variable of a repository or an environment is a row with its value', () => {
+  const changed = {
+    action: 'update',
+    fields: [{ field: 'value', from: 'old', to: 'new' }],
+    target: 'TEAM',
+    request,
+  } as const;
+  const created = { action: 'create', fields: [{ field: 'value', to: 'new' }], target: 'TEAM', request } as const;
+  const inProduction = { name: 'production', variable: { name: 'TEAM' } };
+  expect(
+    compared([
+      { ...changed, section: 'variables', entry: { name: 'TEAM' } },
+      { ...created, section: 'variables', entry: { name: 'KEY' } },
+      { ...changed, section: 'environments', entry: inProduction },
+      { ...created, section: 'environments', entry: inProduction },
+      { ...created, action: 'delete', fields: [], section: 'environments', entry: inProduction },
+    ]),
+  ).toEqual([
+    'changes | TEAM | value | old -> new',
+    'adds | KEY | new variable | Not on GitHub -> new',
+    'changes | production: TEAM | value | old -> new',
+    'adds | production: TEAM | new variable | Not on GitHub -> new',
+    'removes | production: TEAM | variable removed | On GitHub -> Removed',
+  ]);
+});
+
 test("a changed entry is a row for each thing that differs, down to one rule's number", () => {
   const rule = (count: number): unknown => ({
     type: 'pull_request',

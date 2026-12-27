@@ -42,6 +42,14 @@ The App asks for these repository permissions:
   rulesets, and to change them when you apply a plan.
 - **Actions**, read and write: to read deployment environments and the cache
   size limit, and to read and set the OpenID Connect subject claim.
+- **Variables**, read and write: to manage a repository's GitHub Actions
+  variables.
+- **Environments**, read and write: to manage the variables of deployment
+  environments.
+- **Secrets**, read and write: for setting secrets that a profile names, which
+  Repotted can't do yet. The App asks now so that you accept its permissions
+  once. Repotted reads and writes no secrets today, and GitHub never shows an
+  app the value of one.
 - **Contents**, read and write: to keep profiles in a GitHub repository and
   commit your changes to them. Repotted reads and writes only YAML profiles
   there, and the web app's `.repotted.json` and `.repotted-preferences.json`.

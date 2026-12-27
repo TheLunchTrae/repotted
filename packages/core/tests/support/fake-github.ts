@@ -31,6 +31,12 @@ interface StoredEnvironment {
   reviewers: { type: string; id: number }[];
   deployment_branch_policy: { protected_branches: boolean; custom_branch_policies: boolean } | null;
   branch_policies: { id: number; name: string; type: string }[];
+  variables?: StoredVariable[];
+}
+
+interface StoredVariable {
+  name: string;
+  value: string;
 }
 
 /** GitHub's defaults for a new environment, apart from `changes`. */
@@ -62,6 +68,7 @@ export interface FakeState {
   policies: (Omit<StoredRuleset, 'bypass_actors'> & { source_type?: string })[];
   rulesets: StoredRuleset[];
   environments: StoredEnvironment[];
+  variables: StoredVariable[];
   /**
    * Settings at endpoints of their own, by path under the repository, as
    * GitHub sends them. A path left out is one GitHub does not offer on the
@@ -129,6 +136,9 @@ export const everyPermission = {
   administration: 'write',
   contents: 'write',
   actions: 'write',
+  actions_variables: 'write',
+  environments: 'write',
+  secrets: 'write',
   pages: 'write',
   repository_custom_properties: 'write',
   issues: 'write',
@@ -249,6 +259,7 @@ export class FakeGitHub implements GitHub {
       policies: [],
       rulesets: [],
       environments: [],
+      variables: [],
       settings: {},
       autolinks: [],
       labels: [],
@@ -296,6 +307,16 @@ export class FakeGitHub implements GitHub {
     const base = `/repos/${this.fullName}`;
     const permissions = `${base}/actions/permissions`;
     const rulesetId = new RegExp(`^${base}/rulesets/(\\d+)$`, 'u').exec(route)?.[1];
+    const variable = new RegExp(`^${base}/(actions|environments/([^/]+))/variables(?:/([^/]+))?$`, 'u').exec(route);
+    if (variable !== null) {
+      return this.handleVariable(
+        method,
+        this.variablesOf(variable[2] === undefined ? undefined : decodeURIComponent(variable[2])),
+        variable[3],
+        query,
+        body,
+      );
+    }
     const environment = new RegExp(
       `^${base}/environments/([^/]+)(/deployment-branch-policies(?:/(\\d+))?)?$`,
       'u',
@@ -734,6 +755,55 @@ export class FakeGitHub implements GitHub {
     throw answered(404, `Not Found: ${method} ${relative}`);
   }
 
+  private variablesOf(environment: string | undefined): StoredVariable[] {
+    if (environment === undefined) {
+      return this.state.variables;
+    }
+    const found = this.state.environments.find((item) => item.name.toLowerCase() === environment.toLowerCase());
+    if (found === undefined) {
+      throw answered(404, 'Not Found');
+    }
+    found.variables ??= [];
+    return found.variables;
+  }
+
+  /** GitHub stores names in uppercase, finds them in any case, and gives at most 30 at once, whatever is asked for. */
+  private handleVariable(
+    method: Method,
+    stored: StoredVariable[],
+    name: string | undefined,
+    query: string,
+    body: unknown,
+  ): unknown {
+    if (name === undefined && method === 'GET') {
+      const { perPage, page } = paging(new URLSearchParams(query));
+      const size = Math.min(perPage, 30);
+      return { total_count: stored.length, variables: stored.slice((page - 1) * size, page * size) };
+    }
+    const wanted = (name ?? String(record(body)['name'])).toUpperCase();
+    const index = stored.findIndex((item) => item.name === wanted);
+    if (name === undefined && method === 'POST') {
+      if (index !== -1) {
+        throw answered(409, 'Already exists - Variable already exists');
+      }
+      stored.push({ name: wanted, value: String(record(body)['value']) });
+      return {};
+    }
+    const current = stored[index];
+    if (current === undefined) {
+      throw answered(404, `Not Found: ${method} variable ${wanted}`);
+    }
+    if (method === 'PATCH') {
+      current.value = String(record(body)['value']);
+      return undefined;
+    }
+    if (method === 'DELETE') {
+      stored.splice(index, 1);
+      return undefined;
+    }
+    return current;
+  }
+
   private listEnvironments(query: URLSearchParams): unknown {
     const { perPage, page } = paging(query);
     // GitHub reports settings as protection rules and leaves out a rule at its default.
@@ -860,6 +930,7 @@ export class FakeGitHub implements GitHub {
       reviewers,
       deployment_branch_policy: deploymentBranchPolicy,
       branch_policies: deploymentBranchPolicy?.custom_branch_policies === true ? (found?.branch_policies ?? []) : [],
+      ...(found?.variables === undefined ? {} : { variables: found.variables }),
     };
     this.state.environments = [...this.state.environments.filter((item) => item !== found), stored];
     return { name };

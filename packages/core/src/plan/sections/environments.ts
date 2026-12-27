@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
 import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
-import { readInOrder } from '../../github/reads.js';
+import { begin, readInOrder } from '../../github/reads.js';
 import { type Environment, type EnvironmentEntry, environmentKey } from '../../profiles/schema.js';
-import type { Change, SectionPlan } from '../change.js';
+import type { Change, SectionPlan, Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches } from '../match.js';
+import { type LiveVariables, readVariables, variableWrites } from './variables.js';
 
 type Reviewer = NonNullable<Environment['reviewers']>[number];
 
@@ -28,6 +29,8 @@ export interface LiveEnvironment {
   readonly settings: EnvironmentSettings;
   /** Read only under custom branch policies, where they apply. */
   readonly branchPolicies: readonly BranchPolicy[];
+  /** Undefined unless they were asked for. */
+  readonly variables?: LiveVariables | undefined;
 }
 
 export type LiveEnvironments =
@@ -84,7 +87,17 @@ function settingsFrom(listed: z.infer<typeof environmentList>['environments'][nu
   };
 }
 
-async function readAll(github: GitHub, repo: RepoRef, onlyNamed?: ReadonlySet<string>): Promise<LiveEnvironment[]> {
+interface EnvironmentReads {
+  /** Leaves the other environments unread and out of the result, for a caller that looks at none of them. */
+  readonly onlyNamed?: ReadonlySet<string> | undefined;
+  readonly withVariables?: ReadonlySet<string> | undefined;
+}
+
+async function readAll(
+  github: GitHub,
+  repo: RepoRef,
+  { onlyNamed, withVariables }: EnvironmentReads,
+): Promise<LiveEnvironment[]> {
   const listed = await readAllPages(`${repoPath(repo)}/environments`, async (url) => {
     const page = environmentList.parse(await github.request('GET', url));
     return { total: page.total_count, items: page.environments };
@@ -92,6 +105,10 @@ async function readAll(github: GitHub, repo: RepoRef, onlyNamed?: ReadonlySet<st
   const wanted = onlyNamed === undefined ? listed : listed.filter((entry) => onlyNamed.has(environmentKey(entry.name)));
   return readInOrder(github, wanted, async (entry) => {
     const settings = settingsFrom(entry);
+    const variables =
+      withVariables?.has(environmentKey(entry.name)) === true
+        ? begin(github, () => readVariables(github, environmentPath(repo, entry.name), 'its variables'))
+        : undefined;
     const branchPolicies =
       settings.deployment_branch_policy?.custom_branch_policies === true
         ? await readAllPages(`${environmentPath(repo, entry.name)}/deployment-branch-policies`, async (url) => {
@@ -102,22 +119,21 @@ async function readAll(github: GitHub, repo: RepoRef, onlyNamed?: ReadonlySet<st
             };
           })
         : [];
-    return { name: entry.name, settings, branchPolicies };
+    return { name: entry.name, settings, branchPolicies, variables: await variables?.() };
   });
 }
 
 /**
- * An environment's name patterns take a read of their own. `onlyNamed` holds
- * `environmentKey`s, and leaves the other environments unread and out of the
- * result, for a caller that looks at none of them.
+ * An environment's name patterns and its variables each take a read of their
+ * own. The sets hold `environmentKey`s.
  */
 export async function readEnvironments(
   github: GitHub,
   repo: RepoRef,
-  onlyNamed?: ReadonlySet<string>,
+  reads: EnvironmentReads = {},
 ): Promise<LiveEnvironments> {
   try {
-    return { available: true, environments: await readAll(github, repo, onlyNamed) };
+    return { available: true, environments: await readAll(github, repo, reads) };
   } catch (error) {
     if (error instanceof GitHubError && error.status === 403 && !error.rateLimited) {
       return refusedRead(error, `${repoPath(repo)}/environments`, 'environments');
@@ -154,8 +170,8 @@ function writeSettings(entry: Environment, current: EnvironmentSettings | undefi
   };
 }
 
-function desiredSettings(entry: Environment): Omit<Environment, 'name' | 'branch_policies'> {
-  const { name: _name, branch_policies: _policies, ...settings } = entry;
+function desiredSettings(entry: Environment): Omit<Environment, 'name' | 'branch_policies' | 'variables'> {
+  const { name: _name, branch_policies: _policies, variables: _variables, ...settings } = entry;
   return settings;
 }
 
@@ -170,7 +186,8 @@ export class EnvironmentSettingsError extends Error {
  * Environment writes come first, so custom branch policies are on before
  * their name patterns are added. Patterns the profile drops are deleted
  * before new ones are added, so no branch or tag outside both lists can
- * deploy in between. Environments the profile removes go last.
+ * deploy in between. An environment's variables follow, once it is there, and
+ * environments the profile removes go last.
  */
 export function planEnvironments(
   desired: readonly EnvironmentEntry[],
@@ -184,7 +201,9 @@ export function planEnvironments(
   const writes: Change[] = [];
   const policyDeletes: Change[] = [];
   const policyCreates: Change[] = [];
+  const variables: Change[] = [];
   const deletes: Change[] = [];
+  const warnings: Warning[] = [];
 
   for (const entry of desired) {
     const current = byName.get(environmentKey(entry.name));
@@ -217,6 +236,27 @@ export function planEnvironments(
         fields: bodyChanges(body, current?.settings),
         request: { method: 'PUT', path, body },
       });
+    }
+    if (current?.variables?.available === false) {
+      warnings.push({
+        section: 'environments',
+        key: entry.name,
+        field: 'variables',
+        ...warningForUnavailable(current.variables),
+      });
+    } else {
+      for (const { name: variable, ...write } of variableWrites(
+        entry.variables ?? [],
+        current?.variables?.variables ?? [],
+        path,
+      )) {
+        variables.push({
+          section: 'environments',
+          target: `${name}: variable ${variable}`,
+          entry: { name: entry.name, variable: { name: variable } },
+          ...write,
+        });
+      }
     }
     if (entry.branch_policies === undefined) {
       continue;
@@ -253,5 +293,5 @@ export function planEnvironments(
     }
   }
 
-  return { changes: [...writes, ...policyDeletes, ...policyCreates, ...deletes], warnings: [] };
+  return { changes: [...writes, ...policyDeletes, ...policyCreates, ...variables, ...deletes], warnings };
 }

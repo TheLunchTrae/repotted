@@ -58,7 +58,8 @@ export function profileFields(value: unknown): { readonly known: unknown; readon
   const unknown: FieldPath[] = [];
   const read = (schema: z.core.$ZodType, value: unknown, path: FieldPath): unknown => {
     // References are instructions to load another file; a misspelled kind must not silently stop managing it.
-    if (path.length === 1 && path[0] === 'references') {
+    const [section, , key] = path;
+    if (path.length === 1 ? section === 'references' : section === 'environments' && key === 'references') {
       return value;
     }
     const field = schemaForValue(schemaAt(schema, path), value);

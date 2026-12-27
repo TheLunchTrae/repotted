@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import type { OwnerType } from '../profiles/owner.js';
 import { type ListSection, listSections, listSectionEntries } from '../profiles/schema.js';
-import type { Change, Section, Warning } from './change.js';
+import { type Change, changesWholeEntry, type Section, type Warning } from './change.js';
 
 /** Any list section can be owned in full. */
 export type AuthoritativeSection = ListSection;
@@ -68,6 +68,8 @@ export function ownershipWarnings(
     (warning) =>
       warning.section !== undefined &&
       owns(ownership, warning.section) &&
+      // Owning environments leaves their variables alone, so one whose variables can't be read is still known.
+      !(warning.section === 'environments' && warning.field === 'variables') &&
       (warning.cause === 'refused' || warning.cause === 'unavailable'),
   );
   if (blocked !== undefined) {
@@ -87,7 +89,7 @@ export function ownershipWarnings(
     if (change.action !== 'delete' || !owns(ownership, change.section)) {
       continue;
     }
-    if (change.section === 'environments' && change.entry.branch_policy === undefined) {
+    if (change.section === 'environments' && changesWholeEntry(change)) {
       warnings.push({
         section: 'environments',
         key: change.entry.name,

@@ -1,5 +1,10 @@
 import { computed, signal } from '@preact/signals';
-import { entryValueProblems, isDeepEqual } from '@repotted/core';
+import {
+  entryValueProblems,
+  environmentsAsWritten,
+  isDeepEqual,
+  withRewrittenVariableReferences,
+} from '@repotted/core';
 
 import { basename } from '../../engine/path.js';
 import { bypassListProblem } from './bypass-actors.js';
@@ -138,6 +143,23 @@ interface EntryChange {
   readonly savedEntryChangeWasMadeOn: Entry | undefined;
   /** The entry as it was managed, while the change removes it from repositories, so managing it again brings it back. */
   readonly kept?: Entry | undefined;
+}
+
+/** The changes with each shared variable named where it is now, as the saved entries name it. */
+export function entryChangesAfterMove(changes: EntryChanges, moved: (reference: string) => string): EntryChanges {
+  const follow = (entry: Entry | undefined): Entry | undefined =>
+    entry === undefined ? undefined : withRewrittenVariableReferences(entry, moved);
+  return new Map(
+    [...changes].map(([key, change]) => [
+      key,
+      {
+        ...change,
+        entry: follow(change.entry),
+        savedEntryChangeWasMadeOn: follow(change.savedEntryChangeWasMadeOn),
+        kept: follow(change.kept),
+      },
+    ]),
+  );
 }
 
 interface Slot {
@@ -452,6 +474,14 @@ export class EntryEdits {
     }
   }
 
+  /** Answers whether an unsaved change named a file that moved. */
+  followMovedFiles(moved: (reference: string) => string): boolean {
+    this.#changesSaveIsWriting = entryChangesAfterMove(this.#changesSaveIsWriting, moved);
+    const before = this.#changes.value;
+    this.#changes.value = entryChangesAfterMove(before, moved);
+    return [...this.#changes.value].some(([key, { entry }]) => !isDeepEqual(entry, before.get(key)?.entry));
+  }
+
   resetAll(): void {
     const rowsSaveIsWriting = entryLists
       .flatMap((list) => this.rows.value[list])
@@ -658,7 +688,8 @@ export class EntryEdits {
         .map((key) => identity(list, key.slice(list.length + 1))),
     );
     const paired = new Set<Entry>();
-    const appliedEntries = entries(saved.profile[list]);
+    // A save writes an environment whole, so its links to shared variables have to be in it.
+    const appliedEntries = entries(list === 'environments' ? environmentsAsWritten(saved) : saved.profile[list]);
     const applying = appliedEntries.map((applied, at): Slot => {
       const name = nameOf(applied);
       const file = fileOf(saved.sources[list], name);

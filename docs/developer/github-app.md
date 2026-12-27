@@ -69,11 +69,13 @@ settings, GitHub Apps, New GitHub App, uses too:
   one, set it in the three places [Deploy](web-app.md#deploy) names, then
   delete the old one.
 - Webhook: clear **Active**.
-- Repository permissions: Administration, Actions, Contents, Pages,
-  Custom properties and Issues, read and write; Code scanning alerts, read; and
+- Repository permissions: Administration, Actions, Variables, Environments,
+  Secrets, Contents, Pages, Custom properties and Issues, read and write; Code scanning alerts, read; and
   Metadata, read, which GitHub requires. No other permissions and no events.
   [Settings coverage](settings-coverage.md#permissions-the-repotted-app-needs)
-  says what needs each one.
+  says what needs each one. No code uses Secrets yet: a follow-up asks for the
+  values of secrets during an apply, and asking for it together with Variables
+  and Environments means each owner accepts new permissions once.
 - Where it can be installed: any account.
 
 Then copy the client ID, not the App ID, into `repottedGitHubApp.clientId`.

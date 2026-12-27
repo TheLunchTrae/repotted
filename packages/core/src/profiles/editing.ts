@@ -16,6 +16,7 @@ import {
   sourcesOf,
 } from './profile.js';
 import {
+  definitionSections,
   draftSettings,
   isListSection,
   type ListSection,
@@ -197,7 +198,7 @@ export async function readProfileForEditing(file: string, replacementText?: stri
   const references: Record<string, unknown> = {};
   const referencePath = z.string().min(1);
   if (isRecord(declaredReferences)) {
-    for (const section of ['actions_policies', 'rulesets', 'environments'] as const) {
+    for (const section of Object.values(definitionSections)) {
       const paths = declaredReferences[section];
       if (Array.isArray(paths)) {
         references[section] = paths.filter((named) => referencePath.safeParse(named).success);
