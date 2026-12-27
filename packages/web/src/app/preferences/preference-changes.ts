@@ -4,6 +4,7 @@ import * as z from 'zod/mini';
 import { byPosition } from '../chosen-order.js';
 import { folderOrderChange, profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
 import { type IsVariable, isVariablePath } from '../repositories/assigned-variables.js';
+import { fillerSecretChanges, fillerSecretsKey } from '../repositories/filler-secrets.js';
 import { assignmentsIn, isSameList, repositoryProfilesKey } from '../repositories/saved-assignments.js';
 import {
   addProfileListChanges,
@@ -298,6 +299,7 @@ const preferenceLabels: Readonly<Record<string, string>> = {
   [repositoryFoldersKey]: 'folders',
   [profileFoldersKey]: 'profile folders',
   [repositoryProfilesKey]: 'profile assignments',
+  [fillerSecretsKey]: 'secrets that hold the filler value',
 };
 
 function changesOf(key: string, before: unknown, after: unknown, isVariable: IsVariable): ConfigChange[] {
@@ -312,6 +314,9 @@ function changesOf(key: string, before: unknown, after: unknown, isVariable: IsV
   }
   if (key === repositoryProfilesKey) {
     return assignmentChanges(before, after, isVariable);
+  }
+  if (key === fillerSecretsKey) {
+    return fillerSecretChanges(before, after);
   }
   if (key === profileFoldersKey) {
     return savedFolderChanges(before, after);

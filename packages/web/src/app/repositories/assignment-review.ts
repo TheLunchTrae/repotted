@@ -2,8 +2,10 @@ import { type AuthoritativeSection, type Plan, repositoryOfOwnSettingsPath, type
 
 import { basename } from '../../engine/path.js';
 import type { LinkedReviewNote } from '../apply/comparison.js';
+import type { SaveOptions } from '../preferences/shared-preferences.js';
 import { isBuiltIn } from '../profiles/built-in-profile.js';
 import { isVariablePath, nounsOfAssigned, partsOf } from './assigned-variables.js';
+import { type FillerRecords, noFillerRecords } from './filler-secrets.js';
 import { type ComparedVersions, profileName, profileVersion, shownProfileName } from './repository-profiles.js';
 import { type AppliedVersion, isSameList } from './saved-assignments.js';
 
@@ -13,6 +15,11 @@ type AssignmentSource = { readonly kind: 'none' } | AssignableProfiles;
 
 /** A full apply may record the assigned versions or offer to add a single profile. */
 export type AssignmentOffer = { readonly kind: 'none' } | (AssignableProfiles & { readonly recordsVersions: boolean });
+
+export interface RecordOptions extends SaveOptions {
+  /** A repository whose `savedStateOf` is no longer that when it is saved is left as it is. */
+  readonly onlyOverSavedState?: string | undefined;
+}
 
 export interface ProfileAssignments {
   profilesOf(repository: string): readonly string[];
@@ -30,24 +37,26 @@ export interface ProfileAssignments {
   pathOf(file: string): string | undefined;
   /** What is saved of the repository's profiles and of what was applied to it, as text that changes when any of it does. */
   savedStateOf(repository: string): string;
-  /** With `onlyOverSavedState`, a repository whose `savedStateOf` is no longer that when it is saved is left as it is. */
   recordApplied(
     repository: string,
     applied: readonly AppliedVersion[],
     authoritative: readonly AuthoritativeSection[],
-    notify?: boolean,
-    onlyOverSavedState?: string,
+    options?: RecordOptions,
   ): Promise<boolean>;
   recordAdded(
     repository: string,
     profilePath: string,
     version: string | undefined,
     ownSettings?: readonly AppliedVersion[],
-    notify?: boolean,
-    onlyOverSavedState?: string,
+    options?: RecordOptions,
   ): Promise<boolean>;
   /** Leaves a repository as it is when what was last applied to it isn't what its versions were compared with. */
-  recordNothingToApply(comparedByRepository: ReadonlyMap<string, ComparedVersions>): Promise<boolean>;
+  recordNothingToApply(
+    comparedByRepository: ReadonlyMap<string, ComparedVersions>,
+    options?: Pick<SaveOptions, 'commitAfter'>,
+  ): Promise<boolean>;
+  /** Which of the repositories' secrets Repotted set to the filler value. */
+  readonly fillers: FillerRecords;
 }
 
 export const noAssignments: ProfileAssignments = {
@@ -63,6 +72,7 @@ export const noAssignments: ProfileAssignments = {
   recordApplied: () => Promise.resolve(true),
   recordAdded: () => Promise.resolve(true),
   recordNothingToApply: () => Promise.resolve(true),
+  fillers: noFillerRecords,
 };
 
 export function ownSettingsFilesOf(assignments: ProfileAssignments, repository: string): readonly string[] {

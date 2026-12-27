@@ -32,6 +32,12 @@ interface Place {
   readonly file: string;
 }
 
+export interface SaveOptions {
+  readonly notify?: boolean;
+  /** The commit waits for it, and takes every change made until then. The change shows at once all the same. */
+  readonly commitAfter?: Promise<unknown> | undefined;
+}
+
 interface Pending {
   readonly place: Place;
   readonly key: string;
@@ -234,7 +240,7 @@ export class SharedPreferences implements Preferences {
     this.save(key, change).catch(() => undefined);
   }
 
-  save(key: string, change: Change, notify = true): Promise<boolean> {
+  async save(key: string, change: Change, { notify = true, commitAfter }: SaveOptions = {}): Promise<boolean> {
     const place = this.#place;
     if (place === undefined) {
       const current = this.#browser.read(key);
@@ -244,10 +250,13 @@ export class SharedPreferences implements Preferences {
         this.#onSaved?.([key], 'browser');
       }
       this.#version.value += 1;
-      return Promise.resolve(written);
+      return written;
     }
     this.#pending = [...this.#pending, { place, key, change, notify }];
     this.#changed();
+    if (commitAfter !== undefined) {
+      await commitAfter.catch(() => undefined);
+    }
     // Changes made while one saves wait their turn and go in one commit. A save reports its own failure in error.
     return this.#queueSave(place);
   }

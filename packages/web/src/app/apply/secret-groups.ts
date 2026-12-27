@@ -1,9 +1,41 @@
 import { changesWholeEntry, environmentKey, type NamedSecret, type Plan, type SecretPlace } from '@repotted/core';
 
+import { counted } from '../counted.js';
 import type { SecretValues } from './secret-values.js';
 
 /** A secret a review can ask for, with why GitHub would refuse a value for now. */
-export type ReviewedSecret = NamedSecret & { readonly lockReason: string | undefined };
+export type ReviewedSecret = NamedSecret & {
+  readonly lockReason: string | undefined;
+  /** Set, but only to the filler value, by the records there were at the review. */
+  readonly holdsFiller: boolean;
+};
+
+/** One that an apply sets, to the filler value or to what is typed. */
+export type SecretToWrite = ReviewedSecret & { readonly getsFiller: boolean };
+
+/** Whether a real value is still to come. */
+export function needsValue({ state, holdsFiller }: Pick<ReviewedSecret, 'state' | 'holdsFiller'>): boolean {
+  return state === 'missing' || holdsFiller;
+}
+
+/** What a repository that has everything else still needs, or undefined when that is nothing. */
+export function neededInWords({
+  missing,
+  fillers,
+}: {
+  readonly missing: number;
+  readonly fillers: number;
+}): string | undefined {
+  const parts = [
+    ...(missing > 0 ? [`${counted(missing, 'secret is', 'secrets are')} missing`] : []),
+    ...(fillers > 0
+      ? [
+          `${missing > 0 ? counted(fillers, 'holds', 'hold') : counted(fillers, 'secret holds', 'secrets hold')} a filler value`,
+        ]
+      : []),
+  ];
+  return parts.length === 0 ? undefined : parts.join(' and ');
+}
 
 export interface SecretGroup {
   /** Tells it apart from the review's other sections. */
@@ -34,13 +66,18 @@ export function secretGroupTitle(environment: string | undefined): string {
 export function secretGroupsOf(
   plan: Plan,
   lockReasonOf: (secret: NamedSecret) => string | undefined,
+  holdsFiller: (secret: NamedSecret) => boolean,
 ): readonly SecretGroup[] {
   const environments = [...new Set(plan.secrets.map(({ environment }) => environment))];
   return [...environments.filter((environment) => environment !== undefined), undefined].flatMap(
     (environment): SecretGroup[] => {
       const secrets = plan.secrets
         .filter((secret) => secret.environment === environment)
-        .map((secret) => ({ ...secret, lockReason: lockReasonOf(secret) }));
+        .map((secret) => ({
+          ...secret,
+          lockReason: lockReasonOf(secret),
+          holdsFiller: holdsFiller(secret),
+        }));
       return secrets.length === 0
         ? []
         : [
@@ -50,7 +87,7 @@ export function secretGroupsOf(
               environment,
               isMadeByApply: environment !== undefined && isMadeBy(plan, environment),
               secrets,
-              startsOpen: secrets.some((secret) => secret.state === 'missing'),
+              startsOpen: secrets.some(needsValue),
             },
           ];
     },

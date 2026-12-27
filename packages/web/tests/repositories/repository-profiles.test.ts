@@ -14,7 +14,12 @@ import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { Apply } from '../../src/app/apply/apply.js';
 import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { repositoryFoldersKey } from '../../src/app/preferences/preference-changes.js';
-import { type Change, SharedPreferences, preferencesFile } from '../../src/app/preferences/shared-preferences.js';
+import {
+  type Change,
+  type SaveOptions,
+  SharedPreferences,
+  preferencesFile,
+} from '../../src/app/preferences/shared-preferences.js';
 import type { ProfileListing } from '../../src/app/profiles/profiles.js';
 import { changedInView, reviewAssignedProfiles } from '../../src/app/repositories/profile-reviews.js';
 import { profileVersion, RepositoryProfiles, tagsFor } from '../../src/app/repositories/repository-profiles.js';
@@ -97,13 +102,20 @@ test('a record kept for later is saved only over what was saved when its apply w
   await assignments.recordApplied('lunch/app', [{ profile: 'base.yaml', version: 'newer' }]);
   assignments.setProfiles('lunch/api', []);
 
-  expect(await assignments.recordApplied('lunch/app', older, [], false, whenWritten.app)).toBe(true);
-  expect(await assignments.recordAdded('lunch/api', 'added.yaml', 'older', [], false, whenWritten.api)).toBe(true);
+  expect(
+    await assignments.recordApplied('lunch/app', older, [], { notify: false, onlyOverSavedState: whenWritten.app }),
+  ).toBe(true);
+  expect(
+    await assignments.recordAdded('lunch/api', 'added.yaml', 'older', [], {
+      notify: false,
+      onlyOverSavedState: whenWritten.api,
+    }),
+  ).toBe(true);
   expect(assignments.assignment('lunch/app')?.applied).toEqual([{ profile: 'base.yaml', version: 'newer' }]);
   expect(assignments.assignment('lunch/api')).toBeUndefined();
 
   const stillAsWritten = assignments.savedStateOf('lunch/app');
-  await assignments.recordApplied('lunch/app', older, [], false, stillAsWritten);
+  await assignments.recordApplied('lunch/app', older, [], { notify: false, onlyOverSavedState: stillAsWritten });
   expect(assignments.assignment('lunch/app')?.applied).toEqual(older);
 });
 
@@ -1121,7 +1133,7 @@ test('a batch adds its profile with one confirmation, quietly, and none when a s
   const preferences = {
     read: kept.read,
     readSaved: kept.readSaved,
-    save: (key: string, change: Change, notify = true): Promise<boolean> => {
+    save: (key: string, change: Change, { notify = true }: SaveOptions = {}): Promise<boolean> => {
       notified.push(notify);
       kept.update(key, change);
       return Promise.resolve(saving);

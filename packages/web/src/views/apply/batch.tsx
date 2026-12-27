@@ -6,9 +6,10 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 import { ImportedNotice } from './imported-notice.js';
 
 import type { BatchApply, BatchMemberView, BatchProgress } from '../../app/apply/batch-apply.js';
-import { lacksSecret } from '../../app/apply/batch-secrets.js';
+import { holdsFiller, lacksSecret } from '../../app/apply/batch-secrets.js';
 import { exclusionLabel, type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
 import { foundAnything, type FoundInReview, searchAnswer, searchBatch } from '../../app/apply/review-search.js';
+import { fillersInWords } from '../../app/apply/secret-values.js';
 import { counted } from '../../app/counted.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
@@ -34,6 +35,7 @@ import {
 import { ConfirmApply, unusedValuesInWords, WhatIsWrittenToSeveral } from './confirm-apply.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 import { ReviewSearch, unsearchedEntries } from './review-search.js';
+import { FillerForAllMissing } from './secret-field.js';
 import { Count, RowsToNotice } from './section-counts.js';
 import { UnchangedRow } from './unchanged-row.js';
 
@@ -234,11 +236,16 @@ function progressText({ writes, finished, total, checksTheRest }: BatchProgress)
 
 function whatIsReady(batch: BatchApply): string {
   const ready = batch.ready.value;
-  const secrets = batch.secrets.toSet.value.length;
+  const toSet = batch.secrets.toSet.value;
+  const secrets = toSet.length;
   if (ready.length === 0) {
-    const lacksSecrets = batch.secrets.list.value.some(({ repositories }) => repositories.some(lacksSecret));
+    const found = batch.secrets.list.value.flatMap(({ repositories }) => repositories);
+    const needed = [
+      ...(found.some(lacksSecret) ? ['lack a secret'] : []),
+      ...(found.some(holdsFiller) ? ['hold a filler value'] : []),
+    ].join(' or ');
     return [
-      `No repository has changes that can be written${lacksSecrets ? ', but some lack a secret' : ''}.`,
+      `No repository has changes that can be written${needed === '' ? '' : `, but some ${needed}`}.`,
       unusedValuesInWords(batch.secrets.unusedValues.value),
     ]
       .join(' ')
@@ -248,7 +255,10 @@ function whatIsReady(batch: BatchApply): string {
   return `${
     secrets === 0
       ? `${repositories} with changes to write`
-      : `${repositories} to write to, with ${counted(secrets, 'secret')} to set`
+      : `${repositories} to write to, with ${counted(secrets, 'secret')} to set${fillersInWords(
+          secrets,
+          toSet.filter(({ secret }) => secret.getsFiller).length,
+        )}`
   }. Nothing is written until you apply.`;
 }
 
@@ -304,7 +314,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   );
   useLeaveQuestion(router, () => {
     const current = batch.state.peek();
-    const withSecretValues = !secrets.values.isEmpty;
+    const withSecretValues = secrets.values.holdsTyped;
     if (withSecretValues && current.kind === 'applying') {
       return { kind: 'unused-secret-values' };
     }
@@ -416,7 +426,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                     : state.kind === 'failed'
                       ? "The batch couldn't be reviewed."
                       : state.kind === 'applied'
-                        ? whatIsLeft(state, !secrets.values.isEmpty)
+                        ? whatIsLeft(state, secrets.values.holdsTyped)
                         : whatIsReady(batch)}
             </p>
             {state.kind === 'editing' && <RepositoriesToChange repositories={state.repositories} muted />}
@@ -554,6 +564,12 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                 onToggle={() => {
                   collapsed.toggle(secretsSection);
                 }}
+                besideHeading={
+                  !searching &&
+                  collapsed.isOpen(secretsSection) && (
+                    <FillerForAllMissing places={secrets.missingPlaces.value} values={secrets.values} />
+                  )
+                }
               >
                 <BatchSecretFields secrets={secrets} shown={shownSecrets} />
               </CollapsibleSection>

@@ -3000,13 +3000,24 @@ select.field {
   gap: 6px;
 }
 
+.secret-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
 .secret-field {
-  flex-wrap: nowrap;
   align-items: start;
 }
 
+.secret-field > .check {
+  align-self: center;
+}
+
+/* Wide enough to leave a phone's line to the field and Show, with the filler value's checkbox under them. */
 .secret-field > .field {
-  flex: 1 1 auto;
+  flex: 1 1 14rem;
   min-width: 0;
   max-width: 28rem;
 }

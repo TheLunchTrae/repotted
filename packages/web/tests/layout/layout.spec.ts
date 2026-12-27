@@ -194,6 +194,24 @@ const screens: Readonly<Record<string, Screen>> = {
     },
     visibleOnceDrawn: (page) => page.getByRole('textbox', { name: 'NPM_TOKEN', exact: true }),
   },
+  'apply review with filler values': {
+    path: '/?secrets-to-enter&filler-values',
+    reachFromPath: async (page) => {
+      await page.locator('.queue-menu > summary').click();
+      await page.getByRole('button', { name: 'Enter value: lunch/infra', exact: true }).click();
+      await page.getByRole('checkbox', { name: `Use a filler value for now: ${longestSecret}`, exact: true }).check();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('textbox', { name: 'NPM_TOKEN', exact: true }),
+  },
+  'batch apply review with filler values': {
+    path: '/?secrets-to-enter&filler-values',
+    reachFromPath: async (page) => {
+      await reviewSecretsOfSeveral(page);
+      await page.getByRole('button', { name: `Separate values: ${longestSecret}`, exact: true }).click();
+      await page.getByRole('button', { name: /^Use filler values for \d+ missing secrets?$/u }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByText('Filler value in 1', { exact: true }),
+  },
   'queued applies waiting to continue': {
     path: '/?queued-applies',
     reachFromPath: (page) => page.locator('.queue-menu > summary').click(),
@@ -2064,6 +2082,24 @@ test('a secret entered again is masked, is asked about before it is left, and is
   await confirmation.getByRole('button', { name: 'Apply now', exact: true }).click();
   await expect(page.locator('.toasts')).toContainText('Applied to 1 repository.');
   await expect(page.locator('.queue-menu')).toHaveCount(0);
+  await expect.poll(() => keptFilesUnder(page, '/queue/')).toBe(0);
+});
+
+test('filler turns the field off, is told apart in the question, and is set by the apply', async ({ page }) => {
+  await page.goto('/?secrets-to-enter');
+  await page.locator('.queue-menu > summary').click();
+  await page.getByRole('button', { name: 'Enter value: lunch/infra', exact: true }).click();
+  const filler = page.getByRole('checkbox', { name: `Use a filler value for now: ${longestSecret}`, exact: true });
+  await filler.press('Space');
+  await expect(filler).toBeFocused();
+  await expect(page.getByRole('textbox', { name: longestSecret, exact: true })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Apply to lunch/infra?', exact: true });
+  await expect(confirmation).toContainText(`${longestSecret} gets a filler value.`);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await confirmation.getByRole('button', { name: 'Apply now', exact: true }).click();
+  await expect(page.locator('.toasts')).toContainText('Applied to 1 repository.');
   await expect.poll(() => keptFilesUnder(page, '/queue/')).toBe(0);
 });
 

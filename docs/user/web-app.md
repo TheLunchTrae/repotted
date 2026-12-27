@@ -346,7 +346,9 @@ you to any browser you sign in on. Each change is committed straight to the repo
 with a message that says what changed, such as `Hide repository: octo/app`,
 `Move repositories to folder Work: octo/app, octo/api` or
 `Apply profile base to repositories: octo/app, octo/api`, and
-[**Sync**](#sync-and-refresh) picks up changes made in another browser. If you
+[**Sync**](#sync-and-refresh) picks up changes made in another browser. The
+file also says which profile versions you applied to each repository, and which
+of its secrets hold a [filler value](#use-a-filler-value). If you
 edit the file yourself, an entry Repotted can't read stays in it as it is, and
 a change that would replace that entry isn't saved until you correct or remove
 it. While the file isn't valid JSON, no change is saved. When your profiles are kept in this browser or a folder on this computer, this
@@ -381,7 +383,8 @@ save the profile or change the repository.
 Under **Secrets**, each [secret the profile lists](#list-secrets) says when it
 was last set on GitHub, or **Not set on GitHub**. A missing one always shows,
 marked **Missing**, but it isn't a difference, since an apply doesn't change
-secrets.
+secrets. So does one with a [filler value](#use-a-filler-value), marked
+**Filler value**.
 
 Each difference Repotted can't change says what it needs, such as **Needs
 Actions write**. The Repotted App's installation may not have been granted
@@ -525,6 +528,8 @@ secrets**. A profile holds only the names, so this is where you give a value.
 - One that is set shows the date it was last set, since GitHub never gives out
   its value. Click **Change** to replace it, and **Keep it as it is** to leave
   it alone after all. Sections in which every secret is set start collapsed.
+- One that Repotted gave a [filler value](#use-a-filler-value) is marked
+  **Filler value**, and its field is open like that of a missing one.
 
 You never have to fill one in. An empty field changes nothing on GitHub, and
 the rest applies without it. A value is enough for an apply on its own: with
@@ -560,6 +565,33 @@ secret; the rest still applies.
 When you apply to several repositories, the review asks for each secret
 [once for all of them](#enter-secrets-for-several-repositories).
 
+#### Use a filler value
+
+When you don't have a missing secret's value yet, select **Use a filler value
+for now** beside its field. The apply then sets the secret to
+`REPOTTED_FILLER_REPLACE_ME`. To use one after you entered a value, clear the
+field first. When several are missing, a button such as **Use filler values for
+3 missing secrets** does it for all of those at once, and **Stop using filler
+values** undoes that. It counts only the secrets that you may set and haven't
+entered a value for, and in a batch only those with a repository selected.
+
+A workflow that checks for an empty secret stops early when it is missing, but
+carries on when it holds a filler value. Leaving the field empty is the safer
+choice: the secret stays **Missing**, and later reviews ask for it again.
+
+Filler never replaces a value. It is offered only for a missing secret, and if
+someone sets the secret before the apply gets to it, that value stays and the
+page says so. Repotted can't notice someone setting it at the very moment that
+the filler is written. To replace filler, enter the real value in a later review.
+
+GitHub doesn't say what a secret holds, so Repotted records which ones it gave
+filler, with the time that GitHub gives for the write. The record is kept
+[with your folders](#repositories), and holds the names of the repository, the
+environment and the secret, and never a value. The secret shows **Filler
+value** until GitHub gives another time, which means that someone has set it.
+If Repotted can't read the time or keep the record, it says so, and the secret
+shows as set.
+
 ### Queued applies
 
 **Apply now** adds each repository to a queue, which writes to one
@@ -586,8 +618,10 @@ anything else by then, nothing more is written to it.
 
 The values of [secrets](#enter-the-values-of-secrets) are the exception, since
 Repotted doesn't keep them. The tab asks before it closes while one is still to
-be set. If it closes anyway, the changes carry on at your next visit, and the
-card then says **1 secret not finished** and names it: it wasn't set, or
+be set. A [filler value](#use-a-filler-value) is no secret, so it carries on
+with the changes, unless the secret has a value by then. If the tab closes
+anyway, the changes carry on at your next visit, and the card
+then says **1 secret not finished** and names it: it wasn't set, or
 Repotted can't tell whether it was. Click **Enter value** to review the
 repository again and enter it, or **Dismiss** to leave it.
 
@@ -986,8 +1020,9 @@ repository, or an environment by name. What
 here too.
 
 - **Missing in 2** says how many of the repositories lack the secret. Under the
-  field is a checkbox for each repository that lists it. Those that lack it
-  start selected, and the others say when theirs was set. One value goes to
+  field is a checkbox for each repository that lists it. Those that lack it, or
+  hold a [filler value](#use-a-filler-value), start selected, and the
+  others say when theirs was set. One value goes to
   every repository you select. When there are many, **Select all** selects them
   at once. Once you enter a value, **Review again** keeps your selection, even
   if the secret was set or deleted meanwhile.
@@ -997,6 +1032,9 @@ here too.
 - **Separate values** gives each selected repository a field of its own, which
   starts empty. **One value for all** goes back. What you entered the other way
   isn't used, and is still there when you switch back.
+- **Use a filler value for now** gives filler to the selected repositories that
+  lack the secret. The others keep their value, so their checkboxes are off
+  until you deselect it.
 
 An empty field, or no repository selected, changes nothing on GitHub. A
 repository that is left out of the batch, couldn't be compared, or whose
@@ -1829,7 +1867,8 @@ already have them all. Click **Review changes…** to see each change before you
 
 While profiles are kept in a personal repository, the **Default repository
 settings** row in Settings says **Applied**, or how many changes are left to
-review, and how many [secrets](#list-secrets) its own settings list are missing.
+review, and how many [secrets](#list-secrets) its own settings list are missing
+or hold a [filler value](#use-a-filler-value).
 **Apply default repository settings…** opens the review, which also asks for
 those; nothing is written before you apply it. If the check fails, the row says why, with
 **Check again**. A newer Repotted can add to the defaults, and the row then

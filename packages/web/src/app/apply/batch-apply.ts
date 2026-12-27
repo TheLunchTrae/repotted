@@ -59,7 +59,7 @@ import { BatchSecrets } from './batch-secrets.js';
 import { type ComparedProfile, exclusionLabel, type PlanReview, reviewOfPlan } from './comparison.js';
 import { SecretsNotSetError } from './queued-secrets.js';
 import { type ReviewedSecret, secretGroupsOf } from './secret-groups.js';
-import { SecretValues } from './secret-values.js';
+import { fillersInWords, SecretValues } from './secret-values.js';
 
 export interface BatchMemberView extends PlanReview {
   readonly repository: string;
@@ -158,10 +158,10 @@ function cleaned(message: string): string {
   return withoutProfileFolders(message.replaceAll(/\/apply\/[^/\s]+\/batch/gu, 'the batch'));
 }
 
-function writtenInWords(changes: number, secrets: number): string {
+function writtenInWords(changes: number, secrets: number, fillers: number): string {
   return [
     ...(changes > 0 ? [`${counted(changes, 'change')} written.`] : []),
-    ...(secrets > 0 ? [`${counted(secrets, 'secret')} set.`] : []),
+    ...(secrets > 0 ? [`${counted(secrets, 'secret')} set${fillersInWords(secrets, fillers)}.`] : []),
   ].join(' ');
 }
 
@@ -173,7 +173,7 @@ function failureOf(repository: string, error: unknown): BatchResult {
     return {
       repository,
       finished: false,
-      said: [writtenInWords(error.changes, error.secretsSet), error.message].join(' ').trim(),
+      said: [writtenInWords(error.changes, error.secretsSet, error.fillersSet), error.message].join(' ').trim(),
     };
   }
   return {
@@ -184,11 +184,12 @@ function failureOf(repository: string, error: unknown): BatchResult {
 }
 
 /** A repository with a change GitHub would refuse isn't written at all, so its secrets wait too. */
-function secretsOf(member: BatchPlan['plans'][number]): readonly ReviewedSecret[] {
+function secretsOf(member: BatchPlan['plans'][number], { fillers }: ProfileAssignments): readonly ReviewedSecret[] {
   const waits = member.locks.length > 0 ? 'Waits for access to its other changes' : undefined;
   return secretGroupsOf(
     member,
     (secret) => secretLockReason(member.access, parseRepo(member.repository), secret) ?? waits,
+    (secret) => fillers.holds(member.repository, secret),
   ).flatMap(({ secrets }) => secrets);
 }
 
@@ -213,7 +214,7 @@ function membersOf(plan: BatchPlan, assignments: ProfileAssignments): BatchMembe
       matching: review.matching.filter(({ section }) => section !== 'secrets'),
       warnings: [...review.warnings, ...missingProfileNotes(assignments, member.repository, member.staged.profiles)],
       leftOut: member.staged.exclude,
-      secrets: secretsOf(member),
+      secrets: secretsOf(member, assignments),
     };
   });
   const rest = (repository: string, status: 'failed' | 'left-out', message: string | undefined): BatchMemberView => ({
@@ -742,7 +743,12 @@ export class BatchApply {
           results.push(failureOf(repository, settled.error));
         } else {
           records.push(settled.outcome.recorded);
-          const written = writtenInWords(settled.outcome.applied.length, secrets.get(repository)?.secrets.length ?? 0);
+          const secretsSet = secrets.get(repository)?.secrets ?? [];
+          const written = writtenInWords(
+            settled.outcome.applied.length,
+            secretsSet.length,
+            secretsSet.filter(({ getsFiller }) => getsFiller).length,
+          );
           // The repository is in line now; a failure to end its staged apply only leaves it to plan again.
           await discardBatchMember(folder, repository).catch(() => undefined);
           results.push({

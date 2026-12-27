@@ -59,7 +59,9 @@ test('batch record saves stay silent through retries without silencing other sav
   const preferences = new SharedPreferences(repository, memory(), () => undefined, confirm);
   await preferences.use(source);
   repository.refuseWrites = new GitHubError(403, 'Write refused');
-  expect(await preferences.save('repository-profiles', () => ({ 'lunch/app': { profiles: [] } }), false)).toBe(false);
+  expect(
+    await preferences.save('repository-profiles', () => ({ 'lunch/app': { profiles: [] } }), { notify: false }),
+  ).toBe(false);
   expect(confirm).not.toHaveBeenCalled();
 
   repository.refuseWrites = undefined;
@@ -68,7 +70,7 @@ test('batch record saves stay silent through retries without silencing other sav
   expect(saved(repository)).toEqual({ 'repository-profiles': { 'lunch/app': { profiles: [] } } });
   expect(confirm).not.toHaveBeenCalled();
 
-  const silent = preferences.save('repository-profiles', () => ({ 'lunch/api': { profiles: [] } }), false);
+  const silent = preferences.save('repository-profiles', () => ({ 'lunch/api': { profiles: [] } }), { notify: false });
   const ordinary = preferences.save('hidden-repositories', () => ['lunch/old']);
   expect(await Promise.all([silent, ordinary])).toEqual([true, true]);
   expect(confirm).toHaveBeenCalledExactlyOnceWith(['hidden-repositories'], 'repository');

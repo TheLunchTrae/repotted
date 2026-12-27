@@ -53,9 +53,9 @@ import { SecretsNotSetError } from './queued-secrets.js';
 import {
   listedOrLeftOut,
   openWhereTyped,
-  type ReviewedSecret,
   type SecretGroup,
   secretGroupsOf,
+  type SecretToWrite,
 } from './secret-groups.js';
 import { SecretValues } from './secret-values.js';
 
@@ -248,12 +248,14 @@ export class Apply {
       : { changes: 0, locked: 0 };
   });
 
-  readonly secretsToSet = computed((): readonly ReviewedSecret[] => {
+  readonly secretsToSet = computed((): readonly SecretToWrite[] => {
     const state = this.state.value;
     return state.kind === 'reviewed'
       ? state.secretGroups
           .flatMap((group) => group.secrets)
           .filter((secret) => secret.lockReason === undefined && this.secretValues.hasValueFor(secret))
+          .map((secret) => ({ ...secret, getsFiller: this.secretValues.usesFillerFor(secret) }))
+          .filter(({ state: found, getsFiller }) => found === 'missing' || !getsFiller)
       : [];
   });
 
@@ -750,7 +752,11 @@ export class Apply {
       profileNames,
       plan: staged.plan,
       lockedChangeCount: locks.size,
-      secretGroups: secretGroupsOf(staged.plan, (secret) => secretLockReason(access, parseRepo(repository), secret)),
+      secretGroups: secretGroupsOf(
+        staged.plan,
+        (secret) => secretLockReason(access, parseRepo(repository), secret),
+        (secret) => this.#assignments.fillers.holds(repository, secret),
+      ),
       ...review,
       // Listed in their own groups, with their fields.
       matching: review.matching.filter(({ section }) => section !== 'secrets'),
@@ -766,14 +772,12 @@ export class Apply {
     };
   }
 
-  /** A value typed for a secret that the profiles no longer list goes. */
+  /** A value typed for a secret that the profiles no longer list goes, and filler for one that has a value by now. */
   #withTypedSecrets(review: Reviewed & Target & { readonly kind: 'reviewed' }): ApplyState {
-    this.#listedSecrets = listedOrLeftOut(
-      review.secretGroups.flatMap(({ secrets }) => secrets),
-      this.#listedSecrets,
-      review.leftOut,
-    );
+    const secrets = review.secretGroups.flatMap((group) => group.secrets);
+    this.#listedSecrets = listedOrLeftOut(secrets, this.#listedSecrets, review.leftOut);
     this.secretValues.forgetAllBut(this.#listedSecrets);
+    this.secretValues.forgetFillersOf(secrets.filter(({ state }) => state === 'set'));
     return { ...review, secretGroups: openWhereTyped(review.secretGroups, this.secretValues) };
   }
 

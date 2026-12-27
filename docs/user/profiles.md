@@ -377,7 +377,9 @@ gh secret set ASC_API_KEY --repo octo-org/app --env app-store
 
 A missing secret is a note in the plan, not a change. A repository that lacks
 one still matches its profile. Repotted sets a secret only when you enter its
-value in the web app, and never deletes one:
+value in the web app, or choose a
+[filler value](web-app.md#use-a-filler-value) there for a missing one. It never
+deletes one:
 there is no `absent: true` for one, and taking a name out of a profile leaves
 the secret on GitHub. Deleting a whole environment does delete its secrets.
 

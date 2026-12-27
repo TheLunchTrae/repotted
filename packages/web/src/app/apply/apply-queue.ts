@@ -30,7 +30,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from '../../engine/files.js';
 import { isSignedOut } from '../account/account.js';
 import { counted } from '../counted.js';
 import { messageOf, succeeds } from '../failure.js';
-import { assignmentKey, type ProfileAssignments } from '../repositories/assignment-review.js';
+import { assignmentKey, type ProfileAssignments, type RecordOptions } from '../repositories/assignment-review.js';
 import { applyQueueFolder } from '../storage/kept-files.js';
 import {
   idOfSecretsFile,
@@ -126,13 +126,19 @@ export interface QueuedApply {
   readonly profileName: string;
   readonly changes: number;
   readonly changesWritten: boolean;
-  /** Still to set, with a value held in this tab. */
+  /** Still to set, with a value held in this tab or with the filler value. */
   readonly secretsToSet: number;
+  /** Of those, how many get the filler value. */
+  readonly fillersToSet: number;
   readonly secretsSet: number;
+  readonly fillersSet: number;
   /** Listed because their turn ended without them. */
   readonly secretsNotSet: number;
-  /** `stale` needs a new review, and `values-gone` one with the values entered again; `failed` can be tried again. */
-  readonly status: 'waiting' | 'writing' | 'held' | 'stale' | 'failed' | 'values-gone';
+  /**
+   * `stale` needs a new review, and `values-gone` one with the values entered again; `failed` can be tried again, and
+   * `ended` only has something to say.
+   */
+  readonly status: 'waiting' | 'writing' | 'held' | 'stale' | 'failed' | 'values-gone' | 'ended';
   readonly message: string | undefined;
 }
 
@@ -199,6 +205,10 @@ function writesOf({ changes, changesWritten, secretsToSet }: QueuedApply): numbe
 /** Whether the update asks again about all that the other one did. */
 function supersedes(update: VariableUpdateScope, { variableUpdate: other }: Entry): boolean {
   return other?.variable === update.variable && other.places.every((place) => update.places.includes(place));
+}
+
+function countFillers(secrets: SecretsOfApply['secrets']): number {
+  return secrets.filter(({ filler }) => filler === true).length;
 }
 
 function isOf(repository: string): (entry: Entry) => boolean {
@@ -293,6 +303,7 @@ export class ApplyQueue {
     options.hasUnsavedRecords.subscribe((hasUnsavedRecords) => {
       if (!hasUnsavedRecords) {
         this.#dropUnrecorded([...this.#unrecorded.keys()]).catch(() => undefined);
+        this.#secrets.dropRecorded().catch(() => undefined);
       }
     });
   }
@@ -310,24 +321,28 @@ export class ApplyQueue {
       .filter(({ id }) => !this.#entries.value.some((entry) => entry.id === id))
       .map((apply) => {
         const hasTurn = apply.id === this.#writing.value || apply.waitsToTryAgain;
-        const holdsValues = this.#secrets.holdsValuesOf(apply.id);
+        const toSet = this.#secrets.toSetOf(apply);
         return {
           id: apply.id,
           repository: apply.repository,
           profileName: apply.profileName,
           changes: apply.changes,
           changesWritten: true,
-          secretsToSet: holdsValues ? apply.secrets.length : 0,
+          secretsToSet: toSet.length,
+          fillersToSet: countFillers(toSet),
           secretsSet: apply.secretsSet,
+          fillersSet: apply.fillersSet ?? 0,
           secretsNotSet: hasTurn ? 0 : apply.secrets.length,
           status:
             apply.id === this.#writing.value
               ? 'writing'
               : apply.waitsToTryAgain
                 ? 'waiting'
-                : holdsValues
-                  ? 'failed'
-                  : 'values-gone',
+                : this.#secrets.lacksValues(apply)
+                  ? 'values-gone'
+                  : toSet.length > 0
+                    ? 'failed'
+                    : 'ended',
           message: hasTurn
             ? undefined
             : `${this.#secrets.whyNotSet(apply)} ${this.#secrets.whatTryingAgainDoes(apply)}`.trim(),
@@ -336,25 +351,29 @@ export class ApplyQueue {
   );
 
   #queued(entry: Entry): QueuedApply {
+    const secrets = this.#secrets.of(entry.id);
+    const toSet = secrets === undefined ? [] : this.#secrets.toSetOf(secrets);
     return {
       id: entry.id,
       repository: entry.repository,
       profileName: entry.profileName,
       changes: entry.plan.changes.length,
       changesWritten: false,
-      secretsToSet: this.#secrets.holdsValuesOf(entry.id) ? (this.#secrets.of(entry.id)?.secrets.length ?? 0) : 0,
+      secretsToSet: toSet.length,
+      fillersToSet: countFillers(toSet),
       secretsSet: 0,
+      fillersSet: 0,
       secretsNotSet: 0,
       status: entry.problem?.kind ?? (entry.id === this.#writing.value ? 'writing' : entry.held ? 'held' : 'waiting'),
       message:
-        entry.problem?.kind === 'stale' && this.#secrets.of(entry.id) !== undefined
+        entry.problem?.kind === 'stale' && secrets?.secrets.some(({ filler }) => filler !== true) === true
           ? [entry.problem.message, 'Then enter its secrets again.'].join(' ')
           : entry.problem?.message,
     };
   }
 
   /** Whether closing the tab would lose the value of a secret that is still to be written. */
-  readonly holdsSecretValues = computed(() => this.#secrets.holdsValues.value);
+  readonly holdsSecretValues = computed(() => this.#secrets.holdsTyped.value);
 
   /** True from the first entry it takes up until it has none left to write. */
   readonly running = computed(() => this.#running.value);
@@ -394,7 +413,8 @@ export class ApplyQueue {
   /**
    * Reads what an earlier visit left. It carries on by itself when the oldest
    * entry still to write was queued within `resumeWindowMs`, and otherwise
-   * holds them until `continueHeld`.
+   * holds them until `continueHeld`. So do the filler values of an apply whose
+   * changes are written, which otherwise wait for `tryAgain`.
    */
   async load(): Promise<void> {
     const names = await readdir(applyQueueFolder, { withFileTypes: true }).then(
@@ -426,15 +446,34 @@ export class ApplyQueue {
     }
     this.#recordWrittenEarlier(written).catch(() => undefined);
     const waiting = kept.filter((entry) => entry.problem === undefined);
-    const age = this.#options.now() - Math.min(...waiting.map((entry) => entry.queuedAt));
-    // A clock set back since leaves an age that says nothing, so that asks too.
-    const held = waiting.length > 0 && (age < 0 || age > resumeWindowMs);
+    const held = waiting.some(({ queuedAt }) => this.#mustBeAskedFor(queuedAt));
     this.#entries.value = [
       ...kept.map((entry) => ({ ...entry, held: (held || entry.held) && entry.problem === undefined })),
       ...this.#entries.value,
     ].toSorted((left, right) => left.position - right.position);
     await this.#secrets.load();
+    const withFillersLeft = this.#secretsAfterChanges.value.filter(
+      ({ id, message, fillersToSet }) => fillersToSet > 0 && message !== undefined && this.#resumesFillersOf(id),
+    );
+    await Promise.all(withFillersLeft.map(({ id }) => this.#secrets.tryAgain(id)));
+    this.#options.assignmentsLoaded
+      .catch(() => undefined)
+      .then(() => {
+        this.#secrets.recordWrittenEarlier();
+      })
+      .catch(() => undefined);
     this.#run();
+  }
+
+  #mustBeAskedFor(queuedAt: number): boolean {
+    const age = this.#options.now() - queuedAt;
+    // A clock set back since leaves an age that says nothing, so that asks too.
+    return age < 0 || age > resumeWindowMs;
+  }
+
+  #resumesFillersOf(id: string): boolean {
+    const { addedAt, signInLost = true } = this.#secrets.of(id) ?? {};
+    return !signInLost && addedAt !== undefined && !this.#mustBeAskedFor(addedAt);
   }
 
   async #read(id: string): Promise<Entry | WrittenApply | undefined> {
@@ -483,7 +522,10 @@ export class ApplyQueue {
       }
       this.#writtenEarlier.delete(repository);
       this.#unrecorded.set(repository, apply.id);
-      if ((await this.#record(apply, apply.savedStateWhenWritten)) && this.#unrecorded.get(repository) === apply.id) {
+      if (
+        (await this.#record(apply, { onlyOverSavedState: apply.savedStateWhenWritten })) &&
+        this.#unrecorded.get(repository) === apply.id
+      ) {
         await this.#dropUnrecorded([repository]);
       }
     }
@@ -542,7 +584,11 @@ export class ApplyQueue {
       this.#keep(entry),
       request.secrets === undefined || request.secrets.secrets.length === 0
         ? undefined
-        : this.#secrets.add(entry.id, request.secrets, { ...entry, changes: entry.plan.changes.length }),
+        : this.#secrets.add(entry.id, request.secrets, {
+            ...entry,
+            changes: entry.plan.changes.length,
+            addedAt: queuedAt,
+          }),
     ])
       .catch(() => undefined)
       .then(() => {
@@ -857,8 +903,8 @@ export class ApplyQueue {
       return;
     }
     this.#running.value = true;
+    // An entry's failure is kept with the entry, so nothing is left to say of one here.
     this.#drain()
-      // An entry's failure is kept with the entry, so nothing is left to say of one here.
       .catch(() => undefined)
       .then(() => {
         this.#running.value = false;
@@ -878,30 +924,43 @@ export class ApplyQueue {
     while (this.#hasNext()) {
       const again = this.#nextToSetSecretsAgain();
       if (again !== undefined) {
-        await this.#setSecretsAgain(again);
+        await this.#takeTurn((secretsTried) => this.#setSecretsAgain(again, secretsTried));
         isFirst = false;
         continue;
       }
       await this.#options.profilesMoved();
       const entry = this.#next();
       if (entry !== undefined) {
-        await this.#write(entry, isFirst && this.#leftToWrite().length === 1);
+        const isOnlyApply = isFirst && this.#leftToWrite().length === 1;
+        await this.#takeTurn((secretsTried) => this.#write(entry, isOnlyApply, secretsTried));
         isFirst = false;
       }
     }
   }
 
-  async #write(entry: Entry, isOnlyApply: boolean): Promise<void> {
+  /** The turn is given when all of its apply's secrets have been tried, so what it records can go in one commit. */
+  async #takeTurn(turn: (secretsTried: Promise<unknown>) => Promise<void>): Promise<void> {
+    const secretsTried = Promise.withResolvers<undefined>();
+    try {
+      await turn(secretsTried.promise);
+    } finally {
+      secretsTried.resolve(undefined);
+    }
+  }
+
+  async #write(entry: Entry, isOnlyApply: boolean, secretsTried: Promise<unknown>): Promise<void> {
     this.#writing.value = entry.id;
     const waiter = this.#waiters.get(entry.id);
     this.#waiters.delete(entry.id);
-    const writes = writesOf(this.#queued(entry));
-    const outcome = await this.#writeChanges(entry, isOnlyApply, writes, waiter);
+    const queued = this.#queued(entry);
+    const writes = writesOf(queued);
+    const recordAfter = queued.fillersToSet > 0 ? secretsTried : undefined;
+    const outcome = await this.#writeChanges(entry, { isOnlyApply, writes, waiter, recordAfter });
     if (outcome === undefined) {
       return;
     }
     try {
-      const notAllSet = await this.#setSecrets(entry.id, writes);
+      const notAllSet = await this.#setSecrets(entry.id, writes, secretsTried);
       if (notAllSet !== undefined) {
         throw new SecretsNotSetError(notAllSet, this.#secrets.whyNotSet(notAllSet));
       }
@@ -920,9 +979,9 @@ export class ApplyQueue {
   }
 
   /** Answers with what is left of the apply when some aren't set. Throws only GitHub's refusal of the sign-in, once what that ends is put away. */
-  async #setSecrets(id: string, writes: number): Promise<SecretsOfApply | undefined> {
+  async #setSecrets(id: string, writes: number, secretsTried: Promise<unknown>): Promise<SecretsOfApply | undefined> {
     try {
-      await this.#secrets.write(id);
+      await this.#secrets.write(id, secretsTried);
     } catch (error) {
       await this.#signInEnded(error);
       throw error;
@@ -933,11 +992,12 @@ export class ApplyQueue {
     return this.#secrets.of(id);
   }
 
-  async #setSecretsAgain(id: string): Promise<void> {
+  async #setSecretsAgain(id: string, secretsTried: Promise<unknown>): Promise<void> {
     this.#writing.value = id;
-    const writes = this.#secrets.of(id)?.secrets.length ?? 0;
+    const again = this.#secrets.of(id);
+    const writes = again === undefined ? 0 : this.#secrets.toSetOf(again).length;
     try {
-      if ((await this.#setSecrets(id, writes)) === undefined) {
+      if ((await this.#setSecrets(id, writes, secretsTried)) === undefined) {
         this.#finishedWithoutWaiter = [...this.#finishedWithoutWaiter, writes];
       }
     } catch {
@@ -948,9 +1008,17 @@ export class ApplyQueue {
   /** Writes the entry's changes and records them. Answers undefined when that failed, which is then kept with the entry. */
   async #writeChanges(
     entry: Entry,
-    isOnlyApply: boolean,
-    writes: number,
-    waiter: Waiter | undefined,
+    {
+      isOnlyApply,
+      writes,
+      waiter,
+      recordAfter,
+    }: {
+      readonly isOnlyApply: boolean;
+      readonly writes: number;
+      readonly waiter: Waiter | undefined;
+      readonly recordAfter: Promise<unknown> | undefined;
+    },
   ): Promise<AppliedOutcome | undefined> {
     try {
       // Kept before GitHub is asked for anything, so an entry that is cut off is known to have begun.
@@ -990,7 +1058,9 @@ export class ApplyQueue {
       // What an earlier apply of the repository has yet to record is behind what this one wrote.
       this.#lastWritten.set(repository, entry.position);
       const earlierDropped = this.#dropUnrecorded([repository], { alsoNotYetTried: true }).catch(() => undefined);
-      const recorded = written === undefined ? Promise.resolve(true) : this.#record(written);
+      this.#options.assignments.fillers.forgetThoseSetSince(entry.repository, entry.plan.secrets, recordAfter);
+      const recorded =
+        written === undefined ? Promise.resolve(true) : this.#record(written, { commitAfter: recordAfter });
       this.#recording.add(entry.id);
       this.#entries.value = this.#entries.value.filter((other) => other.id !== entry.id);
       // The file goes once the record is saved, so an entry cut off before then is recorded by the next visit.
@@ -1059,23 +1129,21 @@ export class ApplyQueue {
   }
 
   /** With `onlyOverSavedState`, a repository whose saved profiles are no longer that is left as it is, which counts as saved. */
-  async #record({ record, repository, authoritative }: WrittenApply, onlyOverSavedState?: string): Promise<boolean> {
+  async #record(
+    { record, repository, authoritative }: WrittenApply,
+    { commitAfter, onlyOverSavedState }: Pick<RecordOptions, 'commitAfter' | 'onlyOverSavedState'>,
+  ): Promise<boolean> {
     const { assignments } = this.#options;
     if (record.kind === 'compared') {
-      return assignments.recordNothingToApply(new Map([[repository.toLowerCase(), record]])).catch(() => false);
+      return assignments
+        .recordNothingToApply(new Map([[repository.toLowerCase(), record]]), { commitAfter })
+        .catch(() => false);
     }
-    const condition = onlyOverSavedState === undefined ? [] : [onlyOverSavedState];
+    const options = { notify: record.notify, commitAfter, onlyOverSavedState };
     try {
       return await (record.kind === 'applied'
-        ? assignments.recordApplied(repository, record.versions, authoritative, record.notify, ...condition)
-        : assignments.recordAdded(
-            repository,
-            record.profile,
-            record.version,
-            record.ownSettings,
-            record.notify,
-            ...condition,
-          ));
+        ? assignments.recordApplied(repository, record.versions, authoritative, options)
+        : assignments.recordAdded(repository, record.profile, record.version, record.ownSettings, options));
     } catch {
       return false;
     }

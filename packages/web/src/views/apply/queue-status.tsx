@@ -2,6 +2,7 @@ import type { JSX, RefObject } from 'preact';
 import { useLayoutEffect } from 'preact/hooks';
 
 import type { ApplyQueue, QueuedApply } from '../../app/apply/apply-queue.js';
+import { fillersInWords } from '../../app/apply/secret-values.js';
 import { counted } from '../../app/counted.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
@@ -18,18 +19,27 @@ import { SavesStatus } from '../profiles/saves-status.js';
 import { ListSavesStatus } from '../repositories/list-saves-status.js';
 
 /** What the row's apply writes, or what is written of it already. */
-function amountsInWords({ changes, changesWritten, secretsToSet, secretsSet }: QueuedApply): string {
+function amountsInWords({
+  changes,
+  changesWritten,
+  secretsToSet,
+  fillersToSet,
+  secretsSet,
+  fillersSet,
+}: QueuedApply): string {
   if (changesWritten) {
     return [
       ...(changes > 0 ? [`${counted(changes, 'change')} written`] : []),
-      ...(secretsSet > 0 ? [`${counted(secretsSet, 'secret')} set`] : []),
+      ...(secretsSet > 0 ? [`${counted(secretsSet, 'secret')} set${fillersInWords(secretsSet, fillersSet)}`] : []),
     ].join(', ');
   }
   return changes + secretsToSet === 0
     ? 'Nothing to write'
     : [
         ...(changes > 0 ? [counted(changes, 'change')] : []),
-        ...(secretsToSet > 0 ? [counted(secretsToSet, 'secret')] : []),
+        ...(secretsToSet > 0
+          ? [`${counted(secretsToSet, 'secret')}${fillersInWords(secretsToSet, fillersToSet)}`]
+          : []),
       ].join(' and ');
 }
 
@@ -59,7 +69,7 @@ function QueuedRow({
       <span class="muted small">
         {[apply.profileName, amountsInWords(apply)].filter((text) => text !== '').join(': ')}
       </span>
-      {apply.status === 'stale' || apply.status === 'failed' || apply.status === 'values-gone' ? (
+      {apply.status !== 'waiting' && apply.status !== 'writing' && apply.status !== 'held' ? (
         <span class="problem small">{apply.message}</span>
       ) : (
         <span class="muted small">

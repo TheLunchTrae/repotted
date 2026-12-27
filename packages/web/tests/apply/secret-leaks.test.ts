@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { answered, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { fillerValue } from '../../src/app/apply/secret-values.js';
 import { Notifications } from '../../src/app/notifications.js';
 import { SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
@@ -234,6 +235,38 @@ test('a value that is set leaves no trace, and its record is committed without i
   await vi.waitFor(async () => {
     expect(assignments.assignment('lunch/app')?.applied).toHaveLength(1);
     expect(await namesIn('/queue')).toEqual([]);
+  });
+  expectNoTrace();
+});
+
+test('a value beside filler, and one that takes its place, leave no trace', async () => {
+  const { apply, api, assignments, open, preferences, expectNoTrace } = await watchedTab();
+  const review = async (tab: { readonly apply: typeof apply }): Promise<void> => {
+    await tab.apply.startReview('lunch/api', ['/profiles/ios.yaml']);
+  };
+  await review({ apply });
+  apply.secretValues.type(environmentSecret, marker);
+  apply.secretValues.useFillerFor(repositorySecret, true);
+  await apply.apply();
+  await vi.waitFor(() => {
+    expect(preferences.savesToGitHub.value).toBeUndefined();
+  });
+  const [token] = api.state.secrets;
+  expect(assignments.fillers.holds('lunch/api', { state: 'set', name: 'NPM_TOKEN', updated_at: '', ...token })).toBe(
+    true,
+  );
+
+  const next = await open();
+  await review(next);
+  next.apply.secretValues.type(repositorySecret, marker);
+  await next.apply.apply();
+  expect(secretsWritten(api.calls)).toEqual([
+    `environments/production/secrets/SIGNING_KEY = ${marker}`,
+    `actions/secrets/NPM_TOKEN = ${fillerValue}`,
+    `actions/secrets/NPM_TOKEN = ${marker}`,
+  ]);
+  await vi.waitFor(() => {
+    expect(next.preferences.savesToGitHub.value).toBeUndefined();
   });
   expectNoTrace();
 });

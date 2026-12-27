@@ -52,7 +52,8 @@ The App asks for these repository permissions:
 - **Secrets**, read and write: to read the names of a repository's secrets, so
   that a plan can say which of [those a profile lists](profiles.md#secrets) are
   missing, and to set one when you [enter its
-  value](web-app.md#enter-the-values-of-secrets) in the web app. GitHub never
+  value](web-app.md#enter-the-values-of-secrets) or choose a filler value in the
+  web app. GitHub never
   gives an app the value of one.
 - **Contents**, read and write: to keep profiles in a GitHub repository and
   commit your changes to them. Repotted reads and writes only YAML profiles
