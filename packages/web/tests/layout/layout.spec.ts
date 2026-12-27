@@ -655,7 +655,7 @@ test("saving a folder's profiles goes on behind the page, and what GitHub refuse
   await expect(page.locator('.account-menu > summary')).toBeFocused();
 });
 
-test('a move and a delete go on behind the page, and say so on the rows and in the header', async ({ page }) => {
+test('a move and a delete show at once, and go on behind the page as the header says', async ({ page }) => {
   await moveProfilesToGitHub(page);
   await openPage(page, 'Profiles');
   await page.evaluate(() => window.dispatchEvent(new Event('hold-config')));
@@ -674,12 +674,8 @@ test('a move and a delete go on behind the page, and say so on the rows and in t
   await page.getByRole('button', { name: 'Delete profile', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: /elete/u }).click();
   const base = page.locator('button.row[data-profile$="base.yaml"]');
-  await expect(base).toBeFocused();
-  await expect(base).toContainText('Deleting…');
-  await base.click();
-  await expect(page.getByText(/^Deleting it on GitHub/u)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'All profiles', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Profiles', exact: true })).toBeFocused();
+  await expect(base).toHaveCount(0);
 
   const card = page.locator('.queue-menu > summary');
   await expect(card).toHaveAccessibleName('Saving 2 changes');

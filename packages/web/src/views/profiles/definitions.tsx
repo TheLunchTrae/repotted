@@ -48,8 +48,10 @@ export function DefinitionsPage({
   const shown = shownIn(tree);
   const everyShownSelected = profiles.everySelected(shown);
   const { noun, nouns } = nounsOf(kind);
+  const listingsOnPage = profiles.listingsOnPage(kind);
+  const total = listingsOnPage.length;
   const rulesetTypeShown = kind === 'ruleset' ? profiles.rulesetTypeShown.value : undefined;
-  const nothingToList = definitions.length === 0 && profiles.foldersIn(kind).length === 0;
+  const nothingToList = total === 0 && profiles.foldersIn(kind).length === 0;
   const busy = profiles.profileWorkUnderWay.value;
   const readFailed = profiles.listingError.value !== undefined || profiles.sync.value.status === 'failed';
   const listing = definitions.find((item) => item.file === resolve(profiles.folder.value, named ?? ''));
@@ -217,7 +219,7 @@ export function DefinitionsPage({
             <div class="toolbar">
               {kind === 'ruleset' && (
                 <RulesetTypeFilter
-                  rulesets={definitions}
+                  rulesets={listingsOnPage}
                   shownType={rulesetTypeShown}
                   onChange={(type) => {
                     profiles.rulesetTypeShown.value = type;
@@ -225,11 +227,11 @@ export function DefinitionsPage({
                 />
               )}
               <span class="muted" role="status">
-                {tree.count < definitions.length
-                  ? `${tree.count} of ${definitions.length} ${nouns}`
-                  : definitions.length === 1
+                {tree.count < total
+                  ? `${tree.count} of ${total} ${nouns}`
+                  : total === 1
                     ? `1 ${noun}`
-                    : `${definitions.length} ${nouns}`}
+                    : `${total} ${nouns}`}
               </span>
               {shown.length > 0 && (
                 <button
