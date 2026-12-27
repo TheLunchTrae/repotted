@@ -23,7 +23,7 @@ import {
 import type { Preferences } from '../preferences/preferences.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
 import { withMembers } from '../with-members.js';
-import { isVariablePath, withAssigned } from './assigned-variables.js';
+import { type IsVariable, isVariablePath, joinedParts, partsOf, withAssigned } from './assigned-variables.js';
 import { isSameList } from './saved-assignments.js';
 import {
   type ArchivedFilter,
@@ -95,6 +95,13 @@ export interface TopicChoice {
   readonly chosen: boolean;
 }
 
+/** Each part left undefined stays as it is saved. */
+export interface FolderProfilesEdit {
+  readonly profiles?: readonly string[] | undefined;
+  readonly variables?: readonly string[] | undefined;
+  readonly applyProfilesOnMove?: boolean | undefined;
+}
+
 export interface FolderMoveOptions {
   readonly deselect?: boolean;
 }
@@ -132,8 +139,8 @@ function withMoved(folders: readonly Folder[], repositories: readonly string[], 
   });
 }
 
-function withProfilesOf(folder: Folder, other: Folder): Folder {
-  const profiles = withAssigned(folder.profiles ?? [], other.profiles ?? [], isVariablePath);
+function withProfilesOf(folder: Folder, other: Folder, isVariable: IsVariable): Folder {
+  const profiles = withAssigned(folder.profiles ?? [], other.profiles ?? [], isVariable);
   return {
     ...folder,
     ...(profiles.length > 0 ? { profiles } : {}),
@@ -178,6 +185,8 @@ export class Repositories {
   readonly #onSignedOut: () => void;
   /** Says why when no review can start now. */
   readonly #onReviewProfiles: (repositories: readonly string[]) => string | undefined;
+  /** Tells the two apart in a folder's list. */
+  readonly isVariable: IsVariable;
   readonly #hiddenOwners = computed(() => namesIn(this.preferences.read(hiddenOwnersKey)));
   readonly #hiddenNames = computed<ReadonlySet<string>>(
     () => new Set(namesIn(this.preferences.read(hiddenRepositoriesKey)).map((name) => name.toLowerCase())),
@@ -204,6 +213,7 @@ export class Repositories {
     browser: Preferences,
     onSignedOut: () => void,
     onReviewProfiles: (repositories: readonly string[]) => string | undefined = () => undefined,
+    isVariable: IsVariable = isVariablePath,
   ) {
     this.#github = github;
     this.#user = user;
@@ -214,6 +224,7 @@ export class Repositories {
     this.filters.value = filtersIn(browser.read(filtersKey));
     this.#onSignedOut = onSignedOut;
     this.#onReviewProfiles = onReviewProfiles;
+    this.isVariable = isVariable;
   }
 
   isHidden(repository: Repository): boolean {
@@ -748,23 +759,29 @@ export class Repositories {
       folders.map((folder) => {
         const assigned = folder.profiles ?? [];
         const profiles = sameName(folder.name, name)
-          ? withAssigned(assigned, added(assigned), isVariablePath)
+          ? withAssigned(assigned, added(assigned), this.isVariable)
           : assigned;
         return isSameList(profiles, assigned) ? folder : { ...folder, profiles };
       }),
     );
   }
 
-  setFolderProfiles(name: string, profiles: readonly string[], applyProfilesOnMove: boolean): Promise<boolean> {
+  setFolderProfiles(name: string, edit: FolderProfilesEdit): Promise<boolean> {
     return this.#saveFolders((folders) =>
       folders.map((folder) => {
         if (!sameName(folder.name, name)) {
           return folder;
         }
-        const { profiles: _profiles, applyProfilesOnMove: _applyProfilesOnMove, ...keptFolder } = folder;
+        const { profiles: saved = [], applyProfilesOnMove: savedOnMove = false, ...keptFolder } = folder;
+        const parts = partsOf(saved, this.isVariable);
+        const profiles = joinedParts(saved, {
+          profiles: [...new Set(edit.profiles ?? parts.profiles)],
+          variables: [...new Set(edit.variables ?? parts.variables)],
+        });
+        const applyProfilesOnMove = edit.applyProfilesOnMove ?? savedOnMove;
         return {
           ...keptFolder,
-          ...(profiles.length > 0 ? { profiles: [...new Set(profiles)] } : {}),
+          ...(profiles.length > 0 ? { profiles } : {}),
           ...(applyProfilesOnMove ? { applyProfilesOnMove: true } : {}),
         };
       }),
@@ -828,7 +845,7 @@ export class Repositories {
         : withMoved(
             folders
               .filter((folder) => folder !== renamed)
-              .map((folder) => (folder === into ? withProfilesOf(folder, renamed) : folder)),
+              .map((folder) => (folder === into ? withProfilesOf(folder, renamed, this.isVariable) : folder)),
             renamed.repositories,
             into.name,
           );

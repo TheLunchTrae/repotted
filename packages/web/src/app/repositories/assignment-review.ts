@@ -22,6 +22,8 @@ export interface ProfileAssignments {
   authoritativeOf(repository: string): readonly AuthoritativeSection[];
   /** Whether a profile a repository uses isn't in the profiles folder, as when it was deleted. */
   isMissing(profilePath: string): boolean;
+  /** Whether it is a shared variable, which can be in the same list as profiles. */
+  isVariable(profilePath: string): boolean;
   fileOf(profilePath: string): string;
   /** Undefined for a profile kept outside the profiles folder. */
   pathOf(file: string): string | undefined;
@@ -51,6 +53,7 @@ export const noAssignments: ProfileAssignments = {
   ownSettingsProblemOf: () => undefined,
   authoritativeOf: () => [],
   isMissing: () => false,
+  isVariable: isVariablePath,
   fileOf: (path) => path,
   pathOf: () => undefined,
   savedStateOf: () => '',

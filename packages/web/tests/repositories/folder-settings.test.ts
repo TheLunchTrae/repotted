@@ -140,7 +140,7 @@ test('a second settings change queued during Save and apply cannot replace the v
   settings.layers.value = ['node.yaml'];
   const saving = settings.save(true);
   await entered.promise;
-  const otherSave = repositories.setFolderProfiles('Work', ['other.yaml'], false);
+  const otherSave = repositories.setFolderProfiles('Work', { profiles: ['other.yaml'], applyProfilesOnMove: false });
   held.resolve(undefined);
 
   expect(await saving).toBe(false);
@@ -223,7 +223,7 @@ test('Save is done before GitHub answers, and what GitHub refuses can be tried a
   });
 });
 
-test('a remote settings change cannot be applied while the dialog still shows a different profile list', async () => {
+test('a remote change of what was not edited shows in the dialog, and one of what was edited cannot be applied unseen', async () => {
   const { settings, repositories, review, github } = await opened({ remote: true });
   github.write({
     [file]: JSON.stringify({
@@ -232,12 +232,11 @@ test('a remote settings change cannot be applied while the dialog still shows a 
   });
   await repositories.preferences.reload();
 
-  expect(settings.layers.value).toEqual(['base.yaml']);
-  expect(settings.apply()).toBe(false);
-  expect(settings.canSave.value).toBe(true);
-  settings.layers.value = ['node.yaml'];
+  expect(settings.layers.value).toEqual(['node.yaml']);
   expect(settings.dirty.value).toBe(false);
   settings.layers.value = ['base.yaml'];
+  expect(settings.apply()).toBe(false);
+  expect(settings.canSave.value).toBe(true);
   expect(review).not.toHaveBeenCalled();
   expect(await settings.save(false)).toBe(true);
   expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml']);
@@ -326,7 +325,7 @@ test('a profile that moves or goes while the settings are open leaves nothing to
   await settings.save(false);
 
   const now: Readonly<Record<string, string | undefined>> = { 'base.yaml': 'apps/base.yaml' };
-  await repositories.setFolderProfiles('Work', ['apps/base.yaml'], false);
+  await repositories.setFolderProfiles('Work', { profiles: ['apps/base.yaml'], applyProfilesOnMove: false });
   settings.follow((path) => now[path]);
 
   expect(settings.layers.value).toEqual(['apps/base.yaml']);
@@ -350,6 +349,31 @@ test('profiles and variables are saved together, each where the folder has it', 
 
   expect(repositories.folder('Work')?.profiles).toEqual(['base.yaml', 'web.yaml', team, key]);
   expect(review).toHaveBeenCalledOnce();
+});
+
+test('a save changes only what was edited, over what the folder has by then', async () => {
+  const [team, key] = ['definitions/variable/TEAM.yaml', 'definitions/variable/KEY.yaml'];
+  const { settings, repositories, github } = await opened({ remote: true });
+  const savedElsewhere = (profiles: readonly string[]): void => {
+    github.write({
+      [file]: JSON.stringify({
+        [repositoryFoldersKey]: [{ name: 'Work', repositories: ['lunch/app'], profiles, applyProfilesOnMove: true }],
+      }),
+    });
+  };
+  savedElsewhere(['base.yaml', team]);
+  settings.layers.value = ['base.yaml', 'web.yaml'];
+  expect(await settings.save(true)).toBe(true);
+  expect(repositories.folder('Work')).toMatchObject({
+    profiles: ['base.yaml', 'web.yaml', team],
+    applyProfilesOnMove: true,
+  });
+
+  const other = new FolderSettings('Work', repositories);
+  savedElsewhere(['node.yaml', team]);
+  other.variables.value = [team, key];
+  expect(await other.save(true)).toBe(true);
+  expect(repositories.folder('Work')?.profiles).toEqual(['node.yaml', team, key]);
 });
 
 test('a folder that has only variables can be applied', async () => {

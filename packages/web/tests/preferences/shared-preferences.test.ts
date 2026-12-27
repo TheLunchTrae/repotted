@@ -74,6 +74,16 @@ test('batch record saves stay silent through retries without silencing other sav
   expect(confirm).toHaveBeenCalledExactlyOnceWith(['hidden-repositories'], 'repository');
 });
 
+test('a commit names a variable as one by what tells it from a profile', async () => {
+  const repository = new FakeGitRepository();
+  const preferences = new SharedPreferences(repository, memory(), () => undefined);
+  preferences.tellVariablesBy((path) => path === 'shared/REGION.yaml');
+  await preferences.use(source);
+  await preferences.save('repository-profiles', () => ({ 'lunch/app': { profiles: ['shared/REGION.yaml'] } }));
+
+  expect(repository.log()).toContain('Assign variable shared/REGION to repository: lunch/app');
+});
+
 test('what the repository lacks is named until it is saved, and changes that undo each other are nothing to save', async () => {
   const repository = new FakeGitRepository();
   const preferences = new SharedPreferences(repository, memory(), () => undefined);

@@ -4,8 +4,8 @@ import {
   isVariablePath,
   joinedParts,
   nounsOfAssigned,
+  outcomesOfAssigning,
   partsOf,
-  variablesNotIn,
   withAssigned,
 } from '../../src/app/repositories/assigned-variables.js';
 import { shownProfileName } from '../../src/app/repositories/repository-profiles.js';
@@ -51,6 +51,22 @@ test('a variable saved before a profile stays before it, whichever half is saved
   expect(joinedParts(saved, { profiles: ['base.yaml'], variables: [team] })).toEqual(['base.yaml', team]);
 });
 
+test('a variable keeps what it wins over and loses to, whichever profiles come before it now', () => {
+  const saved = ['p1', team, 'p2'];
+  const withProfiles = (...profiles: string[]): readonly string[] =>
+    joinedParts(saved, { profiles, variables: [team] });
+
+  expect(withProfiles('new', 'p1', 'p2')).toEqual(['new', 'p1', team, 'p2']);
+  expect(withProfiles('p1', 'new', 'p2')).toEqual(['p1', 'new', team, 'p2']);
+  expect(withProfiles('p2', 'p1')).toEqual(['p2', 'p1', team]);
+  expect(joinedParts(['p1', team, 'p2', 'p3'], { profiles: ['p2', 'p3', 'p1'], variables: [team] })).toEqual([
+    team,
+    'p2',
+    'p3',
+    'p1',
+  ]);
+});
+
 test('a profile added goes before the variables, and what is there already stays where it is', () => {
   expect(withAssigned(['base.yaml', team], [key, 'web.yaml', team], isVariablePath)).toEqual([
     'base.yaml',
@@ -60,13 +76,19 @@ test('a profile added goes before the variables, and what is there already stays
   ]);
 });
 
-test('a variable is new only when no other in the list, or before it, has its name on GitHub', () => {
+test('a variable is added only when no other in the list, or picked before it, has its name on GitHub', () => {
   const names: Readonly<Record<string, string>> = { [team]: 'TEAM', [key]: 'KEY', 'other/TEAM.yaml': 'TEAM' };
-  const newIn = (assigned: readonly string[]): readonly string[] =>
-    variablesNotIn(assigned, [key, 'other/TEAM.yaml', team], (path) => names[path] ?? path, isVariablePath);
+  const outcomesIn = (assigned: readonly string[]) =>
+    Object.fromEntries(
+      outcomesOfAssigning(assigned, [key, 'other/TEAM.yaml', team], (path) => names[path] ?? path, isVariablePath),
+    );
 
-  expect(newIn(['KEY.yaml'])).toEqual([key, 'other/TEAM.yaml']);
-  expect(newIn([team])).toEqual([key]);
+  expect(outcomesIn(['KEY.yaml'])).toEqual({ [key]: 'added', 'other/TEAM.yaml': 'added', [team]: 'name-also-picked' });
+  expect(outcomesIn([team])).toEqual({
+    [key]: 'added',
+    'other/TEAM.yaml': 'name-taken-there',
+    [team]: 'already-there',
+  });
 });
 
 test('names what is assigned as profiles, variables, or both', () => {

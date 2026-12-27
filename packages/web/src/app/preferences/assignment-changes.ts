@@ -2,6 +2,7 @@ import { type ConfigChange, profileDisplayName } from '@repotted/core';
 
 import {
   type AssignedNouns,
+  type IsVariable,
   isVariablePath,
   nounsOfAssigned,
   partsOf,
@@ -24,10 +25,16 @@ export type ProfileSettingChange =
   | 'apply-on-move-turned-on'
   | 'apply-on-move-turned-off';
 
+interface SettingChange {
+  readonly setting: ProfileSettingChange;
+  /** What it is about, which says whether it is named as of profiles or variables. */
+  readonly assigned: readonly string[];
+}
+
 interface TargetChanges {
   readonly target: ProfileTarget;
   readonly profilesByVerb: Map<ProfileVerb, string[]>;
-  readonly settings: ProfileSettingChange[];
+  readonly settings: SettingChange[];
 }
 
 /** By target, in the order first changed. */
@@ -45,18 +52,20 @@ const targetNouns = {
 } as const;
 
 /** `clause` stands alone before the target, as in `Reorder profiles for repository: a`; `part` joins others for one target. */
-const settingWording: Readonly<Record<ProfileSettingChange, { readonly clause: string; readonly part: string }>> = {
-  reorder: { clause: 'Reorder profiles for', part: 'reorder' },
-  ownership: { clause: 'Change full section ownership for', part: 'change full section ownership' },
-  'apply-again': { clause: 'Apply profiles to', part: 'apply profiles' },
-  'apply-on-move-turned-on': {
-    clause: 'Apply profiles on move into',
-    part: 'apply profiles on move',
-  },
-  'apply-on-move-turned-off': {
-    clause: 'Stop applying profiles on move into',
-    part: 'stop applying profiles on move',
-  },
+const settingWording: Readonly<
+  Record<ProfileSettingChange, (nouns: string) => { readonly clause: string; readonly part: string }>
+> = {
+  reorder: (nouns) => ({ clause: `Reorder ${nouns} for`, part: 'reorder' }),
+  ownership: () => ({ clause: 'Change full section ownership for', part: 'change full section ownership' }),
+  'apply-again': (nouns) => ({ clause: `Apply ${nouns} to`, part: `apply ${nouns}` }),
+  'apply-on-move-turned-on': (nouns) => ({
+    clause: `Apply ${nouns} on move into`,
+    part: `apply ${nouns} on move`,
+  }),
+  'apply-on-move-turned-off': (nouns) => ({
+    clause: `Stop applying ${nouns} on move into`,
+    part: `stop applying ${nouns} on move`,
+  }),
 };
 
 function changesFor(changes: ProfileChanges, target: ProfileTarget): TargetChanges {
@@ -79,8 +88,9 @@ export function addProfileSettingChange(
   changes: ProfileChanges,
   target: ProfileTarget,
   setting: ProfileSettingChange,
+  assigned: readonly string[] = [],
 ): void {
-  changesFor(changes, target).settings.push(setting);
+  changesFor(changes, target).settings.push({ setting, assigned });
 }
 
 function commonOrder(list: readonly string[], other: readonly string[]): string[] {
@@ -115,8 +125,10 @@ export function addProfileListChanges(
       addProfile(changes, target, 'Remove', profile);
     }
   }
-  if (!isSameList(commonOrder(before, after), commonOrder(after, before))) {
-    addProfileSettingChange(changes, target, 'reorder');
+  const orderBefore = commonOrder(before, after);
+  const moved = commonOrder(after, before).filter((profile, place) => profile !== orderBefore[place]);
+  if (moved.length > 0) {
+    addProfileSettingChange(changes, target, 'reorder', moved);
   }
 }
 
@@ -125,11 +137,18 @@ function displayNameOf(assigned: string): string {
 }
 
 /** Short, since a commit's subject is. */
-function nounsFor(assigned: readonly string[]): AssignedNouns {
-  const parts = partsOf(assigned, isVariablePath);
+function nounsFor(assigned: readonly string[], isVariable: IsVariable): AssignedNouns {
+  const parts = partsOf(assigned, isVariable);
   return parts.profiles.length > 0 && parts.variables.length > 0
     ? { noun: 'assignment', nouns: 'assignments' }
     : nounsOfAssigned(parts);
+}
+
+function wordingOf(
+  { setting, assigned }: SettingChange,
+  isVariable: IsVariable,
+): ReturnType<(typeof settingWording)[ProfileSettingChange]> {
+  return settingWording[setting](nounsOfAssigned(partsOf(assigned, isVariable)).nouns);
 }
 
 function verbsOf(targetChanges: TargetChanges): ProfileVerb[] {
@@ -137,7 +156,7 @@ function verbsOf(targetChanges: TargetChanges): ProfileVerb[] {
 }
 
 /** Every change to one target, as in `Assign profiles to repository a: base, web`. */
-function namedByTarget(targetChanges: TargetChanges): ConfigChange[] {
+function namedByTarget(targetChanges: TargetChanges, isVariable: IsVariable): ConfigChange[] {
   const { target, profilesByVerb, settings } = targetChanges;
   const { noun } = targetNouns[target.kind];
   const verbs = verbsOf(targetChanges);
@@ -145,17 +164,20 @@ function namedByTarget(targetChanges: TargetChanges): ConfigChange[] {
   if (verbs.length === 1 && onlyVerb !== undefined && settings.length === 0) {
     return (profilesByVerb.get(onlyVerb) ?? []).map((profile) => ({
       action: onlyVerb,
-      ...nounsFor([profile]),
+      ...nounsFor([profile], isVariable),
       nounQualifier: `${prepositionOf[onlyVerb]} ${noun} ${target.name}`,
       name: displayNameOf(profile),
     }));
   }
-  const changed = nounsFor([...profilesByVerb.values()].flat());
+  const changed = nounsFor(
+    [...[...profilesByVerb.values()].flat(), ...settings.flatMap(({ assigned }) => assigned)],
+    isVariable,
+  );
   return [
     ...verbs.flatMap((verb) =>
       (profilesByVerb.get(verb) ?? []).map((profile) => `${verb.toLowerCase()} ${displayNameOf(profile)}`),
     ),
-    ...settings.map((setting) => settingWording[setting].part),
+    ...settings.map((change) => wordingOf(change, isVariable).part),
   ].map((part) => ({
     action: 'Update',
     noun: changed.nouns,
@@ -170,7 +192,7 @@ function namedByTarget(targetChanges: TargetChanges): ConfigChange[] {
  * The profiles that share a change and the targets they share it with in one
  * clause, as in `Apply profiles base, web to repositories: a, b`.
  */
-function namedByProfile(changes: ProfileChanges): ConfigChange[] {
+function namedByProfile(changes: ProfileChanges, isVariable: IsVariable): ConfigChange[] {
   const targetsByProfile = new Map<string, { verb: ProfileVerb; profile: string; targets: ProfileTarget[] }>();
   for (const { target, profilesByVerb } of changes.values()) {
     for (const verb of verbOrder) {
@@ -191,7 +213,7 @@ function namedByProfile(changes: ProfileChanges): ConfigChange[] {
     if (first === undefined) {
       continue;
     }
-    const key = `${verb}\n${nounsFor([profile]).noun}\n${first.kind}\n${targets.map((target) => target.name).join('\n')}`;
+    const key = `${verb}\n${nounsFor([profile], isVariable).noun}\n${first.kind}\n${targets.map((target) => target.name).join('\n')}`;
     const entry = profilesBySharedTargets.get(key) ?? { verb, kind: first.kind, profiles: [], targets };
     entry.profiles.push(profile);
     profilesBySharedTargets.set(key, entry);
@@ -199,14 +221,14 @@ function namedByProfile(changes: ProfileChanges): ConfigChange[] {
   const layerChanges = [...profilesBySharedTargets.values()]
     .toSorted((left, right) => verbOrder.indexOf(left.verb) - verbOrder.indexOf(right.verb))
     .flatMap(({ verb, kind, profiles, targets }) => {
-      const { noun, nouns } = nounsFor(profiles);
+      const { noun, nouns } = nounsFor(profiles, isVariable);
       const names = profiles.map(displayNameOf).join(', ');
       const action = `${verb} ${profiles.length === 1 ? noun : nouns} ${names} ${prepositionOf[verb]}`;
       return targets.map((target): ConfigChange => ({ action, ...targetNouns[kind], name: target.name }));
     });
   const settingChanges = [...changes.values()].flatMap(({ target, settings }) =>
-    settings.map((setting): ConfigChange => ({
-      action: settingWording[setting].clause,
+    settings.map((change): ConfigChange => ({
+      action: wordingOf(change, isVariable).clause,
       ...targetNouns[target.kind],
       name: target.name,
     })),
@@ -215,9 +237,10 @@ function namedByProfile(changes: ProfileChanges): ConfigChange[] {
 }
 
 /** Named by profile, except for several changes to one repository or folder, whose subject then names it. */
-export function profileConfigChanges(changes: ProfileChanges): ConfigChange[] {
-  const byTarget = changes.size === 1 ? [...changes.values()].flatMap(namedByTarget) : [];
-  return byTarget.length > 1 ? byTarget : namedByProfile(changes);
+export function profileConfigChanges(changes: ProfileChanges, isVariable: IsVariable): ConfigChange[] {
+  const byTarget =
+    changes.size === 1 ? [...changes.values()].flatMap((target) => namedByTarget(target, isVariable)) : [];
+  return byTarget.length > 1 ? byTarget : namedByProfile(changes, isVariable);
 }
 
 /** Each profile whose version this save records for the first time, or anew. */
@@ -255,7 +278,7 @@ function isNewApplyRecord(before: Assignment | undefined, after: Assignment | un
  * the same save assigns or takes off a profile, as an apply that left part of
  * a profile out does.
  */
-export function assignmentChanges(beforeValue: unknown, afterValue: unknown): ConfigChange[] {
+export function assignmentChanges(beforeValue: unknown, afterValue: unknown, isVariable: IsVariable): ConfigChange[] {
   const before = assignmentsIn(beforeValue);
   const after = assignmentsIn(afterValue);
   const changes: ProfileChanges = new Map();
@@ -273,8 +296,9 @@ export function assignmentChanges(beforeValue: unknown, afterValue: unknown): Co
     }
     const listChanged = !isSameSet(profilesBefore, profilesAfter);
     if (appliedNow.length === 0 && !listChanged && isNewApplyRecord(assignmentBefore, assignmentAfter)) {
-      addProfileSettingChange(changes, target, 'apply-again');
+      const applied = (assignmentAfter?.applied ?? []).map(({ profile }) => profile);
+      addProfileSettingChange(changes, target, 'apply-again', applied);
     }
   }
-  return profileConfigChanges(changes);
+  return profileConfigChanges(changes, isVariable);
 }

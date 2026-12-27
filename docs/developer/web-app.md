@@ -720,11 +720,14 @@ Shared variables assigned to a repository or folder are paths in these same
 lists, so records, versions, status, moves, deletes and applies treat them as
 any other layer. `app/repositories/assigned-variables.ts` splits a list into
 its two parts and joins them again: `joinedParts` puts the variables after the
-profiles, except that one saved before a profile stays before it.
-`setProfiles` and `setVariables` each change one part of the list as it is
-when it is saved. An apply that adds a profile puts it last all the same, since
+profiles, except that one keeps its place among the profiles it was saved
+between, by which profiles they are. `setProfiles`, `setVariables` and
+`setFolderProfiles` each change one part of the list as it is when it is
+saved, and `FolderSettings` shows what is saved now for each part that wasn't
+edited. An apply that adds a profile puts it last all the same, since
 it applied over everything. `RepositoryProfiles.isVariable` goes by a listing's kind, and
-by the place of a file that is gone; commit messages have only the place.
+by the place of a file that is gone or can't be read; the folders and the
+commit messages are given it.
 `nounsOf` gives the words for a list, as profiles, variables, or both.
 `variablesOf` gives the panel the value that wins for each variable, from what
 `check` read of each file, and `VariablesOnGitHub` reads GitHub's only when

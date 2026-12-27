@@ -144,7 +144,11 @@ for this apply, so give the whole entry. It also takes:
 - `--save-to-profile` writes the one-off edits into the profile the staged
   apply starts from and clears them from the staged apply, which then
   resolves the same. A staged apply that starts from several profiles has no
-  one profile to save to, so copy the edits into the profile they belong in. Exclusions stay, since they only say what this apply leaves
+  one profile to save to, so copy the edits into the profile they belong in.
+  Shared variables don't count as profiles here: one profile with shared
+  variables beside it gets the edits, and a staged apply that starts from
+  shared variables alone has no profile to save to. An edit that one of them
+  would override is refused. Exclusions stay, since they only say what this apply leaves
   out. It refuses, and changes neither file, when the edits hold autolinks or
   turn a Pages site into no site, or the reverse; make those changes in the
   profile file itself.

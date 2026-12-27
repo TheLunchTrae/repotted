@@ -27,7 +27,6 @@ import { isSignedOut } from '../account/account.js';
 import { failureMessage, messageOf, succeeds } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder } from '../profiles/config-protection.js';
-import { isVariablePath } from '../repositories/assigned-variables.js';
 import {
   assignedProfilesAround,
   assignmentKey,
@@ -434,7 +433,8 @@ export class Apply {
       profileNames: shownNamesOf(this.#assignments, staged.profiles),
       fromProfile: staged.profiles.length > 0,
       hasProfileToSaveTo: staged.profiles.some(
-        (profile) => !ownSettings.includes(profile) && !isVariablePath(this.#assignments.pathOf(profile) ?? profile),
+        (profile) =>
+          !ownSettings.includes(profile) && !this.#assignments.isVariable(this.#assignments.pathOf(profile) ?? profile),
       ),
       builtIn: staged.profiles.some((profile) => profile.startsWith(`${builtInFolder}/`)),
       leftOut: staged.exclude,

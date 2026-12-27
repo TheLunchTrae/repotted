@@ -163,10 +163,7 @@ export function FolderProfilesDialog({
   readonly onClose: (folderToFocus: string) => void;
 }): JSX.Element {
   const dialog = useModal();
-  const settings = useMemo(
-    () => new FolderSettings(name, repositories, assignments.isVariable),
-    [name, repositories, assignments],
-  );
+  const settings = useMemo(() => new FolderSettings(name, repositories), [name, repositories]);
   useEffect(() => () => settings.close(), [settings]);
   useRelocations(profiles, (pathNow) => {
     settings.follow(pathNow);

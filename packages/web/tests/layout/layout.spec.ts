@@ -1632,6 +1632,20 @@ test('a new variable is saved once its value is said not to be a secret', async 
   await expect(page.getByText('Everything is saved.', { exact: true })).toBeVisible();
 });
 
+test('showing and hiding the variables only on GitHub keeps the keyboard on its button', async ({ page }) => {
+  await page.goto('/?assigned-variables&repository=lunch/mobile');
+  const list = page.getByRole('list', { name: 'Variables only on GitHub', exact: true });
+  await page.getByRole('button', { name: 'Show variables only on GitHub', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(list).toBeVisible();
+  const hide = page.getByRole('button', { name: 'Hide variables only on GitHub', exact: true });
+  await expect(hide).toBeFocused();
+  await expect(hide).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Enter');
+  await expect(list).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Show variables only on GitHub', exact: true })).toBeFocused();
+});
+
 test('a library opens each screen at its top, and moves the keyboard to its way back and to what opened it', async ({
   page,
 }) => {

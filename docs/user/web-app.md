@@ -711,20 +711,24 @@ Under **Variables**, the panel lists each variable the repository gets, with
 the value that wins and where it comes from:
 
 - **From folder**: a shared variable of its folder.
-- **Shared**: a shared variable given to this repository.
+- **Shared**: a shared variable given to this repository, or linked in its own
+  settings.
 - **Only here**: a value typed in its own settings.
 - The name of a profile that sets it.
 
 When two of them set the same variable, the last one applies, and the list
-shows only that one. A repository's shared variables apply after its profiles, and its own
-settings after both. **Edit** adds and removes the repository's shared
+shows only that one. Shared variables you add go after the repository's profiles, so they
+win over them. When you apply a single profile that the repository doesn't use yet, that
+profile goes last instead and wins over them. Its own settings apply after
+everything else. **Edit** adds and removes the repository's shared
 variables, and links to its own settings for a value that only it has. Saving
 changes nothing on GitHub until you review an apply.
 
 The list comes from your profiles, so opening the panel reads nothing from
 GitHub. **Show variables only on GitHub** reads the repository's variables and
 lists those that nothing here sets. Repotted leaves them alone, unless the
-repository has [full ownership](#own-whole-sections) of **Variables**. **Make
+repository has [full ownership](#own-whole-sections) of **Variables**: then an
+apply deletes them, and the panel says so. **Make
 shared** beside one opens the **New variable** form with its name and value.
 Once it is in your library, give it to the repository with **Edit**. When the
 Repotted App lacks the Variables permission, a note says so in place of the
@@ -1014,8 +1018,9 @@ variable to edit it.
 
 To give shared variables to a folder, a repository or an environment, select
 them in the library, choose where under **Add to** in the panel, and click
-**Add**. It adds those that aren't there yet, by their names on GitHub, and
-says which already were. You can also add them from
+**Add**. It adds those that aren't there yet, and says which already were.
+One whose name on GitHub a different variable there has, or one you picked
+before it, isn't added, and Repotted says why. You can also add them from
 [a folder](#repositories) or [a repository](#a-repositorys-variables).
 
 Removing a variable from a profile, an environment, a folder or a repository stops managing it and

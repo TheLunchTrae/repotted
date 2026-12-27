@@ -134,6 +134,7 @@ function SignedIn({
     run(sharedRead);
     // Which profiles each repository uses follows the profiles too, since it names them by their paths.
     const assigned = new RepositoryProfiles(shared, kept);
+    shared.tellVariablesBy(assigned.isVariable);
     const sayApplied = (count: number): void => {
       notifications.show({ message: `Applied to ${count === 1 ? '1 repository' : `${count} repositories`}.` });
     };
@@ -190,7 +191,7 @@ function SignedIn({
       router.go(review.path);
       return undefined;
     };
-    const listed = new Repositories(github, user, shared, preferences, refused, reviewProfiles);
+    const listed = new Repositories(github, user, shared, preferences, refused, reviewProfiles, assigned.isVariable);
     return {
       repositories: listed,
       profiles: kept,

@@ -17,6 +17,7 @@ import { listed, writeFiles } from '../support/profile-files.js';
 const library = 'definitions/variable';
 const team = `${library}/TEAM.yaml`;
 const key = `${library}/KEY.yaml`;
+const ios = `${library}/ios/TEAM.yaml`;
 const environment = 'definitions/environment/production.yaml';
 const untilReviewed = 'Nothing changes on GitHub until you review an apply.';
 
@@ -24,6 +25,7 @@ async function opened() {
   await writeFiles({
     [team]: 'kind: variable\nvariables: [{ name: TEAM, value: t }]\n',
     [key]: 'kind: variable\nvariables: [{ name: KEY, value: k }]\n',
+    [ios]: 'kind: variable\nvariables: [{ name: TEAM, value: i }]\n',
     [`${library}/BROKEN.yaml`]: 'kind: variable\nvariables: [{ name: BROKEN }]\n',
     [environment]:
       'kind: environment\nenvironments:\n  - name: production\n    wait_timer: 5\n    variables: [{ name: team, value: typed }]\n',
@@ -38,14 +40,21 @@ async function opened() {
   const profiles = new Profiles(github, browser, () => undefined);
   await profiles.refresh();
   const assignments = new RepositoryProfiles(preferences, profiles);
-  const both: ProfileListing[] = [listed(profiles, 'TEAM'), listed(profiles, 'KEY')];
-  return { browser, both, profiles, kept: { repositories, assignments, profiles } };
+  const at = (path: string): ProfileListing =>
+    profiles.definitions.value.find((listing) => profiles.pathOf(listing) === path)!;
+  return {
+    browser,
+    both: [at(team), at(key)],
+    other: at(ios),
+    profiles,
+    kept: { repositories, assignments, profiles },
+  };
 }
 
 test('only a variable that can be read is offered', async () => {
   const { profiles } = await opened();
 
-  expect(addableVariables(profiles).map(({ name }) => name)).toEqual(['KEY', 'TEAM']);
+  expect(addableVariables(profiles).map(({ name }) => name)).toEqual(['KEY', 'TEAM', 'TEAM']);
 });
 
 test('a folder gets the variables it lacks, and says which it had', async () => {
@@ -74,13 +83,49 @@ test('a repository gets them in its own list, without those its folder gives', a
   });
 });
 
+test('a different variable of the same name is told apart from one that is there already', async () => {
+  const { browser, both, kept, other } = await opened();
+  const folder = { kind: 'folder', name: 'Apps' } as const;
+
+  expect(await addVariables(folder, [other], kept)).toEqual({
+    done: {
+      message: 'Nothing was added to Apps.',
+      detail: "ios/TEAM wasn't added, since a different TEAM is already there.",
+    },
+  });
+  expect(await addVariables(folder, [...both, other], kept)).toEqual({
+    done: {
+      message: 'Added KEY to Apps.',
+      detail: `It already had TEAM. ios/TEAM wasn't added, since a different TEAM is already there. ${untilReviewed}`,
+    },
+  });
+  expect(browser.kept[repositoryFoldersKey]).toMatchObject([{ profiles: ['base.yaml', team, key] }]);
+});
+
+test('of two picked with one name, the first is added and the other is said to share its name', async () => {
+  const { browser, both, kept, other } = await opened();
+  const [variable] = both;
+
+  expect(await addVariables({ kind: 'repository', name: 'lunch/api' }, [other, variable!], kept)).toEqual({
+    done: {
+      message: 'Added ios/TEAM to lunch/api.',
+      detail: `TEAM wasn't added, since another one you picked has the same name. ${untilReviewed}`,
+    },
+  });
+  expect(browser.kept[repositoryProfilesKey]).toEqual({ 'lunch/api': { profiles: [ios] } });
+});
+
 test('an environment links them, except one whose name it has a value for', async () => {
   const { both, profiles, kept } = await opened();
   const place = { kind: 'environment', environment: listed(profiles, 'production') } as const;
 
   expect(await addVariables(place, both, kept)).toEqual({
-    done: { message: 'Added KEY to production.', detail: `It already had TEAM. ${untilReviewed}` },
+    done: {
+      message: 'Added KEY to production.',
+      detail: `TEAM wasn't added, since a different TEAM is already there. ${untilReviewed}`,
+    },
   });
+  expect(await addVariables(place, both.slice(1), kept)).toEqual({ done: { message: 'production already has KEY.' } });
   expect(parse(await readFile(`/profiles/browser/${environment}`, 'utf8'))).toEqual({
     kind: 'environment',
     environments: [
@@ -91,6 +136,22 @@ test('an environment links them, except one whose name it has a value for', asyn
         references: { variables: ['../variable/KEY.yaml'] },
       },
     ],
+  });
+});
+
+test('an environment that removes a variable is not said to have it', async () => {
+  const { both, profiles, kept } = await opened();
+  await writeFiles({
+    [environment]:
+      'kind: environment\nenvironments: [{ name: production, variables: [{ name: TEAM, absent: true }] }]\n',
+  });
+  const place = { kind: 'environment', environment: listed(profiles, 'production') } as const;
+
+  expect(await addVariables(place, both.slice(0, 1), kept)).toEqual({
+    done: {
+      message: 'Nothing was added to production.',
+      detail: "TEAM wasn't added, since production removes it.",
+    },
   });
 });
 
@@ -121,6 +182,26 @@ test('one variable goes to each selected repository that lacks it', async () => 
   });
   expect(await addVariableToEach(names, variable!, kept)).toEqual({
     done: { message: 'Every selected repository already has TEAM.' },
+  });
+});
+
+test('a selected repository with a different variable of the name is not said to have this one', async () => {
+  const { kept, other } = await opened();
+
+  expect(await addVariableToEach(['lunch/api'], other, kept)).toMatchObject({
+    done: { message: 'Added TEAM to 1 repository.' },
+  });
+  const [variable] = kept.profiles.definitions.value.filter(
+    ({ name, folder }) => name === 'TEAM' && folder === library,
+  );
+  expect(await addVariableToEach(['lunch/api', 'lunch/docs', 'lunch/app'], variable!, kept)).toEqual({
+    done: {
+      message: 'Added TEAM to 1 repository.',
+      detail: `1 already had it. 1 already has a different TEAM. ${untilReviewed}`,
+    },
+  });
+  expect(await addVariableToEach(['lunch/api'], variable!, kept)).toEqual({
+    done: { message: "TEAM wasn't added to any repository.", detail: '1 already has a different TEAM.' },
   });
 });
 

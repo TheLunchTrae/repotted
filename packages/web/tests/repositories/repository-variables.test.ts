@@ -121,8 +121,12 @@ test('adding variables to several repositories is one save, and leaves out what 
   });
   const save = vi.spyOn(kept, 'save');
 
-  expect(assignments.variablesToAdd('lunch/app', [team, key])).toEqual([key]);
-  expect(assignments.variablesToAdd('lunch/docs', [team, key])).toEqual([key]);
+  const outcomes = [
+    [team, 'already-there'],
+    [key, 'added'],
+  ];
+  expect([...assignments.outcomesOfAddingVariables('lunch/app', [team, key])]).toEqual(outcomes);
+  expect([...assignments.outcomesOfAddingVariables('lunch/docs', [team, key])]).toEqual(outcomes);
   await assignments.addVariables(['Lunch/App', 'lunch/docs', 'lunch/api'], [team, key]);
 
   expect(save).toHaveBeenCalledOnce();
@@ -146,6 +150,20 @@ test('a changed variable marks a repository that has only variables, in words ab
   expect(assignments.changedRepositories.value).toEqual(['lunch/app']);
   expect(statusSentence(assignments.status('lunch/app'), assignments)).toBe('TEAM changed since the last apply.');
   expect(assignments.nounsOf([team])).toEqual({ noun: 'variable', nouns: 'variables' });
+});
+
+test('a listed file is a variable by its kind, wherever it is kept', async () => {
+  const { assignments } = await using(
+    {},
+    {
+      'shared/REGION.yaml': variable('REGION', 'eu'),
+      [`${library}/kindless.yaml`]: 'repository: { has_wiki: true }\n',
+    },
+  );
+
+  expect(
+    ['shared/REGION.yaml', `${library}/kindless.yaml`, `${library}/GONE.yaml`].map(assignments.isVariable),
+  ).toEqual([true, false, true]);
 });
 
 test('variables take no tag from a profile', async () => {

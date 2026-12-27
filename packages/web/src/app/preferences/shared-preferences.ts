@@ -6,6 +6,7 @@ import { join } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { messageOf } from '../failure.js';
 import type { ProfilesSource } from '../profiles/profiles.js';
+import { type IsVariable, isVariablePath } from '../repositories/assigned-variables.js';
 import { readRepositoryFile, writeRepositoryFile } from '../storage/repository-files.js';
 import { SerialQueue } from '../storage/serial-queue.js';
 import { preferenceChanges } from './preference-changes.js';
@@ -112,6 +113,7 @@ export class SharedPreferences implements Preferences {
   readonly #browser: BrowserPreferences;
   readonly #onSignedOut: () => void;
   readonly #onSaved: ((keys: readonly string[], destination: 'browser' | 'repository') => void) | undefined;
+  #isVariable: IsVariable = isVariablePath;
   readonly #queue = new SerialQueue();
   /** Counts each change, so a read in a computed runs again after one. */
   readonly #version = signal(0);
@@ -131,7 +133,7 @@ export class SharedPreferences implements Preferences {
     if (this.#place === undefined) {
       return undefined;
     }
-    const changes = preferenceChanges(this.#fileAsLastReadOrSaved, this.#fileWithPendingChanges);
+    const changes = preferenceChanges(this.#fileAsLastReadOrSaved, this.#fileWithPendingChanges, this.#isVariable);
     return changes.length > 0 ? { repository: this.#place.repository, changes, problem } : undefined;
   });
   readonly savingToGitHub = computed(
@@ -148,6 +150,11 @@ export class SharedPreferences implements Preferences {
     this.#github = github;
     this.#browser = browser;
     this.#onSignedOut = onSignedOut;
+  }
+
+  /** How a commit tells the variables from the profiles in what is assigned, better than by their places. */
+  tellVariablesBy(isVariable: IsVariable): void {
+    this.#isVariable = isVariable;
   }
 
   use(source: ProfilesSource): Promise<void> {
@@ -311,7 +318,7 @@ export class SharedPreferences implements Preferences {
             const alreadySaved = withEveryUnreadableEntryKept(current, asIfAlreadySaved(current));
             return stringify(committed) === stringify(current)
               ? undefined
-              : { text: stringify(committed), changes: preferenceChanges(alreadySaved, committed) };
+              : { text: stringify(committed), changes: preferenceChanges(alreadySaved, committed, this.#isVariable) };
           },
         });
       } catch (error) {
@@ -383,7 +390,7 @@ export class SharedPreferences implements Preferences {
             await writeRepositoryFile(this.#github, place.repository, place.file, {
               text: stringify(next),
               sha: remote.sha,
-              message: configCommitMessage(preferenceChanges(remote.values, next)),
+              message: configCommitMessage(preferenceChanges(remote.values, next, this.#isVariable)),
             });
           }
           merged = next;

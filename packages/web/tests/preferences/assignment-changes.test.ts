@@ -254,6 +254,47 @@ test('several repositories changed in different ways are named by profile', () =
   ]);
 });
 
+test('a change to variables alone is named as of variables, and one to both names both', () => {
+  const [team, key] = ['definitions/variable/TEAM.yaml', 'definitions/variable/KEY.yaml'];
+  const reorder = (before: readonly string[], after: readonly string[]): string =>
+    message(assignments({ 'octo/app': { profiles: before } }), assignments({ 'octo/app': { profiles: after } }));
+
+  expect(reorder([team, key], [key, team])).toBe('Reorder variables for repository: octo/app');
+  expect(reorder(['base.yaml', team, key], ['base.yaml', key, team])).toBe(
+    'Reorder variables for repository: octo/app',
+  );
+  expect(reorder(['base.yaml', 'web.yaml', team], ['web.yaml', 'base.yaml', team])).toBe(
+    'Reorder profiles for repository: octo/app',
+  );
+  expect(reorder([team, 'base.yaml'], ['base.yaml', team])).toBe(
+    'Reorder profiles and variables for repository: octo/app',
+  );
+
+  const appliedAgain = (profiles: readonly string[]): string =>
+    message(
+      assignments({ 'octo/app': { profiles, applied: appliedEach(profiles), appliedAuthoritative: ['labels'] } }),
+      assignments({ 'octo/app': { profiles, applied: appliedEach(profiles) } }),
+    );
+  expect(appliedAgain([team])).toBe('Apply variables to repository: octo/app');
+  expect(appliedAgain(['base.yaml', team])).toBe('Apply profiles and variables to repository: octo/app');
+
+  const folder = { name: 'Work', repositories: [], profiles: [team] };
+  expect(
+    message(
+      { [repositoryFoldersKey]: [folder] },
+      { [repositoryFoldersKey]: [{ ...folder, applyProfilesOnMove: true }] },
+    ),
+  ).toBe('Apply variables on move into folder: Work');
+});
+
+test('a variable kept outside its library is named as one where its kind is known', () => {
+  const after = assignments({ 'octo/app': { profiles: ['shared/REGION.yaml'] } });
+
+  expect(configCommitMessage(preferenceChanges({}, after, (path) => path === 'shared/REGION.yaml'))).toBe(
+    'Assign variable shared/REGION to repository: octo/app',
+  );
+});
+
 test('shared variables are named as variables, by their path in their library', () => {
   const team = 'definitions/variable/TEAM.yaml';
   const key = 'definitions/variable/ios/KEY.yaml';

@@ -17,12 +17,14 @@ import type { ProfileListing } from '../profiles/profiles.js';
 import {
   type AssignedNouns,
   type AssignedParts,
+  type AddingOutcome,
   isVariablePath,
   joinedParts,
   nounsOfAssigned,
+  outcomesOfAssigning,
   partsOf,
   shownVariablePath,
-  variablesNotIn,
+  thoseAdded,
   withAssigned,
 } from './assigned-variables.js';
 import type { ProfileAssignments } from './assignment-review.js';
@@ -295,8 +297,11 @@ export class RepositoryProfiles implements ProfileAssignments {
   }
 
   readonly isVariable = (profilePath: string): boolean => {
-    const kind = this.#listed.value.get(profilePath)?.kind;
-    return kind === undefined ? isVariablePath(profilePath) : kind === 'variable';
+    const listing = this.#listed.value.get(profilePath);
+    // One that is gone or can't be read may name no kind.
+    return listing?.kind === undefined && listing?.problem !== null
+      ? isVariablePath(profilePath)
+      : listing.kind === 'variable';
   };
 
   partsOf(assigned: readonly string[]): AssignedParts {
@@ -575,9 +580,9 @@ export class RepositoryProfiles implements ProfileAssignments {
     );
   }
 
-  /** Of the variables, those the repository's own list, or its folder's, doesn't have yet. */
-  variablesToAdd(repository: string, variables: readonly string[]): readonly string[] {
-    return this.#variablesNotIn(this.ownProfilesOf(repository), repository, variables);
+  /** By path, whether `addVariables` adds it to the repository's own list. One of its folder's is there already. */
+  outcomesOfAddingVariables(repository: string, variables: readonly string[]): ReadonlyMap<string, AddingOutcome> {
+    return this.#outcomesOfAdding(this.ownProfilesOf(repository), repository, variables);
   }
 
   /** Gives each repository the shared variables it lacks, in one save. */
@@ -587,21 +592,26 @@ export class RepositoryProfiles implements ProfileAssignments {
       (current, repository) =>
         this.#withOwnList(
           repository,
-          (own) => withAssigned(own, this.#variablesNotIn(own, repository, variables), this.isVariable),
+          (own) => withAssigned(own, thoseAdded(this.#outcomesOfAdding(own, repository, variables)), this.isVariable),
           current,
         ),
       false,
     );
   }
 
-  #variablesNotIn(own: readonly string[], repository: string, variables: readonly string[]): readonly string[] {
+  #outcomesOfAdding(
+    own: readonly string[],
+    repository: string,
+    variables: readonly string[],
+  ): ReadonlyMap<string, AddingOutcome> {
     const inherited = this.inheritedProfilesOf(repository);
-    return variablesNotIn(
+    const outcomes = outcomesOfAssigning(
       own,
       variables.filter((profilePath) => !inherited.includes(profilePath)),
       this.variableNameOf,
       this.isVariable,
     );
+    return new Map(variables.map((profilePath) => [profilePath, outcomes.get(profilePath) ?? 'already-there']));
   }
 
   /** Keep the applied baseline with inherited layers, so removing own layers still reports drift. */

@@ -1,3 +1,4 @@
+import type { Variable } from '@repotted/core';
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
@@ -5,7 +6,7 @@ import { counted } from '../../app/counted.js';
 import { isSameVariable } from '../../app/profile-editor/variables.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { addableVariables, addVariableToEach } from '../../app/repositories/add-variables.js';
-import { variablesNotIn } from '../../app/repositories/assigned-variables.js';
+import { outcomesOfAssigning } from '../../app/repositories/assigned-variables.js';
 import type { Repositories, Repository } from '../../app/repositories/repositories.js';
 import {
   type RepositoryProfiles,
@@ -61,63 +62,41 @@ interface OnGitHubProps {
   readonly repository: Repository;
   readonly repositories: Repositories;
   readonly profiles: Profiles;
+  readonly assignments: RepositoryProfiles;
   readonly managed: readonly RepositoryVariable[];
   readonly onGitHub: VariablesOnGitHub;
   readonly onMakeShared: (variable: { readonly name: string; readonly value: string }) => void;
 }
 
-function OnlyOnGitHub({
+function onlyOnGitHubSentence(count: number, isOwned: boolean): string {
+  if (count === 0) {
+    return 'No other variables are on GitHub.';
+  }
+  const [are, them] = count === 1 ? ['is', 'it'] : ['are', 'them'];
+  return `${counted(count, 'more variable')} ${are} only on GitHub. ${
+    isOwned
+      ? `This repository has full section ownership of Variables, so an apply deletes ${them}.`
+      : `Repotted leaves ${them} alone.`
+  }`;
+}
+
+function VariablesFoundOnGitHub({
+  found,
   repository,
-  repositories,
   profiles,
+  assignments,
   managed,
-  onGitHub,
   onMakeShared,
-}: OnGitHubProps): JSX.Element {
-  const { full_name: fullName } = repository;
-  useEffect(
-    () => () => {
-      onGitHub.close();
-    },
-    [onGitHub, fullName],
-  );
-  const lacking = repositories.missingPermissionsOf(repository);
-  const permissions = (lacking?.permissions ?? []).filter((permission) => permission === 'Variables');
-  if (permissions.length > 0) {
-    return <MissingPermissionsNote permissions={permissions} settingsUrl={lacking?.settings_url ?? null} />;
-  }
-  const read = onGitHub.of(fullName);
-  if (read === undefined || read.kind === 'failed') {
-    return (
-      <>
-        {read !== undefined && <ProblemNotice>Couldn't read the variables on GitHub: {read.problem}</ProblemNotice>}
-        <button
-          class="button button-quiet button-small"
-          type="button"
-          onClick={() => {
-            run(onGitHub.read(fullName));
-          }}
-        >
-          Show variables only on GitHub
-        </button>
-      </>
-    );
-  }
-  if (read.kind === 'reading') {
-    return (
-      <Loading>
-        <span class="small">Reading the variables on GitHub…</span>
-      </Loading>
-    );
-  }
-  const others = read.variables.filter((variable) => !managed.some(({ name }) => isSameVariable(name, variable.name)));
+}: Pick<OnGitHubProps, 'repository' | 'profiles' | 'assignments' | 'managed' | 'onMakeShared'> & {
+  readonly found: readonly Variable[];
+}): JSX.Element {
+  const others = found.filter((variable) => !managed.some(({ name }) => isSameVariable(name, variable.name)));
+  const isOwned = assignments.authoritativeOf(repository.full_name).includes('variables');
   const inLibrary = profiles.definitions.value.flatMap((listing) => listing.variable?.name ?? []);
   return (
     <>
       <p class="muted small" role="status">
-        {others.length === 0
-          ? 'No other variables are on GitHub.'
-          : `${counted(others.length, 'more variable')} ${others.length === 1 ? 'is' : 'are'} only on GitHub. Repotted leaves ${others.length === 1 ? 'it' : 'them'} alone.`}
+        {onlyOnGitHubSentence(others.length, isOwned)}
       </p>
       {others.length > 0 && (
         <ul class="rows assigned-variables" aria-label="Variables only on GitHub">
@@ -141,29 +120,80 @@ function OnlyOnGitHub({
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+function OnlyOnGitHub(props: OnGitHubProps): JSX.Element {
+  const { repository, repositories, onGitHub } = props;
+  const { full_name: fullName } = repository;
+  useEffect(
+    () => () => {
+      onGitHub.close();
+    },
+    [onGitHub, fullName],
+  );
+  const lacking = repositories.missingPermissionsOf(repository);
+  const permissions = (lacking?.permissions ?? []).filter((permission) => permission === 'Variables');
+  if (permissions.length > 0) {
+    return <MissingPermissionsNote permissions={permissions} settingsUrl={lacking?.settings_url ?? null} />;
+  }
+  const read = onGitHub.of(fullName);
+  const isOpen = read !== undefined && read.kind !== 'failed';
+  return (
+    <>
+      {read?.kind === 'failed' && <ProblemNotice>Couldn't read the variables on GitHub: {read.problem}</ProblemNotice>}
       <button
         class="button button-quiet button-small"
         type="button"
+        aria-expanded={isOpen}
         onClick={() => {
-          onGitHub.close();
+          if (isOpen) {
+            onGitHub.close();
+          } else {
+            run(onGitHub.read(fullName));
+          }
         }}
       >
-        Hide variables only on GitHub
+        {isOpen ? 'Hide' : 'Show'} variables only on GitHub
       </button>
+      {read?.kind === 'reading' && (
+        <Loading>
+          <span class="small">Reading the variables on GitHub…</span>
+        </Loading>
+      )}
+      {read?.kind === 'read' && <VariablesFoundOnGitHub {...props} found={read.variables} />}
     </>
+  );
+}
+
+/** For a repository that shows none, which is only so once every profile it uses is read. */
+function NoVariables({
+  repository,
+  profiles,
+  assignments,
+}: Pick<OnGitHubProps, 'repository' | 'profiles' | 'assignments'>): JSX.Element {
+  if (!assignments.areProfilesListed.value && profiles.listingError.value !== undefined) {
+    return <p class="muted small">Your profiles couldn't be read.</p>;
+  }
+  return !assignments.areProfilesListed.value || assignments.status(repository.full_name).kind === 'checking' ? (
+    <Loading>
+      <span class="small">Reading your profiles…</span>
+    </Loading>
+  ) : (
+    <p class="muted small">None yet.</p>
   );
 }
 
 /** What wins for each variable the repository gets. All of it comes from the profiles, so opening it reads nothing. */
 export function PanelVariables({
-  assignments,
   onEdit,
-  ...onGitHub
+  ...props
 }: Omit<OnGitHubProps, 'managed'> & {
-  readonly assignments: RepositoryProfiles;
   readonly onEdit: () => void;
 }): JSX.Element {
-  const { full_name: fullName } = onGitHub.repository;
+  const { repository, profiles, assignments } = props;
+  const { full_name: fullName } = repository;
   const variables = assignments.variablesOf(fullName);
   return (
     <section class="panel-profiles" aria-labelledby="repository-variables-heading">
@@ -179,7 +209,7 @@ export function PanelVariables({
         </button>
       </div>
       {variables.length === 0 ? (
-        <p class="muted small">None yet.</p>
+        <NoVariables repository={repository} profiles={profiles} assignments={assignments} />
       ) : (
         <ul class="rows assigned-variables" aria-labelledby="repository-variables-heading">
           {variables.map((variable) => (
@@ -195,7 +225,7 @@ export function PanelVariables({
           ))}
         </ul>
       )}
-      <OnlyOnGitHub {...onGitHub} managed={variables} />
+      <OnlyOnGitHub {...props} managed={variables} />
     </section>
   );
 }
@@ -223,7 +253,7 @@ export function VariablesToAssign({
     const path = profiles.pathOf(listing);
     return (
       !inherited.includes(path) &&
-      variablesNotIn(list, [path], assignments.variableNameOf, assignments.isVariable).length > 0
+      outcomesOfAssigning(list, [path], assignments.variableNameOf, assignments.isVariable).get(path) === 'added'
     );
   });
   const [picked, setPicked] = useState<string | undefined>(undefined);
@@ -263,7 +293,9 @@ export function VariablesToAssign({
         <p class="muted small">
           {listings.length === 0
             ? 'There are no shared variables yet. Create one on the Variables page.'
-            : 'Every shared variable is already here.'}
+            : listings.every((listing) => [...list, ...inherited].includes(profiles.pathOf(listing)))
+              ? 'Every shared variable is already here.'
+              : 'Every other shared variable has the name of one that is already here.'}
         </p>
       ) : (
         <div class="panel-form">
