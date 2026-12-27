@@ -81,16 +81,23 @@ the page you're on.
 
 ## Drag a list into order
 
-With a mouse or trackpad, drag a row of a list you can reorder, such as the
-profiles of a repository or a folder. A line shows where it will go, and a
-long list scrolls as you near its edge. Press Escape before you let go to
-leave the order as it was. **↑** and **↓** do the same from the keyboard, and
-on a phone or tablet, where rows don't drag.
+Drag a row of a list you can reorder, such as the profiles of a repository or
+a folder. A line shows where it will go, and a long list scrolls as you near
+its edge. **↑** and **↓** do the same from the keyboard.
+
+- **On a computer**: drag the row itself. Press Escape before you
+  let go to leave the order as it was.
+- **On a phone or tablet**: drag the row by the dots at its start. Its name
+  goes along above your finger. To leave the order as it was, bring the row
+  back to its place before you let go. Anywhere else on a row, your finger
+  scrolls and taps as usual.
+
+Everything below that drags works both ways.
 
 ### Drag repositories
 
-On the **Repositories** page, drag a repository by its row, or by the dots
-that show at its start:
+On the **Repositories** page, once you have a folder, drag a repository by its
+row, or by the dots at its start:
 
 - **Into a folder**: drop it anywhere on the folder, open or closed. A frame
   shows which folder takes it. The drop does what **Move** does, opening the
@@ -135,13 +142,13 @@ What is outside every folder always shows by name.
 
 ### Drag folders
 
-On all of these pages, drag a folder by its heading, or by the dots that show
+On all of these pages, drag a folder by its heading, or by the dots
 before it, to put it between two others. A line shows where it will go, and
 the order is saved as you let go. A folder inside another is put in order
 among those beside it. A drop never puts one folder in another.
 
-From the keyboard, or on a phone or tablet, choose **Reorder folders** in the
-**Edit** menu of any of them, move each with **↑** and **↓**, and click
+From the keyboard, choose **Reorder folders** in the **Edit** menu of any of
+them, move each with **↑** and **↓**, and click
 **Save order**. **Sort A to Z** there lists them by name again. A folder made
 later goes to the end. The folders keep their order whatever the repositories
 in the list are sorted by, and the places where you pick a folder list them in

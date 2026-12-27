@@ -2,11 +2,12 @@ import { type ReadonlySignal, signal } from '@preact/signals';
 import type { RefObject } from 'preact';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 
+import { dragByGrip, type PointerSpot } from './grip-drag.js';
 import { useMediaQuery } from './phone.js';
 
 interface RowDragRules<Place> {
   /** Undefined where the row can't go. */
-  readonly placeAt: (key: string, event: DragEvent) => Place | undefined;
+  readonly placeAt: (key: string, pointer: PointerSpot) => Place | undefined;
   readonly onDrop: (key: string, place: Place) => void;
 }
 
@@ -14,12 +15,10 @@ export interface RowDrag<Place> {
   readonly draggedKey: ReadonlySignal<string | undefined>;
   /** Where the row would go if it were let go now. */
   readonly place: ReadonlySignal<Place | undefined>;
+  /** A touch screen scrolls, taps and long-presses with a finger on the row, so there only the grip drags it. */
+  readonly byWholeRow: boolean;
   readonly start: (event: DragEvent, key: string, name: string) => void;
-}
-
-/** A touch screen scrolls with the same gesture, so rows drag with a mouse or trackpad alone. */
-export function useRowsCanDrag(): boolean {
-  return useMediaQuery('(hover: hover) and (pointer: fine)');
+  readonly startByGrip: (pressed: PointerEvent, grip: Element, key: string, label: string) => void;
 }
 
 /** How many rows sit above the pointer, by their middles: a row dropped there goes right after them. */
@@ -30,7 +29,9 @@ export function rowsAbovePointer(rows: Iterable<Element>, pointerY: number): num
   }).length;
 }
 
-function rowDrag<Place>(rules: RefObject<RowDragRules<Place>>): RowDrag<Place> & { readonly end: () => void } {
+type RowDragParts<Place> = Omit<RowDrag<Place>, 'byWholeRow'> & { readonly end: () => void };
+
+function rowDrag<Place>(rules: RefObject<RowDragRules<Place>>): RowDragParts<Place> {
   const draggedKey = signal<string | undefined>(undefined);
   const place = signal<Place | undefined>(undefined);
   let listening = new AbortController();
@@ -39,8 +40,20 @@ function rowDrag<Place>(rules: RefObject<RowDragRules<Place>>): RowDrag<Place> &
     draggedKey.value = undefined;
     place.value = undefined;
   };
-  const start = (event: DragEvent, key: string, name: string): void => {
+  const listenAnew = (): AbortSignal => {
     end();
+    listening = new AbortController();
+    return listening.signal;
+  };
+  const dropAt = (key: string, pointer: PointerSpot): void => {
+    const landed = rules.current.placeAt(key, pointer);
+    end();
+    if (landed !== undefined) {
+      rules.current.onDrop(key, landed);
+    }
+  };
+  const start = (event: DragEvent, key: string, name: string): void => {
+    const stopped = listenAnew();
     if (event.dataTransfer !== null) {
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', name);
@@ -53,14 +66,8 @@ function rowDrag<Place>(rules: RefObject<RowDragRules<Place>>): RowDrag<Place> &
     };
     const drop = (dropped: DragEvent): void => {
       dropped.preventDefault();
-      const landed = rules.current.placeAt(key, dropped);
-      end();
-      if (landed !== undefined) {
-        rules.current.onDrop(key, landed);
-      }
+      dropAt(key, dropped);
     };
-    listening = new AbortController();
-    const { signal: stopped } = listening;
     // Once the browser has its picture of the row, which would otherwise show it already faded.
     requestAnimationFrame(() => {
       if (!stopped.aborted) {
@@ -82,13 +89,37 @@ function rowDrag<Place>(rules: RefObject<RowDragRules<Place>>): RowDrag<Place> &
       { signal: stopped },
     );
   };
-  return { draggedKey, place, start, end };
+  const startByGrip = (pressed: PointerEvent, grip: Element, key: string, label: string): void => {
+    if (!pressed.isPrimary || pressed.button !== 0) {
+      return;
+    }
+    dragByGrip(
+      pressed,
+      grip,
+      label,
+      {
+        onStart: () => {
+          draggedKey.value = key;
+        },
+        onMove: (pointer) => {
+          place.value = rules.current.placeAt(key, pointer);
+        },
+        onDrop: (pointer) => {
+          dropAt(key, pointer);
+        },
+        onCancel: end,
+      },
+      listenAnew(),
+    );
+  };
+  return { draggedKey, place, start, startByGrip, end };
 }
 
 export function useRowDrag<Place>(rules: RowDragRules<Place>): RowDrag<Place> {
   const latestRules = useRef(rules);
   latestRules.current = rules;
+  const byWholeRow = useMediaQuery('(hover: hover) and (pointer: fine)');
   const drag = useMemo(() => rowDrag(latestRules), []);
   useEffect(() => drag.end, [drag]);
-  return drag;
+  return useMemo(() => ({ ...drag, byWholeRow }), [drag, byWholeRow]);
 }

@@ -514,7 +514,13 @@ draws the folders and their dialogs for every one of these pages. Their rows
 and those of the repositories drag through `useFolderedDrag`
 (`views/layout/foldered-drag.tsx`), which finds the innermost `data-folder`
 under the pointer and asks `Profiles` or `Repositories` what a drop there does.
-A drop calls the same `move` and `reorder` as the panel and the dialog. The batch
+A drop calls the same `move` and `reorder` as the panel and the dialog.
+`useRowDrag` (`views/layout/row-drag.ts`) is under this, the folders' own order
+and `OrderedList`. A mouse drags a whole row with the browser's drag and drop.
+On a touch screen `DragGrip`, the dots at its start, drags it with pointer
+events instead (`views/layout/grip-drag.ts`), which also scrolls near the edges
+and shows the name by the finger, so the rest of the row keeps its scrolling,
+tap and long press. Both ask the same `placeAt` where a drop goes. The batch
 selection, `Profiles.batch`, which folders are closed, and the ruleset type
 that the Rulesets page shows, `Profiles.rulesetTypeShown`, are kept for the
 visit only, never in shared preferences, so opening a folder, selecting a

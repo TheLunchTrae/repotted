@@ -82,7 +82,7 @@ function openPage() {
     body
       .all((element) => element.localName === 'li' && element.classes.includes('selectable-row'))
       .filter(matches)
-      .map((row) => row.childNodes[1]?.attributes.get('data-repository'));
+      .map((row) => row.querySelector('button')?.attributes.get('data-repository'));
   return {
     show: (repositories: Repositories): void => {
       const profiles = new Profiles(
@@ -116,8 +116,8 @@ function openPage() {
         parent,
       );
     },
-    selected: () => rowsWhere((row) => row.childNodes[0]?.attributes.get('checked') === 'true'),
-    opened: () => rowsWhere((row) => row.childNodes[1]?.attributes.get('aria-pressed') === 'true'),
+    selected: () => rowsWhere((row) => row.querySelector('input')?.attributes.get('checked') === 'true'),
+    opened: () => rowsWhere((row) => row.querySelector('button')?.attributes.get('aria-pressed') === 'true'),
     hidden: () => rowsWhere((row) => row.classes.includes('selectable-row-hidden')),
     folderButton: () => body.all((element) => element.classes.includes('folder-select'))[0]?.text,
   };
