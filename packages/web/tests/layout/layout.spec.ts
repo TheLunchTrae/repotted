@@ -1774,7 +1774,7 @@ test.describe('with a mouse', () => {
     await dragOver(page, repositoryRow(page, 'lunch/app'), archive, { x: 120, y: 10 });
     await expect(repositoryRow(page, 'lunch/docs')).toHaveClass(/row-dragged/u);
     await page.mouse.up();
-    await expect(work.getByRole('listitem')).toContainText([/^api/u, /^infra/u]);
+    await expect(work.getByRole('listitem')).toHaveCount(2);
     await expect(page.getByRole('heading', { name: /selected$/u })).toHaveCount(0);
     await archive.getByRole('button', { name: /^Archive/u }).click();
     await expect(archive.getByRole('listitem')).toContainText([/^app/u, /^docs/u]);

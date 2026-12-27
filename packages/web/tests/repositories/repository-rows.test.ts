@@ -154,7 +154,7 @@ test("a folder's button follows its selected repositories and one moved into it"
   const inFolder = [named(repositories, 'lunch/api'), named(repositories, 'lunch/app')];
   await rowsDrawnAfter(() => repositories.selectEach(inFolder, true));
   expect(page.folderButton()).toBe('Deselect all');
-  await rowsDrawnAfter(() => repositories.moveToFolder([docs], 'Lunch'));
+  expect(await rowsDrawnAfter(() => repositories.moveToFolder([docs], 'Lunch'))).toEqual(['lunch/docs']);
   expect(page.folderButton()).toBe('Select all');
   await rowsDrawnAfter(() => repositories.select(docs, true));
   expect(page.folderButton()).toBe('Deselect all');

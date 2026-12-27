@@ -545,8 +545,13 @@ function useComputedFrom<Value extends boolean | string | undefined>(
 
 interface DropPlace {
   readonly folder: string;
-  /** Among the folder's rows, for repositories put in order there; without it, they move into the folder. */
-  readonly rowsAbove?: number;
+  /** For repositories put in order in their folder; without it, they move into the folder. */
+  readonly order?: {
+    readonly rowsAbove: number;
+    /** The row that shows where they go. */
+    readonly beside: string | undefined;
+    readonly side: 'before' | 'after';
+  };
 }
 
 interface RepositoryDrag {
@@ -575,17 +580,29 @@ function useRepositoryDrag(repositories: Repositories): RepositoryDrag | undefin
         return drop === 'move' ? { folder } : undefined;
       }
       const rowsAbove = rowsAbovePointer(section?.querySelector('.repository-rows'), event.clientY);
-      return repositories.orderAfterDrop(folder, dragged, rowsAbove) === undefined ? undefined : { folder, rowsAbove };
+      if (repositories.orderAfterDrop(folder, dragged, rowsAbove) === undefined) {
+        return undefined;
+      }
+      const rows = [...(section?.querySelectorAll<HTMLElement>('button.row') ?? [])];
+      const rowBelow = rows[rowsAbove];
+      return {
+        folder,
+        order: {
+          rowsAbove,
+          beside: (rowBelow ?? rows.at(-1))?.dataset['repository'],
+          side: rowBelow === undefined ? 'after' : 'before',
+        },
+      };
     },
-    onDrop: (fullName, { folder, rowsAbove }) => {
+    onDrop: (fullName, { folder, order }) => {
       const dragged = draggedWith(fullName);
-      if (rowsAbove === undefined) {
+      if (order === undefined) {
         repositories.moveToFolder(dragged, folder, { deselect: true });
         return;
       }
-      const order = repositories.orderAfterDrop(folder, dragged, rowsAbove);
-      if (order !== undefined) {
-        run(repositories.reorderFolder(folder, order));
+      const reordered = repositories.orderAfterDrop(folder, dragged, order.rowsAbove);
+      if (reordered !== undefined) {
+        run(repositories.reorderFolder(folder, reordered));
       }
     },
   });
@@ -609,23 +626,9 @@ interface RowProps {
   readonly phone: boolean;
   readonly withOwner: boolean;
   readonly drag: RepositoryDrag | undefined;
-  /** Undefined for a row outside every folder, which has no place of its own to drop beside. */
-  readonly folder?: string;
-  readonly index?: number;
-  readonly isLast?: boolean;
 }
 
-function RepositoryRow({
-  repository,
-  repositories,
-  assignments,
-  phone,
-  withOwner,
-  drag,
-  folder,
-  index = 0,
-  isLast = false,
-}: RowProps): JSX.Element {
+function RepositoryRow({ repository, repositories, assignments, phone, withOwner, drag }: RowProps): JSX.Element {
   const opened = useComputedFrom(
     () => repositories.opened.value?.full_name === repository.full_name,
     [repositories, repository],
@@ -634,17 +637,10 @@ function RepositoryRow({
   const [owner = '', name = repository.full_name] = repository.full_name.split('/');
   const hidden = useComputedFrom(() => repositories.isHidden(repository), [repositories, repository]);
   const dragged = useComputedFrom(() => drag?.dragged.value.has(repository) === true, [drag, repository]);
-  const dropsBeside = useComputedFrom(() => {
-    const drop = drag?.place.value;
-    if (drop?.rowsAbove === undefined || drop.folder !== folder) {
-      return undefined;
-    }
-    return drop.rowsAbove === index
-      ? 'row-drop-before'
-      : isLast && drop.rowsAbove === index + 1
-        ? 'row-drop-after'
-        : undefined;
-  }, [drag, folder, index, isLast]);
+  const dropLine = useComputedFrom(() => {
+    const order = drag?.place.value?.order;
+    return order?.beside === repository.full_name ? `row-drop-${order.side}` : undefined;
+  }, [drag, repository]);
   const order = repositories.sortOrder.value;
   const byPush = order === 'pushed-newest' || order === 'pushed-oldest';
   return (
@@ -653,7 +649,7 @@ function RepositoryRow({
         'selectable-row',
         hidden ? 'selectable-row-hidden' : undefined,
         dragged ? 'row-dragged' : undefined,
-        dropsBeside,
+        dropLine,
       ]
         .filter((name) => name !== undefined)
         .join(' ')}
@@ -739,7 +735,7 @@ function FolderSection({
       : undefined;
   const takesDrop = useComputedFrom(() => {
     const drop = drag?.place.value;
-    return drop?.folder === folder.name && drop.rowsAbove === undefined;
+    return drop?.folder === folder.name && drop.order === undefined;
   }, [drag, folder.name]);
   return (
     <section class={takesDrop ? 'folder folder-drop' : 'folder'} aria-label={folder.name} data-folder={folder.name}>
@@ -786,12 +782,12 @@ function FolderSection({
       {folder.open &&
         (folder.holdsNoListedRepository ? (
           <p class="empty-folder">
-            Nothing in this folder yet. Select repositories, then pick this folder under{' '}
-            <strong>Move to a folder</strong>.
+            Nothing in this folder yet. {drag === undefined ? 'Select' : 'Drag repositories here, or select them'}
+            repositories, then pick this folder under <strong>Move to a folder</strong>.
           </p>
         ) : (
           <ul class="rows repository-rows">
-            {folder.repositories.map((repository, index) => (
+            {folder.repositories.map((repository) => (
               <RepositoryRow
                 key={repository.full_name}
                 repository={repository}
@@ -800,9 +796,6 @@ function FolderSection({
                 phone={phone}
                 withOwner
                 drag={drag}
-                folder={folder.name}
-                index={index}
-                isLast={index === count - 1}
               />
             ))}
           </ul>

@@ -72,7 +72,15 @@ function rowDrag<Place>(rules: RefObject<RowDragRules<Place>>): RowDrag<Place> &
     document.addEventListener('drop', drop, { signal: stopped });
     document.addEventListener('dragend', end, { signal: stopped });
     // A row that a sync takes off the page while it is dragged gets no dragend, and the pointer moves only after a drag.
-    document.addEventListener('pointermove', end, { signal: stopped });
+    document.addEventListener(
+      'pointermove',
+      (moved) => {
+        if (moved.buttons === 0) {
+          end();
+        }
+      },
+      { signal: stopped },
+    );
   };
   return { draggedKey, place, start, end };
 }

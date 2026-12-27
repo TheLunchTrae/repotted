@@ -3506,9 +3506,8 @@ select.field {
   }
 }
 
-/* From the press, so the browser's picture of the dragged row leaves it out. The row last under the pointer counts as hovered until the drag ends. */
-.selectable-row[draggable='true']:active .tag-list,
-.groups:has(.row-dragged) .tag-list {
+/* From the press, so the browser's picture of a dragged row leaves it out, and until the drag ends, since the row last under the pointer counts as hovered all along. */
+.groups:has(:active, .row-dragged) .row .tag-list {
   display: none;
 }
 
