@@ -240,6 +240,36 @@ describe('the references of environments', () => {
   });
 });
 
+describe('one-off edits of an apply that also takes shared variables', () => {
+  const editsOver = async (name: string, profiles: readonly string[], edited: string): Promise<string> => {
+    const staged = path.join(path.dirname(await write('applies/lunch/other.txt', '')), `${name}.yaml`);
+    await createStagedApply(staged, 'lunch/app', profiles);
+    await editStagedApply(staged, [{ list: 'variables', name: edited, entry: { name: edited, value: '1' } }]);
+    return staged;
+  };
+
+  test('are saved to the one profile, never to a variable', async () => {
+    const profile = await write('apps/beside-variables.yaml', 'repository: { has_wiki: false }\n');
+    await saveStagedEdits(await editsOver('beside', [profile, team, key], 'A'));
+
+    expect(parse(await readFile(profile, 'utf8'))).toEqual({
+      repository: { has_wiki: false },
+      variables: [{ name: 'A', value: '1' }],
+    });
+    await expect(editsOver('alone', [team], 'TEAM').then(saveStagedEdits)).rejects.toThrow(
+      'starts from shared variables alone, so it has no profile to save edits to',
+    );
+  });
+
+  test('are not saved to a profile that a shared variable applies after and overrides', async () => {
+    const profile = await write('apps/overridden.yaml', '');
+
+    await expect(editsOver('overridden', [profile, team], 'TEAM').then(saveStagedEdits)).rejects.toThrow(
+      'applies after it, sets it too and wins',
+    );
+  });
+});
+
 describe('an exported file', () => {
   test('carries the variables its environments need, those of reusable environments included', async () => {
     const exported = await exportProfile(service);

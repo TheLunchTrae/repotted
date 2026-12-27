@@ -327,7 +327,7 @@ test('an apply of all the profiles a repository uses says that it started over w
   expect(apply.state.value).toMatchObject({
     leftOut: [],
     notice:
-      "The repository's profiles or their ownership changed, so this apply started over. What you had left out, edited or changed about full ownership is back as it was saved.",
+      "The repository's profiles, variables or ownership changed, so this apply started over. What you had left out, edited or changed about full ownership is back as it was saved.",
   });
 });
 

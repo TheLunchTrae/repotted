@@ -6,6 +6,7 @@ import { sectionTitles } from '../../app/apply/comparison.js';
 import { counted } from '../../app/counted.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { assignableProfiles } from '../../app/repositories/assigned-profiles.js';
+import type { AssignedNouns } from '../../app/repositories/assigned-variables.js';
 import type { Repository } from '../../app/repositories/repositories.js';
 import {
   type AssignmentStatus,
@@ -30,18 +31,21 @@ function takePlural(names: readonly string[]): boolean {
   return names.length !== 1 || names[0] === ownSettingsName;
 }
 
-export function statusSentence(status: AssignmentStatus): string | undefined {
+export function statusSentence(status: AssignmentStatus, assignments: RepositoryProfiles): string | undefined {
   switch (status.kind) {
     case 'missing': {
       const gone = status.missing.map(shownName);
       const broken = status.unreadable.map(shownName);
+      const readAs = assignments.nounsOf(status.unreadable);
       return [
-        gone.length > 0 ? `${inProse(gone)} ${takePlural(gone) ? 'are' : 'is'} no longer in your profiles.` : '',
+        gone.length > 0
+          ? `${inProse(gone)} ${takePlural(gone) ? 'are' : 'is'} no longer in your ${assignments.nounsOf(status.missing).nouns}.`
+          : '',
         broken.length > 0
           ? `${inProse(broken)} can't be read${
               broken.every((name) => name === ownSettingsName)
                 ? ''
-                : ` as ${broken.length === 1 ? 'a profile' : 'profiles'}`
+                : ` as ${broken.length === 1 ? `a ${readAs.noun}` : readAs.nouns}`
             }.`
           : '',
         'Remove or put back each one before applying.',
@@ -78,15 +82,31 @@ export function statusSentence(status: AssignmentStatus): string | undefined {
   }
 }
 
-function statusPill(status: AssignmentStatus, phone: boolean): JSX.Element | undefined {
+function changedPaths(status: AssignmentStatus): readonly string[] {
+  return status.kind === 'changed' ? [...status.changed, ...status.notApplied, ...status.removed] : [];
+}
+
+/** With what it is about when that is all profiles or all variables, so it stays short. */
+function pillText(prefix: string, about: AssignedNouns, suffix: string): string {
+  const text = [prefix, about.noun.includes(' ') ? '' : about.noun, suffix].filter((word) => word !== '').join(' ');
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
+
+function statusPill(
+  status: AssignmentStatus,
+  assignments: RepositoryProfiles,
+  phone: boolean,
+): JSX.Element | undefined {
   switch (status.kind) {
     case 'missing': {
-      return <span class="pill pill-remove">Missing profile</span>;
+      const about = assignments.nounsOf([...status.missing, ...status.unreadable]);
+      return <span class="pill pill-remove">{pillText('missing', about, '')}</span>;
     }
     case 'changed': {
+      const about = assignments.nounsOf(changedPaths(status));
       return (
         <span class="pill pill-drift">
-          {phone ? 'Changed' : status.ownershipChanged === true ? 'Assignment changed' : 'Profile changed'}
+          {phone ? 'Changed' : status.ownershipChanged === true ? 'Assignment changed' : pillText('', about, 'changed')}
         </span>
       );
     }
@@ -112,15 +132,15 @@ interface RowTagsProps {
  * whole list on hover. On a phone the row opens the details, which list them.
  */
 export function RowProfileTags({ repository, assignments, phone }: RowTagsProps): JSX.Element | null {
-  const profiles = assignments.profilesOf(repository.full_name);
-  if (profiles.length === 0 && assignments.authoritativeOf(repository.full_name).length === 0) {
-    return null;
+  const { profiles } = assignments.partsOf(assignments.profilesOf(repository.full_name));
+  const pill = statusPill(assignments.status(repository.full_name), assignments, phone);
+  if (profiles.length === 0) {
+    return pill ?? null;
   }
-  const status = assignments.status(repository.full_name);
   const shown = phone ? 2 : 3;
   return (
     <>
-      {statusPill(status, phone)}
+      {pill}
       <span class="visually-hidden">Profiles: {profiles.map(shownName).join(', ')}</span>
       <span class="tags" aria-hidden="true">
         {profiles.length <= shown ? (
@@ -150,40 +170,15 @@ export function RowProfileTags({ repository, assignments, phone }: RowTagsProps)
 interface PanelProfilesProps {
   readonly repository: Repository;
   readonly assignments: RepositoryProfiles;
-  readonly onApplyProfiles: (repository: string, files: readonly string[]) => void;
   readonly onEdit: () => void;
   readonly onEditOwnSettings: () => void;
 }
 
-export function PanelProfiles({
-  repository,
-  assignments,
-  onApplyProfiles,
-  onEdit,
-  onEditOwnSettings,
-}: PanelProfilesProps): JSX.Element {
-  const profiles = assignments.profilesOf(repository.full_name);
+export function PanelProfiles({ repository, assignments, onEdit, onEditOwnSettings }: PanelProfilesProps): JSX.Element {
+  const { profiles } = assignments.partsOf(assignments.profilesOf(repository.full_name));
   const ownSettings = assignments.ownSettingsOf(repository.full_name);
   const editableOwnSettings = assignments.editableOwnSettingsOf(repository.full_name);
-  const ownSettingsProblems = ownSettings.flatMap((profilePath) => assignments.problemOf(profilePath) ?? []);
-  const status = assignments.status(repository.full_name);
-  const sentence = statusSentence(status);
   const authoritative = assignments.authoritativeOf(repository.full_name);
-  const reviewApply = (
-    <button
-      class={status.kind === 'current' ? 'button' : 'button button-small'}
-      type="button"
-      disabled={status.kind === 'checking'}
-      onClick={() => {
-        onApplyProfiles(
-          repository.full_name,
-          profiles.map((profilePath) => assignments.fileOf(profilePath)),
-        );
-      }}
-    >
-      Review apply
-    </button>
-  );
   return (
     <section class="panel-profiles" aria-labelledby="repository-profiles-heading">
       <div class="panel-profiles-heading">
@@ -235,17 +230,6 @@ export function PanelProfiles({
               Full section ownership: {authoritative.map((section) => sectionTitles[section]).join(', ')}.
             </p>
           )}
-          {sentence === undefined ? (
-            reviewApply
-          ) : (
-            <div class={status.kind === 'missing' ? 'notice notice-problem' : 'notice notice-drift'}>
-              <p>{sentence}</p>
-              {ownSettingsProblems.map((problem) => (
-                <p key={problem}>{problem}</p>
-              ))}
-              {status.kind !== 'missing' && <p class="notice-actions">{reviewApply}</p>}
-            </div>
-          )}
         </>
       )}
       {editableOwnSettings === undefined && (
@@ -260,6 +244,54 @@ export function PanelProfiles({
         </button>
       )}
     </section>
+  );
+}
+
+/** What an apply of everything the repository uses would do now, and the way to review it. */
+export function PanelApply({
+  repository,
+  assignments,
+  onApplyProfiles,
+}: {
+  readonly repository: Repository;
+  readonly assignments: RepositoryProfiles;
+  readonly onApplyProfiles: (repository: string, files: readonly string[]) => void;
+}): JSX.Element | null {
+  const { full_name: fullName } = repository;
+  const assigned = assignments.profilesOf(fullName);
+  const status = assignments.status(fullName);
+  if (status.kind === 'none') {
+    return null;
+  }
+  const sentence = statusSentence(status, assignments);
+  const reviewApply = (
+    <button
+      class={sentence === undefined ? 'button' : 'button button-small'}
+      type="button"
+      disabled={status.kind === 'checking'}
+      onClick={() => {
+        onApplyProfiles(
+          fullName,
+          assigned.map((path) => assignments.fileOf(path)),
+        );
+      }}
+    >
+      Review apply
+    </button>
+  );
+  const ownSettingsProblems = assignments
+    .ownSettingsOf(fullName)
+    .flatMap((profilePath) => assignments.problemOf(profilePath) ?? []);
+  return sentence === undefined ? (
+    reviewApply
+  ) : (
+    <div class={status.kind === 'missing' ? 'notice notice-problem' : 'notice notice-drift'}>
+      <p>{sentence}</p>
+      {ownSettingsProblems.map((problem) => (
+        <p key={problem}>{problem}</p>
+      ))}
+      {status.kind !== 'missing' && <p class="notice-actions">{reviewApply}</p>}
+    </div>
   );
 }
 
@@ -356,7 +388,7 @@ interface EditDialogProps {
 /** Saving changes the list alone: nothing is applied until an apply is reviewed. */
 export function EditProfilesDialog({ repository, assignments, profiles, onClose }: EditDialogProps): JSX.Element {
   const dialog = useModal();
-  const [list, setList] = useState<readonly string[]>(() => assignments.ownProfilesOf(repository.full_name));
+  const [list, setList] = useState(() => assignments.partsOf(assignments.ownProfilesOf(repository.full_name)).profiles);
   const [authoritative, setAuthoritative] = useState<readonly AuthoritativeSection[]>(() =>
     assignments.authoritativeOf(repository.full_name),
   );
@@ -364,7 +396,7 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
   useRelocations(profiles, (pathNow) => {
     setList(list.map(pathNow).filter((path) => path !== undefined));
   });
-  const inherited = assignments.inheritedProfilesOf(repository.full_name);
+  const inherited = assignments.partsOf(assignments.inheritedProfilesOf(repository.full_name)).profiles;
   return (
     <dialog class="dialog dialog-profiles" ref={dialog} aria-labelledby="edit-profiles-heading" onClose={onClose}>
       <form
@@ -415,22 +447,27 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
 }
 
 interface ChangedNoticeProps {
-  /** The repositories in view whose profiles changed, by their full names. */
+  /** By their full names, those in view. */
   readonly changed: readonly string[];
+  readonly assignments: RepositoryProfiles;
   readonly onReviewProfiles: (repositories: readonly string[]) => void;
 }
 
-/** Repositories whose profiles changed since they were last applied, with one review of them all. */
-export function ChangedProfilesNotice({ changed, onReviewProfiles }: ChangedNoticeProps): JSX.Element | null {
+/** Repositories that use something that changed since it was last applied, with one review of them all. */
+export function ChangedProfilesNotice({
+  changed,
+  assignments,
+  onReviewProfiles,
+}: ChangedNoticeProps): JSX.Element | null {
   if (changed.length === 0) {
     return null;
   }
+  const { nouns } = assignments.nounsOf(changed.flatMap((repository) => changedPaths(assignments.status(repository))));
   return (
     <div class="notice notice-drift" role="status">
       <p>
-        {changed.length === 1
-          ? "1 repository's profiles changed since they were last applied."
-          : `${changed.length} repositories' profiles changed since they were last applied.`}
+        {changed.length === 1 ? "1 repository's" : `${changed.length} repositories'`} {nouns} changed since they were
+        last applied.
       </p>
       <p class="notice-actions">
         <button

@@ -1874,6 +1874,40 @@ a.row {
   flex-basis: 100%;
 }
 
+.assigned-variables {
+  width: 100%;
+}
+
+.assigned-variable {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.assigned-variable > .variable-summary > * {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.assigned-variable > .variable-summary > .variable-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  white-space: normal;
+}
+
+.assigned-variable > .button {
+  flex: none;
+}
+
+.assigned-variable-from {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
 @media (max-width: 760px) {
   .row .variable-summary > *,
   .variable-summary > *,
@@ -3673,7 +3707,7 @@ select.field {
   gap: 14px;
 }
 
-.folder-settings-moves,
+.folder-settings-group,
 .folder-settings-footer {
   display: grid;
   gap: 8px;

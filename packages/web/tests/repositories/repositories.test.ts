@@ -539,11 +539,11 @@ test('folder profiles survive moves and renames, and only newly moved repositori
   const repositories = new Repositories(github, user, inBrowser(github, browser), browser, () => undefined, review);
   await repositories.load();
   repositories.createFolder('Work');
-  await repositories.setFolderProfiles('Work', ['base.yaml', 'base.yaml'], false);
+  await repositories.setFolderProfiles('Work', { profiles: ['base.yaml', 'base.yaml'], applyProfilesOnMove: false });
   repositories.moveToFolder(several(repositories, 'zeta/site'), 'Work');
   expect(review).not.toHaveBeenCalled();
 
-  await repositories.setFolderProfiles('work', ['base.yaml'], true);
+  await repositories.setFolderProfiles('work', { profiles: ['base.yaml'], applyProfilesOnMove: true });
   expect(review).not.toHaveBeenCalled();
   repositories.moveToFolder(several(repositories, 'zeta/site', 'Acme/api', 'acme/web'), 'WORK', { deselect: true });
   expect(review.mock.calls).toEqual([[['Acme/api', 'acme/web']]]);
@@ -575,7 +575,7 @@ test('a remote move loads folder profiles without opening a review and saves loc
   config.write({
     [file]: JSON.stringify({ 'repository-folders': [{ ...saved, repositories: [...saved.repositories, 'Acme/api'] }] }),
   });
-  await repositories.setFolderProfiles('Work', ['node.yaml'], true);
+  await repositories.setFolderProfiles('Work', { profiles: ['node.yaml'], applyProfilesOnMove: true });
   await vi.waitFor(() => {
     expect(JSON.parse(config.files()[file] ?? '{}')).toEqual({
       'repository-folders': [
@@ -604,13 +604,38 @@ test('a refused move review keeps the move and explains how to review once the p
   );
   await repositories.load();
   repositories.createFolder('Work');
-  await repositories.setFolderProfiles('Work', ['base.yaml'], true);
+  await repositories.setFolderProfiles('Work', { profiles: ['base.yaml'], applyProfilesOnMove: true });
 
   repositories.moveToFolder(several(repositories, 'Acme/api'), 'Work');
 
   expect(repositories.folder('Work')?.repositories).toEqual(['Acme/api']);
   expect(repositories.moveReviewNotice.value).toContain('Acme/api moved to Work');
   expect(repositories.moveReviewNotice.value).toContain('Your profiles are still being read');
+});
+
+test('a profile given to a folder goes before a variable, also one kept outside its library', async () => {
+  const github = new FakeGitHub();
+  const region = 'shared/REGION.yaml';
+  const browser = memory({
+    'repository-folders': [
+      { name: 'Apps', repositories: [], profiles: ['base.yaml', region] },
+      { name: 'Work', repositories: [], profiles: ['web.yaml'] },
+    ],
+  });
+  const repositories = new Repositories(
+    github,
+    user,
+    inBrowser(github, browser),
+    browser,
+    () => undefined,
+    undefined,
+    (path) => path === region,
+  );
+
+  await repositories.addToFolder('Apps', () => ['ci.yaml']);
+  expect(repositories.folder('Apps')?.profiles).toEqual(['base.yaml', 'ci.yaml', region]);
+  await repositories.setFolderProfiles('Apps', { profiles: ['ci.yaml', 'base.yaml'] });
+  expect(repositories.folder('Apps')?.profiles).toEqual(['ci.yaml', 'base.yaml', region]);
 });
 
 test('quickly adding a folder profile keeps profiles and the move choice saved in another browser', async () => {
@@ -627,8 +652,7 @@ test('quickly adding a folder profile keeps profiles and the move choice saved i
     }),
   });
 
-  repositories.addFolderProfile('work', 'web.yaml');
-  repositories.addFolderProfile('WORK', 'web.yaml');
+  await Promise.all(['work', 'WORK'].map((name) => repositories.addToFolder(name, () => ['web.yaml'])));
 
   await vi.waitFor(() => {
     expect(JSON.parse(config.files()[file] ?? '{}')).toEqual({
@@ -646,7 +670,7 @@ test('reviewing folder profiles includes all members regardless of list visibili
   const repositories = new Repositories(github, user, inBrowser(github, browser), browser, () => undefined, review);
   await repositories.load();
   repositories.createFolder('Work', several(repositories, 'zeta/site', 'Acme/api', 'acme/web'));
-  await repositories.setFolderProfiles('Work', ['base.yaml'], false);
+  await repositories.setFolderProfiles('Work', { profiles: ['base.yaml'], applyProfilesOnMove: false });
   repositories.setOwnerShown('Acme', false);
   repositories.hide(several(repositories, 'zeta/site'));
   repositories.search.value = 'dotfiles';
@@ -664,7 +688,7 @@ test('an empty folder or profiles still being read cannot start a folder profile
   await repositories.load();
   repositories.createFolder('Work');
   expect(repositories.reviewFolderProfiles('Work')).toBeDefined();
-  await repositories.setFolderProfiles('Work', ['base.yaml'], false);
+  await repositories.setFolderProfiles('Work', { profiles: ['base.yaml'], applyProfilesOnMove: false });
   expect(repositories.reviewFolderProfiles('Work')).toBeDefined();
   expect(review).not.toHaveBeenCalled();
 

@@ -946,14 +946,14 @@ test.each(['single', 'batch'] as const)(
       await apply.startReview('lunch/app', profileFiles);
       expect(apply.state.value.kind).toBe('failed');
       if (apply.state.value.kind === 'failed') {
-        expect(apply.state.value.message).toContain('sources changed during review');
+        expect(apply.state.value.message).toContain('profiles or variables changed during review');
       }
     } else {
       const batch = new BatchApply(github, () => undefined, assignments);
       await batch.startFromProfiles([{ repository: 'lunch/app', files: profileFiles }]);
       expect(batch.state.value.kind).toBe('failed');
       if (batch.state.value.kind === 'failed') {
-        expect(batch.state.value.message).toContain('sources changed during review');
+        expect(batch.state.value.message).toContain('profiles or variables changed during review');
       }
     }
     expect(assignments.assignment('lunch/app')?.applied).toBeUndefined();

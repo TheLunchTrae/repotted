@@ -13,6 +13,7 @@ import { run } from '../layout/run.js';
 import { CancelButton, useDismissibleMenu, useModal } from '../layout/shell.js';
 import { useRelocations } from '../profiles/relocations.js';
 import { ProfileLayers } from './repository-profiles.js';
+import { VariablesToAssign } from './repository-variables.js';
 
 export function FolderProfileTags({
   name,
@@ -35,7 +36,7 @@ export function FolderProfileTags({
   const tagCount = useRef<HTMLSpanElement>(null);
   const [fits, setFits] = useState(true);
   useMenuPanelKeptOnPage(menu);
-  const layers = repositories.folder(name)?.profiles ?? [];
+  const layers = assignments.partsOf(repositories.folder(name)?.profiles ?? []).profiles;
   const choices = assignableProfiles(profiles).filter((path) => !layers.includes(path));
   const names = layers.map((path) => path.replace(/\.ya?ml$/iu, '')).join(', ');
   useLayoutEffect(() => {
@@ -123,7 +124,7 @@ export function FolderProfileTags({
               class="menu-item"
               type="button"
               onClick={() => {
-                repositories.addFolderProfile(name, path);
+                run(repositories.addToFolder(name, () => [path]));
                 close();
               }}
             >
@@ -139,7 +140,7 @@ export function FolderProfileTags({
                 onEdit();
               }}
             >
-              Manage profiles…
+              Manage profiles and variables…
             </button>
           </div>
         </div>
@@ -174,11 +175,11 @@ export function FolderProfilesDialog({
   const applyHint =
     count === 0
       ? 'No repositories in this folder yet. You can still save your folder settings.'
-      : settings.layers.value.length === 0
-        ? 'Add a profile to apply it. You can still save your folder settings.'
+      : settings.layers.value.length + settings.variables.value.length === 0
+        ? 'Add a profile or a variable to apply it. You can still save your folder settings.'
         : dirty
           ? `Save keeps your folder settings. Applying opens a review for the ${count === 1 ? 'repository' : `${count} repositories`} already here.`
-          : 'No unsaved changes. Apply opens a review using this folder’s saved profiles.';
+          : 'No unsaved changes. Apply opens a review using what this folder has saved.';
   return (
     <dialog
       class="dialog dialog-profiles"
@@ -217,7 +218,7 @@ export function FolderProfilesDialog({
       >
         <header>
           <div class="folder-settings-heading">
-            <h2 id="folder-profiles-heading">Profiles for {name}</h2>
+            <h2 id="folder-profiles-heading">{name}</h2>
             <span class={dirty ? 'pill pill-drift' : 'pill'}>
               {edited ? 'Unsaved changes' : dirty ? 'Not on GitHub yet' : 'Saved'}
             </span>
@@ -242,7 +243,24 @@ export function FolderProfilesDialog({
               settings.layers.value = layers;
             }}
           />
-          <div class="folder-settings-moves">
+          <div class="folder-settings-group">
+            <div>
+              <h3>Variables</h3>
+              <p class="muted small">
+                Every repository in this folder gets these. One the repository sets itself wins.
+              </p>
+            </div>
+            <VariablesToAssign
+              profiles={profiles}
+              assignments={assignments}
+              list={settings.variables.value}
+              off={saving !== undefined}
+              onChange={(variables) => {
+                settings.variables.value = variables;
+              }}
+            />
+          </div>
+          <div class="folder-settings-group">
             <label class="check">
               <input
                 type="checkbox"
@@ -251,7 +269,7 @@ export function FolderProfilesDialog({
                   settings.applyOnMove.value = event.currentTarget.checked;
                 }}
               />
-              Apply profiles to repositories moved here
+              Apply profiles and variables to repositories moved here
             </label>
             <p class="muted small">Moving repositories here opens a review before applying.</p>
           </div>

@@ -2,6 +2,7 @@ import { type ConfigChange, isDeepEqual, sameName } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { profileFoldersKey, savedFolderChanges } from '../profiles/profile-folders.js';
+import { type IsVariable, isVariablePath } from '../repositories/assigned-variables.js';
 import { isSameList, repositoryProfilesKey } from '../repositories/saved-assignments.js';
 import {
   addProfileListChanges,
@@ -148,6 +149,7 @@ function describeFolderProfiles(changes: ProfileChanges, folderBefore: Folder | 
       changes,
       target,
       appliedOnMoveAfter ? 'apply-on-move-turned-on' : 'apply-on-move-turned-off',
+      folderAfter.profiles,
     );
   }
 }
@@ -166,6 +168,7 @@ function folderProfileChanges(
   before: readonly Folder[],
   after: readonly Folder[],
   renamedTo: ReadonlyMap<Folder, Folder>,
+  isVariable: IsVariable,
 ): ConfigChange[] {
   const changes: ProfileChanges = new Map();
   const kept = new Set<Folder>();
@@ -179,7 +182,7 @@ function folderProfileChanges(
   for (const folderMade of after.filter((folder) => !kept.has(folder))) {
     describeFolderProfiles(changes, undefined, folderMade);
   }
-  return profileConfigChanges(changes);
+  return profileConfigChanges(changes, isVariable);
 }
 
 /**
@@ -187,7 +190,7 @@ function folderProfileChanges(
  * folder's repositories leave it with the folder, so they get no line of
  * their own.
  */
-function folderChanges(beforeValue: unknown, afterValue: unknown): ConfigChange[] {
+function folderChanges(beforeValue: unknown, afterValue: unknown, isVariable: IsVariable): ConfigChange[] {
   const before = foldersIn(beforeValue);
   const after = foldersIn(afterValue);
   const findIn = (folders: readonly Folder[], name: string): Folder | undefined =>
@@ -219,7 +222,7 @@ function folderChanges(beforeValue: unknown, afterValue: unknown): ConfigChange[
         ? [folderChange('Reorder', folderAfter.name)]
         : [];
     }),
-    ...folderProfileChanges(before, after, renamedTo),
+    ...folderProfileChanges(before, after, renamedTo, isVariable),
   ];
   const currentName = (name: string): string => newNameByOldName.get(name.toLowerCase()) ?? name;
   const filedBefore = folderByLowerCaseRepository(before);
@@ -246,7 +249,7 @@ const preferenceLabels: Readonly<Record<string, string>> = {
   [repositoryProfilesKey]: 'profile assignments',
 };
 
-function changesOf(key: string, before: unknown, after: unknown): ConfigChange[] {
+function changesOf(key: string, before: unknown, after: unknown, isVariable: IsVariable): ConfigChange[] {
   if (key === hiddenRepositoriesKey) {
     return hiddenChanges(before, after, 'repository', 'repositories');
   }
@@ -254,10 +257,10 @@ function changesOf(key: string, before: unknown, after: unknown): ConfigChange[]
     return hiddenChanges(before, after, 'owner', 'owners');
   }
   if (key === repositoryFoldersKey) {
-    return folderChanges(before, after);
+    return folderChanges(before, after, isVariable);
   }
   if (key === repositoryProfilesKey) {
-    return assignmentChanges(before, after);
+    return assignmentChanges(before, after, isVariable);
   }
   if (key === profileFoldersKey) {
     return savedFolderChanges(before, after);
@@ -269,13 +272,14 @@ function changesOf(key: string, before: unknown, after: unknown): ConfigChange[]
 export function preferenceChanges(
   before: Readonly<Record<string, unknown>>,
   after: Readonly<Record<string, unknown>>,
+  isVariable: IsVariable = isVariablePath,
 ): ConfigChange[] {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].toSorted();
   return keys.flatMap((key): ConfigChange[] => {
     if (isDeepEqual(before[key], after[key])) {
       return [];
     }
-    const described = changesOf(key, before[key], after[key]);
+    const described = changesOf(key, before[key], after[key], isVariable);
     // Such as a list put in another order, or a key this version doesn't know.
     return described.length > 0
       ? described

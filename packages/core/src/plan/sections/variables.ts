@@ -13,7 +13,7 @@ const mostVariablesPerPage = 30;
 
 export type LiveVariables = { readonly available: true; readonly variables: readonly Variable[] } | Unavailable;
 
-export function repositoryVariablesOwner(repo: RepoRef): string {
+function repositoryVariablesOwner(repo: RepoRef): string {
   return `${repoPath(repo)}/actions`;
 }
 
@@ -33,6 +33,10 @@ export async function readVariables(github: GitHub, owner: string, what = 'varia
   } catch (error) {
     return unavailableFrom(error, path, what);
   }
+}
+
+export function readRepositoryVariables(github: GitHub, repo: RepoRef): Promise<LiveVariables> {
+  return readVariables(github, repositoryVariablesOwner(repo));
 }
 
 export async function readVariable(

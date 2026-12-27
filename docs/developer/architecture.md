@@ -495,7 +495,10 @@ same whichever write fails. The clear refuses, as a failed write, when another
 program changed the staged file's edits after the save read them, since
 clearing them would lose a change no profile holds. A staged apply that
 starts from the repository has no profile to save to, and one that starts
-from several has no one profile to save to.
+from several has no one profile to save to. `saveStagedEdits` counts files by
+their kind and passes over shared variables, so one profile with variables
+beside it can be saved to and variables alone can't. It refuses an edit that a
+variable applied after the profile sets too, since the variable would win.
 
 A staged apply's `extends` can list several profiles, which apply in order,
 later ones overriding earlier ones. `LayerRead.listedProfiles` carries the

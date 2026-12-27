@@ -32,7 +32,7 @@ import { planCustomProperties, readCustomProperties } from './sections/propertie
 import { planRepository, readRepository, repositoryOwnerType } from './sections/repository.js';
 import { planRulesets, readRulesets } from './sections/rulesets.js';
 import { liveSecurityAndAnalysis, planSecurity, securityEndpoints } from './sections/security.js';
-import { planVariables, readVariables, repositoryVariablesOwner } from './sections/variables.js';
+import { planVariables, readRepositoryVariables } from './sections/variables.js';
 import { orderSettingChanges } from './setting-order.js';
 
 export interface Skipped {
@@ -180,9 +180,7 @@ async function planRepositoryChanges(
           }),
         )
       : undefined,
-    variables: manages('variables')
-      ? begin(github, () => readVariables(github, repositoryVariablesOwner(repo)))
-      : undefined,
+    variables: manages('variables') ? begin(github, () => readRepositoryVariables(github, repo)) : undefined,
     labels: manages('labels') ? begin(github, () => readLabels(github, repo)) : undefined,
   };
   const liveActions = await reads.actions?.();

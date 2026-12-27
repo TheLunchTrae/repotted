@@ -10,11 +10,13 @@ import { nounsOf } from '../../app/profiles/profile-folders.js';
 import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import type { ApplyAfterSave } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
+import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import { resolve } from '../../engine/path.js';
 import { Link } from '../layout/link.js';
 import { definitionsLoadingText, loadingTexts } from '../layout/loading-lines.js';
 import { LoadingLine, LoadingList } from '../layout/loading.js';
 import { run } from '../layout/run.js';
+import { AddVariablesTo } from './add-variables-to.js';
 import { BackToList, focusBackToList } from './back-to-list.js';
 import { FolderDialogs, FolderedList, ListingRow, SelectedPanel, shownIn, useFolderFocus } from './folders.js';
 import { ImportButton, ImportPage } from './import.js';
@@ -73,12 +75,17 @@ export function DefinitionsPage({
   library,
   profiles,
   repositories,
+  assignments: repositoryProfiles,
+  newVariable,
   applyAfterSave,
   router,
 }: {
   readonly library: (typeof definitionTypes)[number];
   readonly profiles: Profiles;
   readonly repositories: Repositories;
+  readonly assignments: RepositoryProfiles;
+  /** What the form for a new variable starts from. */
+  readonly newVariable: { readonly name: string; readonly value: string } | undefined;
   readonly applyAfterSave: ApplyAfterSave;
   readonly router: Router;
 }): JSX.Element {
@@ -162,6 +169,7 @@ export function DefinitionsPage({
             repositories={repositories}
             router={router}
             definitionKind={kind}
+            newVariable={newVariable}
           />
         </div>
       ) : listing !== undefined ? (
@@ -383,7 +391,16 @@ export function DefinitionsPage({
             profiles.selectForBatch(batch, false);
             heading.current?.focus();
           }}
-        />
+        >
+          {kind === 'variable' && (
+            <AddVariablesTo
+              selection={batch}
+              profiles={profiles}
+              repositories={repositories}
+              assignments={repositoryProfiles}
+            />
+          )}
+        </SelectedPanel>
       )}
       {dialog?.kind === 'delete' ? (
         <DeleteProfiles

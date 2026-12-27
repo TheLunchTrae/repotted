@@ -606,13 +606,17 @@ export async function saveStagedEdits(file: string): Promise<StagedApply> {
   const before = staged(read);
   // Only a repository's own settings name one, and they are always the last file.
   const ownSettings = before.profile.apply_to === undefined ? undefined : before.profiles.at(-1);
-  const [base, ...more] = ownSettings === undefined ? before.profiles : before.profiles.slice(0, -1);
+  const sources = ownSettings === undefined ? before.profiles : before.profiles.slice(0, -1);
+  const kinds = await Promise.all(sources.map(async (source) => (await resolveProfile(source)).kind));
+  const [base, ...more] = sources.filter((_, index) => kinds[index] !== 'variable');
   if (base === undefined) {
-    throw new ProfileError(
-      ownSettings === undefined
-        ? `${file} starts from the repository as it is, so it has no profile to save edits to`
-        : `${file} starts from the own settings of ${before.repository} alone, so it has no profile to save edits to`,
-    );
+    const start =
+      sources.length > 0
+        ? 'shared variables alone'
+        : ownSettings === undefined
+          ? 'the repository as it is'
+          : `the own settings of ${before.repository} alone`;
+    throw new ProfileError(`${file} starts from ${start}, so it has no profile to save edits to`);
   }
   if (more.length > 0) {
     throw new ProfileError(
@@ -638,8 +642,8 @@ export async function saveStagedEdits(file: string): Promise<StagedApply> {
       `Cannot save ${overridden.join(', ')} to a profile: the own settings of ${before.repository} set it too and win, so change it there`,
     );
   }
-  const assigned = read.head.assignedProfiles;
-  for (const later of assigned?.slice(assigned.indexOf(base) + 1) ?? []) {
+  const assigned = read.head.assignedProfiles ?? sources;
+  for (const later of assigned.slice(assigned.indexOf(base) + 1)) {
     const overriddenThere = editsOverriddenBy((await resolveProfile(later)).profile, edits);
     if (overriddenThere.length > 0) {
       throw new ProfileError(

@@ -6,6 +6,7 @@ import {
   repositoryOfOwnSettingsPath,
   resolveProfile,
   stringifyProfile,
+  variableKey,
 } from '@repotted/core';
 
 import { basename, join, relative } from '../../engine/path.js';
@@ -13,6 +14,19 @@ import { folderByLowerCaseRepository, foldersIn, repositoryFoldersKey } from '..
 import type { Change } from '../preferences/shared-preferences.js';
 import { reasonOf } from '../profile-editor/profile-repair.js';
 import type { ProfileListing } from '../profiles/profiles.js';
+import {
+  type AssignedNouns,
+  type AssignedParts,
+  type AddingOutcome,
+  isVariablePath,
+  joinedParts,
+  nounsOfAssigned,
+  outcomesOfAssigning,
+  partsOf,
+  shownVariablePath,
+  thoseAdded,
+  withAssigned,
+} from './assigned-variables.js';
 import type { ProfileAssignments } from './assignment-review.js';
 import {
   type AppliedVersion,
@@ -55,9 +69,25 @@ export interface ComparedVersions {
   readonly versions: readonly AppliedVersion[];
 }
 
-interface ReadVersions {
+interface VariableSet {
+  readonly name: string;
+  /** Undefined when applying deletes the variable. */
+  readonly value: string | undefined;
+  readonly isLinked: boolean;
+}
+
+/** A variable a repository gets, by its name on GitHub, with where the value that wins comes from. */
+export interface RepositoryVariable extends Omit<VariableSet, 'isLinked'> {
+  readonly from: 'folder' | 'shared' | 'own-settings' | { readonly profile: string };
+  /** A shared variable whose file is gone or can't be read, so what it holds isn't known. */
+  readonly isMissing?: true;
+}
+
+interface ReadProfiles {
   /** By profile path, the version of what it sets. */
   readonly versions: ReadonlyMap<string, string>;
+  /** By profile path, the variables it sets on a repository. */
+  readonly variables: ReadonlyMap<string, readonly VariableSet[]>;
   /** Listed as readable, but they stopped resolving when their versions were read. */
   readonly unresolvable: ReadonlySet<string>;
 }
@@ -104,6 +134,9 @@ export const ownSettingsName = 'Own settings';
 
 /** By its path without `.yaml`, which tells two profiles of one name apart, or as a repository's own settings. */
 export function shownProfileName(profilePath: string): string {
+  if (isVariablePath(profilePath)) {
+    return shownVariablePath(profilePath);
+  }
   return repositoryOfOwnSettingsPath(profilePath) === undefined
     ? profilePath.replace(/\.ya?ml$/iu, '')
     : ownSettingsName;
@@ -156,12 +189,25 @@ export function tagsFor(profilePaths: readonly string[]): ReadonlyMap<string, st
 
 const versionsOfResolvedProfiles = new WeakMap<object, string>();
 
-/** What the profile sets, with what it references, so an edit to a draft changes nothing. */
-export async function profileVersion(file: string): Promise<string> {
-  const { profile } = await resolveProfile(file);
+type ResolvedProfile = Awaited<ReturnType<typeof resolveProfile>>;
+
+async function versionOf({ profile }: Pick<ResolvedProfile, 'profile'>): Promise<string> {
   const version = versionsOfResolvedProfiles.get(profile) ?? (await hexDigest('SHA-256', stringifyProfile(profile)));
   versionsOfResolvedProfiles.set(profile, version);
   return version;
+}
+
+/** What the profile sets, with what it references, so an edit to a draft changes nothing. */
+export async function profileVersion(file: string): Promise<string> {
+  return versionOf(await resolveProfile(file));
+}
+
+function variablesSetBy({ profile, sources, chain }: ResolvedProfile): readonly VariableSet[] {
+  return (profile.variables ?? []).map((entry) => ({
+    name: entry.name,
+    value: entry.absent === true ? undefined : entry.value,
+    isLinked: sources.variables[entry.name] !== chain[0],
+  }));
 }
 
 /**
@@ -173,7 +219,11 @@ export async function profileVersion(file: string): Promise<string> {
 export class RepositoryProfiles implements ProfileAssignments {
   readonly #preferences: PreferenceStore;
   readonly #profiles: ProfilesInFolder;
-  readonly #read = signal<ReadVersions>({ versions: new Map(), unresolvable: new Set() });
+  readonly #read = signal<ReadProfiles>({
+    versions: new Map(),
+    variables: new Map(),
+    unresolvable: new Set(),
+  });
   #checkTurn = 0;
 
   constructor(preferences: PreferenceStore, profiles: ProfilesInFolder) {
@@ -216,11 +266,13 @@ export class RepositoryProfiles implements ProfileAssignments {
   readonly areProfilesListed = computed(() => this.#profiles.listed.value);
 
   readonly tags = computed(() =>
-    tagsFor([
-      ...[...this.#listed.value.keys()].filter((profilePath) => !this.#ownSettingsPaths.value.has(profilePath)),
-      ...Object.values(this.#assignments.value).flatMap((item) => item.profiles),
-      ...this.#folders.value.flatMap((folder) => folder.profiles ?? []),
-    ]),
+    tagsFor(
+      this.partsOf([
+        ...[...this.#listed.value.keys()].filter((profilePath) => !this.#ownSettingsPaths.value.has(profilePath)),
+        ...Object.values(this.#assignments.value).flatMap((item) => item.profiles),
+        ...this.#folders.value.flatMap((folder) => folder.profiles ?? []),
+      ]).profiles,
+    ),
   );
 
   /** The repositories, in lower case, that use any profile or have settings of their own. */
@@ -242,6 +294,76 @@ export class RepositoryProfiles implements ProfileAssignments {
 
   savedStateOf(repository: string): string {
     return savedStateText(assignmentsIn(this.#preferences.readSaved(repositoryProfilesKey))[keyOf(repository)]);
+  }
+
+  readonly isVariable = (profilePath: string): boolean => {
+    const listing = this.#listed.value.get(profilePath);
+    // One that is gone or can't be read may name no kind.
+    return listing?.kind === undefined && listing?.problem !== null
+      ? isVariablePath(profilePath)
+      : listing.kind === 'variable';
+  };
+
+  partsOf(assigned: readonly string[]): AssignedParts {
+    return partsOf(assigned, this.isVariable);
+  }
+
+  nounsOf(assigned: readonly string[]): AssignedNouns {
+    return nounsOfAssigned(this.partsOf(assigned));
+  }
+
+  /** As an apply names them, those among everything the repository uses. */
+  shownVariablesOf(repository: string): readonly string[] {
+    return this.partsOf(this.profilesOf(repository)).variables.map(shownProfileName);
+  }
+
+  /** As GitHub has it, which its file can be named differently from. */
+  readonly variableNameOf = (profilePath: string): string =>
+    variableKey(this.#listed.value.get(profilePath)?.variable?.name ?? profileName(profilePath));
+
+  /** The value that wins for each variable the repository gets, in the order what sets it applies. */
+  variablesOf(repository: string): readonly RepositoryVariable[] {
+    const inherited = this.inheritedProfilesOf(repository);
+    const ownSettings = this.ownSettingsOf(repository);
+    const winning = new Map<string, RepositoryVariable>();
+    const missing: RepositoryVariable[] = [];
+    for (const profilePath of this.profilesOf(repository)) {
+      const isShared = this.isVariable(profilePath);
+      const isFromFolder = isShared && inherited.includes(profilePath);
+      if (isShared && this.areProfilesListed.value && !this.isListed(profilePath)) {
+        missing.push({
+          name: profileName(profilePath),
+          value: undefined,
+          from: isFromFolder ? 'folder' : 'shared',
+          isMissing: true,
+        });
+        continue;
+      }
+      for (const { name, value, isLinked } of this.#variablesSetBy(profilePath)) {
+        const key = variableKey(name);
+        winning.delete(key);
+        winning.set(key, {
+          name: key,
+          value,
+          from: isFromFolder
+            ? 'folder'
+            : isShared || (isLinked && ownSettings.includes(profilePath))
+              ? 'shared'
+              : ownSettings.includes(profilePath)
+                ? 'own-settings'
+                : { profile: profilePath },
+        });
+      }
+    }
+    return [...winning.values(), ...missing];
+  }
+
+  /** A shared variable's listing tells what it holds before its file is read. */
+  #variablesSetBy(profilePath: string): readonly VariableSet[] {
+    const shared = this.#listed.value.get(profilePath)?.variable;
+    return (
+      this.#read.value.variables.get(profilePath) ?? (shared === undefined ? [] : [{ ...shared, isLinked: false }])
+    );
   }
 
   /** In the order they apply, the repository's own settings last, so they win over every profile. */
@@ -323,31 +445,34 @@ export class RepositoryProfiles implements ProfileAssignments {
   /** Reads the version of every profile a repository uses, so each repository's status can be told. */
   async check(): Promise<void> {
     const turn = (this.#checkTurn += 1);
-    const read = await this.#readVersions();
+    const read = await this.#readProfiles();
     if (turn === this.#checkTurn) {
       this.#read.value = read;
     }
   }
 
-  async #readVersions(): Promise<ReadVersions> {
+  async #readProfiles(): Promise<ReadProfiles> {
     const used = new Set([
       ...Object.values(this.#assignments.peek()).flatMap((item) => item.profiles),
       ...this.#folders.peek().flatMap((folder) => folder.profiles ?? []),
       ...this.#ownSettingsPaths.peek(),
     ]);
     const versions = new Map<string, string>();
+    const variables = new Map<string, readonly VariableSet[]>();
     const unresolvable = new Set<string>();
     for (const profilePath of used) {
       if (!this.isListed(profilePath)) {
         continue;
       }
       try {
-        versions.set(profilePath, await profileVersion(this.fileOf(profilePath)));
+        const resolved = await resolveProfile(this.fileOf(profilePath));
+        versions.set(profilePath, await versionOf(resolved));
+        variables.set(profilePath, variablesSetBy(resolved));
       } catch {
         unresolvable.add(profilePath);
       }
     }
-    return { versions, unresolvable };
+    return { versions, variables, unresolvable };
   }
 
   status(repository: string): AssignmentStatus {
@@ -356,7 +481,7 @@ export class RepositoryProfiles implements ProfileAssignments {
 
   /** By repository, in lower case, by its profiles as they are saved now, without waiting for a check. */
   async readStatuses(): Promise<ReadonlyMap<string, StatusAsSaved>> {
-    const read = await this.#readVersions();
+    const read = await this.#readProfiles();
     return new Map(
       this.repositoriesWithProfiles.peek().map((repository) => [
         repository,
@@ -371,7 +496,7 @@ export class RepositoryProfiles implements ProfileAssignments {
     );
   }
 
-  #statusWith(repository: string, { versions, unresolvable }: ReadVersions): AssignmentStatus {
+  #statusWith(repository: string, { versions, unresolvable }: ReadProfiles): AssignmentStatus {
     const assignment = { ...this.assignment(repository), profiles: this.profilesOf(repository) };
     const authoritative = this.authoritativeOf(repository);
     if (assignment.profiles.length === 0 && authoritative.length === 0) {
@@ -427,17 +552,80 @@ export class RepositoryProfiles implements ProfileAssignments {
     return this.inheritedProfilesOf(repository).length > 0 || this.ownSettingsOf(repository).length > 0;
   }
 
-  /** Keep the applied baseline with inherited layers, so removing own layers still reports drift. */
+  /** The repository's own profiles alone: its own shared variables stay, and keep their places among them. */
   setProfiles(repository: string, profiles: readonly string[], authoritative?: readonly AuthoritativeSection[]): void {
     const owned = ownableSections.filter((section) =>
       (authoritative ?? this.authoritativeOf(repository)).includes(section),
     );
-    const unique = [...new Set(profiles)];
     this.#change(repository, (current) =>
-      unique.length === 0 && !this.#appliesWithoutOwnProfiles(repository) && owned.length === 0
-        ? undefined
-        : { ...current, profiles: unique, authoritative: owned },
+      this.#withOwnList(
+        repository,
+        (own) => joinedParts(own, { profiles: [...new Set(profiles)], variables: this.partsOf(own).variables }),
+        { ...current, authoritative: owned },
+      ),
     ).catch(() => undefined);
+  }
+
+  /** The repository's own shared variables alone, as `setProfiles` does its profiles. */
+  setVariables(repository: string, variables: readonly string[]): Promise<boolean> {
+    return this.#change(
+      repository,
+      (current) =>
+        this.#withOwnList(
+          repository,
+          (own) => joinedParts(own, { profiles: this.partsOf(own).profiles, variables: [...new Set(variables)] }),
+          current,
+        ),
+      false,
+    );
+  }
+
+  /** By path, whether `addVariables` adds it to the repository's own list. One of its folder's is there already. */
+  outcomesOfAddingVariables(repository: string, variables: readonly string[]): ReadonlyMap<string, AddingOutcome> {
+    return this.#outcomesOfAdding(this.ownProfilesOf(repository), repository, variables);
+  }
+
+  /** Gives each repository the shared variables it lacks, in one save. */
+  addVariables(repositories: readonly string[], variables: readonly string[]): Promise<boolean> {
+    return this.#changeEach(
+      repositories,
+      (current, repository) =>
+        this.#withOwnList(
+          repository,
+          (own) => withAssigned(own, thoseAdded(this.#outcomesOfAdding(own, repository, variables)), this.isVariable),
+          current,
+        ),
+      false,
+    );
+  }
+
+  #outcomesOfAdding(
+    own: readonly string[],
+    repository: string,
+    variables: readonly string[],
+  ): ReadonlyMap<string, AddingOutcome> {
+    const inherited = this.inheritedProfilesOf(repository);
+    const outcomes = outcomesOfAssigning(
+      own,
+      variables.filter((profilePath) => !inherited.includes(profilePath)),
+      this.variableNameOf,
+      this.isVariable,
+    );
+    return new Map(variables.map((profilePath) => [profilePath, outcomes.get(profilePath) ?? 'already-there']));
+  }
+
+  /** Keep the applied baseline with inherited layers, so removing own layers still reports drift. */
+  #withOwnList(
+    repository: string,
+    change: (own: readonly string[]) => readonly string[],
+    current: Partial<Assignment> = {},
+  ): Assignment | undefined {
+    const profiles = change(current.profiles ?? []);
+    return profiles.length === 0 &&
+      !this.#appliesWithoutOwnProfiles(repository) &&
+      (current.authoritative ?? []).length === 0
+      ? undefined
+      : { ...current, profiles };
   }
 
   /** Records the effective layers without copying inherited ones into the repository's own list. */
@@ -537,25 +725,39 @@ export class RepositoryProfiles implements ProfileAssignments {
     notify = true,
     onlyOverSavedState?: string,
   ): Promise<boolean> {
-    const key = keyOf(repository);
+    return this.#changeEach([repository], change, notify, onlyOverSavedState);
+  }
+
+  #changeEach(
+    repositories: readonly string[],
+    change: (current: Assignment | undefined, repository: string) => Assignment | undefined,
+    notify: boolean,
+    onlyOverSavedState?: string,
+  ): Promise<boolean> {
     return this.#preferences.save(
       repositoryProfilesKey,
       (saved) => {
         const all = assignmentsIn(saved);
-        if (onlyOverSavedState !== undefined && savedStateText(all[key]) !== onlyOverSavedState) {
+        if (
+          onlyOverSavedState !== undefined &&
+          repositories.some((repository) => savedStateText(all[keyOf(repository)]) !== onlyOverSavedState)
+        ) {
           return saved;
         }
-        const next = change(all[key]);
-        const kept = Object.fromEntries(Object.entries(all).filter(([other]) => other !== key));
-        if (next !== undefined) {
-          kept[key] = {
-            profiles: next.profiles,
-            ...((next.authoritative?.length ?? 0) > 0 ? { authoritative: next.authoritative } : {}),
-            ...(next.applied === undefined ? {} : { applied: next.applied }),
-            ...((next.appliedAuthoritative?.length ?? 0) > 0
-              ? { appliedAuthoritative: next.appliedAuthoritative }
-              : {}),
-          };
+        const changing = new Set(repositories.map(keyOf));
+        const kept = Object.fromEntries(Object.entries(all).filter(([other]) => !changing.has(other)));
+        for (const key of changing) {
+          const next = change(all[key], key);
+          if (next !== undefined) {
+            kept[key] = {
+              profiles: next.profiles,
+              ...((next.authoritative?.length ?? 0) > 0 ? { authoritative: next.authoritative } : {}),
+              ...(next.applied === undefined ? {} : { applied: next.applied }),
+              ...((next.appliedAuthoritative?.length ?? 0) > 0
+                ? { appliedAuthoritative: next.appliedAuthoritative }
+                : {}),
+            };
+          }
         }
         return Object.keys(kept).length > 0 ? kept : undefined;
       },

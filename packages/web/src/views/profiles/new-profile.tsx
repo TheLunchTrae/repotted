@@ -28,6 +28,7 @@ interface NewProfileProps {
   readonly repositories: Repositories;
   readonly router: Router;
   readonly repositoryToCapture?: string | undefined;
+  readonly newVariable?: { readonly name: string; readonly value: string } | undefined;
 }
 
 type CaptureToChange = NonNullable<Profiles['captureToChange']['value']>;
@@ -38,6 +39,7 @@ function EmptyOrAskedForm({
   router,
   repositoryToCapture,
   definitionKind,
+  newVariable,
   asked,
 }: NewProfileProps & { readonly asked: CaptureToChange | undefined }): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
@@ -46,11 +48,11 @@ function EmptyOrAskedForm({
   );
   const captured = repositories.list.value?.repositories ?? [];
   const library = definitionTypes.find((item) => item.kind === definitionKind);
-  const [targetName, setTargetName] = useState(asked?.profile.targetName ?? '');
+  const [targetName, setTargetName] = useState(asked?.profile.targetName ?? newVariable?.name ?? '');
   const isVariable = definitionKind === 'variable';
-  const [variable, setVariable] = useState({ value: '', saidNotToBeSecret: false });
+  const [variable, setVariable] = useState({ value: newVariable?.value ?? '', saidNotToBeSecret: false });
   const [refusedValueIsNotSecret, setRefusedValueIsNotSecret] = useState(false);
-  const [name, setName] = useState(asked?.profile.name ?? '');
+  const [name, setName] = useState(asked?.profile.name ?? newVariable?.name ?? '');
   const [pickedFolder, setPickedFolder] = useState(asked?.profile.folder);
   const folders = profiles.foldersIn(definitionKind);
   const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(definitionKind);

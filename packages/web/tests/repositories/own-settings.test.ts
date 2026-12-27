@@ -67,7 +67,7 @@ describe('own settings among what a repository uses', () => {
     const { assignments } = await using({ [place]: 'kind: repository\napply_to: [\n' });
 
     expect(assignments.status('lunch/app')).toEqual({ kind: 'missing', missing: [], unreadable: [place] });
-    expect(statusSentence(assignments.status('lunch/app'))).toContain("Own settings can't be read");
+    expect(statusSentence(assignments.status('lunch/app'), assignments)).toContain("Own settings can't be read");
   });
 
   test('stop an apply when the repository they name and their place differ, for both', async () => {
@@ -124,7 +124,9 @@ describe('own settings among what a repository uses', () => {
     await write({ [place]: `${mine}repository: { has_wiki: false }\n` });
     await assignments.check();
     expect(assignments.status('lunch/app')).toMatchObject({ kind: 'changed', changed: [place] });
-    expect(statusSentence(assignments.status('lunch/app'))).toBe('Own settings changed since the last apply.');
+    expect(statusSentence(assignments.status('lunch/app'), assignments)).toBe(
+      'Own settings changed since the last apply.',
+    );
   });
 
   test('keep their record without a list of profiles', async () => {
@@ -217,6 +219,16 @@ describe('a profile picked for a repository with own settings', () => {
     const alone = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
     await alone.start('lunch/app', profileFile(place));
     expect(alone.state.value).toMatchObject({ kind: 'editing', hasProfileToSaveTo: false });
+  });
+
+  test('has no profile to save to with shared variables alone, wherever they are kept', async () => {
+    const { assignments } = await using({
+      'shared/REGION.yaml': 'kind: variable\nvariables: [{ name: REGION, value: eu }]\n',
+    });
+    const apply = new Apply(new FakeGitHub(), () => undefined, undefined, assignments);
+
+    await apply.start('lunch/app', profileFile('shared/REGION.yaml'));
+    expect(apply.state.value).toMatchObject({ kind: 'editing', hasProfileToSaveTo: false });
   });
 
   test('is refused, alone or in a batch, while the own settings cannot be read', async () => {

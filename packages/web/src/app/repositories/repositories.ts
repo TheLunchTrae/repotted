@@ -1,5 +1,11 @@
 import { computed, signal } from '@preact/signals';
-import { type GitHub, GitHubError, listRepositories, sameName } from '@repotted/core';
+import {
+  type GitHub,
+  GitHubError,
+  type InstallationMissingPermissions,
+  listRepositories,
+  sameName,
+} from '@repotted/core';
 
 import { isSignedOut, type User } from '../account/account.js';
 import { type FolderDrop, inChosenOrder, orderAfterDrop, reorderedAround } from '../chosen-order.js';
@@ -17,6 +23,8 @@ import {
 import type { Preferences } from '../preferences/preferences.js';
 import type { SharedPreferences } from '../preferences/shared-preferences.js';
 import { withMembers } from '../with-members.js';
+import { type IsVariable, isVariablePath, joinedParts, partsOf, withAssigned } from './assigned-variables.js';
+import { isSameList } from './saved-assignments.js';
 import {
   type ArchivedFilter,
   filterChips,
@@ -87,6 +95,13 @@ export interface TopicChoice {
   readonly chosen: boolean;
 }
 
+/** Each part left undefined stays as it is saved. */
+export interface FolderProfilesEdit {
+  readonly profiles?: readonly string[] | undefined;
+  readonly variables?: readonly string[] | undefined;
+  readonly applyProfilesOnMove?: boolean | undefined;
+}
+
 export interface FolderMoveOptions {
   readonly deselect?: boolean;
 }
@@ -124,8 +139,8 @@ function withMoved(folders: readonly Folder[], repositories: readonly string[], 
   });
 }
 
-function withProfilesOf(folder: Folder, other: Folder): Folder {
-  const profiles = [...new Set([...(folder.profiles ?? []), ...(other.profiles ?? [])])];
+function withProfilesOf(folder: Folder, other: Folder, isVariable: IsVariable): Folder {
+  const profiles = withAssigned(folder.profiles ?? [], other.profiles ?? [], isVariable);
   return {
     ...folder,
     ...(profiles.length > 0 ? { profiles } : {}),
@@ -170,6 +185,8 @@ export class Repositories {
   readonly #onSignedOut: () => void;
   /** Says why when no review can start now. */
   readonly #onReviewProfiles: (repositories: readonly string[]) => string | undefined;
+  /** Tells the two apart in a folder's list. */
+  readonly isVariable: IsVariable;
   readonly #hiddenOwners = computed(() => namesIn(this.preferences.read(hiddenOwnersKey)));
   readonly #hiddenNames = computed<ReadonlySet<string>>(
     () => new Set(namesIn(this.preferences.read(hiddenRepositoriesKey)).map((name) => name.toLowerCase())),
@@ -196,6 +213,7 @@ export class Repositories {
     browser: Preferences,
     onSignedOut: () => void,
     onReviewProfiles: (repositories: readonly string[]) => string | undefined = () => undefined,
+    isVariable: IsVariable = isVariablePath,
   ) {
     this.#github = github;
     this.#user = user;
@@ -206,6 +224,7 @@ export class Repositories {
     this.filters.value = filtersIn(browser.read(filtersKey));
     this.#onSignedOut = onSignedOut;
     this.#onReviewProfiles = onReviewProfiles;
+    this.isVariable = isVariable;
   }
 
   isHidden(repository: Repository): boolean {
@@ -216,6 +235,11 @@ export class Repositories {
   publicRepositoryNamed(fullName: string): string | undefined {
     return this.list.value?.repositories.find((listed) => sameName(listed.full_name, fullName) && !listed.private)
       ?.full_name;
+  }
+
+  /** What the installation on the repository's owner lacks, whether or not the owner is hidden. */
+  missingPermissionsOf(repository: Repository): InstallationMissingPermissions | undefined {
+    return this.list.value?.missing_permissions.find(({ owner }) => sameName(owner, ownerOf(repository)));
   }
 
   /** Without its owner, unless another listed repository has the same name or the list isn't read yet. */
@@ -729,26 +753,35 @@ export class Repositories {
     return this.#folders.value.find((folder) => sameName(folder.name, name));
   }
 
-  addFolderProfile(name: string, profile: string): void {
-    this.#updateFolders((folders) =>
-      folders.map((folder) =>
-        sameName(folder.name, name) && !(folder.profiles ?? []).includes(profile)
-          ? { ...folder, profiles: [...(folder.profiles ?? []), profile] }
-          : folder,
-      ),
+  /** `added` picks what to add to the folder's own list as it is when it is saved. A profile goes before the folder's variables. */
+  addToFolder(name: string, added: (assigned: readonly string[]) => readonly string[]): Promise<boolean> {
+    return this.#saveFolders((folders) =>
+      folders.map((folder) => {
+        const assigned = folder.profiles ?? [];
+        const profiles = sameName(folder.name, name)
+          ? withAssigned(assigned, added(assigned), this.isVariable)
+          : assigned;
+        return isSameList(profiles, assigned) ? folder : { ...folder, profiles };
+      }),
     );
   }
 
-  setFolderProfiles(name: string, profiles: readonly string[], applyProfilesOnMove: boolean): Promise<boolean> {
+  setFolderProfiles(name: string, edit: FolderProfilesEdit): Promise<boolean> {
     return this.#saveFolders((folders) =>
       folders.map((folder) => {
         if (!sameName(folder.name, name)) {
           return folder;
         }
-        const { profiles: _profiles, applyProfilesOnMove: _applyProfilesOnMove, ...keptFolder } = folder;
+        const { profiles: saved = [], applyProfilesOnMove: savedOnMove = false, ...keptFolder } = folder;
+        const parts = partsOf(saved, this.isVariable);
+        const profiles = joinedParts(saved, {
+          profiles: [...new Set(edit.profiles ?? parts.profiles)],
+          variables: [...new Set(edit.variables ?? parts.variables)],
+        });
+        const applyProfilesOnMove = edit.applyProfilesOnMove ?? savedOnMove;
         return {
           ...keptFolder,
-          ...(profiles.length > 0 ? { profiles: [...new Set(profiles)] } : {}),
+          ...(profiles.length > 0 ? { profiles } : {}),
           ...(applyProfilesOnMove ? { applyProfilesOnMove: true } : {}),
         };
       }),
@@ -812,7 +845,7 @@ export class Repositories {
         : withMoved(
             folders
               .filter((folder) => folder !== renamed)
-              .map((folder) => (folder === into ? withProfilesOf(folder, renamed) : folder)),
+              .map((folder) => (folder === into ? withProfilesOf(folder, renamed, this.isVariable) : folder)),
             renamed.repositories,
             into.name,
           );
