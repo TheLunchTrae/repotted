@@ -22,7 +22,7 @@ import {
   statusChecksProblem,
 } from './entry-forms.js';
 import { ownUnsets, type ResolvedProfile } from './own-drafts.js';
-import { isSameSecretName } from './secret-names.js';
+import { isSameSecretName, placeOfSecretLikeValue } from './secret-names.js';
 import { problemOfValueLikeSecret, type SecretCheck, variablesOf } from './variables.js';
 
 export const entryLists = ['actions_policies', 'rulesets', 'environments', 'variables', 'secrets', 'labels'] as const;
@@ -82,6 +82,7 @@ export type EntryField =
   | 'value'
   | 'color'
   | 'renamed-from'
+  | 'secret-names'
   | 'entry';
 
 interface EntryProblem {
@@ -107,6 +108,10 @@ export interface EntryRow {
   readonly appliedIsFromHere: boolean;
   /** Undefined for one that is new. */
   readonly savedName: string | undefined;
+  /** What to call it: one that is off the list goes by the name it had, also while a save is writing it as new. */
+  readonly nameNowOrBefore: string;
+  /** How to call a secret whose name looks like a value, which is never repeated. */
+  readonly placeInsteadOfName: string | undefined;
   /** 'here', a base profile's file name, or undefined for one that is new. */
   readonly source: string | undefined;
   readonly unsaved: boolean;
@@ -129,6 +134,7 @@ export interface EntryRow {
 }
 
 type Row = Omit<EntryRow, 'applyProblem' | 'applyProblemField' | 'draftProblem'>;
+type UnnamedRow = Omit<Row, 'nameNowOrBefore' | 'placeInsteadOfName'>;
 
 /** A base profile's entry can only be overridden here, so taking it out is for one this profile names, or a new one. */
 export function canBeTakenOut(row: EntryRow): boolean {
@@ -539,9 +545,7 @@ export class EntryEdits {
   addSecretNames(names: readonly string[]): void {
     for (const name of names) {
       const takenOut = this.rows.value.secrets.find(
-        (row) =>
-          canBePutBack(row) &&
-          isSameSecretName(row.savedName ?? nameOf(this.#changesSaveIsWriting.get(row.key)?.entry), name),
+        (row) => canBePutBack(row) && isSameSecretName(row.nameNowOrBefore, name),
       );
       if (takenOut === undefined) {
         this.add('secrets', { name });
@@ -978,7 +982,7 @@ export class EntryEdits {
         // A change to an entry the file had, which is gone from it now.
         outOfDate: change.name !== undefined,
       }));
-    const all = [...listed, ...others];
+    const all = [...listed, ...others].map((row, at) => this.#named(row, at));
     return all.map((row) => {
       // A draft is checked as its change is, since a save that applies finishes it.
       const applyProblem = this.#problem(row, all, true);
@@ -991,12 +995,24 @@ export class EntryEdits {
     });
   }
 
+  #named(row: UnnamedRow, at: number): Row {
+    const name =
+      row.entry === undefined
+        ? (row.savedName ?? nameOf(this.#changesSaveIsWriting.get(row.key)?.entry))
+        : nameOf(row.entry);
+    return {
+      ...row,
+      nameNowOrBefore: name,
+      placeInsteadOfName: row.list === 'secrets' ? placeOfSecretLikeValue(name, row.index ?? at) : undefined,
+    };
+  }
+
   /** Why a row can't be saved: for one that applies, anything; for a draft, which may be unfinished, only its name or a secret. */
   #problem(row: Row, all: readonly Row[], applies: boolean): EntryProblem | undefined {
     const { list, entry } = row;
     const name = nameOf(entry);
     if (row.outOfDate) {
-      const known = row.savedName ?? name;
+      const known = row.placeInsteadOfName ?? row.savedName ?? name;
       return {
         field: 'entry',
         message:
@@ -1010,6 +1026,10 @@ export class EntryEdits {
     }
     if (name === '') {
       return { field: 'name', message: 'Give it a name.' };
+    }
+    const [invalid] = entryValueProblems(list, entry);
+    if (invalid !== undefined && row.placeInsteadOfName !== undefined) {
+      return invalidValue(list, entry, invalid);
     }
     const id = identity(list, name);
     const others = all.filter((other) => other !== row);
@@ -1054,7 +1074,6 @@ export class EntryEdits {
     if (problem !== undefined) {
       return problem;
     }
-    const invalid = entryValueProblems(list, entry)[0];
     return invalid === undefined ? undefined : invalidValue(list, entry, invalid);
   }
 }

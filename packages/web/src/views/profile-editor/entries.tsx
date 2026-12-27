@@ -919,7 +919,15 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
     <div class="groups" ref={form}>
       <div class="entry-bar">
         {single !== true && (
-          <button class="button button-quiet" type="button" ref={back} onClick={onBack}>
+          <button
+            class="button button-quiet"
+            type="button"
+            ref={back}
+            onClick={() => {
+              run(editor.addTypedSecretNames());
+              onBack();
+            }}
+          >
             Back to {noun.many}
           </button>
         )}
@@ -1179,7 +1187,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
         <ul class="rows" ref={list}>
           {rows.map((row) => {
             const entry = row.entry;
-            const name = entry === undefined ? (row.savedName ?? '') : text(entry['name']);
+            const name = row.nameNowOrBefore;
             const color = entry === undefined ? undefined : hexColor(entry);
             return (
               <li key={row.key} class="selectable-row entry-row">

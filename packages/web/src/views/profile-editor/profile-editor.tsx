@@ -502,17 +502,22 @@ export function ProfileSettings({
     }
     setPlaceToLand(undefined);
   }, [placeToLand]);
+  const showTab = (id: string): void => {
+    run(editor.addTypedSecretNames());
+    setEntryGoTo(undefined);
+    setTab(id);
+  };
   const goTo = (place: EditorPlace): void => {
     if (place.kind === 'configuration') {
       setPlaceToLand({ id: configurationNoticeId(editor, place.problem), marks: '.notice' });
       return;
     }
     editor.clearFilters();
-    setEntryGoTo(undefined);
     if (!tabNames.some((item) => item.id === place.tab)) {
+      setEntryGoTo(undefined);
       return;
     }
-    setTab(place.tab);
+    showTab(place.tab);
     if (place.kind === 'setting') {
       setPlaceToLand({
         id: `setting-${place.field.path.join('-')}-label`,
@@ -545,8 +550,7 @@ export function ProfileSettings({
     const next = tabNames[(index + step + tabNames.length) % tabNames.length];
     if (step !== 0 && next !== undefined) {
       event.preventDefault();
-      setEntryGoTo(undefined);
-      setTab(next.id);
+      showTab(next.id);
       tabs.current?.querySelector<HTMLElement>(`#tab-${next.id}`)?.focus();
     }
   };
@@ -619,6 +623,7 @@ export function ProfileSettings({
             aria-label="Find a setting"
             value={editor.query.value}
             onInput={(event) => {
+              run(editor.addTypedSecretNames());
               editor.search(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
@@ -636,6 +641,7 @@ export function ProfileSettings({
                     type="checkbox"
                     checked={editor.filters.value.has(id)}
                     onChange={(event) => {
+                      run(editor.addTypedSecretNames());
                       editor.filter(id, event.currentTarget.checked);
                       // The Drafts filter goes once it is off on a profile with no draft, and takes the keyboard with it.
                       if (id === 'drafts' && !event.currentTarget.checked) {
@@ -732,8 +738,7 @@ export function ProfileSettings({
                   aria-controls="settings-panel"
                   tabIndex={current === id ? 0 : -1}
                   onClick={() => {
-                    setEntryGoTo(undefined);
-                    setTab(id);
+                    showTab(id);
                   }}
                   onKeyDown={(event) => {
                     move(event, index);

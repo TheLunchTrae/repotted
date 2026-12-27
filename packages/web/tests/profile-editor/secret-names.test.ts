@@ -21,6 +21,10 @@ function listed(editor: ProfileEditor): readonly unknown[] {
   return editor.entries.value.secrets.flatMap((row) => row.entry?.['name'] ?? []);
 }
 
+function add(editor: ProfileEditor, names: readonly string[]): Promise<void> {
+  return editor.takeSecretNames(undefined, { names, problem: undefined, leftInField: '' });
+}
+
 test('names are read one a line or with commas or spaces between, each once and as GitHub keeps it', () => {
   expect(readTypedSecretNames(' npm_token,\r\nAPPLE_CERT  apple_cert\tKEY_2,', [])).toEqual({
     names: ['NPM_TOKEN', 'APPLE_CERT', 'KEY_2'],
@@ -93,7 +97,7 @@ test('names are added and taken off the list until a save, which keeps those it 
     'web.yaml':
       'secrets: [{ name: NPM_TOKEN }, { name: KEY }]\nenvironments: [{ name: qa, secrets: [{ name: KEY }] }]\n',
   });
-  await editor.addSecretNames(['APPLE_CERT', 'APPLE_PASSWORD']);
+  await add(editor, ['APPLE_CERT', 'APPLE_PASSWORD']);
   await editor.takeOut(entry(editor, 'secrets', 'NPM_TOKEN'));
   await editor.takeOut(entry(editor, 'secrets', 'APPLE_PASSWORD'));
 
@@ -125,7 +129,7 @@ test('adding a name that was taken off the list puts it back', async () => {
   await editor.takeOut(entry(editor, 'secrets', 'npm_token'));
   expect(editor.dirty.value).toBe(true);
 
-  await editor.addSecretNames(['NPM_TOKEN']);
+  await add(editor, ['NPM_TOKEN']);
 
   expect(listed(editor)).toEqual(['npm_token']);
   expect(editor.dirty.value).toBe(false);
@@ -146,7 +150,7 @@ test('selected names go off the list together, and Undo brings them back', async
 
 test('a name kept as a draft applies once the profile is saved', async () => {
   const editor = await opened({ 'web.yaml': 'secrets: [{ name: NPM_TOKEN }]\n' });
-  await editor.addSecretNames(['LATER']);
+  await add(editor, ['LATER']);
   await editor.save(write, 'draft');
 
   expect(await saved(editor)).toEqual({ secrets: [{ name: 'NPM_TOKEN' }, { name: 'LATER', draft: true }] });
@@ -158,7 +162,7 @@ test('a name kept as a draft applies once the profile is saved', async () => {
 
 test('a name that a sync adds too is on the list once, with nothing left to save', async () => {
   const editor = await opened({ 'web.yaml': 'secrets: [{ name: NPM_TOKEN }]\n' });
-  await editor.addSecretNames(['KEY']);
+  await add(editor, ['KEY']);
   await writeFile(editor.file, 'secrets: [{ name: NPM_TOKEN }, { name: key }]\n');
 
   await editor.load();
@@ -173,7 +177,7 @@ test("one apply adds names to its profile's, which it can't take off", async () 
     'base.yaml': 'secrets: [{ name: NPM_TOKEN }]\n',
     'web.yaml': 'apply_to: lunch/app\nextends: base.yaml\n',
   });
-  await editor.addSecretNames(['KEY']);
+  await add(editor, ['KEY']);
   expect(entry(editor, 'secrets', 'NPM_TOKEN').source).toBe('base.yaml');
   expect(editor.entryListBatches.value.secrets.canBeTakenOut).toBe(1);
 
@@ -203,14 +207,14 @@ test("a secret with a value is a problem that doesn't repeat it, and taking it o
 
 test('a new name taken off and added again while a save writes it stays on the list', async () => {
   const editor = await opened({ 'web.yaml': 'secrets: [{ name: NPM_TOKEN }]\n' });
-  await editor.addSecretNames(['KEY']);
+  await add(editor, ['KEY']);
   const finish = heldSave(editor);
   const written = editor.entries.value.secrets.find((row) => row.entry?.['name'] === 'KEY');
   if (written === undefined) {
     throw new Error('KEY was not added');
   }
   await editor.takeOut(written);
-  await editor.addSecretNames(['key']);
+  await add(editor, ['key']);
   await finish();
 
   expect(editor.saveError.value).toBeUndefined();
@@ -223,7 +227,7 @@ test('a name added again while a save takes it off is a change left to save', as
   const editor = await opened({ 'web.yaml': 'secrets: [{ name: NPM_TOKEN }, { name: KEY }]\n' });
   await editor.takeOut(entry(editor, 'secrets', 'KEY'));
   const finish = heldSave(editor);
-  await editor.addSecretNames(['KEY']);
+  await add(editor, ['KEY']);
   await finish();
 
   expect(await saved(editor)).toEqual({ secrets: [{ name: 'NPM_TOKEN' }] });

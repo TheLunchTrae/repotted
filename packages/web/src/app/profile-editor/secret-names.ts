@@ -16,6 +16,11 @@ export function isSameSecretName(left: string, right: string): boolean {
   return variableOrSecretKey(left.trim()) === variableOrSecretKey(right.trim());
 }
 
+/** What to call a listed name that looks like a secret's value, which is never repeated. Undefined for any other. */
+export function placeOfSecretLikeValue(name: string, index: number): string | undefined {
+  return holdsSecretInName(name) === undefined ? undefined : `The ${ordinal(index + 1)} secret name`;
+}
+
 function separateNames(typed: string): readonly string[] {
   return typed.split(/[\s,]+/u).filter((name) => name !== '');
 }

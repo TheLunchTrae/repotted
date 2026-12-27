@@ -1180,7 +1180,9 @@ repository's own settings, or of one-off edits. An environment's form has
 
 Type a name and click **Add**, or press Enter. To add several, paste them, one a
 line or with commas or spaces between: they go on the list at once. A name you
-typed and didn't add goes on the list when you save. Names are
+typed and didn't add goes on the list when you save, open another tab, search
+the settings, or go back to the environments. One that can't be used waits in
+the field. Names are
 put in uppercase as GitHub does. **Remove** takes a name off the list, and in a
 tab **Put back** undoes that until you save. The [actions for the whole
 list](#edit-a-profile) are **Reset all**, **Remove all**, and **Put all back**.

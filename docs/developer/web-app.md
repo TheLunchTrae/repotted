@@ -581,14 +581,16 @@ value as `valueLikeSecret`, for the form that **Change** opens.
 problems work as for any other. An entry is only a name, so
 `views/profile-editor/secret-names.tsx` draws the list without forms, for a
 profile and inside an environment's form. `readTypedSecretNames` in
-`app/profile-editor/secret-names.ts` reads what is typed or pasted. That text
-is held only by the field itself, never by `ProfileEditor` or a draft, until it
-is accepted as names. While there is any, the field hands the editor its problem
-and a way to add it (`holdTypedSecretNames`), so a save or a preview adds it
-first, or waits while it can't be added. What looks like a secret's value is
-taken out of the field as it is refused, and a pasted one never gets there. A
-problem doesn't repeat it, and says which of several names it is about by its
-place. A name is checked with core's `holdsSecretInName`, which finds a token
+`app/profile-editor/secret-names.ts` reads what is typed or pasted.
+`ProfileEditor` keeps that text for each field, in memory alone, so it is there
+when the field shows again. `addTypedSecretNames` puts it on its list: a save, a
+preview, and Reset with Undo do so first, and so does whatever takes the field
+off the screen, such as another tab, a search or **Back to environments**. Text
+that can't be added stays, and holds a save back. What looks like a secret's
+value is never kept: it is taken out of the field as it is refused, and a pasted
+one never gets there. A problem doesn't repeat it, and says which of several
+names it is about by its place. So does the list (`placeInsteadOfName`) for one
+written into the file by hand. A name is checked with core's `holdsSecretInName`, which finds a token
 in any case and with any text around it; a variable's value is checked with the
 stricter `looksLikeSecret`.
 The own settings page gives `SecretNamesNotice` the note on who can see the
