@@ -58,7 +58,9 @@ export function CapturesUnderWay({
         .filter(({ profile }) => profile.definitionKind === kind)
         .map(({ id, repository, profile }) => (
           <Loading key={id}>
-            Capturing <span class="mono">{repository}</span> as {profile.name.trim()}…
+            <span>
+              Capturing <span class="mono">{repository}</span> as {profile.name.trim()}…
+            </span>
           </Loading>
         ))}
     </>
