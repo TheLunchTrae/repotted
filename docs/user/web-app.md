@@ -81,6 +81,28 @@ long list scrolls as you near its edge. Press Escape before you let go to
 leave the order as it was. **↑** and **↓** do the same from the keyboard, and
 on a phone or tablet, where rows don't drag.
 
+### Drag repositories
+
+On the **Repositories** page, drag a repository by its row, or by the dots
+that show at its start:
+
+- **Into a folder**: drop it anywhere on the folder, open or closed. A frame
+  shows which folder takes it. The drop does what **Move** does, opening the
+  same review when the folder applies its profiles to what is moved there.
+- **Into order**: drop it between two others in its own folder, where the
+  line shows. The order is saved as you let go, as **Save order** does in
+  the **Reorder** dialog.
+
+Drag one of the repositories you selected and all of them go, including any
+that a search or filter leaves out. If all of them are in the folder already,
+they are put together where you drop them; otherwise the drop moves in those
+that aren't.
+
+You can put a folder in order while **Sort** is **Name, A to Z**, since any
+other sort covers the order. Folders, and repositories outside every folder,
+have no order of their own to change. To take a repository out of its folder,
+pick **No folder** in its panel.
+
 ## On a phone
 
 In a window 760 pixels wide or less, such as a phone's, the app lays itself
@@ -177,7 +199,8 @@ To keep repositories together, put them in folders. Click **New folder**
 beside the count, name it, and leave the box that puts the selected
 repositories in it checked to fill it at once. To move repositories later,
 select them, choose a folder under **Move to a folder** in the panel and
-click **Move**, or open one repository and pick its **Folder**. Selected
+click **Move**, or open one repository and pick its **Folder**. You can also
+[drag them there](#drag-repositories). Selected
 repositories are deselected once they are in the folder; a repository's own
 **Folder** leaves the selection as it is. Each open folder with repositories
 in it has **Select all** beside its name, which turns into **Deselect all**
@@ -192,9 +215,10 @@ everything in it.
 
 A folder lists its repositories by name. To put them in an order of your
 own, choose **Reorder** in its **Edit** menu, move each with **↑** and
-**↓**, or [drag it](#drag-a-list-into-order), and click **Save order**. A
-repository added later goes to the end. **Sort A to Z** in the same dialog
-goes back to listing them by name. The order is saved with the folder, and
+**↓**, or [drag it](#drag-a-list-into-order), and click **Save order**. You
+can also [drag them right in the list](#drag-repositories). A repository
+added later goes to the end. **Sort A to Z** in the same dialog goes back to
+listing them by name. The order is saved with the folder, and
 shows while **Sort** is **Name, A to Z**; any other sort covers it until you
 switch back. It changes nothing but the list: the order that profiles apply
 in is the one under **Profiles**.

@@ -17,3 +17,17 @@ export function reorderedAround(before: readonly string[], chosen: readonly stri
   const around = before.map((name) => (chosen.includes(name) ? (next.shift() ?? name) : name));
   return [...around, ...next];
 }
+
+/** With `moving` together, in the order they have, right after the first `itemsAbove` items. */
+export function placedAfter<Item>(
+  items: readonly Item[],
+  moving: ReadonlySet<Item>,
+  itemsAbove: number,
+): readonly Item[] {
+  const stays = (item: Item): boolean => !moving.has(item);
+  return [
+    ...items.slice(0, itemsAbove).filter(stays),
+    ...items.filter((item) => moving.has(item)),
+    ...items.slice(itemsAbove).filter(stays),
+  ];
+}
