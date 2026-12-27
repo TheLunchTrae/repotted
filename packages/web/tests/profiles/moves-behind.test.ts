@@ -123,12 +123,16 @@ test('nothing goes into a folder that is being renamed, though no folder takes i
   const onMade = vi.fn<() => void>();
   github.hold();
   expect(await profiles.renameFolder('apps', 'services', onMade)).toBeUndefined();
-  expect(profiles.backgroundChanges.changeToFolder('apps')?.is).toBe('Renaming');
+  expect(profiles.backgroundChanges.changeToFolder('services')?.is).toBe('Renaming');
 
   expect(await profiles.move([listed(profiles, 'site')], 'apps', onMade)).toBe(
     "The folder apps is still being changed. Try again once that's done.",
   );
+  expect(await profiles.move([listed(profiles, 'site')], 'services', onMade)).toBe(
+    "The folder services is still being changed. Try again once that's done.",
+  );
   expect(await profiles.deleteFolder('apps', onMade)).toMatch(/still being/u);
+  expect(await profiles.deleteFolder('services', onMade)).toMatch(/still being/u);
   expect(await profiles.move([listed(profiles, 'site')], '', onMade)).toBeUndefined();
 
   github.release();

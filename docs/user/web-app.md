@@ -542,20 +542,26 @@ reordering or deleting a folder, go to GitHub in the background too. What
 Repotted already sees is in the way, such as a folder name that is taken, is
 said before the question closes.
 
-These change files and what is assigned in one commit, so they show here only
-once GitHub has that commit. Until then, the rows and folders say **Moving…**,
-**Deleting…** or **Renaming…**, and a profile that is moving or being deleted
-can't be edited or selected. Everything else can, but no profile can be made in a
-folder that is being renamed or deleted. The card in the header counts
-each change with the saves on their way and lists it by the name of its commit.
-Changes are made one at a time, in the order you asked for them.
+The page shows a new folder, a new name or order, and what moved right away.
+Until GitHub has the commit, which changes files and what is assigned together,
+the rows and folders say **Moving…**, **Creating…**, **Renaming…** or
+**Reordering…**. A profile being deleted stays, marked **Deleting…**, until it
+is gone from GitHub. One that is moving or being deleted can't be edited or
+selected. Everything else can, and you can go on with a folder that isn't on
+GitHub yet: move profiles into it, rename it or delete it. Only a new profile,
+a capture or an import has to wait for the folder it goes in, and nothing can
+go into a folder that is being renamed or deleted. The card in the header
+counts each change with the saves on their way and lists it by the name of its
+commit. Changes are made one at a time, in the order you asked for them.
 
-If one can't be made, nothing of it has changed. The card turns red and says
-why: **Try again** makes the same change, and **Dismiss** drops it. When what
-you agreed to has changed since, such as a profile to delete that was changed on
-GitHub or assigned to something else, or one to move that is no longer there,
-there is only **Dismiss**: look at what changed, then ask for it again. One that
-fails doesn't hold back those after it.
+If one can't be made, the page takes it back, and nothing of it has changed.
+The card turns red and says why: **Try again** makes the same change, and
+**Dismiss** drops it. When what you agreed to has changed since, such as a
+profile to delete that was changed on GitHub or assigned to something else, or
+one to move that is no longer there, there is only **Dismiss**: look at what
+changed, then ask for it again. One that fails doesn't hold back those after
+it, unless it leaves a profile in a folder that you then renamed or deleted:
+that waits until the profile is out.
 
 This browser doesn't keep changes that are still waiting, so it asks before you
 close or reload the tab, and signing out waits for them. One that

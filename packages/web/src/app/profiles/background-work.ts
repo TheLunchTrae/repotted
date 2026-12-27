@@ -12,7 +12,11 @@ interface Progress {
 }
 
 /** What goes on behind the pages, with why it failed until it is tried again or dismissed. */
-export type BackgroundWorkItem<Details> = Details & { readonly id: number; readonly progress: Progress };
+export type BackgroundWorkItem<Details> = Details & {
+  readonly id: number;
+  readonly turn: number;
+  readonly progress: Progress;
+};
 
 interface Requested<Details> {
   /** Calls `begins` once its turn comes, with what is now known better than when it was asked for. Answers why it couldn't. */
@@ -23,21 +27,30 @@ interface Requested<Details> {
 
 export class BackgroundWork<Details> {
   readonly list: Signal<readonly BackgroundWorkItem<Details>[]> = signal([]);
-  readonly underWay = computed(() => this.list.value.filter((item) => item.progress.status !== 'failed'));
+  /** In the order it was asked for, or tried again. */
+  readonly underWay = computed(() =>
+    this.list.value
+      .filter((item) => item.progress.status !== 'failed')
+      .toSorted((left, right) => left.turn - right.turn),
+  );
   readonly #requested = new Map<number, Requested<Details>>();
-  #lastId = 0;
+  #lastTurn = 0;
 
   start(details: Details, requested: Requested<Details>): Promise<void> {
-    this.#lastId += 1;
-    const id = this.#lastId;
+    this.#lastTurn += 1;
+    const id = this.#lastTurn;
     this.#requested.set(id, requested);
-    this.list.value = [...this.list.value, { ...details, id, progress: { status: 'waiting' } }];
+    this.list.value = [...this.list.value, { ...details, id, turn: id, progress: { status: 'waiting' } }];
     return this.#make(id);
   }
 
   async tryAgain(id: number): Promise<void> {
     if (this.list.value.find((item) => item.id === id)?.progress.status === 'failed') {
-      this.#update(id, { status: 'waiting' });
+      this.#lastTurn += 1;
+      const turn = this.#lastTurn;
+      this.list.value = this.list.value.map((item) =>
+        item.id === id ? { ...item, turn, progress: { status: 'waiting' } } : item,
+      );
       await this.#make(id);
     }
   }

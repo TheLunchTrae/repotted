@@ -73,7 +73,6 @@ import {
   type FolderMove,
   foldersOfLibrary,
   folderOnPage,
-  foldersWithFiles,
   isDeletion,
   isInFolder,
   isAmongLibraries,
@@ -94,6 +93,14 @@ import {
   type StagedImport,
 } from './profile-import.js';
 import { profileNameProblem } from './profile-name.js';
+import {
+  type ChangeToPlaces,
+  everyFolderIn,
+  foldersEmptied,
+  pathInPlaces,
+  type Places,
+  placesAfter,
+} from './profile-places.js';
 import { rulesetTypeOf, type RulesetType } from './ruleset-types.js';
 import { saveReusableDefinitions } from './save-reusable-definitions.js';
 import { type UncapturedSettings, uncapturedSettings } from './uncaptured-settings.js';
@@ -158,20 +165,6 @@ function placeInWords(folder: string): string {
 
 function nameInFolder(listing: ProfileListing): string {
   return basename(listing.file);
-}
-
-type Placed = Pick<ProfileListing, 'kind' | 'folder'>;
-
-const libraryKinds = [undefined, ...definitionTypes.map(({ kind }) => kind)];
-
-/** The folders that lose their last file, by their path once `move` is made. */
-function foldersEmptied(before: readonly Placed[], after: readonly Placed[], move?: FolderMove): readonly string[] {
-  return libraryKinds.flatMap((kind) => {
-    const stillWithFiles = foldersWithFiles(after, kind);
-    return [...foldersWithFiles(before, kind)]
-      .map((folder) => (move === undefined ? folder : folderAfterMove(folder, move)))
-      .filter((folder) => folder !== '' && !stillWithFiles.has(folder));
-  });
 }
 
 export interface ProfileFolderNode {
@@ -254,20 +247,17 @@ interface ChangeWithPlan {
   readonly folder?: ChangingFolder;
   /** Those asked about by name, rather than for being in a folder. */
   readonly listings?: readonly ProfileListing[];
-  readonly problem: () => string | undefined;
-  readonly plan: () => MovePlan;
-  readonly afterwards?: () => void;
+  readonly problem: (places: Places) => string | undefined;
+  readonly plan: (places: Places) => MovePlan;
+  /** What the page shows differently for it, such as a folder opened. */
+  readonly showOnPage?: () => void;
 }
 
 function commitSubject(changes: readonly ConfigChange[]): string {
   return configCommitMessage(changes).split('\n', 1)[0] ?? '';
 }
 
-interface MovePlan {
-  readonly files: ReadonlyMap<string, string>;
-  readonly folder?: FolderMove;
-  readonly newFolder?: string;
-  readonly ordered?: SavedFolder;
+interface MovePlan extends ChangeToPlaces {
   /** What the commit is named after. */
   readonly changes: readonly ConfigChange[];
 }
@@ -302,6 +292,10 @@ const unsavedFirst = 'Save or reset your unsaved changes first.';
 const movedMeanwhile = 'What was to move has been moved or deleted since, so nothing was changed.';
 const unsyncedFirst =
   'The folder on this computer has not received every change made here. Sync with it first, or choose the folder again.';
+
+function stillChanging(name: string): string {
+  return `${name} is still being moved or deleted. Try again once that's done.`;
+}
 
 function folderOf(source: ProfilesSource): string {
   if (source.kind === 'browser') {
@@ -457,7 +451,12 @@ export class Profiles {
   readonly #folders: LocalFolders | undefined;
   readonly #profileUse = signal<ProfileUse | undefined>(undefined);
   #moveUnderWay: Promise<unknown> | undefined;
-  readonly backgroundChanges = new BackgroundChanges();
+  /** As the profiles folder has them. */
+  readonly #places = computed<Places>(() => ({
+    listings: this.listings.value,
+    savedFolders: this.#profileUse.value?.savedFolders() ?? [],
+  }));
+  readonly backgroundChanges = new BackgroundChanges(this.#places);
   readonly captures = new BackgroundWork<Capture>();
   /** What this visit moved and deleted, in order. */
   readonly relocations = signal<readonly Relocation[]>([]);
@@ -561,7 +560,7 @@ export class Profiles {
 
   #treeOf(kind: DefinitionKind | undefined, search: string, onlyRulesetTypeShown = false): ProfileFolderNode {
     const words = search.trim().toLowerCase();
-    const listings = this.listings.value.filter((listing) => listing.kind === kind);
+    const listings = this.backgroundChanges.shownPlaces.value.listings.filter((listing) => listing.kind === kind);
     const shown = listings.filter(
       (listing) =>
         (!onlyRulesetTypeShown || this.#hasRulesetTypeShown(listing)) &&
@@ -586,7 +585,7 @@ export class Profiles {
           ),
         profiles: inChosenOrder(
           under.filter((listing) => folderOnPage(listing.folder, kind) === path),
-          this.#orderOf(path),
+          this.#orderOf(path, this.backgroundChanges.shownPlaces.value),
           nameInFolder,
         ),
       };
@@ -619,31 +618,28 @@ export class Profiles {
     () => this.syncUnderWay.value && (this.savesToGitHub.value?.changes.length ?? 0) > 0,
   );
 
-  get #savedFolders(): readonly SavedFolder[] {
-    return this.#profileUse.value?.savedFolders() ?? [];
-  }
-
   /** What is directly in the folder, whatever a search shows: by name, and in the order chosen for it, if any. */
   orderIn(folder: string): {
     readonly byName: readonly ProfileListing[];
     readonly chosen: readonly ProfileListing[] | undefined;
   } {
     const kind = libraryOf(folder);
-    const byName = this.listings.value.filter(
+    const places = this.backgroundChanges.shownPlaces.value;
+    const byName = places.listings.filter(
       (listing) => listing.kind === kind && folderOnPage(listing.folder, kind) === folder,
     );
-    const order = this.#orderOf(folder);
+    const order = this.#orderOf(folder, places);
     return { byName, chosen: order.length > 0 ? inChosenOrder(byName, order, nameInFolder) : undefined };
   }
 
   /** Without the names whose files are gone. A file too broken for its page to list keeps its place. */
-  #orderKept(folder: string): readonly string[] {
-    const files = new Set(this.listings.value.filter((listing) => listing.folder === folder).map(nameInFolder));
-    return this.#orderOf(folder).filter((name) => files.has(name));
+  #orderKept(folder: string, places: Places): readonly string[] {
+    const files = new Set(places.listings.filter((listing) => listing.folder === folder).map(nameInFolder));
+    return this.#orderOf(folder, places).filter((name) => files.has(name));
   }
 
-  #orderOf(folder: string): readonly string[] {
-    return this.#savedFolders.find(({ path }) => path === folder)?.order ?? [];
+  #orderOf(folder: string, { savedFolders }: Places): readonly string[] {
+    return savedFolders.find(({ path }) => path === folder)?.order ?? [];
   }
 
   get foldersSupported(): boolean {
@@ -1015,17 +1011,16 @@ export class Profiles {
     this.markProblem.value = problems.length === 0 ? undefined : problems.join(' ');
   }
 
-  /** From the profiles folder, whatever they hold. */
-  readonly #everyFolder = computed<ReadonlySet<string>>(() =>
-    withFoldersOver(
-      [...this.listings.value.map((listing) => listing.folder), ...this.#savedFolders.map(({ path }) => path)],
-      '',
-    ),
-  );
-
-  /** The folders a library offers, or the profiles with no kind, from the profiles folder; the library itself is not one. */
+  /**
+   * The folders a library's page shows, or the page of the profiles with no
+   * kind, from the profiles folder; the library itself is not one.
+   */
   foldersIn(kind: DefinitionKind | undefined): readonly string[] {
-    return foldersOfLibrary(this.listings.value, this.#savedFolders, kind);
+    return this.#foldersIn(kind, this.backgroundChanges.shownPlaces.value);
+  }
+
+  #foldersIn(kind: DefinitionKind | undefined, { listings, savedFolders }: Places): readonly string[] {
+    return foldersOfLibrary(listings, savedFolders, kind);
   }
 
   nameProblem(name: string, folder: string, holder?: AskedCreate): string | undefined {
@@ -1034,11 +1029,15 @@ export class Profiles {
     if (problem !== undefined) {
       return problem;
     }
-    const taken = this.listings.value.find(
-      (listing) => listing.folder === folder && listing.name.toLowerCase() === trimmed.toLowerCase(),
-    );
+    const isTakenBy = (listing: ProfileListing): boolean =>
+      listing.folder === folder && listing.name.toLowerCase() === trimmed.toLowerCase();
+    const taken = this.backgroundChanges.shownPlaces.value.listings.find(isTakenBy);
     if (taken !== undefined) {
       return `${basename(taken.file)} is already in ${placeInWords(folder)}.`;
+    }
+    const leaving = this.listings.value.find(isTakenBy);
+    if (leaving !== undefined) {
+      return stillChanging(leaving.name);
     }
     const heldBy = this.#namesHeld.value.get(this.#fileOf(trimmed, folder).toLowerCase());
     return heldBy !== undefined && heldBy !== holder ? `Another capture is making ${trimmed}.yaml.` : undefined;
@@ -1048,7 +1047,7 @@ export class Profiles {
     const definition = definitionTypes.find((item) => item.kind === definitionKind);
     return definition !== undefined && start.kind !== 'duplicate' && (targetName ?? '').trim() === ''
       ? `Give the ${definition.label.toLowerCase()} a target name.`
-      : (this.nameProblem(name, folder) ?? this.#folderStillChanging(undefined, [folder]));
+      : (this.nameProblem(name, folder) ?? this.#folderStillChanging({ into: [folder] }));
   }
 
   /** Reads the repository and makes the profile behind the page. Answers what already refuses it. */
@@ -1203,7 +1202,7 @@ export class Profiles {
       if (
         profile.start.kind === 'repository' &&
         shownFolder(profile.folder) !== '' &&
-        !this.foldersIn(profile.definitionKind).includes(profile.folder)
+        !this.#foldersIn(profile.definitionKind, this.#places.value).includes(profile.folder)
       ) {
         return `The folder ${shownFolder(profile.folder)} is no longer there. Choose another.`;
       }
@@ -1280,8 +1279,8 @@ export class Profiles {
     this.#makeBehind(
       {
         name: commitSubject(listings.map((listing) => this.#deletionOf(listing))),
-        files: new Set(files),
         filesAre: 'Deleting',
+        effectOn: (places) => ({ files: new Set(files), after: places }),
       },
       async (startsWriting) => {
         if (haveGoneElsewhere()) {
@@ -1289,7 +1288,7 @@ export class Profiles {
             'What was to be deleted has been moved or deleted since, so nothing was changed.',
           );
         }
-        startsWriting(new Set(files));
+        startsWriting();
         return make();
       },
       onMade,
@@ -1350,12 +1349,17 @@ export class Profiles {
   /** GitHub is read before the change takes its turn in the folder, so a save made meanwhile waits for the commit alone. */
   #makeBehind(
     change: ChangeOfPlaces,
-    make: (startsWriting: (files: ReadonlySet<string>) => void) => Promise<string | undefined>,
+    make: (startsWriting: () => void) => Promise<string | undefined>,
     onMade: OnMade,
   ): void {
     const askedIn = this.folder.value;
+    const shownWhereAsked: ChangeOfPlaces = {
+      ...change,
+      effectOn: (places) =>
+        this.folder.value === askedIn ? change.effectOn(places) : { files: new Set(), after: places },
+    };
     this.backgroundChanges
-      .start(change, {
+      .start(shownWhereAsked, {
         make: (startsWriting) =>
           this.#syncs.run(async () => {
             if (this.folder.value !== askedIn) {
@@ -1369,8 +1373,8 @@ export class Profiles {
                 await this.#list();
               }
               try {
-                return await make((files) => {
-                  startsWriting({ files });
+                return await make(() => {
+                  startsWriting({ placesBefore: this.#places.value });
                 });
               } finally {
                 if (this.#changedSinceSync.value.length > 0) {
@@ -1387,23 +1391,45 @@ export class Profiles {
 
   #stillChanging(files: readonly string[]): string | undefined {
     const file = files.find((item) => this.backgroundChanges.changeTo(item) !== undefined);
-    const name = this.listings.value.find((listing) => listing.file === file)?.name ?? basename(file ?? '');
-    return file === undefined ? undefined : `${name} is still being moved or deleted. Try again once that's done.`;
+    return file === undefined
+      ? undefined
+      : stillChanging(this.listings.value.find((listing) => listing.file === file)?.name ?? basename(file));
   }
 
-  /** `into` is where files go, which would bring back a folder that leaves, and `changed` a folder to change, if any. */
-  #folderStillChanging(changed: string | undefined, into: readonly string[]): string | undefined {
-    const changing = this.backgroundChanges.underWay.value
-      .map(({ folder }) => folder)
-      .find(
-        (folder) =>
-          folder !== undefined &&
-          ((folder.is !== 'Reordering' && into.some((place) => isInFolder(place, folder.path))) ||
-            (changed !== undefined && (isInFolder(changed, folder.path) || isInFolder(folder.path, changed)))),
-      );
+  /**
+   * `into` is where files or a new folder go, and `changed` a folder there to
+   * change, if any. A folder on its way holds back nothing that `takesATurn`
+   * after it, since it is there by then.
+   */
+  #folderStillChanging({
+    changed,
+    into,
+    takesATurn = false,
+  }: {
+    readonly changed?: string | undefined;
+    readonly into: readonly string[];
+    readonly takesATurn?: boolean;
+  }): string | undefined {
+    const changes = this.backgroundChanges.underWay.value.flatMap(({ folder }) => folder ?? []);
+    const made = withFoldersOver(
+      changes.filter(({ is }) => is === 'Creating').map(({ path }) => path),
+      '',
+    );
+    const there = everyFolderIn(this.#places.value);
+    const shown = everyFolderIn(this.backgroundChanges.shownPlaces.value);
+    const isNotThereYet = (path: string): boolean =>
+      shown.has(path) && !there.has(path) && !(takesATurn && made.has(path));
+    const leaving = changes.filter(({ is }) => is === 'Renaming' || is === 'Deleting').map(({ path }) => path);
+    const changing =
+      leaving.find((path) => into.some((place) => isInFolder(place, path))) ??
+      into.flatMap((place) => [...withFoldersOver([place], libraryFolder(libraryOf(place)))]).find(isNotThereYet) ??
+      changes
+        .filter(({ is }) => !(is === 'Creating' && takesATurn))
+        .flatMap(({ path, renamedTo }) => (renamedTo === undefined ? [path] : [path, renamedTo]))
+        .find((path) => changed !== undefined && (isInFolder(changed, path) || isInFolder(path, changed)));
     return changing === undefined
       ? undefined
-      : `The folder ${shownFolder(changing.path)} is still being changed. Try again once that's done.`;
+      : `The folder ${shownFolder(changing)} is still being changed. Try again once that's done.`;
   }
 
   #removeRefused(listings: readonly ProfileListing[]): string | undefined {
@@ -1519,9 +1545,9 @@ export class Profiles {
     return this.#moveProfiles(
       {
         listings,
-        problem: () => this.#folderProblem(named, undefined),
-        plan: () => this.#planMoveInto(listings, named),
-        afterwards: () => {
+        problem: (places) => this.#folderProblem(named, places),
+        plan: (places) => this.#planMoveInto(listings, named, places),
+        showOnPage: () => {
           this.#showMovedInto(listings, named);
         },
       },
@@ -1545,12 +1571,12 @@ export class Profiles {
       {
         folder: { path: folder, is: 'Creating' },
         listings,
-        problem: () => this.#newFolderProblem(kind, trimmed, folder),
-        plan: () => {
-          const plan = this.#planMoveInto(listings, folder);
+        problem: (places) => this.#newFolderProblem({ kind, name: trimmed, folder }, places),
+        plan: (places) => {
+          const plan = this.#planMoveInto(listings, folder, places);
           return { ...plan, newFolder: folder, changes: [folderChange('Create', folder), ...plan.changes] };
         },
-        afterwards: () => {
+        showOnPage: () => {
           this.#showMovedInto(listings, folder);
         },
       },
@@ -1558,17 +1584,20 @@ export class Profiles {
     );
   }
 
-  #planMoveInto(listings: readonly ProfileListing[], folder: string): MovePlan {
-    const moving = listings.filter((listing) => listing.folder !== folder);
+  #planMoveInto(asked: readonly ProfileListing[], folder: string, { listings }: Places): MovePlan {
+    const files = new Set(asked.map((listing) => listing.file));
+    const moving = listings.filter((listing) => files.has(listing.file) && listing.folder !== folder);
     return {
-      files: new Map(moving.map((listing) => [listing.file, join(this.folder.value, folder, basename(listing.file))])),
+      folderOfFile: new Map(moving.map((listing) => [listing.file, folder])),
       changes: moving.map((listing) => moveChange(listing, folder)),
     };
   }
 
   /** Those already there are deselected with the rest, and the folder they went to opens, so they stay in view. */
   #showMovedInto(listings: readonly ProfileListing[], folder: string): void {
-    const alreadyThere = this.listings.value.filter((listing) => isInFolder(listing.folder, folder));
+    const alreadyThere = this.backgroundChanges.shownPlaces.value.listings.filter((listing) =>
+      isInFolder(listing.folder, folder),
+    );
     if (
       libraryOf(folder) === 'ruleset' &&
       ![...listings, ...alreadyThere].some((listing) => this.#hasRulesetTypeShown(listing))
@@ -1588,14 +1617,14 @@ export class Profiles {
       onMade?.();
       return undefined;
     }
-    const problem = (): string | undefined => {
+    const problem = (places: Places): string | undefined => {
       if (trimmed.includes('/')) {
         return 'A folder name cannot hold /.';
       }
       if (renamed.toLowerCase() === path.toLowerCase()) {
         return `${trimmed} differs from ${basename(path)} only in case, which some computers take for the same folder. Give it another name.`;
       }
-      return this.#newFolderProblem(libraryOf(path), trimmed, renamed, path);
+      return this.#newFolderProblem({ kind: libraryOf(path), name: trimmed, folder: renamed, renaming: path }, places);
     };
     return this.#moveFolder({ from: path, to: renamed }, folderChange('Rename', path, renamed), problem, onMade);
   }
@@ -1623,14 +1652,18 @@ export class Profiles {
     return this.#moveProfiles(
       {
         folder: { path: folder, is: 'Reordering' },
-        problem: () =>
-          this.foldersIn(libraryOf(folder)).includes(folder) ? undefined : `${shownFolder(folder)} is no longer there.`,
-        plan: () => ({
-          files: new Map(),
+        problem: (places) =>
+          this.#foldersIn(libraryOf(folder), places).includes(folder)
+            ? undefined
+            : `${shownFolder(folder)} is no longer there.`,
+        plan: (places) => ({
+          folderOfFile: new Map(),
           ordered: {
             path: folder,
             order:
-              listings === undefined ? undefined : reorderedAround(this.#orderKept(folder), listings.map(nameInFolder)),
+              listings === undefined
+                ? undefined
+                : reorderedAround(this.#orderKept(folder, places), listings.map(nameInFolder)),
           },
           changes: [folderChange('Reorder', folder)],
         }),
@@ -1642,47 +1675,52 @@ export class Profiles {
   #moveFolder(
     folder: FolderMove,
     change: ConfigChange,
-    problem: () => string | undefined,
+    problem: (places: Places) => string | undefined,
     onMade: OnMade | undefined,
   ): Promise<string | undefined> {
     const kind = libraryOf(folder.from);
     return this.#moveProfiles(
       {
-        folder: { path: folder.from, is: isDeletion(folder) ? 'Deleting' : 'Renaming' },
-        problem: () => {
-          const folders = this.foldersIn(kind);
+        folder: {
+          path: folder.from,
+          ...(isDeletion(folder) ? { is: 'Deleting' } : { is: 'Renaming', renamedTo: folder.to }),
+        },
+        problem: (places) => {
+          const folders = this.#foldersIn(kind, places);
           return folders.includes(folder.from)
-            ? (problem() ??
+            ? (problem(places) ??
                 folders
                   .filter((path) => path !== folder.from && isInFolder(path, folder.from))
-                  .map((path) => this.#folderProblem(folderAfterMove(path, folder), folder.from))
+                  .map((path) => this.#folderProblem(folderAfterMove(path, folder), places, folder.from))
                   .find((found) => found !== undefined))
             : `${shownFolder(folder.from)} is no longer there.`;
         },
-        plan: () => ({
-          files: new Map(
-            this.listings.value
+        plan: ({ listings }) => ({
+          folderOfFile: new Map(
+            listings
               // One too broken to have a kind is said to be in the way rather than left behind.
               .filter(
                 (listing) =>
                   isInFolder(folderOnPage(listing.folder, kind), folder.from) &&
                   (listing.kind === kind || (listing.kind === undefined && listing.problem !== null)),
               )
-              .map((listing) => [
-                listing.file,
-                join(this.folder.value, folderAfterMove(listing.folder, folder), basename(listing.file)),
-              ]),
+              .map((listing) => [listing.file, folderAfterMove(listing.folder, folder)]),
           ),
           folder,
           changes: [change],
         }),
-        afterwards: () => {
+        showOnPage: () => {
+          const closed = [...this.#closedFolders.value];
           const deleted = isDeletion(folder);
-          this.#closedFolders.value = new Set(
-            [...this.#closedFolders.value]
-              .filter((closed) => !deleted || closed !== folder.from)
-              .map((closed) => folderAfterMove(closed, folder)),
+          const closedInIt = closed.filter(
+            (path) => isInFolder(path, folder.from) && !(deleted && path === folder.from),
           );
+          // Those under the old name stay, for the folder to come back closed should GitHub refuse the rename.
+          const closedElsewhere = closed.filter((path) => !isInFolder(path, deleted ? folder.from : folder.to));
+          this.#closedFolders.value = new Set([
+            ...closedElsewhere,
+            ...closedInIt.map((path) => folderAfterMove(path, folder)),
+          ]);
         },
       },
       onMade,
@@ -1690,10 +1728,18 @@ export class Profiles {
   }
 
   #newFolderProblem(
-    kind: DefinitionKind | undefined,
-    name: string,
-    folder: string,
-    renaming?: string,
+    {
+      kind,
+      name,
+      folder,
+      renaming,
+    }: {
+      readonly kind: DefinitionKind | undefined;
+      readonly name: string;
+      readonly folder: string;
+      readonly renaming?: string;
+    },
+    places: Places,
   ): string | undefined {
     if (name === '') {
       return 'Give the folder a name.';
@@ -1701,15 +1747,15 @@ export class Profiles {
     if (kind === undefined && isAmongLibraries(folder)) {
       return 'Repotted keeps reusable items in definitions. Give the folder another name.';
     }
-    if (this.foldersIn(kind).includes(folder)) {
+    if (this.#foldersIn(kind, places).includes(folder)) {
       return `There is already a folder named ${shownFolder(folder)}.`;
     }
-    return this.#folderProblem(folder, renaming) ?? this.#profileInTheWay(folder);
+    return this.#folderProblem(folder, places, renaming) ?? this.#profileInTheWay(folder, places);
   }
 
   /** A file such as `apps.yaml` and a folder of that very name can't both be there. */
-  #profileInTheWay(folder: string): string | undefined {
-    const listed = new Set(this.listings.value.map((listing) => this.pathOf(listing).toLowerCase()));
+  #profileInTheWay(folder: string, { listings }: Places): string | undefined {
+    const listed = new Set(listings.map((listing) => pathInPlaces(listing).toLowerCase()));
     const inTheWay = [...withFoldersOver([folder], '')].find((over) => listed.has(over.toLowerCase()));
     return inTheWay === undefined ? undefined : `${shownFolder(inTheWay)} is a profile, so it can't be a folder.`;
   }
@@ -1720,11 +1766,12 @@ export class Profiles {
    * out `renaming` and the folders in it: some computers take the two for
    * one folder.
    */
-  #folderProblem(folder: string, renaming: string | undefined): string | undefined {
+  #folderProblem(folder: string, places: Places, renaming?: string): string | undefined {
+    const everyFolders = everyFolderIn(places);
     const parts = folder === '' ? [] : folder.split('/');
     for (let depth = 1; depth <= parts.length; depth += 1) {
       const over = parts.slice(0, depth).join('/');
-      const other = [...this.#everyFolder.value].find(
+      const other = [...everyFolders].find(
         (existing) =>
           existing !== over &&
           existing.toLowerCase() === over.toLowerCase() &&
@@ -1739,42 +1786,71 @@ export class Profiles {
 
   async #moveProfiles(change: ChangeWithPlan, onMade: OnMade | undefined): Promise<string | undefined> {
     if (onMade === undefined || this.source.value.kind !== 'repository') {
-      return this.#makeWhileAsked(true, () => this.#moveAsPlanned(change), onMade);
+      return this.#makeWhileAsked(
+        true,
+        async () => {
+          const refused = await this.#moveAsPlanned(change);
+          if (refused === undefined) {
+            change.showOnPage?.();
+          }
+          return refused;
+        },
+        onMade,
+      );
     }
-    const refused = change.problem();
-    if (refused !== undefined) {
-      return refused;
-    }
-    const plan = change.plan();
-    const moves = this.#movesIn(plan);
-    const into = [...moves.values()].map((to) => this.#folderOf(to));
+    const places = this.backgroundChanges.shownPlaces.value;
+    const plan = change.plan(places);
+    const moves = this.#movesIn(plan, places);
+    const asked = (change.listings ?? []).map((listing) => listing.file);
+    const isNewFolder = change.folder?.is === 'Creating';
     const problem =
-      this.#stillChanging([...moves.keys()]) ??
-      this.#folderStillChanging(change.folder?.path, into) ??
-      this.#movesRefused(moves) ??
+      this.#stillChanging(asked) ??
+      this.#folderStillChanging({
+        changed: isNewFolder ? undefined : change.folder?.path,
+        into: [...plan.folderOfFile.values(), ...(plan.newFolder === undefined ? [] : [plan.newFolder])],
+        takesATurn: true,
+      }) ??
+      change.problem(places) ??
+      this.#movesRefused(moves, places) ??
       this.#applyInTheWay(moves);
     if (problem !== undefined) {
       return problem;
     }
+    change.showOnPage?.();
     if (this.#movesNothing(plan, moves)) {
-      change.afterwards?.();
       onMade();
       return undefined;
     }
     this.#deselect(new Set(moves.keys()));
-    const haveGoneElsewhere = this.#watchForRelocation(
-      (change.listings ?? []).map((listing) => listing.file).filter((file) => moves.has(file)),
+    const haveGoneElsewhere = this.#watchForRelocation(asked.filter((file) => moves.has(file)));
+    const toLeaveFirst = [...change.plan(this.#places.value).folderOfFile.keys()].filter(
+      (file) => !plan.folderOfFile.has(file),
     );
+    const relocationsSeen = this.relocations.value.length;
     this.#makeBehind(
       {
         name: commitSubject(plan.changes),
-        files: new Set(moves.keys()),
         filesAre: 'Moving',
         folder: change.folder,
+        effectOn: (before) => {
+          const planned = change.plan(before);
+          return { files: new Set(this.#movesIn(planned, before).keys()), after: placesAfter(before, planned) };
+        },
       },
       async (startsWriting) => {
         if (haveGoneElsewhere()) {
           throw new ChangedSinceAsked(movedMeanwhile);
+        }
+        const planned = change.plan(this.#places.value).folderOfFile;
+        const relocatedSince = this.relocations.value.slice(relocationsSeen);
+        const stayed = this.listings.value.find(
+          (listing) =>
+            toLeaveFirst.includes(listing.file) &&
+            planned.has(listing.file) &&
+            !relocatedSince.some((relocation) => relocation.has(this.pathOf(listing))),
+        );
+        if (stayed !== undefined) {
+          return `${stayed.name} was to leave ${placeInWords(stayed.folder)} first and is still there, so nothing was changed. Try again once it has left, or dismiss this and ask again to take it along.`;
         }
         return this.#moveAsPlanned(change, startsWriting);
       },
@@ -1783,17 +1859,22 @@ export class Profiles {
     return undefined;
   }
 
-  #movesIn({ files }: MovePlan): ReadonlyMap<string, string> {
-    const listed = new Set(this.listings.value.map((listing) => listing.file));
-    return new Map([...files].filter(([from, to]) => listed.has(from) && from !== to));
+  /** From the file of each to the file it becomes, which is the same for one that a change on its way takes elsewhere first. */
+  #movesIn({ folderOfFile }: MovePlan, { listings }: Places): ReadonlyMap<string, string> {
+    const placeOf = new Map(listings.map((listing) => [listing.file, listing.folder]));
+    return new Map(
+      [...folderOfFile]
+        .filter(([file, folder]) => placeOf.has(file) && placeOf.get(file) !== folder)
+        .map(([file, folder]) => [file, join(this.folder.value, folder, basename(file))]),
+    );
   }
 
   #movesNothing({ folder, newFolder, ordered }: MovePlan, moves: ReadonlyMap<string, string>): boolean {
     return moves.size === 0 && folder === undefined && newFolder === undefined && ordered === undefined;
   }
 
-  #movesRefused(moves: ReadonlyMap<string, string>): string | undefined {
-    const listed = new Map(this.listings.value.map((listing) => [listing.file, listing]));
+  #movesRefused(moves: ReadonlyMap<string, string>, places: Places): string | undefined {
+    const listed = new Map(places.listings.map((listing) => [listing.file, listing]));
     const ownSettings = [...moves.keys()]
       .map((from) => listed.get(from)?.repository)
       .find((name) => name !== undefined);
@@ -1809,17 +1890,27 @@ export class Profiles {
         return `Save or reset the changes to ${listing.name} first.`;
       }
     }
-    const staying = new Set([...listed.keys()].filter((file) => !moves.has(file)).map((file) => file.toLowerCase()));
+    const staying = new Set<string>();
+    const leaving = new Set<string>();
+    for (const listing of places.listings) {
+      const path = pathInPlaces(listing);
+      if (moves.has(listing.file)) {
+        leaving.add(path);
+      } else {
+        staying.add(path.toLowerCase());
+      }
+    }
     const arriving = new Set<string>();
     for (const [from, to] of moves) {
       const place = this.#folderOf(to);
-      const refused = folderProblem(place) ?? this.#profileInTheWay(place);
+      const refused = folderProblem(place) ?? this.#profileInTheWay(place, places);
       if (refused !== undefined) {
         return refused;
       }
-      const key = to.toLowerCase();
-      if (moves.has(to)) {
-        return `${basename(to)} is in ${shownFolder(place)} and in ${shownFolder(this.#folderOf(from))}. Move or rename one of them first.`;
+      const path = this.#pathOfFile(to);
+      const key = path.toLowerCase();
+      if (leaving.has(path)) {
+        return `${basename(to)} is in ${shownFolder(place)} and in ${shownFolder(listed.get(from)?.folder ?? '')}. Move or rename one of them first.`;
       }
       if (staying.has(key) || arriving.has(key)) {
         return `${basename(to)} is already in ${placeInWords(place)}.`;
@@ -1846,29 +1937,29 @@ export class Profiles {
    * half moved.
    */
   async #moveAsPlanned(
-    { problem, plan: planNow, afterwards }: ChangeWithPlan,
-    startsWriting?: (leaving: ReadonlySet<string>) => void,
+    { problem, plan: planNow }: ChangeWithPlan,
+    startsWriting?: () => void,
   ): Promise<string | undefined> {
-    const refused = problem();
+    const places = this.#places.value;
+    const refused = problem(places);
     if (refused !== undefined) {
       return refused;
     }
-    const listed = new Map(this.listings.value.map((listing) => [listing.file, listing]));
-    const plan = planNow();
+    const listed = new Map(places.listings.map((listing) => [listing.file, listing]));
+    const plan = planNow(places);
     const { folder, newFolder, ordered, changes } = plan;
-    const moves = this.#movesIn(plan);
+    const moves = this.#movesIn(plan, places);
     if (this.#movesNothing(plan, moves)) {
       if (startsWriting !== undefined) {
         throw new ChangedSinceAsked(movedMeanwhile);
       }
-      afterwards?.();
       return undefined;
     }
-    const cannotMove = this.#movesRefused(moves);
+    const cannotMove = this.#movesRefused(moves, places);
     if (cannotMove !== undefined) {
       return cannotMove;
     }
-    startsWriting?.(new Set(moves.keys()));
+    startsWriting?.();
     const moved: MovedFile[] = [];
     const repointed: RepointedFile[] = [];
     // With no file to move, every reference is as it should be, however it is written.
@@ -1946,7 +2037,6 @@ export class Profiles {
     if (open !== undefined && rewritten.has(open)) {
       await this.select(this.selected.value);
     }
-    afterwards?.();
     return undefined;
   }
 
@@ -2185,7 +2275,7 @@ export class Profiles {
         ? 'Fix the problems shown, or save it as a draft.'
         : 'Fix the problems shown.';
     }
-    const folderChanging = this.#folderStillChanging(undefined, [folder]);
+    const folderChanging = this.#folderStillChanging({ into: [folder] });
     if (folderChanging !== undefined) {
       return folderChanging;
     }
@@ -2380,7 +2470,7 @@ export class Profiles {
 
   /** Its path without its extension, as its page lists it: a definition's is from its library. */
   shownPathOf(listing: ProfileListing): string {
-    const name = this.pathOf(listing).replace(/\.ya?ml$/iu, '');
+    const name = pathInPlaces(listing).replace(/\.ya?ml$/iu, '');
     const library = listing.kind === 'repository' ? '' : libraryFolder(listing.kind);
     return library !== '' && isInFolder(listing.folder, library) ? name.slice(library.length + 1) : name;
   }
