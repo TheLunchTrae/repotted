@@ -346,6 +346,45 @@ test('rulesets dropped into order while the page shows one type go beside the on
   expect(order?.map(({ name }) => name)).toEqual(['c-tag', 'a-tag', 'b', 'd']);
 });
 
+test('folders in the same one are listed in the order chosen for them, with later ones last', async () => {
+  const { profiles, kept, listed } = await opened({
+    'alpha/one.yaml': profile,
+    'beta/two.yaml': profile,
+    'beta/inner a/three.yaml': profile,
+    'beta/inner b/four.yaml': profile,
+    'gamma/five.yaml': profile,
+    'definitions/ruleset/work/main.yaml': ruleset,
+  });
+  expect(profiles.folderOrderIn('')).toEqual({ byName: ['alpha', 'beta', 'gamma'], chosen: undefined });
+
+  expect(await profiles.reorderFolders('', ['gamma', 'beta', 'alpha'])).toBeUndefined();
+  expect(await profiles.reorderFolders('beta', ['beta/inner b', 'beta/inner a'])).toBeUndefined();
+  expect(await profiles.createFolder(undefined, 'aardvark')).toBeUndefined();
+  expect(await profiles.reorder('beta', [listed('beta/two.yaml')])).toBeUndefined();
+  expect(await profiles.renameFolder('gamma', 'zeta')).toBeUndefined();
+
+  expect(profiles.foldersIn(undefined)).toEqual(['zeta', 'beta', 'beta/inner b', 'beta/inner a', 'alpha', 'aardvark']);
+  expect(profiles.folderOrderIn('').byName).toEqual(['aardvark', 'alpha', 'beta', 'zeta']);
+  expect(drawn(profiles.tree.value).filter((line) => line.includes('/'))).toEqual([
+    'zeta/ 1',
+    'beta/ 3',
+    '  inner b/ 1',
+    '  inner a/ 1',
+    'alpha/ 1',
+    'aardvark/ 0',
+  ]);
+  expect(profiles.foldersIn('ruleset')).toEqual(['definitions/ruleset/work']);
+
+  expect(await profiles.deleteFolder('beta')).toBeUndefined();
+  expect(profiles.foldersIn(undefined)).toEqual(['zeta', 'alpha', 'aardvark', 'inner a', 'inner b']);
+
+  expect(await profiles.reorderFolders('', undefined)).toBeUndefined();
+  expect(profiles.folderOrderIn('').chosen).toBeUndefined();
+  expect(kept['profile-folders']).toEqual(
+    ['aardvark', 'alpha', 'inner a', 'inner b', 'zeta'].map((path) => ({ path })),
+  );
+});
+
 test('a deleted folder takes its order with it, and leaves the order of the folder over it', async () => {
   const { profiles, kept, listed } = await opened({
     'definitions/ruleset/work/a.yaml': ruleset,

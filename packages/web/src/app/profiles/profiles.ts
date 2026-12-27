@@ -76,8 +76,11 @@ import { pageTurns } from './page-turns.js';
 import { profilePaths, renameHiddenOwnSettings, writeFileMakingFolder } from './profile-files.js';
 import {
   folderAfterMove,
+  byFolderPath,
   folderChange,
   type FolderMove,
+  folderOrderChange,
+  type FolderPositions,
   foldersOfLibrary,
   folderOnPage,
   isDeletion,
@@ -225,6 +228,7 @@ export interface ProfilesMove {
   readonly savedFolders: readonly string[];
   /** A folder given an order, or its order taken away. */
   readonly ordered?: SavedFolder | undefined;
+  readonly positions?: FolderPositions | undefined;
 }
 
 /** The settings kept beside the profiles that name them, or their folders, by path. */
@@ -677,6 +681,21 @@ export class Profiles {
     );
     const order = this.#orderOf(folder, places);
     return { byName, chosen: order.length > 0 ? inChosenOrder(byName, order, nameInFolder) : undefined };
+  }
+
+  /** The folders directly in `parent`, or `libraryFolder` for those in no other: by name, and in the order chosen for them, if any. */
+  folderOrderIn(parent: string): {
+    readonly byName: readonly string[];
+    readonly chosen: readonly string[] | undefined;
+  } {
+    const places = this.backgroundChanges.shownPlaces.value;
+    const folders = this.#foldersDirectlyIn(parent, places);
+    const isChosen = places.savedFolders.some(({ path, position }) => position !== undefined && folders.includes(path));
+    return { byName: folders.toSorted(byFolderPath), chosen: isChosen ? folders : undefined };
+  }
+
+  #foldersDirectlyIn(parent: string, places: Places): readonly string[] {
+    return this.#foldersIn(libraryOf(parent), places).filter((folder) => parentFolder(folder) === parent);
   }
 
   /** Without the names whose files are gone. A file too broken for its page to list keeps its place. */
@@ -1764,6 +1783,37 @@ export class Profiles {
     );
   }
 
+  /**
+   * Lists the folders directly in `parent`, or `libraryFolder` for those in
+   * no other, in the order of `folders`, or by name again with none. One
+   * that is made later follows them. Answers why it couldn't.
+   */
+  reorderFolders(parent: string, folders: readonly string[] | undefined, onMade?: OnMade): Promise<string | undefined> {
+    return this.#moveProfiles(
+      {
+        problem: () => undefined,
+        plan: (places) => {
+          const there = this.#foldersDirectlyIn(parent, places);
+          const order =
+            folders === undefined
+              ? []
+              : reorderedAround(
+                  there,
+                  folders.filter((folder) => there.includes(folder)),
+                );
+          return {
+            folderOfFile: new Map(),
+            positions: new Map(
+              there.map((folder) => [folder, folders === undefined ? undefined : order.indexOf(folder) + 1]),
+            ),
+            changes: [folderOrderChange(`${nounsOf(libraryOf(parent)).noun} folders`, order.map(shownFolder))],
+          };
+        },
+      },
+      onMade,
+    );
+  }
+
   /** With one that is selected go all of them, those out of view included, as with a move from the panel. */
   draggedWith(kind: DefinitionKind | undefined, file: string): readonly ProfileListing[] {
     const onPage = this.listingsOnPage(kind).filter((listing) => this.#canBeSelected(listing));
@@ -2007,8 +2057,8 @@ export class Profiles {
     );
   }
 
-  #movesNothing({ folder, newFolder, ordered }: MovePlan, moves: ReadonlyMap<string, string>): boolean {
-    return moves.size === 0 && folder === undefined && newFolder === undefined && ordered === undefined;
+  #movesNothing({ folder, newFolder, ordered, positions }: MovePlan, moves: ReadonlyMap<string, string>): boolean {
+    return moves.size === 0 && [folder, newFolder, ordered, positions].every((change) => change === undefined);
   }
 
   #movesRefused(moves: ReadonlyMap<string, string>, places: Places): string | undefined {
@@ -2085,7 +2135,7 @@ export class Profiles {
     }
     const listed = new Map(places.listings.map((listing) => [listing.file, listing]));
     const plan = planNow(places);
-    const { folder, newFolder, ordered, changes } = plan;
+    const { folder, newFolder, ordered, positions, changes } = plan;
     const moves = this.#movesIn(plan, places);
     if (this.#movesNothing(plan, moves)) {
       if (startsWriting !== undefined) {
@@ -2124,6 +2174,7 @@ export class Profiles {
       files: new Map([...moves].map(([from, to]) => [this.#pathOfFile(from), this.#pathOfFile(to)])),
       folder,
       ordered,
+      positions,
       savedFolders: [
         ...(newFolder === undefined ? [] : [newFolder]),
         ...foldersEmptied(

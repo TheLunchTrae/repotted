@@ -54,12 +54,15 @@ export function useFolderedDrag<Item>(rules: FolderedDragRules<Item>, hasFolders
       if (drop !== 'reorder') {
         return drop === 'move' ? { folder } : undefined;
       }
-      const list = section?.querySelector(':scope > .rows, :scope > .folder-body > .rows');
-      const rowsAbove = rowsAbovePointer(list, event.clientY);
+      const rows = [
+        ...(section?.querySelectorAll<HTMLElement>(
+          ':scope > .rows > [data-row], :scope > .folder-body > .rows > [data-row]',
+        ) ?? []),
+      ];
+      const rowsAbove = rowsAbovePointer(rows, event.clientY);
       if (rules.orderAfterDrop(folder, dragged, rowsAbove) === undefined) {
         return undefined;
       }
-      const rows = [...(list?.querySelectorAll<HTMLElement>(':scope > [data-row]') ?? [])];
       const rowBelow = rows[rowsAbove];
       return {
         folder,

@@ -27,8 +27,9 @@ import {
   visibilityLabels,
 } from '../../app/repositories/sort-and-filters.js';
 import type { VariablesOnGitHub } from '../../app/repositories/variables-on-github.js';
+import { FolderHeading, type FolderOrderDrag, FolderSection, useFolderOrderDrag } from '../layout/folder-order.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
-import { type FolderedDrag, FolderedRow, useFolderedDrag, useTakesDrop } from '../layout/foldered-drag.js';
+import { type FolderedDrag, FolderedRow, useFolderedDrag } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { loadingTexts } from '../layout/loading-lines.js';
 import { Loading, LoadingLine, LoadingList } from '../layout/loading.js';
@@ -324,6 +325,8 @@ type FolderDialog =
     }
   | { readonly kind: 'rename'; readonly name: string }
   | { readonly kind: 'reorder'; readonly name: string }
+  /** With the folder it was asked from. */
+  | { readonly kind: 'reorder-folders'; readonly name: string }
   | { readonly kind: 'profiles'; readonly name: string }
   | { readonly kind: 'delete'; readonly name: string };
 
@@ -512,7 +515,7 @@ function ReorderFolderDialog({
   const itemOf = ({ full_name: fullName }: Repository): ReorderItem => ({ key: fullName, name: fullName });
   return (
     <ReorderDialog
-      folderName={name}
+      whatIsReordered={name}
       byName={byName.map(itemOf)}
       chosen={chosen?.map(itemOf)}
       note="This order shows while the list is sorted by name from A to Z. The order that profiles apply in stays as it is."
@@ -544,10 +547,46 @@ function ReorderFolderDialog({
   );
 }
 
+function ReorderFoldersDialog({
+  repositories,
+  openedFrom,
+  onClose,
+}: {
+  readonly repositories: Repositories;
+  readonly openedFrom: string;
+  readonly onClose: (folderToFocus: string | undefined) => void;
+}): JSX.Element {
+  const notifications = useNotifications();
+  const { byName, chosen } = repositories.folderOrder.value;
+  const itemOf = (name: string): ReorderItem => ({ key: name, name });
+  return (
+    <ReorderDialog
+      whatIsReordered="folders"
+      byName={byName.map(itemOf)}
+      chosen={chosen?.map(itemOf)}
+      note="This is only how the list shows. What is in the folders stays as it is."
+      onSave={(names) => {
+        run(
+          repositories.reorderFolders(names).then((saved) => {
+            if (saved) {
+              notifications?.show({ message: 'Folder order saved.' });
+            }
+          }),
+        );
+        return undefined;
+      }}
+      onClose={() => {
+        onClose(openedFrom);
+      }}
+    />
+  );
+}
+
 const folderMenuDialogs = [
   { kind: 'profiles', label: 'Profiles and variables' },
   { kind: 'rename', label: 'Rename' },
   { kind: 'reorder', label: 'Reorder' },
+  { kind: 'reorder-folders', label: 'Reorder folders' },
   { kind: 'delete', label: 'Delete folder' },
 ] as const;
 
@@ -573,6 +612,15 @@ function useRepositoryDrag(repositories: Repositories): FolderedDrag | undefined
     [repositories],
   );
   return useFolderedDrag(rules, repositories.folderNames.value.length > 0);
+}
+
+function useRepositoryFolderDrag(repositories: Repositories): FolderOrderDrag | undefined {
+  return useFolderOrderDrag({
+    orderAround: () => repositories.folderNames.value,
+    onReorder: (_folder, order) => {
+      run(repositories.reorderFolders(order));
+    },
+  });
 }
 
 interface RowProps {
@@ -635,13 +683,14 @@ function RepositoryRow({ repository, repositories, assignments, phone, withOwner
   );
 }
 
-function FolderSection({
+function ListedFolder({
   folder,
   repositories,
   profiles,
   assignments,
   phone,
   drag,
+  folderDrag,
   onDialog,
 }: {
   readonly folder: FolderGroup;
@@ -650,6 +699,7 @@ function FolderSection({
   readonly assignments: RepositoryProfiles;
   readonly phone: boolean;
   readonly drag: FolderedDrag | undefined;
+  readonly folderDrag: FolderOrderDrag | undefined;
   readonly onDialog: (dialog: FolderDialog) => void;
 }): JSX.Element {
   const searching = repositories.search.value.trim() !== '';
@@ -665,10 +715,10 @@ function FolderSection({
           repositories.selectEach(folder.repositories, !everyShownRepositorySelected);
         }
       : undefined;
-  const takesDrop = useTakesDrop(drag, folder.name);
+  const canBeReordered = repositories.folderNames.value.length > 1;
   return (
-    <section class={takesDrop ? 'folder folder-drop' : 'folder'} aria-label={folder.name} data-folder={folder.name}>
-      <div class="folder-heading">
+    <FolderSection folder={folder.name} label={folder.name} rowDrag={drag} folderDrag={folderDrag}>
+      <FolderHeading folder={folder.name} name={folder.name} drag={canBeReordered ? folderDrag : undefined}>
         <h2 class="folder-title">
           <FolderToggle
             name={folder.name}
@@ -697,7 +747,11 @@ function FolderSection({
           name={folder.name}
           phone={phone}
           actions={folderMenuDialogs
-            .filter(({ kind }) => kind !== 'reorder' || repositories.orderIn(folder.name).byName.length > 1)
+            .filter(
+              ({ kind }) =>
+                (kind !== 'reorder' || repositories.orderIn(folder.name).byName.length > 1) &&
+                (kind !== 'reorder-folders' || canBeReordered),
+            )
             .map(({ kind, label }) => ({
               label,
               onPick: () => {
@@ -707,7 +761,7 @@ function FolderSection({
           everySelected={everyShownRepositorySelected}
           onSelect={select}
         />
-      </div>
+      </FolderHeading>
       {folder.open &&
         (folder.holdsNoListedRepository ? (
           <p class="empty-folder">
@@ -730,7 +784,7 @@ function FolderSection({
             ))}
           </ul>
         ))}
-    </section>
+    </FolderSection>
   );
 }
 
@@ -1350,6 +1404,7 @@ export function RepositoriesPage({
   const total = list?.repositories.length ?? 0;
   const phone = usePhone();
   const drag = useRepositoryDrag(repositories);
+  const folderDrag = useRepositoryFolderDrag(repositories);
   // On a phone the details are a screen of their own, which leaves any selected repositories with the list.
   const toList = useAddressedRepository(address, repositories, phone);
   const details = phone && opened !== undefined && !toList;
@@ -1591,7 +1646,7 @@ export function RepositoriesPage({
             ) : (
               <div class={loading ? 'groups groups-stale' : 'groups'}>
                 {folders.map((folder) => (
-                  <FolderSection
+                  <ListedFolder
                     key={folder.name}
                     folder={folder}
                     repositories={repositories}
@@ -1599,6 +1654,7 @@ export function RepositoriesPage({
                     assignments={assignments}
                     phone={phone}
                     drag={drag}
+                    folderDrag={folderDrag}
                     onDialog={setDialog}
                   />
                 ))}
@@ -1674,6 +1730,8 @@ export function RepositoriesPage({
         <DeleteFolderDialog repositories={repositories} name={dialog.name} onClose={closeDialog} />
       ) : dialog?.kind === 'reorder' ? (
         <ReorderFolderDialog repositories={repositories} name={dialog.name} onClose={closeDialog} />
+      ) : dialog?.kind === 'reorder-folders' ? (
+        <ReorderFoldersDialog repositories={repositories} openedFrom={dialog.name} onClose={closeDialog} />
       ) : (
         dialog !== undefined && <FolderNameDialog repositories={repositories} dialog={dialog} onClose={closeDialog} />
       )}

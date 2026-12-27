@@ -8,7 +8,7 @@ import {
 } from '@repotted/core';
 
 import { isSignedOut, type User } from '../account/account.js';
-import { type FolderDrop, inChosenOrder, orderAfterDrop, reorderedAround } from '../chosen-order.js';
+import { byPosition, type FolderDrop, inChosenOrder, orderAfterDrop, reorderedAround } from '../chosen-order.js';
 import { messageOf } from '../failure.js';
 import {
   byFolderName,
@@ -197,7 +197,10 @@ export class Repositories {
   readonly #hiddenNames = computed<ReadonlySet<string>>(
     () => new Set(namesIn(this.preferences.read(hiddenRepositoriesKey)).map((name) => name.toLowerCase())),
   );
-  readonly #folders = computed<readonly Folder[]>(() => foldersIn(this.preferences.read(repositoryFoldersKey)));
+  /** In the order chosen for them, if any, with those made since after them, by name. */
+  readonly #folders = computed<readonly Folder[]>(() =>
+    foldersIn(this.preferences.read(repositoryFoldersKey)).toSorted(byPosition),
+  );
   readonly #folderByLowerCaseRepository = computed(() => folderByLowerCaseRepository(this.#folders.value));
   /** Kept in this browser alone, so opening or closing a folder commits nothing. */
   readonly #closedFolders = signal<readonly string[]>([]);
@@ -904,6 +907,32 @@ export class Repositories {
         };
       }),
     );
+  }
+
+  /** By name, and in the order chosen for them, if any. */
+  readonly folderOrder = computed<{
+    readonly byName: readonly string[];
+    readonly chosen: readonly string[] | undefined;
+  }>(() => ({
+    byName: this.#folders.value.toSorted(byFolderName).map(({ name }) => name),
+    chosen: this.#folders.value.some(({ position }) => position !== undefined) ? this.folderNames.value : undefined,
+  }));
+
+  /** Lists the folders in the order of `names`, or by name again with none. Resolves with whether it was saved. */
+  reorderFolders(names: readonly string[] | undefined): Promise<boolean> {
+    return this.#saveFolders((folders) => {
+      const order =
+        names === undefined
+          ? []
+          : reorderedAround(
+              folders.toSorted(byPosition).map(({ name }) => name),
+              names,
+            );
+      return folders.map(({ position: _position, ...folder }) => {
+        const index = order.indexOf(folder.name);
+        return index === -1 ? folder : { ...folder, position: index + 1 };
+      });
+    });
   }
 
   /** With one of the selected repositories go all of them, those out of view included, as with Move. */

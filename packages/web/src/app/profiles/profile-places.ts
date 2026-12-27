@@ -5,6 +5,7 @@ import { definitionTypes } from './definition-types.js';
 import {
   folderAfterMove,
   type FolderMove,
+  type FolderPositions,
   foldersWithFiles,
   type SavedFolder,
   savedFoldersIn,
@@ -29,6 +30,7 @@ export interface ChangeToPlaces {
   readonly folder?: FolderMove;
   readonly newFolder?: string;
   readonly ordered?: SavedFolder;
+  readonly positions?: FolderPositions;
 }
 
 /** From the profiles folder. */
@@ -72,7 +74,7 @@ function byListedPlace(left: ProfileListing, right: ProfileListing): number {
 
 export function placesAfter(
   { listings, savedFolders }: Places,
-  { folderOfFile, folder, newFolder, ordered }: ChangeToPlaces,
+  { folderOfFile, folder, newFolder, ordered, positions }: ChangeToPlaces,
 ): Places {
   const placed = listings.map((listing) => {
     const goesTo = folderOfFile.get(listing.file);
@@ -81,7 +83,7 @@ export function placesAfter(
   const added = [...(newFolder === undefined ? [] : [newFolder]), ...foldersEmptied(listings, placed, folder)];
   return {
     listings: folderOfFile.size === 0 ? placed : placed.toSorted(byListedPlace),
-    savedFolders: savedFoldersIn(withSavedFolders(savedFolders, { added, move: folder, ordered })),
+    savedFolders: savedFoldersIn(withSavedFolders(savedFolders, { added, move: folder, ordered, positions })),
   };
 }
 

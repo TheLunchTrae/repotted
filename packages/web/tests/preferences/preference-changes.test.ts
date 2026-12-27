@@ -200,6 +200,22 @@ test('names a folder put in another order, and not one that only gains or loses 
   expect(message(folder(['octo/a', 'octo/b'], true), folder(['octo/b', 'octo/c'], true))).not.toContain('Reorder');
 });
 
+test('names the folders put in another order, and not when one is only made, renamed or deleted', () => {
+  const folders = (positions: Readonly<Record<string, number | undefined>>): Record<string, unknown> => ({
+    [repositoryFoldersKey]: Object.entries(positions).map(([name, position]) => ({
+      name,
+      repositories: [`octo/${name.toLowerCase()}`],
+      ...(position === undefined ? {} : { position }),
+    })),
+  });
+  const chosen = folders({ Apps: 2, Work: 1 });
+
+  expect(message(folders({ Apps: undefined, Work: undefined }), chosen)).toBe('Reorder folders: Work, Apps');
+  expect(message(chosen, folders({ Apps: undefined, Work: undefined }))).toBe('Sort folders: A to Z');
+  expect(message(chosen, folders({ Apps: 2 }))).toBe('Delete folder: Work');
+  expect(message(chosen, folders({ Apps: 2, New: undefined, Work: 1 }))).not.toMatch(/reorder|sort/iu);
+});
+
 test('a large folder renamed and put in another order is named without comparing each name to every other', () => {
   const repositories = Array.from({ length: 600 }, (_, index) => `octo/repository-${index}`);
   const before = { [repositoryFoldersKey]: [{ name: 'Old', repositories, ordered: true }] };

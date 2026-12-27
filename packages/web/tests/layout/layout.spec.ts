@@ -1872,6 +1872,41 @@ test('a folder is put in an order of its own from the keyboard, for profiles and
   await expect(page.getByLabel('Edit Work', { exact: true })).toBeFocused();
 });
 
+test('folders are put in an order of their own from the keyboard, for reusable definitions and for repositories', async ({
+  page,
+}) => {
+  const headings = page.locator('section.folder > .folder-heading .folder-name');
+  for (const path of ['/environments', '/']) {
+    await page.goto(path);
+    for (const name of ['Apps', 'Personal', 'Work']) {
+      await newFolder(page, name);
+    }
+    await expect(headings).toHaveText(['Apps', 'Personal', 'Work']);
+    const menu = page.getByLabel('Edit Work', { exact: true });
+    await menu.click();
+    await page.getByRole('button', { name: 'Reorder folders', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Reorder folders', exact: true });
+    await dialog.getByRole('button', { name: 'Move Work up', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+    await dialog.getByRole('button', { name: 'Save order', exact: true }).click();
+    await expect(menu).toBeFocused();
+    await expect(headings).toHaveText(['Work', 'Apps', 'Personal']);
+
+    await newFolder(page, 'Beta');
+    await expect(headings).toHaveText(['Work', 'Apps', 'Personal', 'Beta']);
+    await page.reload();
+    await expect(headings).toHaveText(['Work', 'Apps', 'Personal', 'Beta']);
+
+    await menu.click();
+    await page.getByRole('button', { name: 'Reorder folders', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Sort A to Z', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save order', exact: true }).click();
+    await expect(headings).toHaveText(['Apps', 'Beta', 'Personal', 'Work']);
+  }
+});
+
 async function openProfilesOfApp(page: Page): Promise<Locator> {
   await page.goto('/');
   await page.getByText('app', { exact: true }).click();
@@ -2103,6 +2138,52 @@ test.describe('with a mouse', () => {
     await expect(live.getByRole('listitem')).toHaveCount(0);
     await expect(page.locator('.no-folder').getByRole('listitem')).toContainText(['Approved']);
     await expect(page).toHaveURL(/\/actions-policies$/u);
+  });
+
+  test('folders are dragged into order by their headings, among those in the same one', async ({ page }) => {
+    await page.goto('/environments');
+    for (const name of ['Apps', 'Live/East', 'Live/West', 'Work']) {
+      await newFolder(page, name);
+    }
+    const names = page.locator('.folder-name');
+    const folder = (name: string): Locator => page.getByRole('region', { name, exact: true });
+    const drag = async (name: string, target: Locator, position: { x: number; y: number }): Promise<void> => {
+      await folder(name).locator(':scope > .folder-heading .folder-toggle').hover();
+      await page.mouse.down();
+      await page.mouse.move(0, 0);
+      await expect(folder(name)).toHaveClass(/folder-dragged/u);
+      await target.hover({ position });
+    };
+    await expect(names).toHaveText(['Apps', 'Live', 'East', 'West', 'Work']);
+
+    await drag('Work', folder('Apps'), { x: 200, y: 8 });
+    await expect(folder('Apps')).toHaveClass(/folder-drop-before/u);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('.folder-dragged, .folder-drop-before')).toHaveCount(0);
+    await expect(names).toHaveText(['Apps', 'Live', 'East', 'West', 'Work']);
+
+    await drag('Work', folder('Apps'), { x: 200, y: 8 });
+    await page.mouse.up();
+    await expect(names).toHaveText(['Work', 'Apps', 'Live', 'East', 'West']);
+
+    await drag('Live/West', folder('Apps'), { x: 200, y: 8 });
+    await expect(page.locator('.folder-drop-before, .folder-drop-after, .folder-drop')).toHaveCount(0);
+    await folder('Live/East').hover({ position: { x: 200, y: 8 } });
+    await expect(folder('Live/East')).toHaveClass(/folder-drop-before/u);
+    await page.mouse.up();
+    await expect(names).toHaveText(['Work', 'Apps', 'Live', 'West', 'East']);
+    await page.reload();
+    await expect(names).toHaveText(['Work', 'Apps', 'Live', 'West', 'East']);
+
+    await keepFolders(page, [
+      { name: 'Apps', repositories: ['lunch/api', 'lunch/docs'] },
+      { name: 'Work', repositories: ['lunch/infra'] },
+    ]);
+    await drag('Apps', page.getByText('Not in a folder', { exact: true }), { x: 5, y: 5 });
+    await expect(folder('Work')).toHaveClass(/folder-drop-after/u);
+    await page.mouse.up();
+    await expect(names).toHaveText(['Work', 'Apps']);
   });
 
   test('profiles do not drag while they are being synced', async ({ page }) => {

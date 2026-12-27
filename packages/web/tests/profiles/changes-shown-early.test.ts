@@ -557,3 +557,36 @@ test('one on its way to another folder is not dragged until it is there', async 
   await ended(profiles);
   expect(profiles.draggedWith(undefined, listed(profiles, 'base').file)).toHaveLength(1);
 });
+
+test('folders put in order show so at once, and follow a rename and a delete that wait before it', async () => {
+  const { github, profiles } = await opened(['alpha/a.yaml', 'beta/b.yaml', 'gamma/c.yaml', 'old/d.yaml']);
+  github.hold();
+
+  expect(await profiles.renameFolder('alpha', 'zeta', ignore)).toBeUndefined();
+  expect(await profiles.deleteFolder('old', ignore)).toBeUndefined();
+  expect(await profiles.reorderFolders('', ['zeta', 'gamma', 'beta'], ignore)).toBeUndefined();
+  expect(await profiles.createFolder(undefined, 'apps', [], ignore)).toBeUndefined();
+  const page = ['d', 'zeta/ 1', '  a', 'gamma/ 1', '  c', 'beta/ 1', '  b', 'apps/ 0'];
+  expect(onPage(profiles)).toEqual(page);
+
+  github.release();
+  await ended(profiles);
+  expect(profiles.backgroundChanges.list.value).toEqual([]);
+  expect(onPage(profiles)).toEqual(page);
+  expect(github.log()).toContain('Reorder profile folders: zeta, gamma, beta');
+});
+
+test('an order of folders makes none of a name whose rename failed', async () => {
+  const { github, profiles } = await opened(['alpha/a.yaml', 'beta/b.yaml', 'gamma/c.yaml']);
+  github.hold();
+  github.refuse(new Error(unreachable));
+  expect(await profiles.renameFolder('alpha', 'zeta', ignore)).toBeUndefined();
+  github.release();
+  await ended(profiles);
+  github.refuse(undefined);
+
+  expect(await profiles.reorderFolders('', ['gamma', 'zeta', 'beta'], ignore)).toBeUndefined();
+  await ended(profiles);
+
+  expect(profiles.foldersIn(undefined)).toEqual(['alpha', 'gamma', 'beta']);
+});

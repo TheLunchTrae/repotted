@@ -99,9 +99,9 @@ they are put together where you drop them; otherwise the drop moves in those
 that aren't.
 
 You can put a folder in order while **Sort** is **Name, A to Z**, since any
-other sort covers the order. Folders, and repositories outside every folder,
-have no order of their own to change. To take a repository out of its folder,
-pick **No folder** in its panel.
+other sort covers the order. Repositories outside every folder have no order
+of their own to change. To take a repository out of its folder, pick
+**No folder** in its panel.
 
 ### Drag profiles and reusable definitions
 
@@ -124,8 +124,22 @@ such as one of a profile that doesn't load, a message says why. A row marked
 **Moving…** can be dragged again once GitHub has the move, and no row drags
 while your profiles are being synced after you open or refresh the page.
 
-Folders can't be dragged. They always show by name, and what is outside every
-folder does too.
+What is outside every folder always shows by name.
+
+### Drag folders
+
+On all of these pages, drag a folder by its heading, or by the dots that show
+before it, to put it between two others. A line shows where it will go, and
+the order is saved as you let go. A folder inside another is put in order
+among those beside it. A drop never puts one folder in another.
+
+From the keyboard, or on a phone or tablet, choose **Reorder folders** in the
+**Edit** menu of any of them, move each with **↑** and **↓**, and click
+**Save order**. **Sort A to Z** there lists them by name again. A folder made
+later goes to the end. The folders keep their order whatever the repositories
+in the list are sorted by, and the places where you pick a folder list them in
+the same order. It is kept with the folders, so it is there in your other
+browsers when your profiles are kept on GitHub.
 
 ## On a phone
 
@@ -896,7 +910,8 @@ A folder lists its profiles by name until you choose **Reorder** in its
 **Edit** menu, or [drag them](#drag-profiles-and-reusable-definitions), to put
 them in an order of your own, as for repositories. A
 profile that is moved in or added later follows the ones you ordered.
-Folders inside a folder stay above them, by name. This is only how the list
+Folders inside a folder stay above them, by name or in
+[the order you give them](#drag-folders). This is only how the list
 shows. The order that a repository's profiles apply in is set on the
 repository, and doesn't change.
 

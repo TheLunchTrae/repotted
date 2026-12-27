@@ -23,8 +23,8 @@ export function useRowsCanDrag(): boolean {
 }
 
 /** How many rows sit above the pointer, by their middles: a row dropped there goes right after them. */
-export function rowsAbovePointer(list: Element | null | undefined, pointerY: number): number {
-  return [...(list?.children ?? [])].filter((row) => {
+export function rowsAbovePointer(rows: Iterable<Element>, pointerY: number): number {
+  return [...rows].filter((row) => {
     const { top, height } = row.getBoundingClientRect();
     return top + height / 2 < pointerY;
   }).length;
