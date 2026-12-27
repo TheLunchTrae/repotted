@@ -216,6 +216,14 @@ test('a variable is found by its name and value, new or changed, and is not also
   expect(searchReview(reviewed, 'name')?.amounts).toEqual(nothingFound);
 });
 
+test('a new value is found even when it reads like a setting without one', async () => {
+  const variables = [{ name: 'REGION', value: 'Not set' }];
+  const github = new FakeGitHub({ variables: [{ name: 'REGION', value: 'eu-west' }] });
+
+  expect(keys(searchReview(await reviewOf({ variables }, github), 'not set'))).toHaveLength(1);
+  expect(keys(searchReview(await reviewOf({ variables }), 'not set'))).toEqual(['adds new variable']);
+});
+
 test('a variable that stays is found by its value, each line of it', async () => {
   const variables = [{ name: 'NOTES', value: 'first\nsecond' }];
   const reviewed = await reviewOf({ variables }, new FakeGitHub({ variables }));

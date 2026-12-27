@@ -107,7 +107,15 @@ function textOfSettingsAt(review: SearchedReview, at: readonly string[]): string
 
 function textOfRow(review: SearchedReview, { section, title }: ReviewSection, row: Row): string {
   const values = 'now' in row ? [row.now, row.wanted] : [row.value ?? ''];
-  const shown = [title, row.label, row.key, ...values.filter((value) => !wordsForNoValue.has(value))].join(' ');
+  // A variable can be given any text as its value, these words too.
+  const newValueOfVariable =
+    'now' in row && (section === 'variables' || isEnvironmentVariable(section, row)) ? row.wanted : undefined;
+  const shown = [
+    title,
+    row.label,
+    row.key,
+    ...values.filter((value) => value === newValueOfVariable || !wordsForNoValue.has(value)),
+  ].join(' ');
   if (entryNounByList[section] !== undefined) {
     const isWhole = 'now' in row ? row.wanted === 'Created' : !('kind' in row);
     const whole = isWhole ? entriesOf(review, section).find(({ name }) => name === row.label) : undefined;
