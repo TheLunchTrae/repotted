@@ -14,6 +14,7 @@ const endpointsBySection: Readonly<Partial<Record<string, readonly Endpoint[]>>>
 const pathsBySection: Readonly<Partial<Record<string, string>>> = {
   pages: '/pages',
   environments: '/environments',
+  variables: '/actions/variables',
   labels: '/labels',
 };
 

@@ -1,4 +1,13 @@
-import { editProfile, parseProfile, previewProfileChanges, stringifyProfile, type ProfileEdit } from '@repotted/core';
+import {
+  editProfile,
+  environmentMovedBetweenFolders,
+  environmentsAsWritten,
+  isRecord,
+  parseProfile,
+  previewProfileChanges,
+  stringifyProfile,
+  type ProfileEdit,
+} from '@repotted/core';
 
 import { rm } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
@@ -40,14 +49,16 @@ export async function saveReusableDefinitions(
     if ((await definitionsNamed(destination, name)).some((existing) => dirname(existing) === destination)) {
       throw new Error(`${name} is already in ${relative(folder, destination)}.`);
     }
-    const value = after.profile[definition.section]?.find((entry) => entry.name === definition.targetName);
+    const entries: readonly unknown[] =
+      definition.section === 'environments' ? environmentsAsWritten(after) : (after.profile[definition.section] ?? []);
+    const value = entries.filter(isRecord).find((entry) => entry['name'] === definition.targetName);
     if (value === undefined || Object.keys(value).length === 0) {
       throw new Error(`Choose settings for the reusable ${library.label.toLowerCase()} before saving.`);
     }
     const text = stringifyProfile({
       kind: library.kind,
       ...(after.profile.owner_type === undefined ? {} : { owner_type: after.profile.owner_type }),
-      [definition.section]: [value],
+      [definition.section]: [environmentMovedBetweenFolders(value, dirname(file), destination)],
     });
     await parseProfile(text, destination);
     files.push({ file: path, text });

@@ -6,6 +6,9 @@ type AppPermission =
   | 'contents'
   | 'metadata'
   | 'actions'
+  | 'actions_variables'
+  | 'environments'
+  | 'secrets'
   | 'pages'
   | 'repository_custom_properties'
   | 'security_events'
@@ -21,6 +24,9 @@ const permissionNamesOnGitHubAppSettingsPage: Readonly<Record<AppPermission, str
   contents: 'Contents',
   metadata: 'Metadata',
   actions: 'Actions',
+  actions_variables: 'Variables',
+  environments: 'Environments',
+  secrets: 'Secrets',
   pages: 'Pages',
   repository_custom_properties: 'Custom properties',
   security_events: 'Code scanning alerts',
@@ -35,6 +41,9 @@ const permissionsTheRepottedAppAsksFor: readonly Permission[] = [
   write('administration'),
   write('contents'),
   write('actions'),
+  write('actions_variables'),
+  write('environments'),
+  write('secrets'),
   write('pages'),
   write('repository_custom_properties'),
   write('issues'),
@@ -49,6 +58,8 @@ const permissionsNeededToRead: readonly (readonly [RegExp, readonly Permission[]
   [/^\/private-vulnerability-reporting$/u, [read('metadata')]],
   [/^\/properties\/values$/u, [read('metadata')]],
   [/^\/rulesets(\/\d+)?$/u, [read('metadata')]],
+  [/^\/actions\/variables(\/.*)?$/u, [read('actions_variables')]],
+  [/^\/environments\/[^/]+\/variables(\/.*)?$/u, [read('environments')]],
   [/^\/environments(\/.*)?$/u, [read('actions')]],
   [/^\/actions\/cache\/storage-limit$/u, [read('actions')]],
   [/^\/actions\/oidc\/customization\/sub$/u, [read('actions')]],
@@ -63,6 +74,8 @@ const permissionsNeededToRead: readonly (readonly [RegExp, readonly Permission[]
 
 const permissionsNeededToWrite: readonly (readonly [RegExp, readonly Permission[]])[] = [
   [/^\/actions\/oidc\/customization\/sub$/u, [write('actions')]],
+  [/^\/actions\/variables(\/.*)?$/u, [write('actions_variables')]],
+  [/^\/environments\/[^/]+\/variables(\/.*)?$/u, [write('environments')]],
   [/^\/properties\/values$/u, [write('repository_custom_properties')]],
   [/^\/pages$/u, [write('administration'), write('pages')]],
   [/^\/labels(\/.*)?$/u, [write('issues')]],

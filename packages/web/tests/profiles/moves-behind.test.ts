@@ -551,6 +551,28 @@ test('Undo of a reset brings a reference back at the place its ruleset moved to'
   expect(editor?.references.value).toEqual({ rulesets: ['definitions/rulesets/shared/main.yaml'] });
 });
 
+test('Undo of a reset brings an environment’s link back at the place its variable moved to', async () => {
+  const { profiles } = await opened({
+    'site.yaml': noWiki,
+    'definitions/variable/TEAM.yaml': "kind: variable\nvariables: [{ name: TEAM, value: 'A1' }]\n",
+  });
+  await profiles.select(listed(profiles, 'site'));
+  const editor = profiles.editor.value!;
+  const references = { variables: ['definitions/variable/TEAM.yaml'] };
+  await editor.addEntry('environments', { name: 'qa', references });
+  await editor.resetAll({ offerUndo: true });
+
+  await profiles.move([listed(profiles, 'TEAM')], 'definitions/variable/apple', () => undefined);
+  await ended(profiles);
+  await editor.undoBatch();
+
+  expect(editor.entries.value.environments[0]?.entry).toEqual({
+    name: 'qa',
+    references: { variables: ['definitions/variable/apple/TEAM.yaml'] },
+  });
+  expect(editor.canSave.value).toBe(true);
+});
+
 test('profiles kept in this browser move before the question closes', async () => {
   const profiles = new Profiles(new FakeGitRepository(), memory(), () => undefined);
   await files.mkdir(profiles.folder.value, { recursive: true });

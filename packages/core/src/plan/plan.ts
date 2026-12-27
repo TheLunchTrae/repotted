@@ -11,7 +11,8 @@ import {
   listSectionEntries,
   type Profile,
 } from '../profiles/schema.js';
-import { type Change, type Section, sections, type Warning } from './change.js';
+import { variablesLikeSecrets } from '../profiles/variable-values.js';
+import { type Change, changesWholeEntry, type Section, sections, type Warning } from './change.js';
 import { planEndpoint, readEndpoints } from './endpoints.js';
 import {
   authoritativeSchema,
@@ -31,6 +32,7 @@ import { planCustomProperties, readCustomProperties } from './sections/propertie
 import { planRepository, readRepository, repositoryOwnerType } from './sections/repository.js';
 import { planRulesets, readRulesets } from './sections/rulesets.js';
 import { liveSecurityAndAnalysis, planSecurity, securityEndpoints } from './sections/security.js';
+import { planVariables, readVariables, repositoryVariablesOwner } from './sections/variables.js';
 import { orderSettingChanges } from './setting-order.js';
 
 export interface Skipped {
@@ -168,8 +170,18 @@ async function planRepositoryChanges(
       : undefined,
     environments: manages('environments')
       ? begin(github, () =>
-          readEnvironments(github, repo, keysOfNamedEntriesUnlessOwned('environments', environmentKey)),
+          readEnvironments(github, repo, {
+            onlyNamed: keysOfNamedEntriesUnlessOwned('environments', environmentKey),
+            withVariables: new Set(
+              (desired.environments ?? [])
+                .filter((entry) => entry.absent !== true && (entry.variables ?? []).length > 0)
+                .map((entry) => environmentKey(entry.name)),
+            ),
+          }),
         )
+      : undefined,
+    variables: manages('variables')
+      ? begin(github, () => readVariables(github, repositoryVariablesOwner(repo)))
       : undefined,
     labels: manages('labels') ? begin(github, () => readLabels(github, repo)) : undefined,
   };
@@ -241,6 +253,12 @@ async function planRepositoryChanges(
     const entries = pruneEntries('environments', ownership, desired.environments ?? [], liveNames, byName);
     add(planEnvironments(entries, live, repo));
   }
+  if (reads.variables !== undefined) {
+    const live = await reads.variables();
+    const liveNames = live.available ? live.variables.map((entry) => entry.name) : [];
+    const entries = pruneEntries('variables', ownership, desired.variables ?? [], liveNames, byName);
+    add(planVariables(entries, live, repo));
+  }
   if (reads.labels !== undefined) {
     const live = await reads.labels();
     const liveNames = live.available ? live.labels.map((entry) => entry.name) : [];
@@ -271,11 +289,18 @@ async function planRepositoryChanges(
     }
   }
 
+  warnings.push(
+    ...variablesLikeSecrets(desired).map(({ name, environment, message }): Warning =>
+      environment === undefined
+        ? { section: 'variables', key: name, message }
+        : { section: 'environments', key: environment, message },
+    ),
+  );
   for (const change of changes) {
     if (
       change.action !== 'delete' ||
       change.entry === undefined ||
-      change.entry.branch_policy !== undefined ||
+      !changesWholeEntry(change) ||
       !owns(ownership, change.section)
     ) {
       continue;

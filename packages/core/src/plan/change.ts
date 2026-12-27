@@ -27,6 +27,7 @@ interface ChangeEntry {
   /** An autolink's key prefix; any other entry's name. */
   readonly name: string;
   readonly branch_policy?: { readonly name: string; readonly type: 'branch' | 'tag' };
+  readonly variable?: { readonly name: string };
 }
 
 interface Write {
@@ -39,6 +40,11 @@ interface Write {
 export type Change =
   | (Write & { readonly section: ListSection; readonly entry: ChangeEntry })
   | (Write & { readonly section: SettingsSection; readonly entry?: never });
+
+/** Whether the change is to the entry itself, rather than to a branch policy or variable of an environment. */
+export function changesWholeEntry({ entry }: Change): boolean {
+  return entry !== undefined && entry.branch_policy === undefined && entry.variable === undefined;
+}
 
 /** A change to the list entry that `name` targets. */
 export function entryChange(

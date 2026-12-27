@@ -67,14 +67,14 @@ dropped as an unknown field, which would apply it without what it built on,
 and the editor's **Remove invalid configuration** can take it out.
 `parseLayer` checks duplicate entry names and autolink prefixes in each file
 before merging, separately for entries that apply and drafts. It uses the
-same case-insensitive keys for environments and labels as the merge, so
+same case-insensitive keys for environments, variables and labels as the merge, so
 replacement cannot hide a duplicate, and the error names the file at fault.
 Settings merge key by key, and so do the keys inside an object of settings,
 such as `selected_actions`. `flattenSettings` gives each setting its path, as
 `has_wiki` or `selected_actions.verified_allowed`, and `unflattenSettings`
 turns paths back into settings, so merging, the sources the resolved profile
 records, and saving a staged apply's edits all read a group the same way. A
-ruleset, environment, label, or autolink replaces an earlier layer's entry of the same
+ruleset, environment, variable, label, or autolink replaces an earlier layer's entry of the same
 name or prefix whole, and `pages: { absent: true }` replaces an earlier layer's site. The
 resolved profile records which file sets each value, which
 `repotted profile --json` reports and the web app shows.
@@ -161,7 +161,7 @@ as GitHub can report such a setting for a repository that doesn't have it.
 
 ### Drafts
 
-A [draft](../user/profiles.md#drafts) is a ruleset, environment, label or autolink
+A [draft](../user/profiles.md#drafts) is a ruleset, environment, variable, label or autolink
 with `draft: true`, or a setting under the profile's `drafts` section. Each file
 is split into what applies and its drafts as it is read, and the two merge
 separately. So drafts never change what applies: the resolved `profile` is
@@ -266,6 +266,7 @@ it, with the branch policy for a change to one of an environment's policies.
 Programs find a change's entry by `entry`, never by parsing `target`: the
 target only names the change for people, and two can read the same, as for an
 environment named `Prod: branch main` and the `main` branch policy of `Prod`.
+A change to an environment's variable names it the same way, in `variable`.
 GitHub can't edit an autolink, so the autolinks adapter remakes one that
 differs as a delete and a create of the same entry, and the create's fields
 say what differs. Each request stays one change, which apply makes and
@@ -280,9 +281,9 @@ change to each list to hold that.
 ### Only what the profile names
 
 A profile manages only what it names: a setting it leaves out keeps its live
-value, a ruleset, environment or label it doesn't name is left alone, and
+value, a ruleset, environment, variable or label it doesn't name is left alone, and
 inside a ruleset a key it leaves out keeps its live value. Deleting a whole
-ruleset, environment, label, Actions policy, autolink or Pages site needs an
+ruleset, environment, variable, label, Actions policy, autolink or Pages site needs an
 explicit `absent: true` entry, so a profile can cover a repository one setting
 at a time. Two smaller deletes show only in the plan: a deployment pattern that
 an environment's `branch_policies` leaves out, and the old one of an autolink
@@ -315,10 +316,11 @@ order:
 6. Ruleset creates, then updates, then deletes, so a replacement exists before
    the rulesets it replaces go.
 7. Environment creates and updates, then deleted deployment patterns, then new
-   ones, then environment deletes. Custom branch policies are on before their
+   ones, then the environments' variables, then environment deletes. Custom branch policies are on before their
    patterns are added, and no branch or tag outside both the old and the new
    lists can deploy in between.
-8. Label deletes, then renames, then updates, then creates. A label pairs
+8. Variable creates, then updates, then deletes.
+9. Label deletes, then renames, then updates, then creates. A label pairs
    with the repository's by name in any case, or, when the repository lacks
    it, by the first name in its `renamed_from` that the repository has, which
    it renames so the label stays on its issues. `addRenameIssues` in
@@ -605,20 +607,21 @@ no CLI and reads no JSON output. [The web app](web-app.md) describes it.
 ## Reusable definitions
 
 A definition uses the profile storage, discovery, editor, and sync paths, with
-an explicit `kind` (`actions-policy`, `ruleset`, or `environment`) that
+an explicit `kind` (`actions-policy`, `ruleset`, `environment`, or `variable`) that
 constrains it to its section, with exactly one target name there, an optional
 draft and unsets, and `owner_type`. A profile's `references.actions_policies`,
-`references.rulesets`, and `references.environments` list definitions by path,
+`references.rulesets`, `references.environments`, and `references.variables`
+list definitions by path,
 relative to that profile. General Actions settings remain in the `actions`
 settings section. Definitions cannot inherit profiles or reference other
-definitions.
+definitions, except that an environment can reference variables.
 
 `readListed` refuses a profile listed twice, then expands each listed profile's
 reference links. Each referenced definition applies immediately before its
 consumer's inline layer, and an inline entry replaces a referenced one of the
 same name whole. Two references that supply one target are refused before that,
 since the replacement could hide the clash. Environment names match in any
-case, by `environmentKey`. Reusing one definition from several consumers
+case, by `environmentKey`, and variable names by `variableKey`. Reusing one definition from several consumers
 applies it at each consumer's position, so explicit later references keep their
 precedence. Source maps retain the definition's path. Normal resolved
 validation checks owner types and cross-section dependencies after merging.
@@ -636,7 +639,18 @@ metadata. It selects one exact name, or an environment's in any case, and
 refuses a missing or ambiguous target, an unavailable read, and environment
 protection the owner type can't have, instead of saving a weaker or empty
 definition. The planners keep live fields a definition leaves out, and never
-read or write an environment's secrets or variables.
+read or write an environment's secrets, or its variables unless the profile
+lists some for it.
+
+An environment entry, in a profile or a definition, can hold
+`references.variables` of its own. `linkTo` reads those definitions with the
+file and puts their variables into the entry before any file is merged, so the
+resolved `Profile` has variables and no references. The definitions are in the
+chain, but they set nothing outside their environment. An editor writes an
+environment whole, so `linked_environments` on the resolved profile keeps each
+one as the first file would write it, and `environmentsAsWritten` gives them
+back. `declaredReferences` and `withRewrittenReferences` cover both places, so
+moves, deletes, and exports follow both.
 
 `plan/sections/action-policies.ts` reads `/actions/policies` with
 `has_parents=false`, follows pagination, filters repository-owned summaries,

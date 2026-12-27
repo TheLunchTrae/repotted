@@ -18,6 +18,7 @@ import {
   mergeSettingsProblems,
   profile,
   type Profile,
+  listSections,
 } from '../../src/profiles/schema.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
@@ -386,6 +387,7 @@ environments: [{ name: NPM, wait_timer: 5 }]
       autolinks: {},
       rulesets: { Keep: base, Replace: own },
       environments: { NPM: own },
+      variables: {},
       labels: {},
       drafts: {
         repository: {},
@@ -398,6 +400,7 @@ environments: [{ name: NPM, wait_timer: 5 }]
         autolinks: {},
         rulesets: {},
         environments: {},
+        variables: {},
         labels: {},
         unset: {},
       },
@@ -879,6 +882,7 @@ drafts:
       autolinks: {},
       rulesets: { Unfinished: file },
       environments: { npm: file },
+      variables: {},
       labels: {},
       unset: {},
     });
@@ -1111,10 +1115,7 @@ drafts:
   test('cover every settings section', () => {
     // Every section of a profile holds settings, except who it is for and its lists of entries.
     const sections = Object.keys(profile.shape).filter(
-      (key) =>
-        !['apply_to', 'owner_type', 'autolinks', 'actions_policies', 'rulesets', 'environments', 'labels'].includes(
-          key,
-        ),
+      (key) => !['apply_to', 'owner_type'].includes(key) && !(listSections as readonly string[]).includes(key),
     );
     expect(
       Object.keys(draftSettings.shape)

@@ -1,8 +1,8 @@
-import type { ConfigChange, DefinitionKind } from '@repotted/core';
+import { type ConfigChange, type DefinitionKind, definitionKind } from '@repotted/core';
 import * as z from 'zod/mini';
 
 import { readableItems } from '../preferences/readable-entries.js';
-import { definitionTypes, libraryFolder } from './definition-types.js';
+import { libraryFolder } from './definition-types.js';
 import type { ProfileListing } from './profiles.js';
 
 /** The folders people made, emptied or put in order, kept beside the profiles since neither Git nor the file listing has an empty folder or an order. */
@@ -43,7 +43,7 @@ function isReservedFolder(folder: string): boolean {
 }
 
 export function libraryOf(folder: string): DefinitionKind | undefined {
-  return definitionTypes.find(({ kind }) => isInFolder(folder, libraryFolder(kind)))?.kind;
+  return definitionKind.options.find((kind) => isInFolder(folder, libraryFolder(kind)));
 }
 
 /** Where the page of its kind shows a file: a file outside its library, or a profile where profiles aren't kept, is in no folder there. */
@@ -177,6 +177,7 @@ const kindNouns: Readonly<Record<DefinitionKind | 'profile', { readonly noun: st
   'actions-policy': { noun: 'Actions policy', nouns: 'Actions policies' },
   ruleset: { noun: 'ruleset', nouns: 'rulesets' },
   environment: { noun: 'environment', nouns: 'environments' },
+  variable: { noun: 'variable', nouns: 'variables' },
 };
 
 export function nounsOf(kind: DefinitionKind | undefined): { readonly noun: string; readonly nouns: string } {

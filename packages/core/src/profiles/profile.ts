@@ -24,6 +24,7 @@ import { errorCode, replaceFile } from '../shared/files.js';
 import { deepFrozen, RecentResults } from '../shared/recent-results.js';
 import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
+import { variableReferencesOf, withLinkedVariables, withRewrittenVariableReferences } from './environment-variables.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
 import {
   documentText,
@@ -48,7 +49,8 @@ import {
   listSections,
   listSectionEntries,
   entryName,
-  type EnvironmentEntry,
+  type EnvironmentEntryInFile,
+  environmentKey,
   isListSection,
   type LabelEntry,
   labelKey,
@@ -67,8 +69,10 @@ import {
   type RulesetTarget,
   securitySettings,
   type ValueProblem,
+  type VariableEntry,
 } from './schema.js';
 import { activeProfileSettings, activeSettings } from './setting-dependencies.js';
+import { variablesLikeSecrets } from './variable-values.js';
 
 export class ProfileError extends Error {
   readonly problems: readonly ConfigurationProblem[];
@@ -95,14 +99,12 @@ function mergedProfileError(source: string, problems: readonly ConfigurationProb
   return new ProfileError(`${source} is not a valid profile:\n${lines.join('\n')}`, { problems });
 }
 
-type OwnProfile = Omit<
-  ProfileFile,
-  'autolinks' | 'actions_policies' | 'rulesets' | 'environments' | 'labels' | 'drafts'
-> & {
+type OwnProfile = Omit<ProfileFile, ListSection | 'drafts'> & {
   autolinks?: AutolinkEntry[] | undefined;
   actions_policies?: ActionPolicyEntry[] | undefined;
   rulesets?: RulesetEntry[] | undefined;
-  environments?: EnvironmentEntry[] | undefined;
+  environments?: EnvironmentEntryInFile[] | undefined;
+  variables?: VariableEntry[] | undefined;
   labels?: LabelEntry[] | undefined;
 };
 
@@ -111,6 +113,7 @@ export interface Drafts extends Partial<Record<SettingsSection, Readonly<Record<
   actions_policies?: DraftEntry[] | undefined;
   rulesets?: DraftEntry[] | undefined;
   environments?: DraftEntry[] | undefined;
+  variables?: DraftEntry[] | undefined;
   labels?: DraftEntry[] | undefined;
   unset?: string[] | undefined;
 }
@@ -417,17 +420,22 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
       throw new ProfileError(`${source}: ${layer.kind} definitions must describe exactly one target name`);
     }
   }
-  const { autolinks, actions_policies, rulesets, environments, labels, drafts, ...settings } = layer;
+  const { autolinks, actions_policies, rulesets, environments, variables, labels, drafts, ...settings } = layer;
   const [ownAutolinks, draftAutolinks] = partition<AutolinkEntry, DraftAutolink>(autolinks, isDraftAutolink);
   const [ownPolicies, draftPolicies] = partition<ActionPolicyEntry, DraftEntry>(actions_policies, isDraftEntry);
   const [ownRulesets, draftRulesets] = partition<RulesetEntry, DraftEntry>(rulesets, isDraftEntry);
-  const [ownEnvironments, draftEnvironments] = partition<EnvironmentEntry, DraftEntry>(environments, isDraftEntry);
+  const [ownEnvironments, draftEnvironments] = partition<EnvironmentEntryInFile, DraftEntry>(
+    environments,
+    isDraftEntry,
+  );
+  const [ownVariables, draftVariables] = partition<VariableEntry, DraftEntry>(variables, isDraftEntry);
   const [ownLabels, draftLabels] = partition<LabelEntry, DraftEntry>(labels, isDraftEntry);
   const own = {
     autolinks: ownAutolinks,
     actions_policies: ownPolicies,
     rulesets: ownRulesets,
     environments: ownEnvironments,
+    variables: ownVariables,
     labels: ownLabels,
   };
   const ownDrafts = {
@@ -436,6 +444,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     actions_policies: draftPolicies,
     rulesets: draftRulesets,
     environments: draftEnvironments,
+    variables: draftVariables,
     labels: draftLabels,
   };
   // Checked in each file, since a merge pairs entries by name and would keep only the last of two.
@@ -575,8 +584,8 @@ function mergeSections(
 
 /**
  * Settings merge key by key, and so do the settings inside a group such as
- * `selected_actions`; an autolink, ruleset, environment or label in the
- * override replaces the base entry of the same name whole. Drafts never merge
+ * `selected_actions`; an autolink, ruleset, environment, variable or label
+ * in the override replaces the base entry of the same name whole. Drafts never merge
  * with what applies.
  */
 function mergeLayers<Layer extends OwnProfile | Drafts>(
@@ -742,7 +751,7 @@ function draftWarnings(drafts: Drafts): string[] {
 /**
  * Settings go by key, and a setting inside a group by `<group>.<key>`, as
  * `selected_actions.verified_allowed` under `actions`. Autolinks go by prefix,
- * and rulesets, environments and labels by name.
+ * and rulesets, environments, variables and labels by name.
  */
 export type ProfileSources = Readonly<
   Record<SettingsSection | ListSection, Record<string, string>> & {
@@ -761,7 +770,13 @@ export interface ResolvedProfile {
   readonly chain: readonly string[];
   readonly profile: Profile;
   readonly drafts: Drafts;
-  /** What stops each draft from applying as it stands. */
+  /**
+   * Each environment that takes variables from shared definitions, by
+   * `environmentKey`, as a file beside the first one would write it. The
+   * profile holds the variables themselves instead.
+   */
+  readonly linked_environments?: Readonly<Record<string, EnvironmentEntryInFile>> | undefined;
+  /** What stops each draft from applying as it stands, and each variable that looks like a secret. */
   readonly warnings: readonly string[];
   readonly sources: ProfileSources;
   /** Null when no file in the chain sets the owner type. */
@@ -776,12 +791,33 @@ export interface ResolvedProfile {
   readonly owner_changes: Readonly<Record<OwnerType, readonly string[]>>;
 }
 
+/** The profile's environments with their references to shared variables, each as a file beside the first one would write it. */
+export function environmentsAsWritten({
+  profile,
+  linked_environments: linked,
+}: {
+  readonly profile: object;
+  readonly linked_environments?: ResolvedProfile['linked_environments'];
+}): readonly unknown[] {
+  const environments = getIn(profile, ['environments']);
+  return (Array.isArray(environments) ? environments : []).map((entry: unknown) => {
+    const key = isRecord(entry) && typeof entry['name'] === 'string' ? environmentKey(entry['name']) : undefined;
+    return key !== undefined && linked !== undefined && Object.hasOwn(linked, key) ? linked[key] : entry;
+  });
+}
+
 interface Link {
   /** The file's real path, so the same file always has the same name. */
   readonly file: string;
+  /** What the paths in the file are relative to. */
+  readonly directory: string;
   /** As the file has it, with the drafts among the entries. */
   readonly layer: ProfileFile;
   readonly parsed: OwnProfile;
+  /** As `parsed`, with the variables each environment references in place of the references. */
+  readonly applied: OwnProfile;
+  /** The definitions those variables come from. They set nothing outside their environments. */
+  readonly environmentVariables: readonly Link[];
   readonly drafts: Drafts;
   /**
    * The place, in the first file's list, of the profile that brings this file,
@@ -790,8 +826,34 @@ interface Link {
   readonly listedAt: number | undefined;
 }
 
-function linkTo(file: string, { read, own, drafts }: ParsedLayer<LayerRead>, listedAt?: number): Link {
-  return { file, layer: read.layer, parsed: own, drafts, listedAt };
+function linkWithoutReferences(
+  file: string,
+  { read, own, drafts }: ParsedLayer<LayerRead>,
+  listedAt?: number,
+  directory = path.dirname(file),
+): Link {
+  return { file, directory, layer: read.layer, parsed: own, applied: own, environmentVariables: [], drafts, listedAt };
+}
+
+function linksWithEnvironmentVariables(links: readonly Link[]): Link[] {
+  return links.flatMap((link) => [link, ...link.environmentVariables]);
+}
+
+/** The path from a folder to a file, as a profile writes it. */
+export function referencePath(directory: string, file: string): string {
+  const relative = path.relative(directory, file);
+  return path.isAbsolute(relative) ? file : relative.split(path.sep).join('/');
+}
+
+/** The entry as a file in `to` would write it, when a file in `from` has it. */
+export function environmentMovedBetweenFolders<Entry extends NamedEntry>(
+  entry: Entry,
+  from: string,
+  to: string,
+): Entry {
+  return from === to
+    ? entry
+    : withRewrittenVariableReferences(entry, (reference) => referencePath(to, path.resolve(from, reference)));
 }
 
 interface Chain<Read extends LayerRead> {
@@ -815,6 +877,86 @@ async function readText(file: string, noun: string, textWhenMissing?: string): P
   }
 }
 
+type DefinitionSection = (typeof definitionSections)[DefinitionKind];
+
+/** `at` is where the list of references is in the link's file. */
+async function definitionsReferencedAt(
+  link: Link,
+  section: DefinitionSection,
+  references: readonly string[],
+  at: readonly PropertyKey[],
+  linkDefinition: (file: string, parsed: ParsedLayer<LayerRead>, listedAt?: number) => Link | Promise<Link>,
+): Promise<Link[]> {
+  const links: Link[] = [];
+  const targets = new Map<string, string>();
+  for (const [index, reference] of references.entries()) {
+    const file = path.resolve(link.directory, reference);
+    try {
+      const read = await readText(file, 'reusable definition');
+      const parsed = parseLayer(read.text, read.file, profileLayer);
+      if (definitionSectionOf(parsed.own.kind) !== section) {
+        throw new ProfileError(`${file} is not a reusable ${section} definition`);
+      }
+      if (links.some((existing) => existing.file === read.file)) {
+        throw new ProfileError(`${file} is referenced more than once`);
+      }
+      for (const { name } of [...(parsed.own[section] ?? []), ...(parsed.drafts[section] ?? [])]) {
+        const key = listSectionEntries[section].key(name);
+        const previous = targets.get(key);
+        if (previous !== undefined && previous !== read.file) {
+          throw new ProfileError(`${section} target "${name}" is supplied by both ${previous} and ${read.file}`);
+        }
+        targets.set(key, read.file);
+      }
+      links.push(await linkDefinition(read.file, parsed, link.listedAt));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new ProfileError(`${link.file}: ${message}`, {
+        cause: error,
+        problems: [{ file: link.file, path: [...at, index], message }],
+      });
+    }
+  }
+  return links;
+}
+
+async function linkTo(
+  file: string,
+  parsed: ParsedLayer<LayerRead>,
+  listedAt?: number,
+  directory?: string,
+): Promise<Link> {
+  const link = linkWithoutReferences(file, parsed, listedAt, directory);
+  const { environments } = link.parsed;
+  if (environments?.some((entry) => variableReferencesOf(entry).length > 0) !== true) {
+    return link;
+  }
+  const environmentVariables: Link[] = [];
+  const withVariables: EnvironmentEntryInFile[] = [];
+  for (const entry of environments) {
+    if (entry.absent === true) {
+      withVariables.push(entry);
+      continue;
+    }
+    const place = link.layer.environments?.indexOf(entry) ?? 0;
+    const definitions = await definitionsReferencedAt(
+      link,
+      'variables',
+      variableReferencesOf(entry),
+      ['environments', place, 'references', 'variables'],
+      linkWithoutReferences,
+    );
+    environmentVariables.push(...definitions);
+    withVariables.push(
+      withLinkedVariables(
+        entry,
+        definitions.flatMap((definition) => definition.parsed.variables ?? []),
+      ),
+    );
+  }
+  return { ...link, applied: { ...link.parsed, environments: withVariables }, environmentVariables };
+}
+
 async function readListedProfile(file: string, listingFile: string | undefined, listedAt: number): Promise<Link> {
   const { file: resolved, text } = await readText(file, profileLayer.noun);
   if (resolved === listingFile) {
@@ -823,38 +965,11 @@ async function readListedProfile(file: string, listingFile: string | undefined, 
   return linkTo(resolved, parseLayer(text, resolved, profileLayer), listedAt);
 }
 
-async function referencedLinks(link: Link, directory = path.dirname(link.file)): Promise<Link[]> {
+async function referencedLinks(link: Link): Promise<Link[]> {
   const links: Link[] = [];
   for (const section of Object.values(definitionSections)) {
-    const targets = new Map<string, string>();
-    for (const [index, reference] of (link.parsed.references?.[section] ?? []).entries()) {
-      const file = path.resolve(directory, reference);
-      try {
-        const read = await readText(file, 'reusable definition');
-        const parsed = parseLayer(read.text, read.file, profileLayer);
-        if (definitionSectionOf(parsed.own.kind) !== section) {
-          throw new ProfileError(`${file} is not a reusable ${section} definition`);
-        }
-        if (links.some((existing) => existing.file === read.file)) {
-          throw new ProfileError(`${file} is referenced more than once`);
-        }
-        for (const { name } of [...(parsed.own[section] ?? []), ...(parsed.drafts[section] ?? [])]) {
-          const key = listSectionEntries[section].key(name);
-          const previous = targets.get(key);
-          if (previous !== undefined && previous !== read.file) {
-            throw new ProfileError(`${section} target "${name}" is supplied by both ${previous} and ${read.file}`);
-          }
-          targets.set(key, read.file);
-        }
-        links.push(linkTo(read.file, parsed, link.listedAt));
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new ProfileError(`${link.file}: ${message}`, {
-          cause: error,
-          problems: [{ file: link.file, path: ['references', section, index], message }],
-        });
-      }
-    }
+    const references = link.parsed.references?.[section] ?? [];
+    links.push(...(await definitionsReferencedAt(link, section, references, ['references', section], linkTo)));
   }
   return links;
 }
@@ -921,7 +1036,7 @@ async function readChain<Read extends LayerRead>(
       problems: [{ file: first.file, path: ['extends'], message }],
     });
   });
-  const own = linkTo(first.file, head);
+  const own = await linkTo(first.file, head);
   return {
     head: head.read,
     text,
@@ -945,6 +1060,7 @@ export function sourcesOf(
     actions_policies: entryFiles<{ name: string }>(merged.actions_policies, (entry) => entry.name),
     rulesets: entryFiles<{ name: string }>(merged.rulesets, (entry) => entry.name),
     environments: entryFiles<{ name: string }>(merged.environments, (entry) => entry.name),
+    variables: entryFiles<{ name: string }>(merged.variables, (entry) => entry.name),
     labels: entryFiles<{ name: string }>(merged.labels, (entry) => entry.name),
   };
 }
@@ -969,7 +1085,7 @@ function sharesListedProfile(left: Link, right: Link): boolean {
  * ones cannot build on each other or apply together.
  */
 function chainOwnerType(chain: readonly Link[]): { type: OwnerType; file: string } | undefined {
-  const typed = chain.flatMap((link) =>
+  const typed = linksWithEnvironmentVariables(chain).flatMap((link) =>
     link.parsed.owner_type === undefined ? [] : [{ type: link.parsed.owner_type, file: link.file, link }],
   );
   const [first] = typed;
@@ -1130,6 +1246,32 @@ function removalWarnings(links: readonly Link[]): OverrideWarning[] {
   return warnings;
 }
 
+function draftsAsWrittenBeside(first: Link, { drafts, directory }: Link): Drafts {
+  return drafts.environments === undefined || directory === first.directory
+    ? drafts
+    : {
+        ...drafts,
+        environments: drafts.environments.map((entry) =>
+          environmentMovedBetweenFolders(entry, directory, first.directory),
+        ),
+      };
+}
+
+function linkedEnvironments(chain: readonly Link[]): Record<string, EnvironmentEntryInFile> {
+  const linked = new Map<string, EnvironmentEntryInFile>();
+  for (const { parsed, directory } of chain.toReversed()) {
+    for (const entry of parsed.environments ?? []) {
+      const key = environmentKey(entry.name);
+      if (variableReferencesOf(entry).length === 0) {
+        linked.delete(key);
+      } else {
+        linked.set(key, environmentMovedBetweenFolders(entry, directory, chain[0]?.directory ?? directory));
+      }
+    }
+  }
+  return Object.fromEntries(linked);
+}
+
 interface ResolvedChain {
   readonly resolved: ResolvedProfile;
   readonly unmatched: readonly string[];
@@ -1139,10 +1281,15 @@ function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adj
   const owner = chainOwnerType(chain);
   const merged = chain
     .toReversed()
-    .reduce<SourcedProfile>((base, { file, parsed }) => mergeLayers(base, parsed, file), { settings: {} });
+    .reduce<SourcedProfile>((base, { file, applied }) => mergeLayers(base, applied, file), { settings: {} });
   const mergedDrafts = chain
     .toReversed()
-    .reduce<SourcedDrafts>((base, { file, drafts }) => mergeLayers(base, drafts, file), { settings: {} });
+    .reduce<SourcedDrafts>(
+      (base, link) => mergeLayers(base, draftsAsWrittenBeside(chain[0] ?? link, link), link.file),
+      {
+        settings: {},
+      },
+    );
   // A file's unset stands in for the same key in the files it builds on.
   const unset = new Map<string, Sourced<string>>();
   for (const { file, drafts: own } of chain.toReversed()) {
@@ -1175,6 +1322,10 @@ function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adj
     );
   }
   const applied = checked.data;
+  const appliedEnvironments = new Set((applied.environments ?? []).map((entry) => environmentKey(entry.name)));
+  const linked = Object.fromEntries(
+    Object.entries(linkedEnvironments(chain)).filter(([key]) => appliedEnvironments.has(key)),
+  );
   // Draft settings must suit the owner type too, as they apply once finished.
   const draftConflicts = draftOwnerConflicts(drafts, owner?.type);
   if (draftConflicts.length > 0) {
@@ -1187,8 +1338,9 @@ function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adj
     resolved: {
       ...(chain[0]?.parsed.kind === undefined ? {} : { kind: chain[0].parsed.kind }),
       ...(chain[0]?.parsed.references === undefined ? {} : { references: chain[0].parsed.references }),
-      chain: chain.map((link) => link.file),
+      chain: [...new Set(linksWithEnvironmentVariables(chain).map((link) => link.file))],
       profile: applied,
+      ...(Object.keys(linked).length === 0 ? {} : { linked_environments: linked }),
       drafts,
       warnings: [
         ...chain.flatMap(unsetWarnings),
@@ -1196,6 +1348,9 @@ function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adj
         ...renamedDraftWarnings(applied, drafts),
         // A draft entry may be unfinished, so what its owner type lacks is a warning until it is finished.
         ...draftEntryOwnerConflicts(drafts, owner?.type).map(({ message }) => message),
+        ...[...variablesLikeSecrets(applied), ...variablesLikeSecrets(drafts, { drafts: true })].map(
+          ({ message }) => message,
+        ),
       ],
       sources: {
         ...sourcesOf(merged),
@@ -1218,7 +1373,7 @@ const latestResolvedChains = new WeakMap<
 >();
 
 function resolveChain(chain: readonly Link[], source: string, adjust?: Adjust): ResolvedChain {
-  const layers = chain.map((link) => link.parsed);
+  const layers = linksWithEnvironmentVariables(chain).map((link) => link.parsed);
   const [first] = layers;
   if (first === undefined || adjust !== undefined || chain.some((link) => link.listedAt !== undefined)) {
     return resolveChainAfresh(chain, source, adjust);
@@ -1254,8 +1409,8 @@ export async function resolveProfile(file: string, replacementText?: string): Pr
 
 /** For profile YAML that is not in a file, such as text an agent sends. References resolve from `directory`. */
 export async function parseProfile(text: string, directory: string): Promise<ResolvedProfile> {
-  const own = linkTo('The profile', parseLayer(text, 'The profile', profileLayer));
-  return resolveChain([own, ...(await referencedLinks(own, directory)).toReversed()], 'The profile').resolved;
+  const own = await linkTo('The profile', parseLayer(text, 'The profile', profileLayer), undefined, directory);
+  return resolveChain([own, ...(await referencedLinks(own)).toReversed()], 'The profile').resolved;
 }
 
 /**
@@ -1308,15 +1463,17 @@ function repositoryNamedIn(value: unknown): string | undefined {
   return typeof named === 'string' && repoPattern.test(named.trim()) ? named.trim() : undefined;
 }
 
-/** Reference paths are relative to the file that contains them. */
+/** What the file and its environments reference, each once. The paths are relative to the file that contains them. */
 export function declaredReferences(text: string): string[] {
   const value = parsedText(text);
-  if (!isRecord(value) || !isRecord(value['references'])) {
+  if (!isRecord(value)) {
     return [];
   }
-  return Object.values(value['references']).flatMap((item) =>
+  const { references, environments } = value;
+  const listed = Object.values(isRecord(references) ? references : {}).flatMap((item) =>
     Array.isArray(item) ? item.filter((part): part is string => typeof part === 'string') : [],
   );
+  return [...new Set([...listed, ...(Array.isArray(environments) ? environments : []).flatMap(variableReferencesOf)])];
 }
 
 async function listFolder(
@@ -1411,7 +1568,7 @@ export interface SettingEdit {
  * draft in place.
  */
 export interface EntryEdit {
-  readonly list: 'actions_policies' | 'rulesets' | 'environments' | 'labels';
+  readonly list: Exclude<ListSection, 'autolinks'>;
   readonly name: string;
   /** The original list position when repairing an unnamed or duplicate entry. */
   readonly index?: number | undefined;
@@ -1726,7 +1883,7 @@ async function editChain<Read extends LayerRead>(
   const indent = /^( +)\S/mu.exec(original)?.[1]?.length ?? 2;
   const resolveEdited = async (): Promise<ResolvedLayer<Read>> => {
     const edited = parseLayer(document.toString({ lineWidth: 0, indent }), own.file, layer);
-    const editedLinks = [linkTo(own.file, edited), ...base];
+    const editedLinks = [await linkTo(own.file, edited), ...base];
     const head = (await layer.settle?.(edited.read, path.dirname(own.file), listedProfiles)) ?? edited.read;
     return {
       head,
@@ -1924,7 +2081,7 @@ export function assertOwnSettings(text: string, repository: string): void {
 
 /** Throws when the text by itself, whatever it references, is not a profile, a definition or own settings. */
 export function assertProfileText(text: string, source: string): void {
-  resolveChain([linkTo(source, parseLayer(text, source, profileLayer))], source);
+  resolveChain([linkWithoutReferences(source, parseLayer(text, source, profileLayer))], source);
 }
 
 /** A file that doesn't exist yet reads as own settings that set nothing. */
@@ -1957,14 +2114,15 @@ export async function previewOwnSettings(own: OwnSettings, edits: readonly Profi
 /** The text as it is when no reference changes, or when it is no valid YAML. */
 export function withRewrittenReferences(text: string, rewrite: (reference: string) => string): string {
   const document: Document = parseDocument(text);
-  const references = document.get('references', true);
-  if (document.errors.length > 0 || !isMap(references)) {
+  if (document.errors.length > 0) {
     return text;
   }
+  const environments = document.get('environments', true);
   let hasChanged = false;
-  for (const pair of references.items) {
-    if (isSeq(pair.value)) {
-      for (const item of pair.value.items) {
+  for (const holder of [document.contents, ...(isSeq(environments) ? environments.items : [])]) {
+    const references = isMap(holder) ? holder.get('references', true) : undefined;
+    for (const { value } of isMap(references) ? references.items : []) {
+      for (const item of isSeq(value) ? value.items : []) {
         if (isScalar(item) && typeof item.value === 'string') {
           const rewritten = rewrite(item.value);
           hasChanged ||= rewritten !== item.value;

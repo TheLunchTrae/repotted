@@ -26,7 +26,8 @@ a profile can be planned or applied.
 | `autolinks`         | A list of autolink references: `key_prefix`, `url_template`, `is_alphanumeric`                                                                                                                                                                                                                                                                                               |
 | `actions_policies`  | Named workflow policies: `name`, `enforcement`, `conditions.workflow_path`, and `rules`                                                                                                                                                                                                                                                                                      |
 | `rulesets`          | A list of repository rulesets, as the rulesets API describes them                                                                                                                                                                                                                                                                                                            |
-| `environments`      | A list of deployment environments: `name`, `wait_timer`, `prevent_self_review`, `can_admins_bypass`, `reviewers`, `deployment_branch_policy`, and `branch_policies`                                                                                                                                                                                                          |
+| `environments`      | A list of deployment environments: `name`, `wait_timer`, `prevent_self_review`, `can_admins_bypass`, `reviewers`, `deployment_branch_policy`, `branch_policies`, and `variables`                                                                                                                                                                                             |
+| `variables`         | A list of GitHub Actions variables for the whole repository: `name` and `value`                                                                                                                                                                                                                                                                                              |
 | `labels`            | A list of issue and pull request labels: `name`, `color`, `description`, and Repotted's own `renamed_from`                                                                                                                                                                                                                                                                   |
 
 Most keys are settings GitHub keeps on the repository. The rest each have an
@@ -93,14 +94,14 @@ A draft is part of a profile that you've saved but don't want applied yet. It
 can be unfinished or invalid. Plans leave every draft out, so a draft never
 reaches GitHub, and a plan lists each draft it skipped.
 
-- A ruleset, environment, label, or autolink becomes a draft with `draft: true`.
+- A ruleset, environment, variable, label, or autolink becomes a draft with `draft: true`.
   Only its name, or an autolink's `key_prefix`, has to be valid.
 - Draft settings go in a `drafts` section, which holds the same sections of
   settings as the profile: `repository`, `merge`, `actions`, `security`,
   `custom_properties`, and `pages`.
 - `drafts.unset` lists what finishing the draft stops managing: a setting by
   its section and key, such as `repository.has_wiki`, or a ruleset,
-  environment, label or autolink by its list and name, such as
+  environment, variable, label or autolink by its list and name, such as
   `rulesets/Legacy`. A key for something the file doesn't set changes
   nothing, and Repotted warns about it.
 
@@ -147,11 +148,11 @@ off. A draft ruleset isn't sent to GitHub at all.
 ## A profile manages only what it names
 
 A setting the profile leaves out keeps its current value on each repository,
-and a ruleset, environment, autolink or custom property the profile doesn't
+and a ruleset, environment, variable, autolink or custom property the profile doesn't
 name, and a label it doesn't list, is left alone. So you can start with a few settings and add more later
 without touching the rest.
 
-To delete a ruleset, an environment, or a label, list it as
+To delete a ruleset, an environment, a variable, or a label, list it as
 `{ name: <name>, absent: true }`. Deleting an environment also deletes its
 secrets and variables. To delete an autolink, list it as
 `{ key_prefix: <prefix>, absent: true }`, and to take down the Pages site, set
@@ -243,6 +244,89 @@ administrators bypass its protection rules.
 - `can_admins_bypass` is GitHub's **Allow administrators to bypass configured
   protection rules**. Set it to `false` so that administrators wait for the
   wait timer and the required reviewers like everyone else.
+
+- `variables` lists the environment's own GitHub Actions variables, as
+  [Variables](#variables) describes. Variables the profile doesn't list stay as
+  they are, and a new environment is created before its variables.
+
+`references: { variables: [<path>, ...] }` in an environment brings it shared
+[variables](#share-a-variable), by paths from the file that holds the
+environment. A variable listed in the entry wins over a shared one of the same
+name.
+
+## Variables
+
+`variables` lists GitHub Actions variables for the whole repository. A
+variable listed inside an environment is for jobs that use that environment,
+where GitHub takes it over the repository's variable of the same name.
+
+```yaml
+variables:
+  - name: APPLE_TEAM_ID
+    value: A1B2C3D4E5
+  - name: BUILD_NUMBER
+    value: '42'
+  - name: OLD_TEAM_ID
+    absent: true
+environments:
+  - name: app-store
+    variables:
+      - name: ASC_KEY_ID
+        value: K1L2M3N4P5
+```
+
+- A `name` is letters, digits, and underscores. It can't start with a digit or
+  with `GITHUB_`. Names match without regard to case, and GitHub shows them in
+  uppercase.
+- A `value` is text of up to 48 KB. Put a number, `true`, or `false` in
+  quotes, since YAML reads them as something other than text.
+- `absent: true` deletes the variable. One that the profile doesn't list stays,
+  unless an apply [fully owns](#full-section-ownership) `variables`.
+
+**Don't put a secret in a variable.** GitHub shows variables in workflow logs,
+anyone who can read your profiles can read the value, and Git keeps it after
+you change it. Plans warn when a value looks like a well-known secret, such as
+a GitHub token or a private key, but they don't stop you. Use a GitHub Actions
+secret instead.
+
+`capture` leaves a repository's variables out, those of its environments
+included, since they often belong to that repository alone. To start a shared
+variable from one a repository has, capture it by its name:
+
+```sh
+repotted capture octo-org/app --kind variable --name APPLE_TEAM_ID --output APPLE_TEAM_ID.yaml
+```
+
+### Share a variable
+
+Keep a value that several repositories use in a file of its own, and change it
+there once:
+
+```yaml
+# APPLE_TEAM_ID.yaml
+kind: variable
+variables:
+  - name: APPLE_TEAM_ID
+    value: A1B2C3D4E5
+```
+
+The file holds exactly one variable, with an optional draft of the same name
+and an optional owner type. List its path under `references.variables` in a
+profile to give it to each repository, or in an environment to give it to that
+environment:
+
+```yaml
+references:
+  variables: [APPLE_TEAM_ID.yaml]
+environments:
+  - name: app-store
+    references:
+      variables: [ASC_API_ISSUER_ID.yaml]
+```
+
+You can also apply the file directly or assign it to a repository, as a
+profile. [How references resolve](#how-references-resolve) says which value
+wins, and what changing or removing the file does.
 
 ## Repository settings that name the repository
 
@@ -359,8 +443,8 @@ A later profile changes only what it sets itself:
   such as `selected_actions` or `code_scanning_default_setup`.
 - `pages: { absent: true }` replaces an earlier site, and a site replaces an
   earlier `absent`.
-- A ruleset, environment, label, or autolink replaces the earlier entry of the
-  same name or prefix whole. Entries with new names go after the earlier ones.
+- A ruleset, environment, variable, label, or autolink replaces the earlier entry
+  of the same name or prefix whole, an environment with its variables. Entries with new names go after the earlier ones.
 - Drafts merge the same way, but only with drafts: a draft replaces an earlier
   draft of the same key, name or prefix, and never an entry or setting that
   applies.
@@ -368,14 +452,14 @@ A later profile changes only what it sets itself:
 Repotted checks the profiles after it merges them, so an earlier profile may
 leave out something that each profile applied after it adds.
 
-Within each file, ruleset, environment, and label names and autolink prefixes
+Within each file, ruleset, environment, variable, and label names and autolink prefixes
 must be unique among entries that apply, and separately among drafts.
-Environment and label names match without regard to case. Repotted refuses
+Environment, variable, and label names match without regard to case. Repotted refuses
 duplicates before merging and reports the file that contains them.
 
 Repotted refuses a profile listed twice, and profiles for different
 [owner types](#owner-type). When a later profile removes a ruleset,
-environment, label, autolink or Pages site that an earlier one adds, with
+environment, variable, label, autolink or Pages site that an earlier one adds, with
 `absent: true`, Repotted warns, since that is easy to miss.
 
 [`examples/base.yaml`](../../examples/base.yaml) is a shared setup, and
@@ -474,7 +558,7 @@ not that GitHub refused.
 
 A plan lists its changes in the order they apply: repository and merge
 settings, then security settings, then Actions settings, custom properties,
-Pages, and autolinks, then Actions policies, then rulesets, then environments, then labels. Within
+Pages, and autolinks, then Actions policies, then rulesets, then environments with their variables, then the repository's variables, then labels. Within
 each, Repotted orders the writes so the repository stays protected throughout.
 For example, a new ruleset exists before a ruleset it replaces is deleted,
 and labels are deleted, then renamed, then updated, then created.
@@ -541,15 +625,19 @@ actions:
 ## How references resolve
 
 A profile references reusable [Actions policies](#reusable-actions-policies),
-[rulesets](#reusable-rulesets) and [environments](reusable-environments.md)
-under `references`, by paths that resolve from the file containing the
+[rulesets](#reusable-rulesets), [environments](reusable-environments.md) and
+[variables](#share-a-variable) under `references`, by paths that resolve from the file containing the
 reference. Profiles applied before this one come first, then the definitions it
 references, then its inline entries, then staged one-off edits. A policy,
-ruleset or environment replaces an earlier one of the same name whole. When
+ruleset, environment or variable replaces an earlier one of the same name whole. When
 several profiles are applied together, each one's references apply at that
 profile's position.
 
-Two references in one profile cannot supply the same name. A missing or invalid
+An environment's own `references.variables` are filled in first, wherever the
+environment is defined. So an environment that replaces an earlier one brings
+its own variables and none of the earlier one's.
+
+Two references in one profile, or in one environment, cannot supply the same name. A missing or invalid
 definition, or a reference to another kind of definition, blocks resolution.
 The source display identifies the definition supplying each value, and editing
 an inline value or saving the profile preserves its references.
@@ -560,24 +648,25 @@ definition or one of those profiles is assigned to show as changed. Apply reads
 the sources again and refuses changed writes until you review a fresh plan.
 
 Partial management applies to definitions too: the fields they omit, and
-policies, rulesets and environments they don't name, stay unchanged. Removing a
-reference or deleting a definition leaves the live policy, ruleset or
-environment in place, unless an apply [fully owns](#full-section-ownership)
+policies, rulesets, environments and variables they don't name, stay unchanged. Removing a
+reference or deleting a definition leaves the live policy, ruleset,
+environment or variable in place, unless an apply [fully owns](#full-section-ownership)
 that section. To delete one, name it with `absent: true`.
 
 Definitions sync, duplicate, and move with profiles. Moves update relative
-references, and deletion refuses definitions still referenced by a profile.
+references, those of environments included, and deletion refuses definitions
+that a profile or another definition still references.
 Update the profiles that use a shared definition before deleting it.
 
-The web app keeps each kind in a library of its own; see
+The web app keeps policies, rulesets, and environments in libraries of their own; see
 [Shared definitions](web-app.md#shared-definitions).
 
 ## Full section ownership
 
 Partial management is the default. A profile or reusable definition manages
 only the values it names. A staged apply can explicitly own the sections that
-are lists of entries: autolinks, Actions policies, rulesets, environments, or
-labels. Select **Full section ownership** while editing a one-time apply, or
+are lists of entries: autolinks, Actions policies, rulesets, environments,
+variables, or labels. Select **Full section ownership** while editing a one-time apply, or
 set `authoritative` on its staged file:
 
 ```yaml
@@ -600,12 +689,13 @@ ruleset conditions, target, enforcement, rules, bypass actors and rule
 parameters; environment wait timers, reviewers, self-review protection,
 administrator bypass and deployment patterns; and label colors and
 descriptions. Explicit lists replace lists, and an empty list clears them.
-Names identify rulesets exactly; environment and label names match without
+Names identify rulesets exactly; environment, variable, and label names match without
 regard to case. A label's rename sources are kept until its rename applies.
 Inherited organization rulesets remain outside repository control, and the plan
 says so for a repository that an organization owns. Environment secrets,
-variables and custom protection rules are outside this ownership model; secrets
-and variables in retained environments remain untouched.
+variables and custom protection rules are outside this ownership model: owning
+`variables` covers the repository's own, and a kept environment's secrets, and
+the variables the profile doesn't list for it, remain untouched.
 
 Deleting an environment also deletes its secrets and variables. Deleting a
 label removes it from issues and pull requests. Every removal appears in the

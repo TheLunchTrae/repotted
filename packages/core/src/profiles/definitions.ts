@@ -6,8 +6,10 @@ import { describeActionPolicy, readActionPolicies } from '../plan/sections/actio
 import { describeEnvironment, readEnvironments } from '../plan/sections/environments.js';
 import { repositoryOwnerType } from '../plan/sections/repository.js';
 import { readRulesets, unreportedBypassActorsWarning } from '../plan/sections/rulesets.js';
+import { readVariable } from '../plan/sections/variables.js';
 import { withoutOwnerConflicts } from './owner.js';
 import { actionPolicy, type DefinitionKind, environmentKey, profile, type Profile, ruleset } from './schema.js';
+import { variablesLikeSecrets } from './variable-values.js';
 
 interface CapturedDefinition {
   readonly profile: Profile & { kind: DefinitionKind };
@@ -25,7 +27,7 @@ async function captureNamedDefinition(
   }
   const owner = repositoryOwnerType(await github.request('GET', repoPath(repo)));
   if (kind === 'environment') {
-    const live = await readEnvironments(github, repo, new Set([environmentKey(targetName)]));
+    const live = await readEnvironments(github, repo, { onlyNamed: new Set([environmentKey(targetName)]) });
     if (!live.available) {
       throw new Error(`Cannot capture environment ${targetName}: ${live.reason}`);
     }
@@ -39,6 +41,24 @@ async function captureNamedDefinition(
       environments: [describeEnvironment(matched)],
     });
     return { profile: { kind, ...captured }, warnings: [] };
+  }
+  if (kind === 'variable') {
+    const live = await readVariable(github, repo, targetName);
+    if (!live.available) {
+      throw new Error(`Cannot capture variable ${targetName}: ${live.reason}`);
+    }
+    const captured = profile.parse({
+      ...(owner === undefined ? {} : { owner_type: owner }),
+      variables: [live.variable],
+    });
+    return {
+      profile: { kind, ...captured },
+      warnings: variablesLikeSecrets(captured).map(({ name, message }) => ({
+        section: 'variables',
+        key: name,
+        message,
+      })),
+    };
   }
   if (kind === 'ruleset') {
     const live = await readRulesets(github, repo, new Set([targetName]));

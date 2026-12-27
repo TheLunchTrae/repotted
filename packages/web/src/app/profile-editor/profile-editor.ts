@@ -40,6 +40,7 @@ import {
   canBePutBack,
   canBeTakenOut,
   type EntryChanges,
+  entryChangesAfterMove,
   EntryEdits,
   type EntryField,
   type EntryList,
@@ -102,13 +103,7 @@ export const profileStore: EditorStore = {
 
 function canonicalReferences(file: string, references: ProfileReferences): ProfileReferences {
   const canonical = (named: string): string => relative(dirname(file), resolve(dirname(file), named));
-  return {
-    ...(references.actions_policies === undefined
-      ? {}
-      : { actions_policies: references.actions_policies.map(canonical) }),
-    ...(references.rulesets === undefined ? {} : { rulesets: references.rulesets.map(canonical) }),
-    ...(references.environments === undefined ? {} : { environments: references.environments.map(canonical) }),
-  };
+  return Object.fromEntries(Object.entries(references).map(([section, paths]) => [section, paths?.map(canonical)]));
 }
 
 /** An undefined value stops naming the setting in the open profile's file. */
@@ -326,7 +321,10 @@ type SettingDraft = { readonly value: unknown } | 'unset';
 const allowedPatternsPath = 'actions.selected_actions.patterns_allowed';
 const addedPatternsPath = 'actions.selected_actions.additional_patterns_allowed';
 
-const entryKeys = /^(?:actions_policies|rulesets|environments|labels)\//u;
+/** The editor has no rows for autolinks or variables. */
+function isKeyOfShownEntry(key: string): boolean {
+  return entryLists.some((list) => key.startsWith(`${list}/`));
+}
 
 function keyOf(path: readonly string[]): string {
   return path.join('.');
@@ -585,6 +583,7 @@ export class ProfileEditor {
             ...Object.values(shown.sources.actions_policies),
             ...Object.values(shown.sources.rulesets),
             ...Object.values(shown.sources.environments),
+            ...Object.values(shown.sources.variables),
           ]),
         ];
   });
@@ -647,10 +646,14 @@ export class ProfileEditor {
     const followAll = (edits: ReadonlyMap<string, SettingEdit>): ReadonlyMap<string, SettingEdit> =>
       new Map([...edits].map(([key, edit]) => [key, follow(edit, key)]));
     const undo = this.#batchUndo.value;
-    this.#batchUndo.value = undo === undefined ? undefined : { ...undo, edits: followAll(undo.edits) };
+    this.#batchUndo.value =
+      undo === undefined
+        ? undefined
+        : { ...undo, edits: followAll(undo.edits), entries: entryChangesAfterMove(undo.entries, moved) };
+    const someEntryNamedMovedFile = this.#entryEdits.followMovedFiles(moved);
     const edits = followAll(this.#edits.value);
     this.#settingEditsSaveIsWriting = followAll(this.#settingEditsSaveIsWriting);
-    if ([...edits].some(([key, edit]) => this.#edits.value.get(key) !== edit)) {
+    if (someEntryNamedMovedFile || [...edits].some(([key, edit]) => this.#edits.value.get(key) !== edit)) {
       this.#edits.value = edits;
       await this.#previewEdits();
     }
@@ -1852,7 +1855,7 @@ export class ProfileEditor {
       resolved.find((base) => typeof base?.owner_source === 'string')?.owner_source ?? undefined;
   }
 
-  /** Keeps what the editor doesn't show, such as a draft autolink. */
+  /** Keeps what the editor doesn't show, such as a draft autolink or variable. */
   async discardDraft(write: (work: () => Promise<void>) => Promise<void>): Promise<void> {
     if (!this.canDiscardDraft.value) {
       return;
@@ -1866,7 +1869,7 @@ export class ProfileEditor {
             : [{ path: ['drafts', ...field.path], value: undefined }];
         }),
         ...this.#otherDrafts().map(({ path }) => ({ path: ['drafts', ...path], value: undefined })),
-        ...this.#unsetWrite(this.#ownUnsets.value.filter((key) => key.startsWith('autolinks/'))),
+        ...this.#unsetWrite(this.#ownUnsets.value.filter((key) => key.includes('/') && !isKeyOfShownEntry(key))),
         ...this.#entryEdits.discards(),
       ];
       return this.#store.edit(this.file, edits);
@@ -2057,8 +2060,8 @@ export class ProfileEditor {
         }
       }
     }
-    // A key no row stands for: an autolink's stays either way, and a custom property's until the draft is finished.
-    const others = this.#ownUnsets.value.filter((key) => !entryKeys.test(key) && !rows.has(key));
+    // A key no row stands for: an autolink's or a variable's stays either way, and a custom property's until the draft is finished.
+    const others = this.#ownUnsets.value.filter((key) => !isKeyOfShownEntry(key) && !rows.has(key));
     if (mode === 'applies') {
       for (const draft of this.#otherDrafts()) {
         if (!edits.has(keyOf(draft.path))) {

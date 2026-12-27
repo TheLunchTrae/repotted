@@ -184,7 +184,7 @@ describe('apply', () => {
   test.each([
     {
       args: ['capture', 'lunch/app', '--kind', 'rulesets'],
-      message: '--kind is actions-policy, ruleset, or environment',
+      message: '--kind is actions-policy, ruleset, environment, or variable',
     },
     {
       args: ['capture', 'lunch/app', '--name', 'Main'],
@@ -197,12 +197,12 @@ describe('apply', () => {
     {
       args: ['plan', 'lunch/app', '--profile', 'any.yaml', '--authoritative', 'ruleset'],
       message:
-        '--authoritative is autolinks, actions_policies, rulesets, environments, or labels, each given once at most',
+        '--authoritative is autolinks, actions_policies, rulesets, environments, variables, or labels, each given once at most',
     },
     {
       args: ['stage', 'any.yaml', '--authoritative', 'labels', '--authoritative', 'labels'],
       message:
-        '--authoritative is autolinks, actions_policies, rulesets, environments, or labels, each given once at most',
+        '--authoritative is autolinks, actions_policies, rulesets, environments, variables, or labels, each given once at most',
     },
     { args: ['toString'], message: 'Unknown command: toString' },
     { args: ['__proto__'], message: 'Unknown command: __proto__' },
@@ -244,6 +244,21 @@ describe('--json', () => {
       profile: { kind: 'environment', environments: [{ name: 'Production', wait_timer: 15 }] },
     });
     expect(github.writes).toEqual([]);
+  });
+
+  test('captures one variable as a definition that a plan applies', async () => {
+    const github = new FakeGitHub({ variables: [{ name: 'TEAM', value: 'A1' }] });
+    const file = path.join(directory, 'TEAM.yaml');
+
+    const captured = await cli(github, 'capture', 'lunch/app', '--kind', 'variable', '--name', 'team', '-o', file);
+
+    expect(captured).toMatchObject({ code: 0, err: `Wrote ${file}\n` });
+    expect(await readFile(file, 'utf8')).toBe(
+      'kind: variable\nowner_type: organization\nvariables:\n  - name: TEAM\n    value: A1\n',
+    );
+    github.state.variables = [];
+    const planned = await cli(github, 'plan', 'lunch/app', '--profile', file);
+    expect(planned.out).toContain('+ create variable "TEAM"\n      value: unset -> "A1"');
   });
 
   test('plans, saves and applies with nothing but JSON on stdout', async () => {
@@ -1049,6 +1064,30 @@ describe('profile commands', () => {
     const dropped = await cli(new FakeGitHub(), 'profile', file, '--drop-draft-label', 'later', '--json');
     expect(document(dropped)).not.toHaveProperty('drafts.labels.0');
     expect(await readFile(file, 'utf8')).not.toContain('later');
+  });
+
+  test('profile writes, drafts and drops variables', async () => {
+    const file = path.join(directory, 'variables.yaml');
+    await writeFile(file, "variables: [{ name: TEAM, value: '1' }, { name: OLD, value: '2' }]\n");
+
+    const edited = await cli(
+      new FakeGitHub(),
+      'profile',
+      file,
+      '--variable',
+      '{"name":"team","value":"3"}',
+      '--variable',
+      '{"name":"LATER","draft":true}',
+      '--drop-variable=old',
+      '--json',
+    );
+    expect(document(edited)).toMatchObject({
+      profile: { variables: [{ name: 'team', value: '3' }] },
+      drafts: { variables: [{ name: 'LATER' }] },
+    });
+
+    await cli(new FakeGitHub(), 'profile', file, '--drop-draft-variable', 'LATER');
+    expect(await readFile(file, 'utf8')).not.toContain('LATER');
   });
 
   test('profile saves a draft, finishes it when its write follows its drop, and plan skips drafts', async () => {

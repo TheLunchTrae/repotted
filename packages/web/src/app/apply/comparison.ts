@@ -144,6 +144,7 @@ export const sectionTitles: Readonly<Record<Change['section'], string>> = {
   actions_policies: 'Actions policies',
   rulesets: 'Rulesets',
   environments: 'Environments',
+  variables: 'Variables',
   labels: 'Labels',
 };
 
@@ -383,13 +384,21 @@ export function narrowed(path: string, from: unknown, to: unknown): { path: stri
 
 function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
   if (change.entry !== undefined) {
-    const policy = change.entry.branch_policy;
-    const noun = policy === undefined ? (entryNounByList[change.section] ?? 'entry') : `${policy.type} policy`;
-    const name = policy === undefined ? change.entry.name : `${change.entry.name}: ${policy.name}`;
+    const { branch_policy: policy, variable } = change.entry;
+    const noun =
+      policy !== undefined
+        ? `${policy.type} policy`
+        : variable !== undefined
+          ? 'variable'
+          : (entryNounByList[change.section] ?? 'entry');
+    const partOfEntry = policy ?? variable;
+    const name = partOfEntry === undefined ? change.entry.name : `${change.entry.name}: ${partOfEntry.name}`;
     if (change.action === 'create') {
-      return [
-        { kind: 'adds', label: name, key: `new ${noun}`, now: 'Not on GitHub', wanted: 'Created', lockReason: lock },
-      ];
+      const wanted =
+        noun === 'variable'
+          ? valueInFewWords(change.fields.find(({ field }) => field === 'value')?.to, 'Created')
+          : 'Created';
+      return [{ kind: 'adds', label: name, key: `new ${noun}`, now: 'Not on GitHub', wanted, lockReason: lock }];
     }
     if (change.action === 'delete') {
       return [

@@ -1,7 +1,7 @@
 # Reusable environments
 
 A reusable environment keeps one deployment environment's protection settings
-in its own YAML file. Several profiles can reference it, or you can compare
+and variables in its own YAML file. Several profiles can reference it, or you can compare
 and apply it directly. It lives beside profiles in browser storage, a config
 repository, or a supported local folder, and uses the same sync and [import and export](web-app.md#import-and-export)
 flows.
@@ -50,6 +50,27 @@ describes the full order, and what changing or removing a definition does. A
 personal-account profile cannot use a referenced environment with team
 reviewers.
 
+## Give it variables
+
+An environment can list its own [variables](profiles.md#variables), and take
+shared ones by their paths from this file:
+
+```yaml
+kind: environment
+environments:
+  - name: production
+    references:
+      variables:
+        - ../variable/APPLE_TEAM_ID.yaml
+    variables:
+      - name: RELEASE_TRACK
+        value: stable
+```
+
+Every repository that uses the environment gets both. A variable listed here
+wins over a shared one of the same name, and changing the shared file changes
+it for every environment that references it.
+
 ## Apply and maintain the definition
 
 Capture one environment from a repository with the CLI:
@@ -71,6 +92,7 @@ a saved repository assignment. Compare, review changes, and apply as usual.
 Omitted protection settings keep their live values. Specifying `reviewers`
 replaces that list; specifying `branch_policies` manages the whole pattern
 list. See [Environments](profiles.md#environments) for these fields.
-Environment secrets and variables are not part of a reusable definition and
-stay untouched, unless you delete the live environment with `absent: true`:
-GitHub then deletes them too.
+Its secrets are not part of a reusable definition, and capturing one leaves its
+variables out. Both stay untouched, as do variables the definition doesn't
+list, unless you delete the live environment with `absent: true`: GitHub then
+deletes them too.

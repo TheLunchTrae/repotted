@@ -73,7 +73,7 @@ except those at endpoints of their own, which `repositoryEndpoints` in
 settings outside the permissions endpoints. The adapters in that folder read and write the
 rest: Actions permissions (`/actions/permissions`, its `/selected-actions`
 list and `/workflow` token permissions), topics, custom properties, Pages,
-autolinks, Actions policies (`/actions/policies`), rulesets, environments and labels. `permissions.ts` gives the permission
+autolinks, Actions policies (`/actions/policies`), rulesets, environments, variables (`/actions/variables`) and labels. `permissions.ts` gives the permission
 each endpoint needs. The notes below are what the code doesn't say.
 
 ### `repository` and `merge`
@@ -126,6 +126,16 @@ deployment branch policies. GitHub's REST description leaves out an
 environment's `can_admins_bypass`, but its list and update endpoints read
 and write it, and an update that leaves it out turns it back on, so every
 environment write sends it.
+
+### `variables`
+
+`/actions/variables` holds the repository's variables and
+`/environments/{name}/variables` an environment's, with the same requests:
+`plan/sections/variables.ts` plans both. The lists give at most 30 at once,
+less than `readAllPages` asks for otherwise. GitHub stores names in uppercase.
+Its docs don't say whether a value can be empty, so the schema takes one and
+GitHub decides. An environment's variables are read only when the profile lists
+some for it. `capture` reads none, and `captureDefinition` one by name.
 
 ### `labels`
 
@@ -244,6 +254,11 @@ permission the App doesn't have yet needs it added to the App and to
 
 - Actions: read, to list environments, read the cache storage limit, and read
   the OIDC subject claim; write, to set the OIDC subject claim.
+- Variables: read and write, for a repository's variables.
+- Environments: read and write, for an environment's variables. Listing the
+  environments stays on Actions.
+- Secrets: read and write, which no code uses yet. See
+  [The GitHub App](github-app.md#register-the-app).
 - Contents: read and write, to sync profiles with a config repository.
 - Pages: read and write.
 - Custom properties: read and write.
@@ -270,7 +285,7 @@ These have an API, but don't fit a profile:
   expiry.
 - The pull request creation cap's bypass list: GitHub documents no way to read
   it back.
-- Collaborators, team access, deploy keys, webhooks, secrets, variables and
+- Collaborators, team access, deploy keys, webhooks, secrets and
   runners: access and credentials rather than settings, and some hold secrets a
   profile file must never carry.
 - Classic branch protection: rulesets cover it and can do more.
