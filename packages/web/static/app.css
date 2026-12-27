@@ -697,9 +697,10 @@ summary::-webkit-details-marker {
   }
 
   /* Options keep each label on one line and wrap as whole options, with a
-     1px line between them in either direction. */
+     1px line between them in either direction. In a form they fill its width. */
   div.segments {
     flex-wrap: wrap;
+    width: auto;
     gap: 1px;
     background: var(--border);
   }
@@ -1395,6 +1396,16 @@ a.row {
   display: grid;
   gap: 6px;
   padding: 4px 8px;
+}
+
+.filter-choices .segments {
+  width: auto;
+}
+
+.filter-choices .segments label {
+  flex: 1 1 0;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .filter-choices legend,
@@ -2151,6 +2162,7 @@ a.row {
 
 .segments {
   display: inline-flex;
+  width: fit-content;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
