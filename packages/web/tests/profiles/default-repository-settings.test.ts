@@ -3,9 +3,10 @@ import { listProfiles } from '@repotted/core';
 import { h, render } from 'preact';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
-import { answered, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
 import { holdRequests } from '../../../core/tests/support/hold-requests.js';
 import { Apply } from '../../src/app/apply/apply.js';
+import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { defaultRepositorySettingsFile } from '../../src/app/profiles/built-in-profile.js';
 import { DefaultRepositorySettings } from '../../src/app/profiles/default-repository-settings.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
@@ -17,6 +18,7 @@ import { stubDocument } from '../support/fake-document.js';
 import { memory, store } from '../support/preferences.js';
 import { field } from '../support/profile-editor.js';
 import { writeFiles } from '../support/profile-files.js';
+import { secretsWritten } from '../support/sealed-box.js';
 
 function personal(): FakeGitHub {
   return new FakeGitHub({ ownerType: 'User' });
@@ -255,6 +257,36 @@ rulesets:
 
     expect(set).toContain('Applied.');
     expect(set).not.toContain('Apply default repository settings…');
+  });
+
+  test('a batch asks for the secrets that own settings over the defaults list, and leaves the defaults applied', async () => {
+    const { github, assignments, defaults, apply } = await using({
+      'base.yaml': 'secrets: [{ name: NPM_TOKEN }]\n',
+      [place]: 'kind: repository\napply_to: lunch/app\nsecrets: [{ name: DEPLOY_PASSPHRASE }]\n',
+    });
+    await defaults.check('lunch/app');
+    await apply.startReview('lunch/app', [defaultRepositorySettingsFile]);
+    await apply.apply();
+    expect(apply.state.value).toMatchObject({ kind: 'applied', changes: 5 });
+    const changesOfDefaults = github.writes.length;
+    const api = new FakeGitHub({}, 'lunch/api');
+    const batch = new BatchApply(new FakeFleet([github, api]), () => undefined, assignments);
+
+    await batch.start(['lunch/app', 'lunch/api'], { file: `${folder}/base.yaml`, name: 'base', folder });
+    expect(
+      batch.secrets.list.value.map(({ name, repositories }) => [name, repositories.map((item) => item.repository)]),
+    ).toEqual([
+      ['NPM_TOKEN', ['lunch/app', 'lunch/api']],
+      ['DEPLOY_PASSPHRASE', ['lunch/app']],
+    ]);
+    batch.secrets.values.type({ name: 'DEPLOY_PASSPHRASE' }, 'made up');
+    await batch.apply();
+
+    expect(secretsWritten(github.calls)).toEqual(['actions/secrets/DEPLOY_PASSPHRASE = made up']);
+    expect(github.writes).toHaveLength(changesOfDefaults + 1);
+    expect(api.writes).toEqual([]);
+    await defaults.check('lunch/app');
+    expect(defaults.state.value).toMatchObject({ kind: 'checked', changeCount: 0, limits: [] });
   });
 
   test('a profile the repository uses wins over the defaults, which leave what it sets alone', async () => {

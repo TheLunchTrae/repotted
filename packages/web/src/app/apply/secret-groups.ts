@@ -1,4 +1,4 @@
-import { changesWholeEntry, environmentKey, type NamedSecret, type Plan } from '@repotted/core';
+import { changesWholeEntry, environmentKey, type NamedSecret, type Plan, type SecretPlace } from '@repotted/core';
 
 import type { SecretValues } from './secret-values.js';
 
@@ -26,6 +26,10 @@ function isMadeBy(plan: Plan, environment: string): boolean {
   );
 }
 
+export function secretGroupTitle(environment: string | undefined): string {
+  return environment === undefined ? 'Repository secrets' : `Secrets for ${environment}`;
+}
+
 /** Each environment's, under the review's environments, and then the repository's own. */
 export function secretGroupsOf(
   plan: Plan,
@@ -42,7 +46,7 @@ export function secretGroupsOf(
         : [
             {
               section: environment === undefined ? 'repository secrets' : `secrets for ${environment}`,
-              title: environment === undefined ? 'Repository secrets' : `Secrets for ${environment}`,
+              title: secretGroupTitle(environment),
               environment,
               isMadeByApply: environment !== undefined && isMadeBy(plan, environment),
               secrets,
@@ -51,6 +55,27 @@ export function secretGroupsOf(
           ];
     },
   );
+}
+
+const environmentsLeftOut = 'environments/';
+
+/** Those a review lists, and those listed before it of an environment that is left out, which can be put back. */
+export function listedOrLeftOut(
+  listed: readonly SecretPlace[],
+  listedBefore: readonly SecretPlace[],
+  leftOut: readonly string[],
+): readonly SecretPlace[] {
+  const environments = new Set(
+    leftOut
+      .filter((key) => key.startsWith(environmentsLeftOut))
+      .map((key) => environmentKey(key.slice(environmentsLeftOut.length))),
+  );
+  return [
+    ...listed,
+    ...listedBefore.filter(
+      ({ environment }) => environment !== undefined && environments.has(environmentKey(environment)),
+    ),
+  ];
 }
 
 /** So a value typed before the review was made again is in view in it. */

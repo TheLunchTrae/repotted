@@ -5,76 +5,8 @@ import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { Reviewed } from '../../app/apply/apply.js';
 import type { ReviewedSecret, SecretGroup } from '../../app/apply/secret-groups.js';
 import { environmentInWords, secretInWords, type SecretValues } from '../../app/apply/secret-values.js';
-import { rowsToGrowTo } from '../profile-editor/entry-fields.js';
+import { NoteWhereNotMasked, SecretField } from './secret-field.js';
 import { Count } from './section-counts.js';
-
-function canMask(): boolean {
-  return CSS.supports('-webkit-text-security', 'disc');
-}
-
-/** Keeps the browser, its extensions and password managers from saving what is typed or sending it to a service. */
-const keptToThisField = {
-  autocomplete: 'off',
-  autocapitalize: 'off',
-  autocorrect: 'off',
-  spellcheck: false,
-  writingsuggestions: 'false',
-  'data-gramm': 'false',
-  'data-1p-ignore': true,
-  'data-bwignore': true,
-  'data-lpignore': 'true',
-  'data-form-type': 'other',
-} as const;
-
-interface SecretFieldProps {
-  readonly id: string;
-  readonly secret: ReviewedSecret;
-  readonly values: SecretValues;
-  readonly field: { current: HTMLTextAreaElement | null };
-}
-
-function SecretField({ id, secret, values, field }: SecretFieldProps): JSX.Element {
-  const [shown, setShown] = useState(false);
-  const typed = values.typedFor(secret);
-  const problem = values.problemWith(secret);
-  const masks = canMask();
-  return (
-    <>
-      <div class="secret-field">
-        <textarea
-          id={id}
-          ref={field}
-          class={`field field-growing mono${masks && !shown ? ' field-masked' : ''}`}
-          rows={rowsToGrowTo(typed)}
-          disabled={secret.lockReason !== undefined}
-          aria-invalid={problem !== undefined}
-          aria-describedby={`${id}-state ${id}-problem`}
-          {...keptToThisField}
-          value={typed}
-          onInput={(event) => {
-            values.type(secret, event.currentTarget.value);
-          }}
-        />
-        {masks && (
-          <button
-            class="button button-small"
-            type="button"
-            aria-label={`${shown ? 'Hide' : 'Show'} the value for ${secretInWords(secret)}`}
-            disabled={secret.lockReason !== undefined}
-            onClick={() => {
-              setShown(!shown);
-            }}
-          >
-            {shown ? 'Hide' : 'Show'}
-          </button>
-        )}
-      </div>
-      <p id={`${id}-problem`} class="problem small" role="alert">
-        {problem}
-      </p>
-    </>
-  );
-}
 
 function setOn(updatedAt: string): string {
   return `Set ${new Date(updatedAt).toLocaleDateString([], { dateStyle: 'medium' })}`;
@@ -88,14 +20,14 @@ export function SecretRow({
   readonly values: SecretValues;
 }): JSX.Element {
   const id = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
+  const row = useRef<HTMLLIElement>(null);
   const [changes, setChanges] = useState(() => values.typedFor(secret) !== '');
   const movesFocusToField = useRef(false);
   const isOpen = secret.state === 'missing' || changes;
   useLayoutEffect(() => {
     if (movesFocusToField.current) {
       movesFocusToField.current = false;
-      field.current?.focus();
+      row.current?.querySelector('textarea')?.focus();
     }
   }, [isOpen]);
   const name = (
@@ -105,7 +37,7 @@ export function SecretRow({
     </>
   );
   return (
-    <li class="secret-row">
+    <li class="secret-row" ref={row}>
       <div class="secret-row-head">
         {isOpen ? <label for={id}>{name}</label> : name}
         <span id={`${id}-state`} class={secret.state === 'missing' ? 'pill pill-drift' : 'muted small'}>
@@ -130,7 +62,15 @@ export function SecretRow({
           </button>
         )}
       </div>
-      {isOpen && <SecretField id={id} secret={secret} values={values} field={field} />}
+      {isOpen && (
+        <SecretField
+          id={id}
+          place={secret}
+          values={values}
+          disabled={secret.lockReason !== undefined}
+          describedBy={`${id}-state`}
+        />
+      )}
     </li>
   );
 }
@@ -190,7 +130,7 @@ export function SecretFields({ group, values, appAccess }: SecretFieldsProps): J
           )}
         </p>
       )}
-      {!canMask() && <p class="muted small">This browser can't hide what you enter here.</p>}
+      <NoteWhereNotMasked />
       <ul class="rows" role="list">
         {group.secrets.map((secret) => (
           <SecretRow key={secret.name} secret={secret} values={values} />

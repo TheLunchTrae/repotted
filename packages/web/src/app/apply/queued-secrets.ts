@@ -75,11 +75,13 @@ export interface SecretsRequest {
 /** The changes of an apply are written, and some of its secrets aren't set. */
 export class SecretsNotSetError extends Error {
   readonly changes: number;
+  readonly secretsSet: number;
 
-  constructor(changes: number, secretsNotSet: string) {
+  constructor(written: { readonly changes: number; readonly secretsSet: number }, secretsNotSet: string) {
     super(secretsNotSet);
     this.name = 'SecretsNotSetError';
-    this.changes = changes;
+    this.changes = written.changes;
+    this.secretsSet = written.secretsSet;
   }
 }
 
@@ -118,7 +120,7 @@ function problemInWords(secret: SecretToSet, problem: Problem): string {
 }
 
 function valuesGoneInWords({ secrets, signInLost }: SecretsOfApply): string {
-  const what = signInLost ? 'Your sign-in ended' : 'The tab closed';
+  const what = signInLost ? 'Your sign-in ended' : 'The page closed';
   const sentences = [
     { secrets: secrets.filter((secret) => !secret.mayBeWritten), when: 'before', state: 'set' },
     { secrets: secrets.filter((secret) => secret.mayBeWritten), when: 'while', state: 'being set' },
@@ -318,15 +320,28 @@ export class QueuedSecrets {
   /** Trying one of those again would write its older value over the one that is now set. */
   async #takeOutOfEarlierApplies({ repository, position }: SecretsOfApply, secret: SecretPlace): Promise<void> {
     const earlier = this.#applies.value.filter(
-      (apply) =>
-        apply.position < position &&
-        apply.repository.toLowerCase() === repository.toLowerCase() &&
-        allBut(apply.secrets, secret).length < apply.secrets.length,
+      (apply) => apply.position < position && apply.repository.toLowerCase() === repository.toLowerCase(),
     );
-    for (const { id } of earlier) {
-      this.#valuesByApply.get(id)?.forget(secret);
-      await this.#change(id, (apply) => ({ ...apply, secrets: allBut(apply.secrets, secret) }));
-    }
+    await this.takeOut(
+      earlier.map(({ id }) => id),
+      [secret],
+    );
+  }
+
+  /** What else an apply has left to set stays with it. */
+  async takeOut(ids: readonly string[], secrets: readonly SecretPlace[]): Promise<void> {
+    const applies = this.#applies.value.filter(({ id }) => ids.includes(id));
+    await Promise.all(
+      applies.map(async ({ id, secrets: before }) => {
+        const left = secrets.reduce(allBut, before);
+        if (left.length < before.length) {
+          for (const secret of secrets) {
+            this.#valuesByApply.get(id)?.forget(secret);
+          }
+          await this.#change(id, (apply) => ({ ...apply, secrets: left }));
+        }
+      }),
+    );
   }
 
   /** What GitHub was found to have instead of what was reviewed is then replaced, since the person was told of it. */
@@ -342,12 +357,12 @@ export class QueuedSecrets {
   }
 
   /** For a page that shows its review again, with the values still typed in it. */
-  giveBackValues(ids: readonly string[], values: SecretValues): void {
-    for (const id of ids) {
-      const held = this.#valuesByApply.get(id);
-      this.#valuesByApply.delete(id);
+  giveBackValues(ids: readonly string[], holderFor: (repository: string) => SecretValues): void {
+    for (const apply of this.#applies.peek().filter(({ id }) => ids.includes(id))) {
+      const held = this.#valuesByApply.get(apply.id);
+      this.#valuesByApply.delete(apply.id);
       if (held !== undefined) {
-        values.takeFrom(held);
+        holderFor(apply.repository).takeFrom(held);
       }
     }
   }
@@ -358,9 +373,14 @@ export class QueuedSecrets {
     }
   }
 
-  /** For a sign-in that ended. The names stay, so the next visit says which values are gone. */
-  async forgetAllValues(): Promise<void> {
-    const lost = this.#applies.value.map(({ id }) => id).filter((id) => this.holdsValuesOf(id));
+  /**
+   * For a sign-in that ended. The names stay, so the next visit says which values are gone, those of `givenBack`
+   * with the pages that had them.
+   */
+  async forgetAllValues(givenBack: readonly string[]): Promise<void> {
+    const lost = this.#applies.value
+      .map(({ id }) => id)
+      .filter((id) => this.holdsValuesOf(id) || givenBack.includes(id));
     this.forgetValues([...this.#valuesByApply.keys()]);
     await Promise.all(lost.map((id) => this.#change(id, (apply) => ({ ...apply, signInLost: true }))));
   }

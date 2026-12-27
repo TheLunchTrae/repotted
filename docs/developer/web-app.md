@@ -306,7 +306,8 @@ repository: what a page last had open is state in `Profiles` and
 `Repositories`, not in the address, so it would come back otherwise. A page
 whose work leaving would lose registers a question with `useLeaveQuestion`,
 which calls `Router.holdWhileLeaving`. `Router.go` then holds the address
-in `leaving` until `leave` or `stay`. `popstate` can't be cancelled, so each
+in `leaving` until `leave` or `stay`. `leave` asks again when the question is by
+then another one, as when an apply ended behind it. `popstate` can't be cancelled, so each
 entry the router pushes holds its place in the history, and a back or forward
 away from held work is undone with `history.go` while it asks.
 `LeaveQuestionDialog` draws the question. Closing the tab still asks through
@@ -718,8 +719,11 @@ page keeps which are collapsed in `useCollapsedSections`, for as long as it is
 open and nowhere else, so leaving a change out doesn't open them again. What
 puts another review in its place, such as **Review again** or an apply that
 found the repository changed, calls `startAfresh`, so what is new in it
-is in view. Only a group of secrets that are all set starts collapsed. A heading counts rows as differences,
-since the page's total counts changes and one change can take several rows.
+is in view. Only a group of secrets that are all set starts collapsed, or a batch's
+**Secrets** when the review found each set everywhere: `startsOpen` stays as the
+review made it, so **Keep it as it is** doesn't close the section around its
+button. A heading counts rows as differences, since the page's total counts
+changes and one change can take several rows.
 A batch's **All repositories** counts the settings and entries it lists, each
 of which can be several differences in several repositories.
 What shouldn't go unseen in a collapsed section, such as a removal, is counted
@@ -811,10 +815,15 @@ commits, by everything that applies to the repository.
 effective folder and own layers, and the batch has the same page-scoped
 lifetime as a single apply. The engine limits concurrent planning as it
 does for every batch. While it applies, `progress` counts the repositories
-the button named, the ones with changes to write. Those already in line are
+the button named, the ones with a change or a secret to write. Those already in line are
 queued too, to be checked and recorded. They and those GitHub would refuse
-show in the results without counting. When none has changes, it counts those
-already in line.
+show in the results without counting. When none has anything to write, it counts those
+already in line. A batch that is left while it applies moves on when something in it
+didn't finish, as a single apply does, so the queue says what failed. It doesn't
+wait for the last repository to say so: `letGoOfProblems` gives the header's card
+each problem as it comes. Whoever comes back to the page finds it empty once the
+batch ends, with a line that points to the card (`leftProblemsToQueue`) while the
+card has a problem of a repository whose apply failed in that batch.
 
 Repository folders keep optional `profiles` and `applyProfilesOnMove` fields
 alongside their membership in `repository-folders`. Omitted fields mean no
@@ -1051,18 +1060,36 @@ that **a typed value is never saved**: not in a kept file, a staged apply, a
 plan, a commit, a log, an error, a toast, an address or JSON.
 `tests/apply/secret-leaks.test.ts` types one and looks for it, plain and
 encoded, in all of those, through a success, refusals, lost answers, a sign-out and
-a reload. Extend it with any new path a value takes.
+a reload, and for a batch too. Extend it with any new path a value takes.
 
 - `secret-values.ts` holds what is typed, by secret and place, in a private
   field behind a function, so JSON, a string, a structured clone, and the
   dependencies of a computed signal show nothing. One holder has a value at a
-  time: `Apply.secretValues` while the review is open, then the queue, which
-  `takeFrom` moves it to. A page that reviews again after a failure gets it
-  back (`giveBackSecretValues`).
+  time: `Apply.secretValues` or `BatchApply.secrets` while the review is open,
+  then the queue, which `takeFrom` moves it to. A page that reviews again after
+  a failure gets it back (`giveBackSecretValues`). `hasValueFor` changes only
+  when a place gets its first value or loses it, so what depends on it alone,
+  such as a batch of a hundred repositories, isn't drawn again on every key.
 - `secret-groups.ts` makes the review's groups from `Plan.secrets`, and
-  `views/apply/secret-fields.tsx` draws them. The field is a `<textarea>`, since a
+  `views/apply/secret-fields.tsx` draws them. The field
+  (`views/apply/secret-field.tsx`), which a batch uses too, is a `<textarea>`, since a
   password field drops line breaks, masked with `-webkit-text-security`.
   `autocomplete="off"` asks the browser not to remember or restore its text.
+- `batch-secrets.ts` makes a batch's rows from the same groups, one for each
+  name and place, and keeps which repositories get a value and whether it is one
+  for all or one for each. A value for all has no `repository` in its place, and
+  a separate one names it, so both ways keep what is typed in them. A selection
+  that nobody made follows what GitHub lacks. Once a value is typed for the row,
+  the next review keeps every repository in it as it showed, selected or not,
+  except one that couldn't be selected, which was nobody's choice.
+  `handOver` gives the queue a holder for each repository, each with its own
+  copy of a value for all, and drops the page's. `takeBack`
+  puts back what wasn't written, and leaves only those repositories selected.
+  Nothing is read from GitHub for the rows beyond the plans.
+- What is typed for an environment that is left out stays until it is put back
+  (`listedOrLeftOut`), on both pages. It isn't on the review then, so nothing
+  counts or writes it. The question before an apply says how many values that
+  apply doesn't use, since they go when it finishes.
 - `queued-secrets.ts` sets them, once the queue has written the entry's changes
   and started its record. An entry with secrets has a second file,
   `<id>.secrets.json`, with their names and places, and whether each was set,
@@ -1079,8 +1106,12 @@ That mark is how a later visit knows that a write was cut off, and says neither
 that the secret is set nor that it isn't. A secret that fails keeps its value
 and doesn't stop the others, except after a rate limit. The changes are written
 by then, so an entry whose secrets fail ends with a `SecretsNotSetError`, not an
-`ApplyError`, and the page reviews what is left. A page that was left before that
-review is shown moves on, so the values and the problem stay with the queue. A
+`ApplyError`. The page of a single apply reviews what is left, and a batch says
+it in its results and keeps the value for **Review again**. Until a review of
+that repository is shown, or the page is left, the queue keeps the names, out of
+the card, in case the sign-in or the tab ends first. A batch review that couldn't
+compare the repository doesn't count (`shownBy`). A page that was left while it applied moves
+on, so the values and the problem stay with the queue. A
 secret that is set also leaves the repository's earlier applies, where another
 try would write the older value over it.
 
@@ -1088,11 +1119,15 @@ Names without their entry read as an apply whose changes are written, so the
 names are removed before the entry wherever both go, and with an entry that
 can't be read.
 
-A value goes when it is written, when its entry is dismissed or replaced by
-another review of the repository, and when an entry is out of date with no page
-to review it again. `forgetSecretValues` drops them all when the sign-in ends,
-however it does: the signed-in shell calls it as it goes, after closing the
-apply's page, which would otherwise count what is left as shown. A later visit finds
+A value goes when it is written, when its entry is dismissed, and when an entry
+is out of date with no page to review it again. Another apply of the repository
+replaces an entry whose changes aren't written, with its values. Of one whose
+changes are written, it takes only the secrets that its own plan lists, with a
+value or not: the review showed those again, and the others keep their values
+and their place in the card.
+`forgetSecretValues` drops them all when the sign-in ends, however it does. The
+signed-in shell calls it as it goes, before it closes the apply's pages, which
+drop as shown what the queue still keeps for them. A later visit finds
 the names without values, and the header's card asks for them again. The page
 asks before it closes while any value is held.
 

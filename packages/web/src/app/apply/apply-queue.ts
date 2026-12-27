@@ -32,7 +32,13 @@ import { counted } from '../counted.js';
 import { messageOf, succeeds } from '../failure.js';
 import { assignmentKey, type ProfileAssignments } from '../repositories/assignment-review.js';
 import { applyQueueFolder } from '../storage/kept-files.js';
-import { idOfSecretsFile, QueuedSecrets, SecretsNotSetError, type SecretsRequest } from './queued-secrets.js';
+import {
+  idOfSecretsFile,
+  QueuedSecrets,
+  SecretsNotSetError,
+  type SecretsOfApply,
+  type SecretsRequest,
+} from './queued-secrets.js';
 import type { SecretValues } from './secret-values.js';
 
 /** A queue older than this waits to be asked for, rather than carrying on by itself when the app opens. */
@@ -520,7 +526,9 @@ export class ApplyQueue {
           (other.held || other.problem !== undefined) &&
           (request.variableUpdate === undefined || supersedes(request.variableUpdate, other)),
       );
-    const replacedSecrets = request.secrets === undefined ? [] : this.#secretsLeftOf(entry.repository);
+    // The review showed what is left to set of these, and what it doesn't list stays for the person to see.
+    const secretsReviewedAgain = request.secrets === undefined ? [] : request.plan.secrets;
+    const withSecretsLeft = this.#secretsLeftOf(entry.repository);
     this.#entries.value = [...this.#entries.value.filter((other) => !replaced.includes(other)), entry];
     this.#lastAdded.set(entry.repository.toLowerCase(), entry.position);
     const outcome = new Promise<AppliedOutcome>((resolve, reject) => {
@@ -530,7 +538,7 @@ export class ApplyQueue {
     // Run whether or not the entry could be kept: the page that waits is told either way.
     Promise.all([
       this.#removeFilesOf(replaced.map((other) => other.id)),
-      this.#secrets.remove(replacedSecrets),
+      this.#secrets.takeOut(withSecretsLeft, secretsReviewedAgain),
       this.#keep(entry),
       request.secrets === undefined || request.secrets.secrets.length === 0
         ? undefined
@@ -608,20 +616,29 @@ export class ApplyQueue {
     );
   }
 
-  /** For a page that shows how the entries it waited for ended, so nothing is left of them to say here. */
-  async shownBy(page: object): Promise<void> {
+  /**
+   * For a page that shows how the entries it waited for ended, so nothing is left of them to say here. With
+   * `repositories`, it shows no more than what is left of theirs.
+   */
+  async shownBy(page: object, repositories?: readonly string[]): Promise<void> {
     this.#writtenUnshown.delete(page);
     // A file that can't be removed shows its problem again after a reload, which is all that is lost.
-    const ids = this.#idsWatchedBy(page);
+    const ids = this.#idsWatchedBy(page).filter((id) => {
+      const repository = this.#repositoryOf(id);
+      return repositories === undefined || (repository !== undefined && repositories.includes(repository));
+    });
     await Promise.all([
       this.#remove(this.#entries.value.filter(({ id, problem }) => ids.includes(id) && problem !== undefined)),
       this.#removeSecretsLeft(ids),
     ]).catch(() => undefined);
   }
 
-  /** Gives a page back the values of the applies it waited for that ended without writing them, to be reviewed again. */
-  giveBackSecretValues(page: object, values: SecretValues): void {
-    this.#secrets.giveBackValues(this.#idsWatchedBy(page), values);
+  /**
+   * Gives a page back the values of the applies it waited for that ended without writing them, to be reviewed again.
+   * `holderFor` says what holds those of a repository.
+   */
+  giveBackSecretValues(page: object, holderFor: (repository: string) => SecretValues): void {
+    this.#secrets.giveBackValues(this.#idsWatchedBy(page), holderFor);
   }
 
   /**
@@ -645,6 +662,24 @@ export class ApplyQueue {
     if (!this.#running.value) {
       this.#sayApplied();
     }
+  }
+
+  /** For a page that is gone while other applies it waits for are still written: these can be looked at now. */
+  letGoOfProblems(page: object): void {
+    const watched = this.#idsWatchedBy(page);
+    this.#unwatch(this.#idsWithProblem().filter((id) => watched.includes(id)));
+    this.#forgetValuesNoReviewTakesBack();
+  }
+
+  #idsWithProblem(): readonly string[] {
+    return [
+      ...this.#entries.value.filter(({ problem }) => problem !== undefined),
+      ...this.#secretsAfterChanges.value.filter(({ message }) => message !== undefined),
+    ].map(({ id }) => id);
+  }
+
+  #repositoryOf(id: string): string | undefined {
+    return (this.#entries.value.find((entry) => entry.id === id) ?? this.#secrets.of(id))?.repository;
   }
 
   #idsWatchedBy(page: object): readonly string[] {
@@ -719,9 +754,11 @@ export class ApplyQueue {
     this.#run();
   }
 
-  /** For a sign-in that is gone, with all it had left to do in this tab. */
+  /** For a sign-in that is gone, with its pages. What they had yet to show, or to review again, is the next one's to show. */
   async forgetSecretValues(): Promise<void> {
-    await this.#secrets.forgetAllValues();
+    const forPages = this.#idsWithProblem().filter((id) => this.#watched.value.has(id));
+    this.#unwatch(forPages);
+    await this.#secrets.forgetAllValues(forPages);
   }
 
   /** For signing out. The changes of an entry being written finish; nothing else is kept or run. */
@@ -864,9 +901,9 @@ export class ApplyQueue {
       return;
     }
     try {
-      const secretsNotSet = await this.#setSecrets(entry.id, writes);
-      if (secretsNotSet !== undefined) {
-        throw new SecretsNotSetError(entry.plan.changes.length, secretsNotSet);
+      const notAllSet = await this.#setSecrets(entry.id, writes);
+      if (notAllSet !== undefined) {
+        throw new SecretsNotSetError(notAllSet, this.#secrets.whyNotSet(notAllSet));
       }
     } catch (error) {
       waiter?.reject(error);
@@ -882,8 +919,8 @@ export class ApplyQueue {
     waiter?.resolve(outcome);
   }
 
-  /** Answers why some aren't set, if so. Throws only GitHub's refusal of the sign-in, once what that ends is put away. */
-  async #setSecrets(id: string, writes: number): Promise<string | undefined> {
+  /** Answers with what is left of the apply when some aren't set. Throws only GitHub's refusal of the sign-in, once what that ends is put away. */
+  async #setSecrets(id: string, writes: number): Promise<SecretsOfApply | undefined> {
     try {
       await this.#secrets.write(id);
     } catch (error) {
@@ -893,8 +930,7 @@ export class ApplyQueue {
       this.#writing.value = undefined;
       this.#finished.value = new Map([...this.#finished.value, [id, writes]]);
     }
-    const left = this.#secrets.of(id);
-    return left === undefined ? undefined : this.#secrets.whyNotSet(left);
+    return this.#secrets.of(id);
   }
 
   async #setSecretsAgain(id: string): Promise<void> {

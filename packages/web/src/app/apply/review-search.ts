@@ -1,9 +1,10 @@
-import { getIn, isRecord, sectionsInShownOrder } from '@repotted/core';
+import { getIn, isRecord, type SecretPlace, sectionsInShownOrder } from '@repotted/core';
 
 import { counted } from '../counted.js';
 import { entryNamesIn } from '../profile-editor/entry-names.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
 import { hasWords, searchWords, settingSearchText } from '../profile-editor/setting-search.js';
+import type { BatchSecret } from './batch-secrets.js';
 import {
   addedPatternsPath,
   allowedPatternsPath,
@@ -18,7 +19,7 @@ import {
   sectionTitles,
   type SkippedSettingRow,
 } from './comparison.js';
-import type { ReviewedSecret, SecretGroup } from './secret-groups.js';
+import { type ReviewedSecret, type SecretGroup, secretGroupTitle } from './secret-groups.js';
 
 type Row = CompareRow | SkippedSettingRow | MatchRow;
 type SearchedReview = PlanReview & {
@@ -245,8 +246,8 @@ function textOfLeftOut(key: string): string {
 }
 
 /** By what the review shows of it, and never by a value typed for it. */
-function textOfSecret({ title }: SecretGroup, { name, state }: ReviewedSecret): string {
-  return [title, 'secret', name, state].join(' ');
+function textOfSecret({ name, environment }: SecretPlace, states: readonly ReviewedSecret['state'][]): string {
+  return [secretGroupTitle(environment), 'secret', name, ...states].join(' ');
 }
 
 /** Undefined for a search without words, which finds nothing and hides nothing. */
@@ -283,7 +284,7 @@ export function searchReview(review: SearchedReview, search: string): FoundInRev
   const secretGroups = (review.secretGroups ?? [])
     .map((group) => ({
       ...group,
-      secrets: group.secrets.filter((secret) => hasWords([textOfSecret(group, secret)], words)),
+      secrets: group.secrets.filter((secret) => hasWords([textOfSecret(secret, [secret.state])], words)),
     }))
     .filter(({ secrets }) => secrets.length > 0);
   const rows = sections.flatMap((section) => section.rows);
@@ -318,6 +319,7 @@ export function foundAnything(amounts: FoundAmounts): boolean {
 export interface FoundInBatch {
   readonly byRepository: ReadonlyMap<string, FoundInReview>;
   readonly repositoriesWithDifferences: number;
+  readonly secrets: readonly BatchSecret[];
   readonly amounts: FoundAmounts;
   /** Of the changes and of what is left out across the batch, by the keys that leave each out. */
   readonly leaveOutKeys: ReadonlySet<string>;
@@ -328,6 +330,7 @@ export interface FoundInBatch {
 export function searchBatch(
   members: readonly (SearchedReview & { readonly repository: string })[],
   search: string,
+  batchSecrets: readonly BatchSecret[] = [],
 ): FoundInBatch | undefined {
   const byRepository = new Map(
     members.flatMap((member) => {
@@ -338,10 +341,15 @@ export function searchBatch(
   if (byRepository.size === 0) {
     return undefined;
   }
+  const words = searchWords(search);
+  const secrets = batchSecrets.filter((secret) =>
+    hasWords([textOfSecret(secret, [...new Set(secret.repositories.map((item) => item.secret.state))])], words),
+  );
   const each = [...byRepository.values()];
   const sumOf = (name: keyof FoundAmounts): number => each.reduce((sum, { amounts }) => sum + amounts[name], 0);
   return {
     byRepository,
+    secrets,
     repositoriesWithDifferences: each.filter(({ amounts }) => amounts.differences > 0).length,
     amounts: {
       differences: sumOf('differences'),
@@ -350,7 +358,7 @@ export function searchBatch(
       notApplied: sumOf('notApplied'),
       leftOut: sumOf('leftOut'),
       notes: sumOf('notes'),
-      secrets: sumOf('secrets'),
+      secrets: secrets.length,
     },
     holdsUnsearchedEntries: each.some((found) => found.holdsUnsearchedEntries),
     leaveOutKeys: new Set(

@@ -36,7 +36,9 @@ export type LeaveQuestion =
       readonly savable: boolean;
       readonly withSecretValues?: boolean;
     }
-  | { readonly kind: 'secret-values'; readonly repository: string }
+  | { readonly kind: 'secret-values'; readonly repositories: readonly string[] }
+  /** While an apply sets the others, which it does with its page gone too. */
+  | { readonly kind: 'unused-secret-values' }
   | { readonly kind: 'new-profile'; readonly name: string }
   | { readonly kind: 'import'; readonly name: string };
 
@@ -128,10 +130,15 @@ export class Router {
     }
   }
 
-  /** The answer to the leave question that goes where it was asked to. */
+  /** The answer to the leave question that goes where it was asked to, unless there is by now something else to ask. */
   leave(): void {
     const leaving = this.leaving.value;
     if (leaving === undefined) {
+      return;
+    }
+    const question = this.#question();
+    if (question !== undefined && question.kind !== leaving.question.kind) {
+      this.leaving.value = { ...leaving, question };
       return;
     }
     this.leaving.value = undefined;

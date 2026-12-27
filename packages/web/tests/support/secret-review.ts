@@ -3,6 +3,7 @@ import type { GitHub } from '@repotted/core';
 
 import { ApplyQueue, type ApplyQueueOptions } from '../../src/app/apply/apply-queue.js';
 import { Apply } from '../../src/app/apply/apply.js';
+import { BatchApply } from '../../src/app/apply/batch-apply.js';
 import { noAssignments } from '../../src/app/repositories/assignment-review.js';
 import { mkdir, writeFile } from '../../src/engine/files.js';
 
@@ -22,7 +23,7 @@ environments:
       - name: SIGNING_KEY
 `;
 
-/** One tab of the app, with the page that applies to one repository and the queue behind it. */
+/** One tab of the app, with the pages that apply to one repository and to several, and the queue behind them. */
 export function tabOn(github: GitHub, options: Partial<ApplyQueueOptions> = {}) {
   const applied: number[] = [];
   let signedOut = 0;
@@ -43,7 +44,24 @@ export function tabOn(github: GitHub, options: Partial<ApplyQueueOptions> = {}) 
     ...options,
   });
   const apply = new Apply(github, onSignedOut, (work) => work(), options.assignments ?? noAssignments, queue);
-  return { apply, queue, applied, signedOut: () => signedOut };
+  const batch = new BatchApply(
+    github,
+    onSignedOut,
+    options.assignments ?? noAssignments,
+    (repositories) => applied.push(repositories),
+    queue,
+  );
+  return { apply, batch, queue, applied, signedOut: () => signedOut };
+}
+
+export async function reviewBatchOn(
+  batch: BatchApply,
+  repositories: readonly string[],
+  text = textWithSecrets,
+): Promise<void> {
+  await mkdir('/profiles', { recursive: true });
+  await writeFile(profile.file, text);
+  await batch.start(repositories, profile);
 }
 
 export async function reviewOn(apply: Apply, text = textWithSecrets): Promise<void> {

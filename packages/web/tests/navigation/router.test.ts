@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 
+import type { LeaveQuestion } from '../../src/app/navigation/router.js';
 import { browser } from '../support/fake-browser.js';
 
 test("follows links and the browser's back button, and reads a trailing slash as the same page", () => {
@@ -89,6 +90,21 @@ test('a second return while the first back is under way asks for no second back'
     traverse();
   });
   expect(router.search.value).toBe('');
+});
+
+test('leaving asks again when something else would be lost by the time the question is answered', () => {
+  const { router } = browser('/apply');
+  let question: LeaveQuestion = { kind: 'unused-secret-values' };
+  router.holdWhileLeaving(() => question);
+  router.go('/profiles');
+  question = { kind: 'secret-values', repositories: ['octo/app'] };
+
+  router.leave();
+  expect(router.path.value).toBe('/apply');
+  expect(router.leaving.value?.question).toEqual(question);
+
+  router.leave();
+  expect(router.path.value).toBe('/profiles');
 });
 
 test('a link away from held work asks first, and goes only once the answer is to leave', () => {

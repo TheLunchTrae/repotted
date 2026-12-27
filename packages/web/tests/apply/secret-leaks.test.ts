@@ -12,9 +12,16 @@ import { namesIn } from '../support/applies.js';
 import { memory } from '../support/preferences.js';
 import { writeFiles } from '../support/profile-files.js';
 import { secretsWritten } from '../support/sealed-box.js';
-import { environmentSecret, repositorySecret, tabOn, textWithSecrets } from '../support/secret-review.js';
+import {
+  environmentSecret,
+  repositorySecret,
+  reviewBatchOn,
+  tabOn,
+  textWithSecrets,
+} from '../support/secret-review.js';
 
 const marker = 'mark/er+ value?&=é-7f3a9';
+const separateMarker = 'other/mar+ker &=é?-5b8c2';
 const putToken = 'PUT /repos/lunch/app/actions/secrets/NPM_TOKEN';
 
 /** However many bytes come before it, one of these is in the base64 of a text that holds the marker. */
@@ -22,15 +29,15 @@ function base64Forms(text: string): string[] {
   return ['', 'x', 'xx'].map((before) => toBase64(new TextEncoder().encode(before + text)).slice(4, -4));
 }
 
-const forms = [
-  marker,
-  encodeURI(marker),
-  encodeURIComponent(marker),
-  new URLSearchParams([['', marker]]).toString().slice(1),
-  Array.from(new TextEncoder().encode(marker), (byte) => byte.toString(16).padStart(2, '0')).join(''),
-  ...base64Forms(marker),
-  ...base64Forms(marker).map((form) => form.replaceAll('+', '-').replaceAll('/', '_')),
-];
+const forms = [marker, separateMarker].flatMap((text) => [
+  text,
+  encodeURI(text),
+  encodeURIComponent(text),
+  new URLSearchParams([['', text]]).toString().slice(1),
+  Array.from(new TextEncoder().encode(text), (byte) => byte.toString(16).padStart(2, '0')).join(''),
+  ...base64Forms(text),
+  ...base64Forms(text).map((form) => form.replaceAll('+', '-').replaceAll('/', '_')),
+]);
 
 function holdsMarker(text: string): boolean {
   return forms.some((form) => text.includes(form));
@@ -71,10 +78,11 @@ afterEach(() => {
 });
 
 /** The app over GitHub's client and a config repository on GitHub, with everything that leaves its memory looked at. */
-async function watchedApp() {
+async function watchedTab() {
   const app = new FakeGitHub({ secrets: [{ name: 'NPM_TOKEN', updated_at: '2026-10-04T08:30:00Z' }] });
+  const api = new FakeGitHub({}, 'lunch/api');
   const config = new FakeGitRepository();
-  const fleet = new FakeFleet([app, config]);
+  const fleet = new FakeFleet([app, api, config]);
   let hangsAt: string | undefined;
   const hung = Promise.withResolvers<undefined>();
   let snapshot = (): void => undefined;
@@ -135,24 +143,17 @@ async function watchedApp() {
       }),
     );
     snapshot = () => {
-      const { apply, queue } = tab;
-      look('state', [apply, queue, notifications, preferences, browser]);
+      const { apply, batch, queue } = tab;
+      look('state', [apply, batch, queue, notifications, preferences, browser]);
       look('json', JSON.stringify([apply.state, apply.secretsToSet, queue.applies, queue.held, apply.secretValues]));
+      look('json', JSON.stringify([batch, batch.state, batch.ready, batch.secrets, batch.secrets.toSet]));
     };
     return { ...tab, assignments, preferences };
   };
-  const first = await open();
-  first.assignments.setProfiles('lunch/app', ['ios.yaml']);
-  await vi.waitFor(() => {
-    expect(first.preferences.savesToGitHub.value).toBeUndefined();
-  });
-  await first.apply.startReview('lunch/app', ['/profiles/ios.yaml']);
-  first.apply.secretValues.type(repositorySecret, `${marker}\n`);
-  first.apply.secretValues.type(environmentSecret, marker);
-  snapshot();
   return {
-    ...first,
+    ...(await open()),
     app,
+    api,
     open,
     hangAt: (request: string) => {
       hangsAt = request;
@@ -168,6 +169,43 @@ async function watchedApp() {
       expect(leaks).toEqual([]);
     },
   };
+}
+
+async function assign(tab: Awaited<ReturnType<typeof watchedTab>>, repositories: readonly string[]): Promise<void> {
+  for (const repository of repositories) {
+    tab.assignments.setProfiles(repository, ['ios.yaml']);
+  }
+  await vi.waitFor(() => {
+    expect(tab.preferences.savesToGitHub.value).toBeUndefined();
+  });
+}
+
+/** With the review of one repository open, and a value typed for each of its secrets. */
+async function watchedApp() {
+  const tab = await watchedTab();
+  await assign(tab, ['lunch/app']);
+  await tab.apply.startReview('lunch/app', ['/profiles/ios.yaml']);
+  tab.apply.secretValues.type(repositorySecret, `${marker}\n`);
+  tab.apply.secretValues.type(environmentSecret, marker);
+  return tab;
+}
+
+/** With the review of two repositories open, one value typed for both of them and another for one alone. */
+async function watchedBatch() {
+  const tab = await watchedTab();
+  const { batch } = tab;
+  await reviewBatchOn(batch, ['lunch/app', 'lunch/api']);
+  const secretNamed = (name: string) => {
+    const found = batch.secrets.list.value.find((secret) => secret.name === name);
+    if (found === undefined) {
+      throw new Error(`The batch doesn't ask for ${name}.`);
+    }
+    return found;
+  };
+  batch.secrets.values.type(environmentSecret, marker);
+  batch.secrets.separateValues(secretNamed('NPM_TOKEN'), true);
+  batch.secrets.values.type({ ...repositorySecret, repository: 'lunch/api' }, `${separateMarker}\n`);
+  return tab;
 }
 
 const lost = new GitHubError(500, 'Failed to fetch', { receivedResponse: false });
@@ -267,5 +305,84 @@ test('reviewing again keeps a value, and discarding the apply forgets it, withou
   await apply.close();
   expect(apply.secretValues.isEmpty).toBe(true);
   expect(app.writes).toEqual([]);
+  expectNoTrace();
+});
+
+const putApiToken = 'PUT /repos/lunch/api/actions/secrets/NPM_TOKEN';
+const writtenToApi = [
+  `environments/production/secrets/SIGNING_KEY = ${marker}`,
+  `actions/secrets/NPM_TOKEN = ${separateMarker}`,
+];
+
+test('one value for several repositories and one of its own are set without a trace', async () => {
+  const { batch, app, api, applied, expectNoTrace } = await watchedBatch();
+  await batch.reviewAgain();
+  expectNoTrace();
+
+  await batch.apply();
+
+  expect(applied).toEqual([2]);
+  expect(secretsWritten(app.calls)).toEqual(writtenToApi.slice(0, 1));
+  expect(secretsWritten(api.calls)).toEqual(writtenToApi);
+  await vi.waitFor(async () => {
+    expect(await namesIn('/queue')).toEqual([]);
+  });
+  expect(batch.secrets.values.isEmpty).toBe(true);
+  expectNoTrace();
+});
+
+test.each([
+  ['GitHub refuses', answered(422, 'Validation Failed')],
+  ['a dropped connection loses', lost],
+])('a value of a batch whose write %s leaves no trace, on its page or after it is left', async (_name, failure) => {
+  const { batch, queue, api, expectNoTrace } = await watchedBatch();
+  api.fail(putApiToken, failure, 2);
+
+  await batch.apply();
+  const state = batch.state.value;
+  expect(state.kind === 'applied' ? state.results[0]?.said : state.kind).toContain('NPM_TOKEN');
+  expect(batch.secrets.values.isEmpty).toBe(false);
+  expectNoTrace();
+
+  await batch.reviewAgain();
+  const applying = batch.apply();
+  await batch.close();
+  await applying;
+  expect(batch.secrets.values.isEmpty).toBe(true);
+  expect(queue.applies.value).toMatchObject([{ repository: 'lunch/api', status: 'failed', secretsNotSet: 1 }]);
+  expectNoTrace();
+
+  await queue.tryAgain(queue.applies.value[0]?.id ?? '');
+  await vi.waitFor(() => {
+    expect(queue.applies.value).toEqual([]);
+  });
+  expect(secretsWritten(api.calls).at(-1)).toBe(writtenToApi[1]);
+  expect(places.has('errors')).toBe(true);
+  expectNoTrace();
+});
+
+test('a sign-out in the middle of a batch leaves no trace', async () => {
+  const { batch, queue, api, signedOut, expectNoTrace } = await watchedBatch();
+  api.fail(putApiToken, answered(401, 'Bad credentials'), 1);
+
+  await batch.apply();
+  expect(signedOut()).toBe(1);
+  expect(batch.secrets.values.isEmpty).toBe(true);
+  expect(queue.holdsSecretValues.value).toBe(false);
+  expect(queue.applies.value).toMatchObject([{ repository: 'lunch/api', status: 'values-gone' }]);
+  expectNoTrace();
+
+  await queue.discardAll();
+  expect(await namesIn('/queue')).toEqual([]);
+  expectNoTrace();
+});
+
+test('discarding a batch forgets its values without a trace', async () => {
+  const { batch, app, api, expectNoTrace } = await watchedBatch();
+
+  await batch.close();
+
+  expect(batch.secrets.values.isEmpty).toBe(true);
+  expect([...app.writes, ...api.writes]).toEqual([]);
   expectNoTrace();
 });

@@ -284,6 +284,7 @@ function SignedIn({
       if (
         profiles.unsaved.value.size > 0 ||
         !apply.secretValues.isEmpty ||
+        !batch.secrets.values.isEmpty ||
         queue.holdsSecretValues.value ||
         apply.editor.value?.dirty.value === true ||
         batch.editor.value?.dirty.value === true ||
@@ -302,13 +303,15 @@ function SignedIn({
       window.removeEventListener('beforeunload', ask);
     };
   }, [profiles, repositories, creation, apply, batch, queue, keeping]);
-  // However the sign-in ended, no value outlasts it, and the queue keeps the names of the secrets left unset.
+  // However the sign-in ended, no value outlasts it. The queue keeps the names of the secrets left unset, which a
+  // page that closes would drop as shown.
   useEffect(
     () => () => {
-      run(apply.close());
       run(queue.forgetSecretValues());
+      run(apply.close());
+      run(batch.close());
     },
-    [apply, queue],
+    [apply, batch, queue],
   );
   const path = router.path.value;
   useEffect(() => {
