@@ -89,7 +89,16 @@ an unknown key before the schema sees it and a save tidies it out. It hands
 `secrets` over as written instead, so the schema refuses a `value`, or any key
 misspelled in its place, and the file stays as it was. The messages say what is wrong
 and never what was written, and a name in a well-known token's format is
-refused too.
+refused too. `profileFields` also hands over secrets written where none can be,
+as under `drafts` or in an environment with `absent: true`, for the schema to
+refuse. A staged apply is tidied as a profile is, so no unknown key inside a
+section stays in its file.
+
+The YAML library's errors and warnings quote the line they are about, so the
+engine and the web app read profiles through `yaml-text.ts` alone, which says
+only that a file is not valid YAML. A sync, or a commit of profiles, refuses to
+send GitHub a file whose secrets aren't only names (`secretNamesProblem`), which
+covers a file changed by hand.
 
 `secrets` is a list section, so layers, sources, drafts and exclusions treat it
 as they do the others. It isn't a `WrittenListSection`: a `Change` can't have it

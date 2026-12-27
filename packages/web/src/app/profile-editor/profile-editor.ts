@@ -11,6 +11,7 @@ import {
   type OwnerNeed,
   ownerHas,
   type OwnerType,
+  parseYaml,
   permissionsMissingForProfilePart,
   type ProfileEdit,
   type ProfileReferences,
@@ -27,7 +28,7 @@ import {
   type Variable,
   variableReferencesOf,
 } from '@repotted/core';
-import { parse as parseYaml, stringify } from 'yaml';
+import { stringify } from 'yaml';
 
 import { readFile } from '../../engine/files.js';
 import { basename, dirname, relative, resolve } from '../../engine/path.js';

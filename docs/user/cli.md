@@ -404,8 +404,12 @@ need only the folder.
   out of it on both sides. A sync never reads or writes through a link, so it
   never reaches a file outside the folder: a pull into a linked folder stops
   the sync with an error. Two names that differ only in case also stop it,
-  since macOS and Windows cannot keep both. Profiles hold no secrets, and a
-  config repository should hold none.
+  since macOS and Windows cannot keep both.
+- A file whose `secrets` hold anything but names, such as a value typed there
+  by mistake, stays on this computer. `sync` names the file, says why without
+  repeating the value, exits 1, and still syncs the others. It looks only at
+  `secrets`, in a file that is valid YAML, so never put a secret's value
+  anywhere in a profile.
 - An empty repository starts with the folder's profiles.
 
 Syncing needs the Contents permission on the config repository, read to pull

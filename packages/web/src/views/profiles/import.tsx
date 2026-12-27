@@ -1,7 +1,6 @@
-import { type BundledChoice, type DefinitionKind, exportProfile, getIn, isRecord } from '@repotted/core';
+import { type BundledChoice, type DefinitionKind, exportProfile, getIn, isRecord, parseYaml } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { parse } from 'yaml';
 
 import { messageOf } from '../../app/failure.js';
 import type { Router } from '../../app/navigation/router.js';
@@ -522,6 +521,6 @@ export async function exportListing(listing: ProfileListing): Promise<number> {
   link.download = `${listing.name}.yaml`;
   link.click();
   URL.revokeObjectURL(url);
-  const carried: unknown = getIn(parse(text), ['bundled']);
+  const carried = getIn(parseYaml(text), ['bundled']);
   return isRecord(carried) ? Object.keys(carried).length : 0;
 }

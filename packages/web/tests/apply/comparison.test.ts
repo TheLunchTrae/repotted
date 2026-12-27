@@ -161,6 +161,16 @@ test('a secret that is set is a match, and a missing one is neither a match nor 
   });
 });
 
+test("a repository's secret matches though an environment lacks one of the same name", async () => {
+  await saved('secrets: [{ name: KEY }]\nenvironments: [{ name: qa, secrets: [{ name: KEY }] }]\n');
+  const github = new FakeGitHub({ secrets: [{ name: 'KEY', updated_at: '2026-11-02T08:30:00Z' }] });
+  const comparison = new Comparison(github, () => undefined);
+
+  await comparison.compare('lunch/app', profile);
+
+  expect(comparison.state.value).toMatchObject({ matching: [{ title: 'Secrets', rows: [{ label: 'KEY' }] }] });
+});
+
 type Changes = Parameters<typeof compareSections>[0]['changes'];
 
 function compared(changes: Changes, locks: ReadonlyMap<number, string> = new Map()): string[] {

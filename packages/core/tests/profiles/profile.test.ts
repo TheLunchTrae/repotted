@@ -2,11 +2,11 @@ import { chmod, mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
+import { ProfileError } from '../../src/profiles/profile-error.js';
 import {
   editProfile,
   listProfiles,
   parseProfile,
-  ProfileError,
   resolveProfile,
   resolveProfilesTogether,
   stringifyProfile,

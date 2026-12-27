@@ -1,6 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 import { describe, expect, test } from 'vitest';
+import { parse } from 'yaml';
 
 import { parseRepo } from '../../src/github/client.js';
 import { createPlan } from '../../src/plan/plan.js';
@@ -145,6 +146,9 @@ describe("a secret's value", () => {
     ['a draft environment', `environments: [{ name: production, draft: true, secrets: [${withValue}] }]`],
     ['a reusable environment', `kind: environment\nenvironments: [{ name: production, secrets: [${withValue}] }]`],
     ["a repository's own settings", `kind: repository\napply_to: lunch/app\nsecrets: [${withValue}]`],
+    ['an absent environment', `environments: [{ name: production, absent: true, secrets: [${withValue}] }]`],
+    ['the list of drafts', `drafts: { secrets: [${withValue}] }`],
+    ['an environment under drafts', `drafts: { environments: [{ name: production, secrets: [${withValue}] }] }`],
   ])('is refused in %s, without being repeated, and an edit leaves the file as it was', async (_, text) => {
     const file = await write('value.yaml', `${text}\n`);
 
@@ -172,6 +176,30 @@ describe("a secret's value", () => {
 
     expect(message).toContain('Invalid input');
     expect(message).not.toContain(pasted);
+  });
+
+  test('under a misspelled key of an environment leaves a one-off apply when it starts and when it is edited', async () => {
+    const file = `${folder}/misspelled.yaml`;
+    const environments = [{ name: 'production', wait_timer: 5, secret: [{ name: 'NPM_TOKEN', value: pasted }] }];
+
+    await createStagedApply(file, 'lunch/app', [], ['labels'], { environments });
+
+    const created = await readFile(file, 'utf8');
+    expect(created).not.toContain(pasted);
+    expect(parse(created)).toEqual({
+      apply_to: 'lunch/app',
+      authoritative: ['labels'],
+      environments: [{ name: 'production', wait_timer: 5 }],
+    });
+    await writeFile(file, `${created}variables: [{ name: REGION, value: eu, secret: ${pasted} }]\n`);
+    await editStagedApply(file, [{ path: ['repository', 'has_wiki'], value: false }]);
+    expect(parse(await readFile(file, 'utf8'))).toEqual({
+      apply_to: 'lunch/app',
+      authoritative: ['labels'],
+      environments: [{ name: 'production', wait_timer: 5 }],
+      variables: [{ name: 'REGION', value: 'eu' }],
+      repository: { has_wiki: false },
+    });
   });
 
   test.each([

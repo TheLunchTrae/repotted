@@ -9,8 +9,6 @@ import {
   isNode,
   isScalar,
   isSeq,
-  parse,
-  parseDocument,
   stringify,
   visit,
   type YAMLMap,
@@ -26,6 +24,7 @@ import { getIn, isRecord } from '../shared/records.js';
 import type { ConfigurationProblem } from './editing.js';
 import { variableReferencesOf, withLinkedVariables, withRewrittenVariableReferences } from './environment-variables.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
+import { ProfileError } from './profile-error.js';
 import {
   documentText,
   moveLeadingCommentAndBlankLine,
@@ -75,16 +74,7 @@ import {
 } from './schema.js';
 import { activeProfileSettings, activeSettings } from './setting-dependencies.js';
 import { variablesLikeSecrets } from './variable-values.js';
-
-export class ProfileError extends Error {
-  readonly problems: readonly ConfigurationProblem[];
-
-  constructor(message: string, options?: ErrorOptions & { readonly problems?: readonly ConfigurationProblem[] }) {
-    super(message, options);
-    this.name = 'ProfileError';
-    this.problems = options?.problems ?? [];
-  }
-}
+import { parseYaml, yamlDocument, yamlDocumentIfValid } from './yaml-text.js';
 
 function schemaError(source: string, noun: string, error: z.ZodError): ProfileError {
   return new ProfileError(`${source} is not a valid ${noun}:\n${z.prettifyError(error)}`, {
@@ -390,18 +380,12 @@ interface ParsedLayer<Read extends LayerRead> {
 
 const parsedTexts = new RecentResults<{ readonly data: unknown }>();
 
-function parsedText(text: string): unknown {
-  return parsedTexts.get(text, () => ({ data: parse(text) })).data;
+function parsedText(text: string, source?: string): unknown {
+  return parsedTexts.get(text, () => ({ data: parseYaml(text, source) })).data;
 }
 
 function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, kind: Layer<Read>): ParsedLayer<Read> {
-  let data: unknown;
-  try {
-    data = parsedText(text) ?? {};
-  } catch (error) {
-    throw new ProfileError(`${source} is not valid YAML`, { cause: error });
-  }
-  const result = kind.schema.safeParse(data);
+  const result = kind.schema.safeParse(parsedText(text, source) ?? {});
   if (!result.success) {
     throw schemaError(source, kind.noun, result.error);
   }
@@ -1518,8 +1502,8 @@ async function listFolder(
     let shownVariable: Variable | undefined;
     try {
       const text = await readFile(file, 'utf8');
+      const raw = parsedText(text, file);
       references = declaredReferences(text).map((reference) => path.resolve(path.dirname(file), reference));
-      const raw = parsedText(text);
       kind = isRecord(raw) ? profileFileKind.safeParse(raw['kind']).data : undefined;
       repository = kind === 'repository' ? repositoryNamedIn(raw) : undefined;
       // One that names no repository is nobody's own settings, so it lists as a file with a problem like any other.
@@ -1838,10 +1822,7 @@ async function editChain<Read extends LayerRead>(
 ): Promise<EditedLayer<Read>> {
   const own = await readText(path.resolve(file), layer.noun, layer.textWhenMissing);
   const original = own.text;
-  const document: Document = parseDocument(original);
-  if (document.errors.length > 0) {
-    throw new ProfileError(`${own.file} is not valid YAML`);
-  }
+  const document: Document = yamlDocument(original, own.file);
   const changes = typeof edits === 'function' ? edits(parseLayer(original, own.file, layer).read) : edits;
   if (!isMap(document.contents)) {
     document.contents = document.createNode({});
@@ -2080,7 +2061,7 @@ function ownSettingsLayer({ repository, profiles }: OwnSettings): Layer<LayerRea
 
 /** Throws unless the text is the repository's own settings, whatever values in it still need putting right. */
 export function assertOwnSettings(text: string, repository: string): void {
-  const file: unknown = parse(text);
+  const file = parseYaml(text);
   const named = getIn(file, ['apply_to']);
   if (
     !isRecord(file) ||
@@ -2135,8 +2116,8 @@ export async function previewOwnSettings(own: OwnSettings, edits: readonly Profi
 
 /** The text as it is when no reference changes, or when it is no valid YAML. */
 export function withRewrittenReferences(text: string, rewrite: (reference: string) => string): string {
-  const document: Document = parseDocument(text);
-  if (document.errors.length > 0) {
+  const document: Document | undefined = yamlDocumentIfValid(text);
+  if (document === undefined) {
     return text;
   }
   const environments = document.get('environments', true);

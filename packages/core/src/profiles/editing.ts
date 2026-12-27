@@ -1,15 +1,14 @@
 import { readFile, realpath } from 'node:fs/promises';
 
-import { parse } from 'yaml';
 import { z } from 'zod';
 
 import { isRecord } from '../shared/records.js';
 import type { OwnerType } from './owner.js';
+import { ProfileError } from './profile-error.js';
 import { profileFields } from './profile-fields.js';
 import {
   type Drafts,
   flattenSettings,
-  ProfileError,
   type ResolvedProfile,
   resolveProfile,
   settingsSections,
@@ -26,6 +25,7 @@ import {
   profileFile,
   profileReferences,
 } from './schema.js';
+import { parseYaml } from './yaml-text.js';
 
 type Entry = Readonly<Record<string, unknown>>;
 
@@ -98,13 +98,7 @@ function copySettings(
 export async function readProfileForEditing(file: string, replacementText?: string): Promise<EditableProfile> {
   const original = replacementText ?? (await readFile(file, 'utf8'));
   const resolved = await realpath(file);
-  let parsed: unknown;
-  try {
-    parsed = parse(original) ?? {};
-  } catch (error) {
-    throw new ProfileError(`${resolved} is not valid YAML`, { cause: error });
-  }
-  const { known, unknown } = profileFields(parsed);
+  const { known, unknown } = profileFields(parseYaml(original, resolved) ?? {});
   const unknownFields = unknown.map((path) => z.core.toDotPath([...path]));
   let failure: unknown;
   try {

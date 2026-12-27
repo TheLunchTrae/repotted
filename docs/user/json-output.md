@@ -193,9 +193,11 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   [The command line](cli.md#edit-profiles-with-completion) says how an editor
   uses it.
 - `sync` prints `{ repository, path, branch, commit, pulled, pushed,
-  conflicts }`, where the last three list files by their path in the folder,
-  and `commit` is the branch's commit after the sync, or null for an empty
-  repository. It exits 1 when `conflicts` is not empty.
+  conflicts, refused }`. `pulled`, `pushed` and `conflicts` list files by their
+  path in the folder, and `commit` is the branch's commit after the sync, or
+  null for an empty repository. `refused` lists `{ file, reason }` for each file
+  kept from GitHub because its `secrets` hold more than names. It exits 1 when
+  `conflicts` or `refused` is not empty.
 - `repos` prints `{ source, repositories, missing_permissions,
   refused_installations }`, each repository as
   `{ full_name, private, archived, topics, pushed_at }`, sorted by name: the

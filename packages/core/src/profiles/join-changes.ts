@@ -1,12 +1,13 @@
 import path from 'node:path';
 
-import { isMap, parseDocument } from 'yaml';
+import { isMap } from 'yaml';
 
 import { isDeepEqual } from '../shared/equal.js';
 import { isRecord } from '../shared/records.js';
 import { documentText } from './profile-fields.js';
 import { assertProfileText, holdsYamlAnchorOrAlias, settingPath, settingsSections, updateMap } from './profile.js';
 import { entryName, isListSection, listSectionEntries, type ListSection } from './schema.js';
+import { yamlDocumentIfValid } from './yaml-text.js';
 
 class ChangedOnBothSides extends Error {}
 
@@ -234,10 +235,10 @@ export function joinProfileChanges(
   texts: { readonly before: string; readonly ours: string; readonly theirs: string },
   prefer?: Side,
 ): string | undefined {
-  const { before, ours, theirs } = mapVersions(texts, (text = '') => parseDocument(text));
+  const { before, ours, theirs } = mapVersions(texts, (text = '') => yamlDocumentIfValid(text));
   if (
-    [before, ours, theirs].some((document) => document.errors.length > 0 || holdsYamlAnchorOrAlias(document)) ||
-    !isMap(theirs.contents)
+    [before, ours, theirs].some((document) => document === undefined || holdsYamlAnchorOrAlias(document)) ||
+    !isMap(theirs?.contents)
   ) {
     return undefined;
   }

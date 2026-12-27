@@ -153,12 +153,17 @@ export function assignmentKey(assignments: ProfileAssignments, repository: strin
   return JSON.stringify([profiles, [...assignments.authoritativeOf(repository)].toSorted()]);
 }
 
+/** Whether a profile's secrets are set changes nothing that its apply writes. */
+function isAboutSecrets({ section, field }: Plan['warnings'][number]): boolean {
+  return section === 'secrets' || (section === 'environments' && field === 'secrets');
+}
+
 function profilesApplyFully(staged: StagedApply, plan: Plan): boolean {
   const { drafts: _drafts, ...settled } = staged.sources;
   return (
     staged.exclude.length === 0 &&
     !Object.values(settled).some((setBy) => Object.values(setBy).includes(staged.file)) &&
-    !plan.warnings.some((warning) => warning.cause === 'refused')
+    !plan.warnings.some((warning) => warning.cause === 'refused' && !isAboutSecrets(warning))
   );
 }
 

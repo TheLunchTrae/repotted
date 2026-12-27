@@ -1,7 +1,8 @@
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { begin, readsAtOnceForOneRepository, withReadLimit } from '../github/reads.js';
 import { describeOwnerType, type OwnerType } from '../profiles/owner.js';
-import { type Drafts, ProfileError } from '../profiles/profile.js';
+import { ProfileError } from '../profiles/profile-error.js';
+import type { Drafts } from '../profiles/profile.js';
 import {
   entryName,
   environmentKey,

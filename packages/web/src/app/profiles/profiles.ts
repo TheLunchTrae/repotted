@@ -132,6 +132,12 @@ export type SyncState =
   | { readonly status: 'synced'; readonly pulled: number; readonly pushed: number }
   | { readonly status: 'failed'; readonly message: string };
 
+function syncEnded(pulled: number, pushed: number, refused: readonly { readonly reason: string }[]): SyncState {
+  return refused.length === 0
+    ? { status: 'synced', pulled, pushed }
+    : { status: 'failed', message: refused.map(({ reason }) => reason).join('. ') };
+}
+
 export type NewProfileStart =
   | { readonly kind: 'empty' }
   | { readonly kind: 'repository'; readonly repository: string }
@@ -996,12 +1002,13 @@ export class Profiles {
       }
       const second = copied.length === 0 ? undefined : await this.#syncWithRepository(target, source);
       this.#use(source);
-      this.sync.value = {
-        status: 'synced',
-        pulled: first.pulled.length + (second?.pulled.length ?? 0),
-        pushed: first.pushed.length + (second?.pushed.length ?? 0),
-      };
-      this.conflicts.value = (second ?? first).conflicts;
+      const last = second ?? first;
+      this.sync.value = syncEnded(
+        first.pulled.length + (second?.pulled.length ?? 0),
+        first.pushed.length + (second?.pushed.length ?? 0),
+        last.refused,
+      );
+      this.conflicts.value = last.conflicts;
       await this.#list();
       await this.#moveMark(previous);
       return undefined;
@@ -2817,7 +2824,7 @@ export class Profiles {
         },
         ...options,
       });
-      ended = { status: 'synced', pulled: result.pulled.length, pushed: result.pushed.length };
+      ended = syncEnded(result.pulled.length, result.pushed.length, result.refused);
       conflicts = result.conflicts;
     } catch (error) {
       ended = { status: 'failed', message: failureMessage(error, this.#onSignedOut) };

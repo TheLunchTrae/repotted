@@ -3,12 +3,12 @@ import {
   type BundledDefinition,
   declaredReferences,
   isDeepEqual,
+  parseYaml,
   type ProfileImport,
   type Variable,
   withBundledInside,
   withRewrittenReferences,
 } from '@repotted/core';
-import { parse } from 'yaml';
 
 import { readFile, rm } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
@@ -74,7 +74,7 @@ export async function definitionsNamed(library: string, name: string): Promise<s
 
 function parsedIfValid(text: string): unknown {
   try {
-    return parse(text);
+    return parseYaml(text);
   } catch {
     return undefined;
   }
@@ -91,7 +91,7 @@ async function placed(
   const trimmed = name.trim();
   const existing = await definitionsNamed(library, trimmed);
   for (const file of existing) {
-    if (isDeepEqual(parsedIfValid(await readFile(file, 'utf8')), parse(textAt(file)))) {
+    if (isDeepEqual(parsedIfValid(await readFile(file, 'utf8')), parseYaml(textAt(file)))) {
       return { bundled, name: trimmed, file, state: 'same' };
     }
   }
@@ -207,12 +207,12 @@ function entriesBehindDrafts(file: unknown, list: 'variables' | 'environments'):
 
 /** What saving the import writes and its editor shows no field for: the definitions it adds, and entries under a draft. */
 export async function variablesBesideEditor({ file, definitions }: StagedImport): Promise<readonly Variable[]> {
-  const imported: unknown = parse(await readFile(file, 'utf8'));
+  const imported = parseYaml(await readFile(file, 'utf8'));
   const behindDrafts = {
     variables: entriesBehindDrafts(imported, 'variables'),
     environments: entriesBehindDrafts(imported, 'environments'),
   };
-  const added = definitions.filter(({ state }) => state === 'new').map(({ bundled }): unknown => parse(bundled.text));
+  const added = definitions.filter(({ state }) => state === 'new').map(({ bundled }) => parseYaml(bundled.text));
   return [behindDrafts, ...added].flatMap(variablesSetIn);
 }
 

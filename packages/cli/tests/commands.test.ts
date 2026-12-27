@@ -204,6 +204,10 @@ describe('apply', () => {
       message:
         '--authoritative is autolinks, actions_policies, rulesets, environments, variables, or labels, each given once at most',
     },
+    {
+      args: ['stage', 'any.yaml', '--set', 'made-up-value-0123'],
+      message: '--set takes key=value, as in repository.has_wiki=false',
+    },
     { args: ['toString'], message: 'Unknown command: toString' },
     { args: ['__proto__'], message: 'Unknown command: __proto__' },
   ])('refuses as misuse: $message', async ({ args, message }) => {
@@ -1305,6 +1309,24 @@ describe('sync', () => {
     await fixture('sync-conflict', conflicted);
     await fixture('sync', settled);
     expect(github.files()).toEqual({ 'base.yaml': '# mine\n' });
+  });
+
+  test("names a file whose secrets aren't only names, which stays here, and exits 1", async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': '# base\n' });
+    const folder = await mkdtemp(path.join(directory, 'sync-'));
+    await writeFile(path.join(folder, 'app.yaml'), 'secrets: [{ name: KEY, value: made-up-value-0123 }]\n');
+
+    const result = await cli(github, 'sync', folder, '--repository', 'lunch/config');
+    const asJson = await cli(github, 'sync', folder, '--json');
+
+    expect(result.code).toBe(1);
+    expect(result.err).toBe(
+      "app.yaml wasn't sent to GitHub because of its secrets: A profile holds a secret's name, never its value, so name is all an entry can have.\n",
+    );
+    expect(asJson.code).toBe(1);
+    expect(document(asJson)).toMatchObject({ pushed: [], refused: [{ file: 'app.yaml' }] });
+    expect(github.files()).toEqual({ 'base.yaml': '# base\n' });
   });
 
   test("links GitHub's docs after a sync GitHub refused", async () => {

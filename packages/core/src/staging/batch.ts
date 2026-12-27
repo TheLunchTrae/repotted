@@ -1,7 +1,7 @@
 import { mkdir, readFile, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { parse, stringify } from 'yaml';
+import { stringify } from 'yaml';
 import { z } from 'zod';
 
 import { errorInCauseChain, type GitHub, GitHubError, parseRepo, repoPattern, sameName } from '../github/client.js';
@@ -14,7 +14,9 @@ import { describeFailure, failureReason } from '../plan/format.js';
 import { OwnerMismatchError, type Plan } from '../plan/plan.js';
 import { parsePlan } from '../plan/saved-plan.js';
 import type { OverriddenSetting } from '../profiles/layered-settings.js';
-import { ProfileError, resolveProfile, resolveProfilesTogether } from '../profiles/profile.js';
+import { ProfileError } from '../profiles/profile-error.js';
+import { resolveProfile, resolveProfilesTogether } from '../profiles/profile.js';
+import { parseYaml } from '../profiles/yaml-text.js';
 import { hexDigest } from '../shared/bytes.js';
 import { mapConcurrently } from '../shared/concurrency.js';
 import { errorCode, replaceFile } from '../shared/files.js';
@@ -234,17 +236,15 @@ async function readManifest(folder: string): Promise<{ batch: Batch; text: strin
   const real = await realFolder(folder);
   const file = path.join(real, batchManifest);
   let text: string;
-  let data: unknown;
   try {
     text = await readFile(file, 'utf8');
-    data = parse(text) ?? {};
   } catch (error) {
     throw new ProfileError(
       errorCode(error) === 'ENOENT' ? `${folder} holds no batch` : `Cannot read the batch in ${folder}`,
       { cause: error },
     );
   }
-  const result = savedManifest.safeParse(data);
+  const result = savedManifest.safeParse(parseYaml(text, file) ?? {});
   if (!result.success) {
     throw new ProfileError(`${file} is not a valid batch:\n${z.prettifyError(result.error)}`);
   }

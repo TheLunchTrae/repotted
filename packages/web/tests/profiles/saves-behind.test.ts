@@ -103,6 +103,22 @@ test('imports are listed while GitHub is still answering, and reach it afterward
   ]);
 });
 
+test("a file whose secrets aren't only names stays here, with why, while the others are saved", async () => {
+  const { github, profiles } = await opened();
+  const folder = profiles.folder.value;
+  await files.writeFile(`${folder}/held.yaml`, 'secrets: [{ name: KEY, value: made-up-value-0123 }]\n');
+
+  await importAs(profiles, 'service');
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value?.problem).toBeDefined();
+  });
+
+  expect(profiles.savesToGitHub.value).toMatchObject({ changes: [{ file: 'held.yaml', kind: 'create' }] });
+  expect(profiles.savesToGitHub.value?.problem).toContain("held.yaml wasn't sent to GitHub because of its secrets");
+  expect(profiles.savesToGitHub.value?.problem).not.toContain('made-up-value-0123');
+  expect(Object.keys(github.files()).sort()).toEqual(['profiles/base.yaml', 'profiles/service.yaml']);
+});
+
 test('an import made while a sync brings a profile in loses neither', async () => {
   const { github, profiles } = await opened();
   github.write({ 'profiles/theirs.yaml': noWiki });

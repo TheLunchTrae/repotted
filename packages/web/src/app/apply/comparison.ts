@@ -742,7 +742,9 @@ export function matchSections(plan: Plan): MatchSection[] {
         ...changes.map((change) => change.entry?.name),
         ...skips.flatMap((warning) => (warning.section === section ? [warning.key] : [])),
         ...(section === 'secrets'
-          ? plan.secrets.filter(({ state }) => state === 'missing').map(({ name }) => name)
+          ? plan.secrets
+              .filter(({ state, environment }) => state === 'missing' && environment === undefined)
+              .map(({ name }) => name)
           : []),
       ]);
       rows = values.flatMap((entry: unknown): MatchRow[] => {

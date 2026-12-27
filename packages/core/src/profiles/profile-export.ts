@@ -1,17 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { type Document, isMap, isNode, isSeq, parse, parseDocument, stringify, YAMLMap, YAMLSeq } from 'yaml';
+import { type Document, isMap, isNode, isSeq, stringify, YAMLMap, YAMLSeq } from 'yaml';
 import { z } from 'zod';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
 import { getIn, isRecord } from '../shared/records.js';
 import { joinedVariables, variableReferencesOf } from './environment-variables.js';
+import { ProfileError } from './profile-error.js';
 import { documentText, moveLeadingCommentAndBlankLine, removeTopLevelKey } from './profile-fields.js';
 import {
   declaredReferences,
   holdsYamlAnchorOrAlias,
-  ProfileError,
   referencePath,
   updateMap,
   withRewrittenReferences,
@@ -23,6 +23,7 @@ import {
   listSectionEntries,
   isListSection,
 } from './schema.js';
+import { parseYaml, yamlDocument } from './yaml-text.js';
 
 /**
  * An exported profile carries each reusable definition it references under
@@ -87,10 +88,7 @@ function contentsWithAllComments({ contents, commentBefore, comment }: Document.
  */
 export async function exportProfile(file: string): Promise<string> {
   const saved = await readFile(file, 'utf8');
-  const [error] = parseDocument(saved).errors;
-  if (error !== undefined) {
-    throw new ProfileError(`${file} is not valid YAML`, { cause: error });
-  }
+  parseYaml(saved, file);
   const folder = path.dirname(file);
   const referencesByTarget = new Map<string, string>();
   const withItsReferencesCarried = (text: string, directory: string): string => {
@@ -108,7 +106,7 @@ export async function exportProfile(file: string): Promise<string> {
   if (referencesByTarget.size === 0) {
     return saved;
   }
-  const document = parseDocument(text);
+  const document = yamlDocument(text, file);
   if (document.has(bundledKey)) {
     throw new ProfileError(`${file} already has a ${bundledKey} key`);
   }
@@ -121,12 +119,10 @@ export async function exportProfile(file: string): Promise<string> {
     } catch (error) {
       throw new ProfileError(`Cannot read reusable definition ${reference}`, { cause: error });
     }
-    try {
-      definition = withItsReferencesCarried(definition, path.dirname(target));
-    } catch (error) {
-      throw new ProfileError(`The reusable definition ${reference} is not valid YAML`, { cause: error });
-    }
-    bundled.set(reference, contentsWithAllComments(parseDocument(definition)));
+    const source = `The reusable definition ${reference}`;
+    parseYaml(definition, source);
+    definition = withItsReferencesCarried(definition, path.dirname(target));
+    bundled.set(reference, contentsWithAllComments(yamlDocument(definition, source)));
   }
   document.set(bundledKey, bundled);
   return documentText(document, text);
@@ -183,10 +179,7 @@ function definitionText(carriedNodes: unknown, reference: string, definition: un
  * saved, as any profile is.
  */
 export function readProfileImport(text: string): ProfileImport {
-  const document = parseDocument(text);
-  if (document.errors.length > 0) {
-    throw new ProfileError('The file is not valid YAML', { cause: document.errors[0] });
-  }
+  const document = yamlDocument(text);
   const value: unknown = document.toJS();
   if (value !== null && value !== undefined && !isRecord(value)) {
     throw new ProfileError('The file is not a profile or a reusable definition');
@@ -311,9 +304,9 @@ function writeCarriedVariablesInto(
 
 /** An entry can't be rewritten apart from the anchors it shares with others, so each alias becomes a copy. */
 function parseWithoutAliases(text: string): Document {
-  const document = parseDocument(text);
+  const document = yamlDocument(text);
   return holdsYamlAnchorOrAlias(document)
-    ? parseDocument(stringify(document.toJS(), { aliasDuplicateObjects: false, lineWidth: 0 }))
+    ? yamlDocument(stringify(document.toJS(), { aliasDuplicateObjects: false, lineWidth: 0 }))
     : document;
 }
 
@@ -338,7 +331,7 @@ export function withBundledInside(imported: ProfileImport): string {
       continue;
     }
     const referenced = definitions.flatMap((item) => {
-      const entries = parseDocument(item.text).get(section);
+      const entries = yamlDocument(item.text).get(section);
       if (!isSeq(entries)) {
         return [];
       }
@@ -380,7 +373,7 @@ export function withBundledInside(imported: ProfileImport): string {
       ),
     );
     for (const item of definitions) {
-      const value: unknown = parse(item.text);
+      const value = parseYaml(item.text);
       const drafts = isRecord(value) ? value['drafts'] : undefined;
       const keys = isRecord(drafts) ? drafts['unset'] : undefined;
       for (const key of Array.isArray(keys) ? keys : []) {
@@ -399,7 +392,7 @@ export function withBundledInside(imported: ProfileImport): string {
     imported.bundled
       .filter((item) => item.section === 'variables')
       .map((item) => {
-        const variables = getIn(parse(item.text), ['variables']);
+        const variables = getIn(parseYaml(item.text), ['variables']);
         return [item.reference, Array.isArray(variables) ? variables.filter(isNamedVariable) : []];
       }),
   );
@@ -412,7 +405,7 @@ export function withBundledInside(imported: ProfileImport): string {
   // A definition's owner type applies to the profile that references it, so one written in keeps it.
   const owners = new Set(
     imported.bundled.flatMap((item) => {
-      const value: unknown = parse(item.text);
+      const value = parseYaml(item.text);
       return isRecord(value) && typeof value['owner_type'] === 'string' ? [value['owner_type']] : [];
     }),
   );
@@ -460,7 +453,7 @@ export interface OneTimeSettings {
  * is staged.
  */
 export function oneTimeSettings(imported: ProfileImport): OneTimeSettings {
-  const value: unknown = parse(withBundledInside(imported));
+  const value = parseYaml(withBundledInside(imported));
   const read: Record<string, unknown> = isRecord(value) ? value : {};
   const { references = {} } = read;
   const named: unknown[] = [

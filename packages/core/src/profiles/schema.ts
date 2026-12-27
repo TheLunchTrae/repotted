@@ -643,13 +643,18 @@ export const environment = z
     }
   });
 
-export const environmentEntry = entryOf({ name: z.string().min(1) }, environment);
+const absentEnvironment = {
+  name: z.string().min(1),
+  secrets: z.undefined({ error: `An environment with absent: true can't list secrets. ${nameNeverValue}` }).optional(),
+};
+
+export const environmentEntry = entryOf(absentEnvironment, environment);
 
 const referencePaths = z.array(z.string().min(1));
 
 /** Resolving a file replaces the references with the variables they bring. */
 export const environmentEntryInFile = entryOf(
-  { name: z.string().min(1) },
+  absentEnvironment,
   environment.extend({ references: z.strictObject({ variables: referencePaths.optional() }).optional() }),
 );
 
@@ -876,20 +881,28 @@ const draftValues = z.record(z.string(), z.unknown());
 
 /** Known fields are selected before parsing; their draft values may be unfinished. */
 export const draftSettings = z
-  .object({
-    repository: draftValues,
-    merge: draftValues,
-    actions: draftValues,
-    security: draftValues,
-    custom_properties: draftValues,
-    pages: draftValues,
-    /**
-     * What finishing the draft stops managing, as `repository.has_wiki` or
-     * `rulesets/Legacy`: the profile file's own value or entry goes, so a
-     * base profile's applies again, or else the repository keeps its own.
-     */
-    unset: z.array(z.string().min(1)),
-  })
+  .strictObject(
+    {
+      repository: draftValues,
+      merge: draftValues,
+      actions: draftValues,
+      security: draftValues,
+      custom_properties: draftValues,
+      pages: draftValues,
+      /**
+       * What finishing the draft stops managing, as `repository.has_wiki` or
+       * `rulesets/Legacy`: the profile file's own value or entry goes, so a
+       * base profile's applies again, or else the repository keeps its own.
+       */
+      unset: z.array(z.string().min(1)),
+    },
+    {
+      error: (issue) =>
+        issue.code === 'unrecognized_keys'
+          ? `drafts holds settings, not secrets or environments; give an entry of those lists draft: true instead. ${nameNeverValue}`
+          : undefined,
+    },
+  )
   .partial();
 
 export const definitionSections = {

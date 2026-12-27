@@ -336,6 +336,10 @@ environments:
 The web app keeps shared variables in
 [a library of their own](web-app.md#share-variables).
 
+You can also apply the file directly or assign it to a repository, as a
+profile. [How references resolve](#how-references-resolve) says which value
+wins, and what changing or removing the file does.
+
 ## Secrets
 
 `secrets` lists the names of the GitHub Actions secrets a repository needs. A
@@ -376,10 +380,6 @@ the secret on GitHub. Deleting a whole environment does delete its secrets.
 
 `capture` leaves secret names out, and doesn't read them. The web app keeps the
 names a profile lists, but doesn't show or edit them yet.
-
-You can also apply the file directly or assign it to a repository, as a
-profile. [How references resolve](#how-references-resolve) says which value
-wins, and what changing or removing the file does.
 
 ## Repository settings that name the repository
 
