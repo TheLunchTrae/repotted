@@ -17,7 +17,7 @@ export function InvalidProfile({ editor, onGoTo }: InvalidProfileProps): JSX.Ele
           return (
             <li key={`${problem.file} ${problem.path.map(String).join('.')} ${problem.message}`}>
               <button
-                class="link"
+                class="link link-in-text"
                 type="button"
                 onClick={() => {
                   onGoTo(place);

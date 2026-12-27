@@ -14,7 +14,7 @@ export function MissingPermissionsNote({
       {settingsUrl !== null && (
         <>
           {' '}
-          <a href={settingsUrl} target="_blank" rel="noreferrer">
+          <a class="link link-in-text" href={settingsUrl} target="_blank" rel="noreferrer">
             Review on GitHub
           </a>
         </>

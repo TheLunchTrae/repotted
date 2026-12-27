@@ -214,7 +214,9 @@ function FolderNameDialog({
       }}
     >
       <div class="form-field">
-        <label for="folder-name">Name</label>
+        <label class="field-label" for="folder-name">
+          Name
+        </label>
         <input
           id="folder-name"
           class="field"
@@ -406,9 +408,7 @@ export function SelectedPanel({
       <h2>{selection.length === 1 ? `1 ${noun} selected` : `${selection.length} ${nouns} selected`}</h2>
       <ul class="muted small selected-names">
         {selection.map((listing) => (
-          <li key={listing.file} class="mono">
-            {profiles.shownPathOf(listing)}
-          </li>
+          <li key={listing.file}>{profiles.shownPathOf(listing)}</li>
         ))}
       </ul>
       <form
@@ -432,7 +432,9 @@ export function SelectedPanel({
           }
         }}
       >
-        <label for="move-folder">Move to a folder</label>
+        <label class="field-label" for="move-folder">
+          Move to a folder
+        </label>
         <div class="move-row">
           <FolderPicker
             id="move-folder"

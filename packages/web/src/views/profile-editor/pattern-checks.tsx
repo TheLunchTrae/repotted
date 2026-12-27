@@ -19,8 +19,8 @@ export function PatternChecks({ checks }: { readonly checks: ActionPatternChecks
               {gitHubPage === undefined ? (
                 <span class="mono">{pattern}</span>
               ) : (
-                <a class="mono pattern-link" href={gitHubPage} target="_blank" rel="noreferrer">
-                  {pattern}
+                <a class="link link-in-text pattern-link" href={gitHubPage} target="_blank" rel="noreferrer">
+                  <span class="mono">{pattern}</span>
                 </a>
               )}
               <span class={`pattern-note pattern-${note?.tone ?? 'muted'}`}>{note?.text}</span>
@@ -36,7 +36,7 @@ export function PatternChecks({ checks }: { readonly checks: ActionPatternChecks
         </span>{' '}
         {checks.canCheckAgain.value && (
           <button
-            class="link"
+            class="link link-in-text"
             type="button"
             onClick={() => {
               checks.checkAgain();

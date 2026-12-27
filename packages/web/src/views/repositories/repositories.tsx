@@ -181,7 +181,7 @@ function FilterMenu({ repositories }: { readonly repositories: Repositories }): 
                   repositories.setTopicChosen(choice.topic, event.currentTarget.checked);
                 }}
               />
-              <span class="owner-name mono">{choice.topic}</span>
+              <span class="owner-name">{choice.topic}</span>
               <span class="muted count">{choice.count}</span>
             </label>
           ))}
@@ -414,7 +414,9 @@ function FolderNameDialog({ repositories, dialog: asked, onClose }: FolderNamePr
       }}
     >
       <div class="form-field">
-        <label for="folder-name">Name</label>
+        <label class="field-label" for="folder-name">
+          Name
+        </label>
         <input
           id="folder-name"
           class="field"
@@ -849,7 +851,9 @@ function ProfileForm({ profiles, id, label, onSubmit, children }: ProfileFormPro
         </>
       ) : (
         <>
-          <label for={id}>{label}</label>
+          <label class="field-label" for={id}>
+            {label}
+          </label>
           <select
             id={id}
             class="field"
@@ -945,7 +949,9 @@ function RepositoryPanel({
         {hidden && <span class="pill">Hidden</span>}
       </p>
       <div class="panel-form">
-        <label for="repository-folder">Folder</label>
+        <label class="field-label" for="repository-folder">
+          Folder
+        </label>
         <FolderPicker
           id="repository-folder"
           folders={repositories.folderNames.value}
@@ -1205,7 +1211,9 @@ function SelectedPanel({
           }
         }}
       >
-        <label for="move-folder">Move to a folder</label>
+        <label class="field-label" for="move-folder">
+          Move to a folder
+        </label>
         <div class="move-row">
           <FolderPicker
             id="move-folder"

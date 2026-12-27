@@ -16,8 +16,8 @@ export function BackToList({
   readonly library: (typeof definitionTypes)[number] | undefined;
 }): JSX.Element {
   return (
-    <Link class={backToListClass} router={router} to={library?.path ?? '/profiles'}>
-      ← All {library === undefined ? 'profiles' : library.title.toLowerCase()}
+    <Link class={`link back-link ${backToListClass}`} router={router} to={library?.path ?? '/profiles'}>
+      All {library === undefined ? 'profiles' : library.title.toLowerCase()}
     </Link>
   );
 }

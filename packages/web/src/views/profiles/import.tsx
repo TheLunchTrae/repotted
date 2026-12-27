@@ -440,8 +440,10 @@ export function ImportPage({
         </div>
         <div class="notice" role="status">
           <p>
-            <strong>Imported from {importing.file}.</strong> Nothing is added until you click <strong>Save</strong>.
-            Change anything first if you want to.
+            <strong>
+              Imported from <span class="mono">{importing.file}</span>.
+            </strong>{' '}
+            Nothing is added until you click <strong>Save</strong>. Change anything first if you want to.
           </p>
           <div class="import-place">
             <label class="form-field">

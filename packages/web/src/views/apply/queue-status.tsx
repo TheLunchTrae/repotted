@@ -38,7 +38,7 @@ function QueuedRow({
   const hasProblem = apply.status === 'stale' || apply.status === 'failed';
   return (
     <li class="queue-row">
-      <strong>{apply.repository}</strong>
+      <strong class="mono">{apply.repository}</strong>
       <span class="muted small">
         {apply.profileName === '' ? '' : `${apply.profileName}: `}
         {apply.changes > 0 ? counted(apply.changes, 'change') : 'Nothing to write'}

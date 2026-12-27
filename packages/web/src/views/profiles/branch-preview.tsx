@@ -94,7 +94,9 @@ export function PreviewPicker({ preview, repository, onPick, onClose }: PickerPr
         {list.kind === 'listed' && list.moreBranchesThanListed && (
           <p class="muted small">GitHub lists the first 100 branches. Type the name of any other.</p>
         )}
-        <label for="preview-branch">Branch name</label>
+        <label class="field-label" for="preview-branch">
+          Branch name
+        </label>
         <div class="preview-typed">
           <input
             id="preview-branch"
@@ -174,13 +176,17 @@ function ChangedProfile({
   return (
     <section class="preview-profile" aria-labelledby={heading}>
       <div class="preview-profile-heading">
-        <h2 id={heading} class="mono">
+        <h2 id={heading}>
           {profile.folder === '' ? '' : <span class="muted">{profile.folder}/</span>}
           {profile.name}
         </h2>
         <span class={status.pill}>{status.label}</span>
       </div>
-      {profile.movedFromPath !== undefined && <p class="muted small">Moved from {profile.movedFromPath}.</p>}
+      {profile.movedFromPath !== undefined && (
+        <p class="muted small">
+          Moved from <span class="mono">{profile.movedFromPath}</span>.
+        </p>
+      )}
       {profile.problemOnBranch !== undefined && (
         <p class="notice notice-problem">On the branch this profile doesn't load: {profile.problemOnBranch}</p>
       )}
@@ -240,7 +246,9 @@ function ChangedProfile({
             }
           }}
         >
-          <label for={`${heading}-repository`}>Compare with a repository</label>
+          <label class="field-label" for={`${heading}-repository`}>
+            Compare with a repository
+          </label>
           <div class="preview-typed">
             <select
               id={`${heading}-repository`}
@@ -348,13 +356,12 @@ export function BranchPreviewPage({ preview, repositories, router, branch, onCom
                   <li>
                     {state.profilesChangedSinceLastSync.length === 1 ? (
                       <>
-                        <span class="mono">{state.profilesChangedSinceLastSync[0]}</span> has changes here that aren't
-                        synced
+                        <strong>{state.profilesChangedSinceLastSync[0]}</strong> has changes here that aren't synced
                       </>
                     ) : (
                       <>
                         {state.profilesChangedSinceLastSync.length} profiles have changes here that aren't synced:{' '}
-                        <span class="mono">{state.profilesChangedSinceLastSync.join(', ')}</span>
+                        <strong>{state.profilesChangedSinceLastSync.join(', ')}</strong>
                       </>
                     )}
                     . The preview starts from the profiles here, so where the branch changes the same profiles, it shows

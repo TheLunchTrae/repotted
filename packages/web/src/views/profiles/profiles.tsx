@@ -323,7 +323,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
               <>
                 {' '}
                 <button
-                  class="link"
+                  class="link link-in-text"
                   type="button"
                   aria-label="Change who the profile is for"
                   onClick={() => {
@@ -626,7 +626,7 @@ export function ProfilesPage({
       <div class="page profiles-open">
         <div class="profiles-open-top">
           <button
-            class={`link profiles-back ${backToListClass}`}
+            class={`link back-link ${backToListClass}`}
             type="button"
             onClick={() => {
               // An editor keeps its unsaved changes when its profile is closed, and the list marks it Not saved.
@@ -760,7 +760,7 @@ export function ProfilesPage({
                 <p>There are no profiles in this browser yet.</p>
                 <p>
                   If you keep profiles in a GitHub repository, choose it in{' '}
-                  <Link router={router} to="/settings">
+                  <Link class="link link-in-text" router={router} to="/settings">
                     Settings
                   </Link>
                   .

@@ -36,7 +36,8 @@ export function SavesStatus({
         {problem !== undefined ? (
           <>
             <span class="problem">
-              Not saved to {saves.repository}. {/[.!?]$/u.test(problem) ? problem : `${problem}.`}
+              Not saved to <span class="mono">{saves.repository}</span>.{' '}
+              {/[.!?]$/u.test(problem) ? problem : `${problem}.`}
             </span>
             <span class="muted">
               {keepsFiles
@@ -47,7 +48,7 @@ export function SavesStatus({
         ) : (
           changes.length > 0 && (
             <span class="muted">
-              Saving to {saves.repository}. You can keep working
+              Saving to <span class="mono">{saves.repository}</span>. You can keep working
               {keepsFiles ? ', and a reload carries on from here.' : ' in this tab.'}
             </span>
           )

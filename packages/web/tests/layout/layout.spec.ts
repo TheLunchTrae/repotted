@@ -1532,7 +1532,7 @@ test('a library opens each screen at its top, and moves the keyboard to its way 
   page,
 }) => {
   await page.goto('/rulesets');
-  const back = page.getByRole('link', { name: '← All rulesets', exact: true });
+  const back = page.getByRole('link', { name: 'All rulesets', exact: true });
   const row = page.getByRole('link', { name: /^Main Branch Used by 2 profiles/u });
   const create = page.getByRole('link', { name: 'New ruleset', exact: true });
   await row.waitFor();
@@ -1972,6 +1972,28 @@ test('forced colors show which option and which tab are chosen, on a border of t
   expect(await bottomBorder(page.locator('.tab[aria-selected="false"]').first())).toBe(other);
 });
 
+test('only a link among other words is underlined, and in forced colors every button that reads as a link', async ({
+  page,
+}) => {
+  const line = (locator: Locator): Promise<string> =>
+    locator.evaluate((element) => getComputedStyle(element).textDecorationLine);
+  await page.goto('/rulesets');
+  const row = page.locator('a.row').first();
+  await row.waitFor();
+  expect(await line(row)).toBe('none');
+  expect(await line(row.locator('.row-name'))).toBe('none');
+
+  await page.goto('/profiles');
+  await page.getByText('base', { exact: true }).click();
+  const back = page.getByRole('button', { name: 'All profiles', exact: true });
+  const change = page.getByRole('button', { name: 'Change who the profile is for', exact: true });
+  await expect(change).toBeVisible();
+  expect(await line(back)).toBe('none');
+  expect(await line(change)).toBe('underline');
+  await page.emulateMedia({ forcedColors: 'active' });
+  expect(await line(back)).toBe('underline');
+});
+
 test('the keyboard shows on the chosen label color', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByText('website', { exact: true }).click();
@@ -2296,7 +2318,12 @@ test('folder profiles collapse and expand on resize while keeping one header row
   }
   await count.click();
   const dialog = page.getByRole('dialog', { name: 'Profiles for Personal Configs', exact: true });
-  await expect(dialog.locator('.layer-name .mono')).toHaveText(['base', 'teams/website', 'shared-api', 'shared-web']);
+  await expect(dialog.locator('.layer-name > span:first-child')).toHaveText([
+    'base',
+    'teams/website',
+    'shared-api',
+    'shared-web',
+  ]);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(count).toBeFocused();
 
@@ -2712,7 +2739,7 @@ test('import waits for its file, then opens it unsaved on its page until Save', 
   await expect(page.getByRole('tab', { name: 'Actions policies', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Repository', exact: true })).toHaveCount(0);
   await expect(page.getByText('Not saved yet.', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: '← All actions policies', exact: true }).click();
+  await page.getByRole('link', { name: 'All actions policies', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Discard this import?', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stay', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -2771,7 +2798,7 @@ test('going back from the question about reusable items drops the import', async
 test('an import takes the keyboard, and drops the notice about its name once the name changes', async ({ page }) => {
   await page.goto('/profiles');
   await importFile(page, 'base.yaml', 'repository: { has_wiki: false }\n');
-  await expect(page.getByRole('link', { name: '← All profiles', exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'All profiles', exact: true })).toBeFocused();
   const notice = page.locator('.import-page .notice-problem');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(notice).toHaveText(/^base\.yaml is already in/u);

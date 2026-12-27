@@ -204,9 +204,7 @@ export function PanelProfiles({
           <ol class="layers">
             {profiles.map((profilePath) => (
               <li key={profilePath} class={assignments.isListed(profilePath) ? undefined : 'layer-missing'}>
-                <span class={profilePath === editableOwnSettings ? 'layer-name' : 'layer-name mono'}>
-                  {shownName(profilePath)}
-                </span>
+                <span class="layer-name">{shownName(profilePath)}</span>
                 {assignments.inheritedProfilesOf(repository.full_name).includes(profilePath) && (
                   <span class="muted small">From folder</span>
                 )}
@@ -296,7 +294,7 @@ export function ProfileLayers({
               missing,
               shown: (
                 <>
-                  <span class="mono">{name}</span>
+                  <span>{name}</span>
                   {missing && <span class="muted small"> Missing</span>}
                 </>
               ),
@@ -311,7 +309,9 @@ export function ProfileLayers({
       )}
       {choices.length > 0 && (
         <div class="panel-form">
-          <label for="add-profile">Add a profile</label>
+          <label class="field-label" for="add-profile">
+            Add a profile
+          </label>
           <div class="add-profile">
             <select
               id="add-profile"
@@ -387,9 +387,7 @@ export function EditProfilesDialog({ repository, assignments, profiles, onClose 
             <h3>From its folder</h3>
             <ol class="layers">
               {inherited.map((path) => (
-                <li key={path} class="mono">
-                  {shownName(path)}
-                </li>
+                <li key={path}>{shownName(path)}</li>
               ))}
             </ol>
             <p class="muted small">These apply first. Edit the folder's profiles to change them.</p>

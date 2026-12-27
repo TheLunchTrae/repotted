@@ -243,7 +243,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
         <p key={hidden.key} class="problem small">
           {hidden.label}, hidden while this is {describeValue(field, row.value)}, has text that can't be saved.{' '}
           <button
-            class="link"
+            class="link link-in-text"
             type="button"
             aria-label={`Reset ${hidden.label}`}
             onClick={() => {

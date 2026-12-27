@@ -8,7 +8,10 @@ export function ImportedNotice({ imported }: { readonly imported: ImportedEdits 
   }
   return (
     <p class="notice">
-      <strong>Imported from {imported.file}.</strong> These settings apply this once and aren't saved to your profiles.
+      <strong>
+        Imported from <span class="mono">{imported.file}</span>.
+      </strong>{' '}
+      These settings apply this once and aren't saved to your profiles.
       {imported.leftOutDrafts && ' The drafts in the file are left out, as every apply leaves drafts out.'}
     </p>
   );

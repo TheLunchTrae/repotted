@@ -446,7 +446,7 @@ export function BypassList({
           <>
             {selected.size > 0 && !disabled && (
               <div class="bypass-selection">
-                <strong>{selected.size} selected</strong>
+                <span class="small">{selected.size} selected</span>
                 <SetModeMenu
                   fitsAnySelected={(mode) =>
                     actors.some(

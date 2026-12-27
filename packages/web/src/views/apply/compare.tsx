@@ -26,11 +26,15 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
   const startedFrom = comparison.backLink.value;
   const back =
     startedFrom !== undefined && state.kind !== 'idle' ? (
-      <Link router={router} to={startedFrom.to}>
+      <Link class="link back-link" router={router} to={startedFrom.to}>
         {startedFrom.label}
       </Link>
     ) : (
-      <Link router={router} to={state.kind === 'idle' ? '/' : repositoryAddress(state.repository)}>
+      <Link
+        class="link back-link"
+        router={router}
+        to={state.kind === 'idle' ? '/' : repositoryAddress(state.repository)}
+      >
         Back to repositories
       </Link>
     );
