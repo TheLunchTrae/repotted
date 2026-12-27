@@ -83,15 +83,15 @@ test('an AWS access key ID without a digit is found where nothing goes on after 
 });
 
 test.each([
+  'risk-engine-production-key-2',
   'AKIA_ROLE',
+  'DISK_LIVE_ENVIRONMENT_PASSWORD_2',
   'GHP_TOKEN',
   'NPM_TOKEN',
   'MY_GITHUB_PAT_FOR_THE_DEPLOYMENT_OF_EVERY_APP_IN_PRODUCTION',
   'SLOVAKIACERTIFICATEPASSWORD',
   'ASIAPACIFICPRODUCTIONCERTIFICATE',
   'STRIPE_SK_LIVE_KEY',
-  'DISK_LIVE_ENVIRONMENT_PASSWORD_2',
-  'risk-engine-production-key-2',
   'APP_STORE_CONNECT_DISTRIBUTION_CERTIFICATE_PASSWORD',
 ])('%s is an ordinary name', (name) => {
   expect(holdsSecretInName(name)).toBeUndefined();
