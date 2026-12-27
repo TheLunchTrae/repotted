@@ -5,16 +5,20 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import type { Router } from '../../app/navigation/router.js';
 import type { OwnerChoice } from '../../app/profile-editor/profile-editor.js';
+import { asVariableName, isSameVariable } from '../../app/profile-editor/variables.js';
 import { definitionTypes, libraryFolder } from '../../app/profiles/definition-types.js';
 import { nounsOf, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { NewProfileStart, Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
+import { Check } from '../layout/check.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { FolderField } from './folder-field.js';
+import { holdsBackNewVariable, NewVariableFields } from './new-variable.js';
 import { ownerChoices } from './owner-type.js';
+import { PublicVariablesNotice } from './public-variables.js';
 import { RadioChoice } from './radio-choice.js';
 import { useRelocations } from './relocations.js';
 
@@ -43,13 +47,20 @@ function EmptyOrAskedForm({
   const captured = repositories.list.value?.repositories ?? [];
   const library = definitionTypes.find((item) => item.kind === definitionKind);
   const [targetName, setTargetName] = useState(asked?.profile.targetName ?? '');
+  const isVariable = definitionKind === 'variable';
+  const [variable, setVariable] = useState({ value: '', saidNotToBeSecret: false });
+  const [refusedValueIsNotSecret, setRefusedValueIsNotSecret] = useState(false);
   const [name, setName] = useState(asked?.profile.name ?? '');
   const [pickedFolder, setPickedFolder] = useState(asked?.profile.folder);
   const folders = profiles.foldersIn(definitionKind);
   const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(definitionKind);
-  const [kind, setKind] = useState<NewProfileStart['kind']>(
+  const [kind, setPickedKind] = useState<NewProfileStart['kind']>(
     (asked?.repository ?? repositoryToCapture) === undefined ? 'empty' : 'repository',
   );
+  const setKind = (picked: NewProfileStart['kind']): void => {
+    setPickedKind(picked);
+    setRefusedValueIsNotSecret(false);
+  };
   const [pickedSource, setPickedSource] = useState<string | undefined>(undefined);
   const [pickedFrom, setFrom] = useState(asked?.repository ?? repositoryToCapture);
   const [owner, setOwner] = useState<OwnerChoice>('any');
@@ -69,6 +80,11 @@ function EmptyOrAskedForm({
   const source = listings.find((listing) => profiles.pathOf(listing) === pickedSource);
   const from =
     captured.find((item) => item.full_name === pickedFrom)?.full_name ?? pickedFrom ?? captured[0]?.full_name ?? '';
+  // Another repository or name has another value, which wasn't asked about.
+  const refusedValue =
+    kind === 'repository' && from === asked?.repository && isSameVariable(targetName, asked.profile.targetName)
+      ? asked.valueLikeSecret
+      : undefined;
   const start: NewProfileStart | undefined =
     kind === 'empty'
       ? { kind }
@@ -87,7 +103,7 @@ function EmptyOrAskedForm({
         : undefined;
   // What is being created is finished once the form is gone.
   useLeaveQuestion(router, () =>
-    !working && (name.trim() !== '' || targetName.trim() !== '')
+    !working && [name, targetName, variable.value].some((typed) => typed.trim() !== '')
       ? { kind: 'new-profile', name: name.trim() }
       : undefined,
   );
@@ -103,6 +119,17 @@ function EmptyOrAskedForm({
       name,
       folder,
       ...(definitionKind === undefined ? {} : { definitionKind, targetName }),
+      ...(isVariable
+        ? {
+            variable:
+              kind !== 'repository'
+                ? variable
+                : {
+                    value: refusedValue ?? '',
+                    saidNotToBeSecret: refusedValue !== undefined && refusedValueIsNotSecret,
+                  },
+          }
+        : {}),
       ownerType: owner === 'any' ? undefined : owner,
     };
     if (start.kind === 'repository') {
@@ -154,7 +181,25 @@ function EmptyOrAskedForm({
         </div>
       </div>
 
-      {library !== undefined && (kind === 'empty' || kind === 'repository') && (
+      {isVariable && <PublicVariablesNotice profiles={profiles} repositories={repositories} />}
+
+      {isVariable && kind !== 'duplicate' && (
+        <NewVariableFields
+          typed={{ name: targetName, ...variable }}
+          captured={kind === 'repository'}
+          disabled={working}
+          onChange={({ name: typedName, ...typed }) => {
+            setTargetName(typedName);
+            setVariable(typed);
+            setRefusedValueIsNotSecret(false);
+            if (name === asVariableName(targetName)) {
+              setName(asVariableName(typedName));
+            }
+          }}
+        />
+      )}
+
+      {library !== undefined && !isVariable && kind !== 'duplicate' && (
         <label class="form-field">
           <span>Target name</span>
           <input
@@ -172,7 +217,7 @@ function EmptyOrAskedForm({
 
       <div class="form-field">
         <label class="field-label" for="new-profile-name">
-          Name
+          {isVariable ? 'File name' : 'Name'}
         </label>
         <input
           id="new-profile-name"
@@ -209,7 +254,11 @@ function EmptyOrAskedForm({
         <RadioChoice
           name="start"
           title="Nothing"
-          help="An empty profile, which manages nothing until you set something."
+          help={
+            isVariable
+              ? 'A variable with the name and value above.'
+              : 'An empty profile, which manages nothing until you set something.'
+          }
           checked={kind === 'empty'}
           onPick={() => setKind('empty')}
         />
@@ -234,6 +283,7 @@ function EmptyOrAskedForm({
               value={from}
               onChange={(event) => {
                 setFrom(event.currentTarget.value);
+                setRefusedValueIsNotSecret(false);
               }}
             >
               {captured.map((item) => (
@@ -244,6 +294,14 @@ function EmptyOrAskedForm({
             </select>
           )}
         </RadioChoice>
+        {refusedValue !== undefined && (
+          <Check
+            label="Its value isn’t a secret"
+            note="For a capture that stopped because the value looks like one."
+            checked={refusedValueIsNotSecret}
+            onCheck={setRefusedValueIsNotSecret}
+          />
+        )}
       </fieldset>
 
       <label class="form-field">
@@ -272,28 +330,30 @@ function EmptyOrAskedForm({
           </span>
         )}
       </label>
-      <fieldset class="choices" disabled={working || fixedOwner !== undefined}>
-        <legend>For repositories owned by</legend>
-        {fixedOwner === undefined ? (
-          <div class="segments">
-            {ownerChoices.map(({ type, label }) => (
-              <label key={type}>
-                <input
-                  type="radio"
-                  name="owner"
-                  checked={owner === type}
-                  onChange={() => {
-                    setOwner(type);
-                  }}
-                />
-                <span>{label}</span>
-              </label>
-            ))}
-          </div>
-        ) : (
-          <p class="muted small">{fixedOwner}</p>
-        )}
-      </fieldset>
+      {!isVariable && (
+        <fieldset class="choices" disabled={working || fixedOwner !== undefined}>
+          <legend>For repositories owned by</legend>
+          {fixedOwner === undefined ? (
+            <div class="segments">
+              {ownerChoices.map(({ type, label }) => (
+                <label key={type}>
+                  <input
+                    type="radio"
+                    name="owner"
+                    checked={owner === type}
+                    onChange={() => {
+                      setOwner(type);
+                    }}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p class="muted small">{fixedOwner}</p>
+          )}
+        </fieldset>
+      )}
 
       <ProblemNotice>{error}</ProblemNotice>
       <div class="form-actions">
@@ -301,9 +361,14 @@ function EmptyOrAskedForm({
           pending={working}
           class="button button-primary"
           type="submit"
-          disabled={working || problem !== undefined || start === undefined}
+          disabled={
+            working ||
+            problem !== undefined ||
+            start === undefined ||
+            (isVariable && kind === 'empty' && holdsBackNewVariable({ name: targetName, ...variable }))
+          }
         >
-          {kind === 'repository' ? 'Capture' : library === undefined ? 'Create' : 'Create definition'}
+          {kind === 'repository' ? 'Capture' : library === undefined || isVariable ? 'Create' : 'Create definition'}
         </PendingButton>
         <button
           class="button button-quiet"

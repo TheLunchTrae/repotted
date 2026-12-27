@@ -7,6 +7,7 @@ import {
   previewProfileChanges,
   stringifyProfile,
   type ProfileEdit,
+  type ProfileReferences,
 } from '@repotted/core';
 
 import { rm } from '../../engine/files.js';
@@ -15,7 +16,7 @@ import { definitionTypes, libraryFolder } from './definition-types.js';
 import { writeFileMakingFolder } from './profile-files.js';
 import { definitionsNamed } from './profile-import.js';
 
-export type ReusableSection = 'actions_policies' | 'rulesets' | 'environments';
+export type ReusableSection = keyof ProfileReferences;
 
 export interface ReusableDefinition {
   readonly section: ReusableSection;
@@ -57,7 +58,10 @@ export async function saveReusableDefinitions(
     }
     const text = stringifyProfile({
       kind: library.kind,
-      ...(after.profile.owner_type === undefined ? {} : { owner_type: after.profile.owner_type }),
+      // A variable is the same on every account, so any profile can use it.
+      ...(after.profile.owner_type === undefined || definition.section === 'variables'
+        ? {}
+        : { owner_type: after.profile.owner_type }),
       [definition.section]: [environmentMovedBetweenFolders(value, dirname(file), destination)],
     });
     await parseProfile(text, destination);

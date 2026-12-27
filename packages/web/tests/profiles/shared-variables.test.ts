@@ -54,7 +54,7 @@ test('a shared variable is a definition, not a profile', async () => {
   expect(profiles.foldersIn(undefined)).toEqual(['apps']);
 });
 
-test('an edit of settings, references and environments keeps variables and the links to them', async () => {
+test('a save of settings, references and environments keeps variables and the links to them, and finishes a draft of one', async () => {
   const profiles = await setup();
   const before = z.record(z.string(), z.unknown()).parse(parse(texts['apps/web.yaml']));
   const editor = profiles.editor.value!;
@@ -69,6 +69,10 @@ test('an edit of settings, references and environments keeps variables and the l
   expect(await savedWeb()).toEqual({
     ...before,
     repository: { has_wiki: false },
+    variables: [
+      { name: 'TYPED', value: '1' },
+      { name: 'LATER', value: '2' },
+    ],
     environments: [
       {
         name: 'preview',

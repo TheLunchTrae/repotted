@@ -81,6 +81,47 @@ test.each([invalid, 'repository:\n  description: Changed elsewhere\n'])(
   },
 );
 
+test.each([
+  ['a variable', (value: string) => `variables:\n  - { name: KEY, value: ${value} }\n`],
+  [
+    "an environment's variable",
+    (value: string) => `environments:\n  - name: qa\n    variables: [{ name: KEY, value: ${value} }]\n`,
+  ],
+  ['a variable with no name yet', (value: string) => `variables:\n  - value: ${value}\n`],
+])('a repair asks about a new value that looks like a secret in %s', async (_where, textWith) => {
+  const token = `ghp_${'a1B2'.repeat(9)}`;
+  const otherToken = `ghp_${'c3D4'.repeat(9)}`;
+  const editor = await opened();
+  const repair = repairOf(editor);
+  await repair.type(textWith(token));
+
+  expect(repair.problem.value).toBeUndefined();
+  expect(repair.variablesLikeSecrets.value).toMatchObject([{ value: token, saidNotToBeSecret: false }]);
+  expect(repair.variablesLikeSecrets.value[0]?.problem).not.toContain(token);
+  expect(editor.canSave.value).toBe(false);
+  await editor.save(write);
+  expect(await readFile(file, 'utf8')).toBe(invalid);
+
+  repair.sayWhetherSecret(token, false);
+  expect(editor.canSave.value).toBe(true);
+  await repair.type(textWith(otherToken));
+  expect(editor.canSave.value).toBe(false);
+  await repair.type(textWith(token));
+  await editor.save(write);
+  expect(await readFile(file, 'utf8')).toBe(textWith(token));
+});
+
+test('a repair asks about no value that the file held already', async () => {
+  const lines = ['-----BEGIN PRIVATE KEY-----', 'c2VjcmV0', '-----END PRIVATE KEY-----'];
+  const key = `variables:\n  - name: KEY\n    value: |\n${lines.map((line) => `      ${line}\n`).join('')}`;
+  const editor = await opened(`${key}${invalid}`);
+  const repair = repairOf(editor);
+  await repair.type(key);
+
+  expect(repair.variablesLikeSecrets.value).toEqual([]);
+  expect(editor.canSave.value).toBe(true);
+});
+
 test('a whole-file save refuses a change made while it waits in the queue', async () => {
   const editor = await opened();
   const repair = repairOf(editor);

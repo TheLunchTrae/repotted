@@ -273,3 +273,25 @@ test('a listed ruleset names its target, even with a problem, and not one it lea
     ['removed', undefined, true],
   ]);
 });
+
+test('a listed variable names what it sets, even with a problem, and not one it only removes', async () => {
+  const variables = {
+    'draft.yaml': "kind: variable\nvariables: [{ name: TEAM, value: new, draft: true }, { name: TEAM, value: '42' }]\n",
+    'needs-repair.yaml': 'kind: variable\nvariables: [{ name: GITHUB_TEAM, value: A1 }]\n',
+    'no-value.yaml': 'kind: variable\nvariables: [{ name: TEAM, value: 42 }]\n',
+    'profile.yaml': 'variables: [{ name: TEAM, value: A1 }]\n',
+    'removed.yaml': 'kind: variable\nvariables: [{ name: TEAM, absent: true }]\n',
+  };
+  await mkdir(path.join(folder, 'variables'));
+  for (const [name, text] of Object.entries(variables)) {
+    await write(`variables/${name}`, text);
+  }
+  const listings = await listProfiles(path.join(folder, 'variables'));
+  expect(listings.map((listing) => [listing.name, listing.variable, listing.problem === null])).toEqual([
+    ['draft', { name: 'TEAM', value: '42' }, true],
+    ['needs-repair', { name: 'GITHUB_TEAM', value: 'A1' }, false],
+    ['no-value', undefined, false],
+    ['profile', undefined, true],
+    ['removed', undefined, true],
+  ]);
+});

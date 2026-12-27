@@ -14,6 +14,10 @@ const choices: Record<OwnableSection, { readonly name: string; readonly removes:
     name: 'Environments',
     removes: 'Deletes environments the profiles don’t list, with their secrets and variables.',
   },
+  variables: {
+    name: 'Variables',
+    removes: 'Deletes repository variables the profiles don’t list. It doesn’t cover the variables of environments.',
+  },
   labels: {
     name: 'Labels',
     removes: 'Deletes labels the profiles don’t list and removes them from issues and pull requests.',

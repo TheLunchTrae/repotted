@@ -4,6 +4,7 @@ import { PendingButton } from '../layout/pending-button.js';
 import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import { BarActions } from '../layout/action-bar.js';
 import { run } from '../layout/run.js';
+import { VariablesLikeSecrets } from './variables.js';
 
 export function RepairProfile({
   editor,
@@ -43,6 +44,12 @@ export function RepairProfile({
         <p id="repair-problem" class="problem small" role="status">
           {repair.checking.value ? 'Checking…' : repair.problem.value}
         </p>
+        <VariablesLikeSecrets
+          variables={repair.variablesLikeSecrets.value}
+          onSay={(value, isSecret) => {
+            repair.sayWhetherSecret(value, isSecret);
+          }}
+        />
         <p class="muted small">Reload discards your unsaved changes and reads the saved file again.</p>
       </div>
       <div class="save-bar">

@@ -131,6 +131,8 @@ async function showRulesetType(page: Page, type: string): Promise<void> {
   await page.locator('.ruleset-type-filter label').filter({ hasText: type }).click();
 }
 
+const valueLikeSecret = `ghp_${'exampleValue'.repeat(6)}`;
+
 const screens: Readonly<Record<string, Screen>> = {
   'queued applies waiting to continue': {
     path: '/?queued-applies',
@@ -162,6 +164,54 @@ const screens: Readonly<Record<string, Screen>> = {
   'shared environment editor': {
     path: '/environments?definition=definitions%2Fenvironment%2Fproduction.yaml',
     visibleOnceDrawn: (page) => page.getByRole('textbox', { name: 'Name', exact: true }),
+  },
+  'shared variables': {
+    path: '/variables',
+    visibleOnceDrawn: (page) => page.getByRole('link', { name: /^APPLE_TEAM_ID A1B2C3D4E5/u }),
+  },
+  'shared variable that looks like a secret': {
+    path: '/variables?definition=definitions%2Fvariable%2FAPP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID.yaml',
+    reachFromPath: (page) => page.getByRole('textbox', { name: 'Value', exact: true }).fill(valueLikeSecret),
+    visibleOnceDrawn: (page) => page.getByRole('checkbox', { name: 'It isn’t a secret', exact: true }),
+  },
+  'new shared variable': {
+    path: '/variables?new',
+    reachFromPath: async (page) => {
+      await page
+        .getByRole('textbox', { name: 'Name', exact: true })
+        .fill('app_store_connect_metadata_api_private_key_id_token');
+      await page.getByRole('textbox', { name: 'Value', exact: true }).fill(valueLikeSecret);
+    },
+    visibleOnceDrawn: (page) => page.getByRole('checkbox', { name: 'It isn’t a secret', exact: true }),
+  },
+  'variables of a shared environment': {
+    path: '/environments?definition=definitions%2Fenvironment%2Fapp-store.yaml',
+    reachFromPath: async (page) => {
+      await page.getByRole('button', { name: /^ASC_DEVELOPER_API_KEY_ID/u }).click();
+      await page.getByRole('button', { name: 'New variable here', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByText('Give it a name.', { exact: true }),
+  },
+  'profile with a shared variable': {
+    path: '/profiles',
+    reachFromPath: async (page) => {
+      await page.getByText('shared-api', { exact: true }).click();
+      await page.getByRole('tab', { name: 'Variables', exact: true }).click();
+      await page
+        .getByRole('combobox', { name: 'Use a shared variable', exact: true })
+        .selectOption('definitions/variable/APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID.yaml');
+    },
+    visibleOnceDrawn: (page) => page.getByText('Linked', { exact: true }),
+  },
+  'repair with a value that looks like a secret': {
+    path: '/profiles',
+    reachFromPath: async (page) => {
+      await page.getByText('invalid', { exact: true }).click();
+      await page
+        .getByRole('textbox', { name: 'Profile YAML', exact: true })
+        .fill(`variables: [{ name: APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID, value: ${valueLikeSecret} }]`);
+    },
+    visibleOnceDrawn: (page) => page.getByRole('checkbox', { name: 'It isn’t a secret', exact: true }),
   },
   'reusable items an import carries': {
     path: '/profiles',
@@ -1280,9 +1330,9 @@ test('the header fits long queue and account names at every width between a phon
   await page.goto('/?queued-applies');
   await expect(page.locator('.queue-menu')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [381, 481, 519, 541, 761, 1100, 1101, 1130, 1251]) {
+  for (const width of [381, 481, 519, 541, 761, 1200, 1201, 1230, 1341]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(page.locator('.shell-bar > nav')).toHaveCount(width > 1100 ? 1 : 0);
+    await expect(page.locator('.shell-bar > nav')).toHaveCount(width > 1200 ? 1 : 0);
     const overflow = await page.evaluate(() => {
       if (innerWidth > 480) {
         document.querySelector('.queue-summary-text')!.textContent = 'Continue with 12 changes';
@@ -1295,6 +1345,15 @@ test('the header fits long queue and account names at every width between a phon
       return bar.scrollWidth - bar.clientWidth;
     });
     expect(overflow, `pixels past the header at ${width}px`).toBeLessThanOrEqual(0);
+    const actionsPolicies = page.locator('.shell-bar > nav').getByText('Actions policies', { exact: true });
+    if (width > 1200) {
+      const lines = await actionsPolicies.evaluate((link) => {
+        const text = document.createRange();
+        text.selectNodeContents(link);
+        return text.getClientRects().length;
+      });
+      expect(lines, `lines of a page's name at ${width}px`).toBe(1);
+    }
   }
 });
 
@@ -1451,19 +1510,23 @@ test('closing the tab asks first while an apply is queued that the browser canno
   await question.dismiss();
 });
 
+async function expectToFit(page: Page, screen: Screen): Promise<void> {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await page.goto(screen.path);
+  await screen.reachFromPath?.(page);
+  await expect(screen.visibleOnceDrawn(page)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  const width = await page.evaluate(() => document.documentElement.clientWidth);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
+  expect(errors, 'page errors').toEqual([]);
+}
+
 for (const [name, screen] of Object.entries(screens)) {
   test(`${name} fits the screen`, async ({ page }) => {
-    const errors: Error[] = [];
-    page.on('pageerror', (error) => errors.push(error));
-    await page.goto(screen.path);
-    await screen.reachFromPath?.(page);
-    await expect(screen.visibleOnceDrawn(page)).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-
-    const width = await page.evaluate(() => document.documentElement.clientWidth);
-    expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
-    expect(errors, 'page errors').toEqual([]);
+    await expectToFit(page, screen);
   });
 }
 
@@ -1526,6 +1589,19 @@ test('shared changes reach profile forms and related tabs save relative referenc
   await expect(page.getByRole('region', { name: 'New service as YAML', exact: true })).toContainText(
     '../definitions/ruleset/Main.yaml',
   );
+});
+
+test('a new variable is saved once its value is said not to be a secret', async ({ page }) => {
+  await page.goto('/variables?new');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('app_store_token');
+  await expect(page.getByRole('textbox', { name: 'File name', exact: true })).toHaveValue('APP_STORE_TOKEN');
+  await page.getByRole('textbox', { name: 'Value', exact: true }).fill(valueLikeSecret);
+  const create = page.getByRole('button', { name: 'Create', exact: true });
+  await expect(create).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'It isn’t a secret', exact: true }).check();
+  await create.click();
+  await expect(page.getByRole('heading', { name: 'APP_STORE_TOKEN', exact: true })).toBeVisible();
+  await expect(page.getByText('Everything is saved.', { exact: true })).toBeVisible();
 });
 
 test('a library opens each screen at its top, and moves the keyboard to its way back and to what opened it', async ({
@@ -1783,6 +1859,14 @@ function rowNamed(page: Page, name: string): Locator {
 test.describe('with a mouse', () => {
   test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
 
+  for (const name of ['shared variables', 'profile with a shared variable']) {
+    test(`${name} fits a desktop`, async ({ page }) => {
+      const screen = screens[name];
+      expect(screen).toBeDefined();
+      await expectToFit(page, screen!);
+    });
+  }
+
   test('profiles are dragged into order, and Escape leaves the order as it was', async ({ page }) => {
     const rows = await openProfilesOfApp(page);
     const base = rows.filter({ hasText: 'base' });
@@ -1913,29 +1997,29 @@ test.describe('with a mouse', () => {
   });
 
   test('a reusable definition is dragged into a folder inside another, and out of every folder', async ({ page }) => {
-    await page.goto('/environments');
+    await page.goto('/actions-policies');
     await newFolder(page, 'live/europe');
     const live = page.getByRole('region', { name: 'live', exact: true });
     const europe = page.getByRole('region', { name: 'live/europe', exact: true });
-    const production = rowNamed(page, 'production');
-    await dragOver(page, production, europe, { x: 120, y: 10 });
+    const approved = rowNamed(page, 'Approved');
+    await dragOver(page, approved, europe, { x: 120, y: 10 });
     await expect(europe).toHaveClass(/folder-drop/u);
     await expect(live).not.toHaveClass(/folder-drop/u);
     await page.mouse.up();
-    await expect(europe.getByRole('listitem')).toContainText(['production']);
+    await expect(europe.getByRole('listitem')).toContainText(['Approved']);
     await expect(page.getByText('Not in a folder', { exact: true })).toHaveCount(0);
 
-    await dragOver(page, production, live.getByRole('button', { name: /^live/u }), { x: 20, y: 10 });
+    await dragOver(page, approved, live.getByRole('button', { name: /^live/u }), { x: 20, y: 10 });
     await expect(live).toHaveClass(/folder-drop/u);
     await page.mouse.up();
     await expect(europe.getByRole('listitem')).toHaveCount(0);
-    await expect(live.getByRole('listitem')).toContainText(['production']);
+    await expect(live.getByRole('listitem')).toContainText(['Approved']);
 
-    await dragOver(page, production, page.getByText('Drop environments here'), { x: 120, y: 10 });
+    await dragOver(page, approved, page.getByText('Drop Actions policies here'), { x: 120, y: 10 });
     await page.mouse.up();
     await expect(live.getByRole('listitem')).toHaveCount(0);
-    await expect(page.locator('.no-folder').getByRole('listitem')).toContainText(['production']);
-    await expect(page).toHaveURL(/\/environments$/u);
+    await expect(page.locator('.no-folder').getByRole('listitem')).toContainText(['Approved']);
+    await expect(page).toHaveURL(/\/actions-policies$/u);
   });
 
   test('profiles do not drag while they are being synced', async ({ page }) => {

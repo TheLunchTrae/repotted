@@ -52,6 +52,13 @@ import { GitHubAppLookup } from '../profile-editor/bypass-actors.js';
 import type { SaveMode } from '../profile-editor/entry-edits.js';
 import type { ResolvedProfile } from '../profile-editor/own-drafts.js';
 import { type EditorStore, type OwnerChoice, ProfileEditor, profileStore } from '../profile-editor/profile-editor.js';
+import {
+  asVariableName,
+  problemOfValueLikeSecret,
+  variableNameProblem,
+  variablesLikeSecretsAmong,
+  variablesSetIn,
+} from '../profile-editor/variables.js';
 import { SerialQueue } from '../storage/serial-queue.js';
 import { withMembers } from '../with-members.js';
 import { BackgroundChanges, type ChangeOfPlaces, type ChangingFolder } from './background-changes.js';
@@ -91,6 +98,7 @@ import {
   saveStagedImport,
   stageProfileImport,
   type StagedImport,
+  variablesBesideEditor,
 } from './profile-import.js';
 import { profileNameProblem } from './profile-name.js';
 import {
@@ -128,6 +136,12 @@ export interface NewProfile {
   readonly name: string;
   readonly definitionKind?: DefinitionKind;
   readonly targetName?: string;
+  /**
+   * For a variable: what a new one holds, and whether the user said that a
+   * value that looks like a secret isn't one. The answer is for that value
+   * alone, so a capture names the one it was refused for.
+   */
+  readonly variable?: { readonly value: string; readonly saidNotToBeSecret: boolean };
   /** From the profiles folder; '' for the profiles folder itself. */
   readonly folder: string;
   readonly start: NewProfileStart;
@@ -141,12 +155,15 @@ interface Capture {
   readonly profile: Omit<NewProfile, 'start'>;
   /** Its file is there, so it is too late to stop it. */
   readonly isMade: boolean;
+  /** The variable's value, when the capture failed because it looks like a secret. It is only to be asked about, never shown. */
+  readonly valueLikeSecret?: string;
 }
 
 interface AskedCreate {
   readonly profile: NewProfile;
   readonly signal: AbortSignal | undefined;
   readonly onWritten: (() => void) | undefined;
+  readonly onValueLikeSecret: ((value: string) => void) | undefined;
 }
 
 function folderProblem(folder: string): string | undefined {
@@ -162,6 +179,17 @@ function placeInWords(folder: string): string {
   const shown = shownFolder(folder);
   const library = definitionTypes.find(({ kind }) => libraryFolder(kind) === folder);
   return shown === '' ? (library?.title ?? 'the profiles folder') : shown;
+}
+
+function newVariableProblem(name: string, variable: NewProfile['variable']): string | undefined {
+  return (
+    variableNameProblem(asVariableName(name)) ??
+    (variable === undefined || variable.value === ''
+      ? 'Give the variable a value.'
+      : variable.saidNotToBeSecret
+        ? undefined
+        : problemOfValueLikeSecret(variable.value))
+  );
 }
 
 function nameInFolder(listing: ProfileListing): string {
@@ -389,6 +417,7 @@ function ownSettingsStore(folder: string, repository: string, profilesUnder: () 
   return {
     canHoldDrafts: false,
     ownSettingsOf: repository,
+    sharedDefinitions: 'link variables',
     readText,
     resolve,
     checkText: readAlone,
@@ -1061,11 +1090,15 @@ export class Profiles {
     return heldBy !== undefined && heldBy !== holder ? `Another capture is making ${trimmed}.yaml.` : undefined;
   }
 
-  #createRefused({ name, folder, definitionKind, targetName, start }: NewProfile): string | undefined {
+  #createRefused({ name, folder, definitionKind, targetName, variable, start }: NewProfile): string | undefined {
     const definition = definitionTypes.find((item) => item.kind === definitionKind);
-    return definition !== undefined && start.kind !== 'duplicate' && (targetName ?? '').trim() === ''
-      ? `Give the ${definition.label.toLowerCase()} a target name.`
-      : (this.nameProblem(name, folder) ?? this.#folderStillChanging({ into: [folder] }));
+    const target = (targetName ?? '').trim();
+    if (definition !== undefined && start.kind !== 'duplicate' && target === '') {
+      return `Give the ${definition.label.toLowerCase()} a ${definitionKind === 'variable' ? 'name' : 'target name'}.`;
+    }
+    const variableProblem =
+      definitionKind === 'variable' && start.kind === 'empty' ? newVariableProblem(target, variable) : undefined;
+    return variableProblem ?? this.nameProblem(name, folder) ?? this.#folderStillChanging({ into: [folder] });
   }
 
   /** Reads the repository and makes the profile behind the page. Answers what already refuses it. */
@@ -1090,6 +1123,9 @@ export class Profiles {
               opens: false,
               onWritten: () => {
                 begins({ isMade: true });
+              },
+              onValueLikeSecret: (valueLikeSecret) => {
+                begins({ valueLikeSecret });
               },
             });
           },
@@ -1124,14 +1160,22 @@ export class Profiles {
   async create(
     profile: NewProfile,
     signal?: AbortSignal,
-    { opens = true, onWritten }: { readonly opens?: boolean; readonly onWritten?: () => void } = {},
+    {
+      opens = true,
+      onWritten,
+      onValueLikeSecret,
+    }: {
+      readonly opens?: boolean;
+      readonly onWritten?: () => void;
+      readonly onValueLikeSecret?: (value: string) => void;
+    } = {},
   ): Promise<string | undefined> {
     const problem = this.#createRefused(profile);
     if (problem !== undefined) {
       return problem;
     }
     const file = this.#fileOf(profile.name.trim(), profile.folder);
-    const asked: AskedCreate = { profile, signal, onWritten };
+    const asked: AskedCreate = { profile, signal, onWritten, onValueLikeSecret };
     const heldName = file.toLowerCase();
     const release = (): void => {
       if (this.#namesHeld.value.get(heldName) === asked) {
@@ -1155,7 +1199,7 @@ export class Profiles {
   }
 
   async #create(file: string, asked: AskedCreate): Promise<string | undefined> {
-    const { profile, signal, onWritten } = asked;
+    const { profile, signal, onWritten, onValueLikeSecret } = asked;
     const definition = definitionTypes.find((item) => item.kind === profile.definitionKind);
     const targetName = profile.targetName?.trim();
     const folder = this.folder.value;
@@ -1168,6 +1212,15 @@ export class Profiles {
           profile.definitionKind === undefined
             ? await captureProfile(this.#github, repository)
             : await captureDefinition(this.#github, repository, profile.definitionKind, targetName);
+        const { variable } = profile;
+        const [secret] = variablesLikeSecretsAmong(
+          variablesSetIn(captured.profile),
+          (value) => variable?.saidNotToBeSecret === true && variable.value === value,
+        ).filter(({ saidNotToBeSecret }) => !saidNotToBeSecret);
+        if (secret !== undefined) {
+          onValueLikeSecret?.(secret.value);
+          return `${secret.name} was not saved. ${secret.problem} Choose Change if it isn't one.`;
+        }
         text = stringifyProfile(captured.profile);
         uncaptured = uncapturedSettings(captured.warnings, captured.profile.owner_type);
         if (uncaptured.needsAppPermission) {
@@ -1192,6 +1245,9 @@ export class Profiles {
       } catch (error) {
         return messageOf(error);
       }
+    } else if (profile.variable !== undefined && definition?.kind === 'variable') {
+      const variable = { name: asVariableName(targetName ?? ''), value: profile.variable.value };
+      text = stringifyProfile({ kind: definition.kind, variables: [variable] });
     } else {
       const owner = profile.ownerType === undefined ? '' : `owner_type: ${profile.ownerType}\n`;
       text =
@@ -1250,19 +1306,19 @@ export class Profiles {
 
   #dependentsIn(places: Places, listings: readonly ProfileListing[]): readonly ProfileListing[] {
     const gone = new Set(listings.map((listing) => listing.file));
-    const found = new Set<string>();
-    for (const editor of this.#editors.value) {
-      const references = Object.values(editor.references.value).flatMap((value) => value ?? []);
-      if (references.some((reference) => gone.has(resolve(dirname(editor.file), reference)))) {
-        found.add(editor.file);
-      }
-    }
+    const found = new Set(this.#editorsNaming(gone).map((editor) => editor.file));
     for (const other of places.listings) {
       if ((other.references ?? []).some((source) => gone.has(source))) {
         found.add(other.file);
       }
     }
     return places.listings.filter((other) => !gone.has(other.file) && found.has(other.file));
+  }
+
+  #editorsNaming(files: ReadonlySet<string>): readonly ProfileEditor[] {
+    return this.#editors.value.filter((editor) =>
+      editor.ownReferencePaths.value.some((reference) => files.has(resolve(dirname(editor.file), reference))),
+    );
   }
 
   repositoriesUsing(definition: ProfileListing): readonly string[] {
@@ -1475,10 +1531,14 @@ export class Profiles {
         return unsavedFirst;
       }
     }
-    const dependent = this.#dependentsIn(places, listings);
-    return dependent.length === 0
-      ? undefined
-      : `Remove the references in ${dependent.map((listing) => listing.name).join(', ')} first.`;
+    const ownSettingsNotSavedYet = this.#editorsNaming(new Set(listings.map((listing) => listing.file)))
+      .filter((editor) => !places.listings.some((listing) => listing.file === editor.file))
+      .flatMap(({ ownSettingsOf }) => (ownSettingsOf === undefined ? [] : [`${ownSettingsOf}'s own settings`]));
+    const dependent = [
+      ...this.#dependentsIn(places, listings).map((listing) => listing.name),
+      ...ownSettingsNotSavedYet,
+    ];
+    return dependent.length === 0 ? undefined : `Remove the references in ${dependent.join(', ')} first.`;
   }
 
   /** Throws `ChangedSinceAsked` for what trying again can't get past. */
@@ -2322,7 +2382,10 @@ export class Profiles {
         return messageOf(error);
       }
       // The editor saves to the staged file only; adding it to the profiles folder waits for saveImport.
-      const editor = new ProfileEditor(staged.file, this.#githubChecks(), profileStore);
+      const editor = new ProfileEditor(staged.file, this.#githubChecks(), {
+        ...profileStore,
+        fileBeingAdded: { variablesBeside: await variablesBesideEditor(staged) },
+      });
       await editor.load();
       if (this.importing.value !== importing) {
         return 'The import was cancelled.';
@@ -2433,6 +2496,7 @@ export class Profiles {
     if (editor === undefined) {
       editor = new ProfileEditor(listing.file, this.#githubChecks(), {
         ...profileStore,
+        sharedDefinitions: 'link every kind',
         saveReusable: (file, edits, definitions) =>
           saveReusableDefinitions(this.folder.value, file, edits, definitions),
       });

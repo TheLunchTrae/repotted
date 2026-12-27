@@ -352,6 +352,25 @@ body:has(dialog[open]) .toasts {
   opacity: 1;
 }
 
+.field-uppercase {
+  text-transform: uppercase;
+}
+
+/* Text that is nearly always one line, in a field that can hold more. A long line runs on, as in an ordinary field. */
+.field-growing {
+  overflow: auto;
+  padding-block: 8px;
+  line-height: 18px;
+  resize: none;
+  scrollbar-width: none;
+  white-space: pre;
+}
+
+.setting .field-growing {
+  flex: 1 1 100%;
+  max-width: 34rem;
+}
+
 .field::placeholder {
   color: var(--muted);
   opacity: 1;
@@ -922,7 +941,7 @@ summary::-webkit-details-marker {
 }
 
 /* Where the header has room for the icon alone, the countdown takes its place. */
-@media (max-width: 540px), (min-width: 1101px) and (max-width: 1250px) {
+@media (max-width: 540px), (min-width: 1201px) and (max-width: 1340px) {
   .sync-button {
     gap: 0;
     width: 44px;
@@ -936,7 +955,7 @@ summary::-webkit-details-marker {
   }
 }
 
-@media (min-width: 1101px) and (max-width: 1250px) {
+@media (min-width: 1201px) and (max-width: 1340px) {
   .shell-bar {
     gap: 16px;
   }
@@ -1800,6 +1819,73 @@ a.row {
 .no-folder {
   display: grid;
   gap: 20px;
+}
+
+.public-variables,
+.variables-like-secrets {
+  overflow-wrap: anywhere;
+}
+
+.variable-summary {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.variable-summary > .row-name {
+  flex: 0 1 auto;
+}
+
+/* Contained, or WebKit makes the page as wide as the longest value. */
+.variable-summary > .variable-value {
+  flex: 1 1 8rem;
+  min-width: 0;
+  contain: inline-size;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.environment-variables {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.environment-variables > .rows,
+.environment-variables > .form-field {
+  width: 100%;
+}
+
+.variable-fields {
+  border-top: 1px solid var(--border);
+  background: var(--sunken);
+}
+
+.variable-overridden {
+  padding: 0 14px 10px;
+}
+
+.shared-definition-note {
+  flex-basis: 100%;
+}
+
+@media (max-width: 760px) {
+  .row .variable-summary > *,
+  .variable-summary > *,
+  .shared-definition-row > span:has(> .variable-summary),
+  .rows > .entry-row > .row > .variable-summary {
+    flex-basis: 100%;
+  }
+
+  .rows > .entry-row > .row:has(> .variable-summary) {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
 }
 
 /* A folder inside another sits under its parent's heading, on a line that shows where the parent ends. */
@@ -3294,7 +3380,7 @@ select.field {
     row-gap: 2px;
   }
 
-  .profile-row .row-name {
+  .profile-row > .row-name {
     flex-basis: 8rem;
   }
 

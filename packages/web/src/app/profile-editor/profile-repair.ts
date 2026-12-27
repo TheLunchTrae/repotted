@@ -1,9 +1,12 @@
 import { computed, signal } from '@preact/signals';
 import { tidiedProfileText } from '@repotted/core';
+import { parse } from 'yaml';
 
 import { readFile, writeFile } from '../../engine/files.js';
 import { basename } from '../../engine/path.js';
 import { messageOf } from '../failure.js';
+import { withMembers } from '../with-members.js';
+import { variablesLikeSecretsAmong, variablesSetIn } from './variables.js';
 
 /** The engine's reason without its marks, and with the file by its name, since the editor shows it beside that profile. */
 export function reasonOf(error: unknown, file: string): string {
@@ -11,6 +14,18 @@ export function reasonOf(error: unknown, file: string): string {
     .replaceAll(file, basename(file))
     .replaceAll('✖ ', '')
     .replaceAll(/\s*→ at /gu, ', at ');
+}
+
+function variablesInValidYaml(text: string): ReturnType<typeof variablesSetIn> {
+  try {
+    return variablesSetIn(parse(text));
+  } catch {
+    return [];
+  }
+}
+
+function withoutWhitespace(text: string): string {
+  return text.replaceAll(/\s/gu, '');
 }
 
 export class ProfileRepair {
@@ -22,6 +37,7 @@ export class ProfileRepair {
   readonly saveError = signal<string | undefined>(undefined);
   readonly #original;
   readonly #checkText: (text: string) => Promise<void>;
+  readonly #valuesSaidNotToBeSecrets = signal<ReadonlySet<string>>(new Set());
   #check = 0;
 
   constructor(file: string, text: string, problem: string, checkText: (text: string) => Promise<void>) {
@@ -33,9 +49,26 @@ export class ProfileRepair {
   }
 
   readonly dirty = computed(() => this.text.value !== this.#original.value);
+  /** Leaves out what the file held already, which its text says even while it isn't valid YAML. */
+  readonly variablesLikeSecrets = computed(() => {
+    const held = withoutWhitespace(this.#original.value);
+    return variablesLikeSecretsAmong(variablesInValidYaml(this.text.value), (value) =>
+      this.#valuesSaidNotToBeSecrets.value.has(value),
+    ).filter(({ value }) => !held.includes(withoutWhitespace(value)));
+  });
   readonly canSave = computed(
-    () => this.dirty.value && !this.checking.value && this.problem.value === undefined && !this.saving.value,
+    () =>
+      this.dirty.value &&
+      !this.checking.value &&
+      this.problem.value === undefined &&
+      this.variablesLikeSecrets.value.every(({ saidNotToBeSecret }) => saidNotToBeSecret) &&
+      !this.saving.value,
   );
+
+  /** Lasts for that value until the file is read again. */
+  sayWhetherSecret(value: string, isSecret: boolean): void {
+    this.#valuesSaidNotToBeSecrets.value = withMembers(this.#valuesSaidNotToBeSecrets.value, [value], !isSecret);
+  }
 
   async type(text: string): Promise<void> {
     this.text.value = text;

@@ -175,7 +175,7 @@ interface ShellProps {
 }
 
 export function Shell({ status, account, user, router, onSignOut, children }: ShellProps): JSX.Element {
-  const onPhone = usePhone('(max-width: 1100px)');
+  const onPhone = usePhone('(max-width: 1200px)');
   return (
     <div class="shell">
       <header class="shell-bar">

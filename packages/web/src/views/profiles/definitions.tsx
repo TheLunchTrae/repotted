@@ -1,10 +1,13 @@
+import type { DefinitionKind } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { counted } from '../../app/counted.js';
+import { ownSettingsAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import type { definitionTypes } from '../../app/profiles/definition-types.js';
 import { nounsOf } from '../../app/profiles/profile-folders.js';
-import type { Profiles } from '../../app/profiles/profiles.js';
+import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import type { ApplyAfterSave } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { resolve } from '../../engine/path.js';
@@ -17,8 +20,54 @@ import { FolderDialogs, FolderedList, ListingRow, SelectedPanel, shownIn, useFol
 import { ImportButton, ImportPage } from './import.js';
 import { NewProfileForm } from './new-profile.js';
 import { Banners, CapturesUnderWay, ChangingPill, DeleteProfiles, Profile, type ProfilesDialog } from './profiles.js';
+import { PublicVariablesNotice } from './public-variables.js';
 import { useRelocations } from './relocations.js';
 import { RulesetTypeFilter, RulesetTypePill } from './ruleset-type.js';
+import { definitionAddress, type SharedDefinitions } from './shared-definitions.js';
+import { VariableSummary } from './variable-summary.js';
+
+/** A profile, a repository's own settings, or for a variable, an environment. */
+function DefinitionUser({
+  user,
+  profiles,
+  router,
+}: SharedDefinitions & { readonly user: ProfileListing }): JSX.Element {
+  if (user.kind === 'repository' && user.repository !== undefined) {
+    return (
+      <Link class="link" router={router} to={ownSettingsAddress(user.repository)}>
+        {user.repository}
+      </Link>
+    );
+  }
+  if (user.kind !== undefined) {
+    return (
+      <Link class="link" router={router} to={definitionAddress(profiles, user)}>
+        {user.name}
+      </Link>
+    );
+  }
+  return (
+    <button
+      class="link"
+      type="button"
+      onClick={() => {
+        run(profiles.select(user));
+        router.go('/profiles');
+      }}
+    >
+      {user.name}
+    </button>
+  );
+}
+
+const createAndUse = 'Create a definition once and use it across profiles.';
+
+const subtitles: Readonly<Record<DefinitionKind, string>> = {
+  'actions-policy': 'Control workflow execution with named policies. Reuse each policy across profiles.',
+  ruleset: createAndUse,
+  environment: createAndUse,
+  variable: 'Set a value once and use it in many repositories. Not for secrets.',
+};
 
 export function DefinitionsPage({
   library,
@@ -121,6 +170,7 @@ export function DefinitionsPage({
             <BackToList router={router} library={library} />
           </p>
           <Banners profiles={profiles} />
+          {kind === 'variable' && <PublicVariablesNotice profiles={profiles} repositories={repositories} />}
           <div class="definition-layout">
             {profiles.selected.value?.file === listing.file && (
               <Profile
@@ -143,21 +193,14 @@ export function DefinitionsPage({
             <aside class="definition-users">
               <span class="pill">Shared definition</span>
               <h2>
-                Used by {users.length} {users.length === 1 ? 'profile' : 'profiles'}
+                {users.every((user) => user.kind === undefined)
+                  ? `Used by ${counted(users.length, 'profile')}`
+                  : `Used in ${counted(users.length, 'place')}`}
               </h2>
               <ul>
-                {users.map((profile) => (
-                  <li key={profile.file}>
-                    <button
-                      class="link"
-                      type="button"
-                      onClick={() => {
-                        run(profiles.select(profile));
-                        router.go('/profiles');
-                      }}
-                    >
-                      {profile.name}
-                    </button>
+                {users.map((user) => (
+                  <li key={user.file}>
+                    <DefinitionUser user={user} profiles={profiles} router={router} />
                   </li>
                 ))}
               </ul>
@@ -203,11 +246,7 @@ export function DefinitionsPage({
               <h1 ref={heading} tabIndex={-1}>
                 {library.title}
               </h1>
-              <p class="muted">
-                {kind === 'actions-policy'
-                  ? 'Control workflow execution with named policies. Reuse each policy across profiles.'
-                  : 'Create a definition once and use it across profiles.'}
-              </p>
+              <p class="muted">{subtitles[kind]}</p>
             </div>
             <div class="page-actions">
               <ImportButton profiles={profiles} router={router} kind={kind} />
@@ -217,6 +256,7 @@ export function DefinitionsPage({
             </div>
           </div>
           <Banners profiles={profiles} />
+          {kind === 'variable' && <PublicVariablesNotice profiles={profiles} repositories={repositories} />}
           <CapturesUnderWay profiles={profiles} kind={kind} />
           {profiles.hasList.value && !nothingToList && (
             <div class="toolbar">
@@ -293,14 +333,20 @@ export function DefinitionsPage({
                       draggable={drag === undefined ? undefined : false}
                       to={`${library.path}?definition=${encodeURIComponent(profiles.pathOf(definition))}`}
                     >
-                      <span class="row-name">{definition.name}</span>
+                      {kind === 'variable' ? (
+                        <VariableSummary name={definition.name} value={definition.variable?.value ?? ''} />
+                      ) : (
+                        <span class="row-name">{definition.name}</span>
+                      )}
                       <ChangingPill change={profiles.backgroundChanges.changeTo(definition.file)} />
                       {profiles.unsaved.value.has(definition.file) && <span class="pill pill-drift">Not saved</span>}
                       {definition.problem !== null && <span class="pill pill-drift">Needs repair</span>}
                       {kind === 'ruleset' && <RulesetTypePill target={definition.ruleset_target} />}
-                      <span class="profile-row-details definition-row-users muted small">
-                        Used by {count} {count === 1 ? 'profile' : 'profiles'}
-                      </span>
+                      {kind !== 'variable' && (
+                        <span class="profile-row-details definition-row-users muted small">
+                          Used by {count} {count === 1 ? 'profile' : 'profiles'}
+                        </span>
+                      )}
                     </Link>
                   </ListingRow>
                 );

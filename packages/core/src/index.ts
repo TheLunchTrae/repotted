@@ -46,7 +46,8 @@ export { branchPatternProblem } from './profiles/ref-names.js';
 export { isDeepEqual } from './shared/equal.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
-export { withRewrittenVariableReferences } from './profiles/environment-variables.js';
+export { variableReferencesOf, withRewrittenVariableReferences } from './profiles/environment-variables.js';
+export { looksLikeSecret } from './profiles/variable-values.js';
 export { tidiedProfileText } from './profiles/profile-fields.js';
 export type { ConfigurationProblem, EditableProfile } from './profiles/editing.js';
 export { ownerHas, ownerTypes, partOwnerTypeCannotHold, settingRules } from './profiles/owner.js';
@@ -63,8 +64,9 @@ export {
   policyActorTypes,
   profileFileJsonSchema,
   profileReferences,
+  variableKey,
 } from './profiles/schema.js';
-export type { DefinitionKind, ProfileReferences, RulesetTarget } from './profiles/schema.js';
+export type { DefinitionKind, ProfileReferences, RulesetTarget, Variable } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';
 export type { InstallationMissingPermissions, RefusedInstallation } from './github/repositories.js';
 export { listBranches, profilesDifferBetweenCommits, readBranchChanges } from './profiles/branch-changes.js';

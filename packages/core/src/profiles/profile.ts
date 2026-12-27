@@ -69,6 +69,7 @@ import {
   type RulesetTarget,
   securitySettings,
   type ValueProblem,
+  type Variable,
   type VariableEntry,
 } from './schema.js';
 import { activeProfileSettings, activeSettings } from './setting-dependencies.js';
@@ -1447,15 +1448,25 @@ export interface ProfileListing {
   readonly repository?: string | undefined;
   /** What a reusable ruleset covers, even when it doesn't resolve; left out when it names none that can be read, or only removes the ruleset. */
   readonly ruleset_target?: RulesetTarget | undefined;
+  /** What a reusable variable sets, even when it doesn't resolve; left out when it can't be read, or only removes the variable. */
+  readonly variable?: Variable | undefined;
 }
 
-/** A definition can hold a draft beside the entry that applies, whose target is the one that counts. */
-function rulesetTargetIn(definition: unknown): RulesetTarget | undefined {
-  const rulesets = getIn(definition, ['rulesets']);
-  const entries: unknown[] = Array.isArray(rulesets) ? rulesets : [];
-  const records = entries.filter(isRecord);
+/** A definition can hold a draft beside the entry that applies, which is the one that counts. */
+function entrySetIn(definition: unknown, section: DefinitionSection): Readonly<Record<string, unknown>> | undefined {
+  const listed = getIn(definition, [section]);
+  const records = (Array.isArray(listed) ? listed : []).filter(isRecord);
   const entry = records.find((record) => !isDraft(record)) ?? records[0];
-  return entry?.['absent'] === true ? undefined : ruleset.shape.target.safeParse(entry?.['target']).data;
+  return entry?.['absent'] === true ? undefined : entry;
+}
+
+function rulesetTargetIn(definition: unknown): RulesetTarget | undefined {
+  return ruleset.shape.target.safeParse(entrySetIn(definition, 'rulesets')?.['target']).data;
+}
+
+function variableIn(definition: unknown): Variable | undefined {
+  const { name, value } = entrySetIn(definition, 'variables') ?? {};
+  return typeof name === 'string' && typeof value === 'string' ? { name, value } : undefined;
 }
 
 function repositoryNamedIn(value: unknown): string | undefined {
@@ -1496,6 +1507,7 @@ async function listFolder(
     let repository: string | undefined;
     let references: readonly string[] = [];
     let target: RulesetTarget | undefined;
+    let shownVariable: Variable | undefined;
     try {
       const text = await readFile(file, 'utf8');
       references = declaredReferences(text).map((reference) => path.resolve(path.dirname(file), reference));
@@ -1505,6 +1517,7 @@ async function listFolder(
       // One that names no repository is nobody's own settings, so it lists as a file with a problem like any other.
       kind = kind === 'repository' && repository === undefined ? undefined : kind;
       target = kind === 'ruleset' ? rulesetTargetIn(raw) : undefined;
+      shownVariable = kind === 'variable' ? variableIn(raw) : undefined;
       const { links } = await readChain(file, profileLayer);
       file = links[0].file;
       owner = resolveChain(links, file).resolved.profile.owner_type ?? null;
@@ -1520,6 +1533,7 @@ async function listFolder(
       ...(kind === undefined ? {} : { kind }),
       ...(repository === undefined ? {} : { repository }),
       ...(target === undefined ? {} : { ruleset_target: target }),
+      ...(shownVariable === undefined ? {} : { variable: shownVariable }),
       ...(references.length === 0 ? {} : { references }),
     });
   }

@@ -135,7 +135,7 @@ out for the narrow screen:
 - The header is one row: **Repotted**, the
   [sync button](#sync-and-refresh), then your avatar with a menu icon.
   That menu holds **Repositories**, **Profiles**, **Actions policies**,
-  **Rulesets**, **Environments**, and **Settings**, then your
+  **Rulesets**, **Environments**, **Variables**, and **Settings**, then your
   account, **Add repositories** and **Sign out**.
 - A repository's details open as a screen of their own; **Repositories**, at
   its top, or the browser's back returns to the list.
@@ -671,11 +671,12 @@ and the reusable definitions they use, all together. Folders supply profiles but
 never ownership defaults. Two repositories using the same profiles can own
 different sections. An owned empty section deliberately removes every
 repository-owned entry in that section; leaving ownership off preserves
-unlisted entries. You can own Actions policies, rulesets, environments, and
-labels, and each choice says what it deletes. Autolinks and variables can be owned only from
+unlisted entries. You can own Actions policies, rulesets, environments,
+variables, and labels, and each choice says what it deletes. **Variables** covers the
+repository's own variables, not those of its environments. Autolinks can be owned only from
 the [CLI](cli.md#choose-full-section-ownership), because the web app doesn't
-edit them; the web app ignores ownership of either saved for a repository and
-leaves its unlisted autolinks and variables alone. See [Full section ownership](profiles.md#full-section-ownership)
+edit them; the web app ignores ownership of them saved for a repository and
+leaves its unlisted autolinks alone. See [Full section ownership](profiles.md#full-section-ownership)
 for what ownership keeps and removes.
 
 **Review apply** starts with the saved ownership, and batch reviews use each
@@ -719,6 +720,9 @@ and no profiles.
 Under **Actions**, patterns in **Added action patterns** join the allowed
 patterns of the repository's profiles. A list in **Allowed action patterns**
 replaces theirs.
+
+Under **Variables**, **Use a shared variable** links one from the
+[**Variables** library](#share-variables), as in a profile.
 
 Every apply of a profile to the repository, alone or in a batch, puts its own
 settings on top. The review of a single apply marks what they set **Own
@@ -878,13 +882,14 @@ written is taken back.
 
 ### Shared definitions
 
-Open **Actions policies**, **Rulesets**, or **Environments** from the main
+Open **Actions policies**, **Rulesets**, **Environments**, or **Variables** from the main
 navigation to create and edit shared definitions independently of profiles. In
 windows where those links need more room, they appear in the account menu. Each
 library lists its definitions; opening one shows its settings, **Used by**
 profiles, and assigned repositories. **New Actions policy**, **New ruleset**,
 or **New environment** in a library makes one from nothing, from a repository,
-or as a copy of a saved definition. Enter its file name and, unless it is a
+or as a copy of a saved definition; [Share variables](#share-variables) covers
+**New variable**. Enter its file name and, unless it is a
 copy, its name on GitHub in **Target name**. Definitions are kept and synced
 with your profiles.
 
@@ -948,6 +953,48 @@ selected, and the panel names them. **All** brings back the whole list, and so
 does adding a ruleset or a folder that the chosen type would hide. The choice
 stays in this tab until you reload the page.
 
+### Share variables
+
+The **Variables** library keeps values that several repositories use, such as
+an Apple team ID, so you change each one in one place. Each row shows a
+variable's name and value. **New variable** asks for its **Name**, which is
+put in uppercase as GitHub does, and its **Value**. **File name** follows the
+name until you change it. To start from a variable that a repository has,
+enter its name and choose **A repository**.
+
+In a profile's **Variables** tab, **Use a shared variable** links one, and
+**New variable** adds one with a value typed in the profile. **Also save as a
+shared variable** puts a new one in the library and links it. A value typed in
+the profile is used instead of a linked one of the same name, once it is more
+than a draft, and the linked one says so. One set to be removed from the
+repository is deleted there, whatever the linked one says. In an apply's one-off edits, **Use a shared variable** copies the
+value the variable has now, since the edits apply once.
+
+An environment has **Variables** of its own, for jobs that use it. They win
+over the repository's variable of the same name. In an environment's form,
+**Use a shared variable** links one, **New variable here** adds one that is
+only in that environment, and **Remove** takes one off the list. Click a
+variable to edit it.
+
+Removing a variable from a profile or an environment stops managing it and
+leaves it on GitHub. To delete it there, open it and choose **Remove it from
+the repository** or **Remove it from the environment**.
+
+**Don't keep secrets here.** A variable is saved with your profiles and shows
+in workflow logs. When a value looks like a well-known secret, such as a GitHub
+token, **Save** and **Save as draft** wait until you change it or select **It
+isn't a secret**. That answer holds for that value while the editor is open. A
+value that is saved already isn't asked about again. An import, a capture, and
+YAML you correct under **Fix the profile** ask about the values they bring too;
+for a capture that stopped, use **Change** on it to answer. A one-time apply
+doesn't ask about a value the Repotted App has no permission to write, since it
+skips it. A name such as `APP_TOKEN` only gets a hint. When your
+profiles are kept in a public repository, the library, a variable's page, and
+the **New variable** form say that anyone can see the values.
+
+Changing a shared variable changes nothing on GitHub until you review an apply
+to the repositories that use it.
+
 ### Make a profile
 
 Click **New profile** above the list, name it, and choose what it starts
@@ -986,7 +1033,9 @@ the setting or entry it is in, as **Wiki in Repository**, and each name goes
 to that setting, as **Go to it** does. Correct the values in the forms, or use **Remove
 invalid configuration** for a malformed area, such as an `extends` line,
 which a profile can't have. For a reusable definition that is gone, it
-removes the profile's link to that one and keeps the others. Errors in a
+removes the profile's link to that one and keeps the others. For a shared
+variable that is gone from an environment, **Take out this link** does the
+same and keeps the rest of the environment. Errors in a
 reusable definition it references name the file to open. Unknown keys are ignored on load and removed from this file
 when saving. Saving also sets a ruleset bypass actor ID that GitHub ignores,
 such as an organization owner's, to the one GitHub keeps, and the preview
@@ -1011,7 +1060,7 @@ became invalid stay unsaved too and return to its settings after repair.
 
 Open a profile to edit it. Its tabs follow the parts of a repository's
 setup: **Repository**, **Merge**, **Actions**, **Security**, **Pages**,
-**Rulesets**, **Environments**, and **Labels**. A
+**Actions policies**, **Rulesets**, **Environments**, **Variables**, and **Labels**. A
 setting's own options sit indented under it. Names and numbers are typed in a
 box; until what you type is valid, the page says what's wrong and won't save,
 and **Reset** beside the setting puts it back. A box checks what you type by
@@ -1022,7 +1071,7 @@ tag patterns that git wouldn't take.
 While something holds Save back, the bar says how many things, as **2 things
 to fix**, and each tab with one shows a count. The count opens a list of each
 thing, with where it is and why. **Go to it** opens its tab, or its ruleset,
-environment, or label, and puts you in the box, which pulses twice so you can
+environment, variable, or label, and puts you in the box, which pulses twice so you can
 find it. With reduced motion turned on in your system settings, it is
 outlined for a moment instead. **Reset** puts that one back,
 and **Reset all**, with more than one, puts them all back. A setting hidden
@@ -1052,7 +1101,7 @@ apply's edits, from a profile it starts from, **Not saved yet** only those with 
 and **Drafts**, on a profile with a draft, only those in it. The settings
 found show in place of the tabs, each under its tab's and group's name, and
 stay while you edit them, until you save or search again. **Show every
-setting** goes back to the tabs. Rulesets, environments, and labels are not
+setting** goes back to the tabs. Rulesets, environments, variables, and labels are not
 searched; they stay on their own tabs.
 
 A profile manages only what it names. A setting that says **Not managed**
@@ -1142,10 +1191,11 @@ definition keeps it open, since the editing goes on from there.
 **Save as draft** keeps your changes in the profile without applying them:
 a [draft](profiles.md#drafts) is saved, and synced when profiles are kept on
 GitHub, but plans leave it out. A draft can be unfinished, so **Save as
-draft** needs only that each new ruleset, environment, or label has a name
-of its own. A profile with a draft says so above its tabs, with how many
+draft** needs only that each new ruleset, environment, variable, or label has a name
+of its own, and an answer about any value that
+[looks like a secret](#share-variables). A profile with a draft says so above its tabs, with how many
 changes the draft holds and what stops any of them from applying. The
-profile opens on its draft: each setting, ruleset, environment, and label in
+profile opens on its draft: each setting, ruleset, environment, variable, and label in
 it is marked **Draft**, and a setting says what applies now.
 
 **Save** applies the whole draft together with your unsaved changes, so it
@@ -1164,8 +1214,8 @@ and so does a sync that finds the profile deleted or renamed on GitHub.
 The browser also asks in the moment after any change to your profiles,
 while it is still storing that change.
 
-**Rulesets**, **Environments**, and **Labels** each list what the profile
-names, with **New ruleset**, **New environment**, or **New label**. Each
+**Rulesets**, **Environments**, **Variables**, and **Labels** each list what the profile
+names, with **New ruleset**, **New environment**, **New variable**, or **New label**. Each
 ruleset is marked with its type, as in the
 [**Rulesets** library](#shared-definitions). Click one to open it. Its form
 changes only what you edit, so anything it doesn't
@@ -1178,7 +1228,7 @@ Removing keeps what the entry had, in case you choose **Manage it** again
 before saving. **Take out of profile** stops the profile from managing it at
 all; **Put it back** in the list undoes that before you save.
 
-Under **New Actions policy**, **New ruleset**, **New environment**, or **New label**, **Reset all**
+Under **New Actions policy**, **New ruleset**, **New environment**, **New variable**, or **New label**, **Reset all**
 puts every entry in the list with a change you haven't saved back as it was,
 **Take out all** takes out every entry the profile names, along with new
 ones, and **Put all back** puts back every entry that is taken out. An entry
@@ -1236,12 +1286,12 @@ ruleset names it, so you can deselect it.
 An environment that deploys from **Chosen branches and tags** takes
 **Branch patterns** and **Tag patterns**, one a line.
 
-A ruleset, environment, or label is saved whole. If it changed elsewhere
+A ruleset, environment, variable, or label is saved whole. If it changed elsewhere
 since you edited it, such as in a sync with GitHub, the page says so and
 doesn't save over that change: **Keep mine** saves your version over it, and
 **Reset** shows the new one.
 
-GitHub knows rulesets and environments by name. If you rename one, applying
+GitHub knows rulesets, environments, and variables by name. If you rename one, applying
 the profile creates a new one with the new name and leaves the old one on the
 repository, and the form says so. You can rename only an entry that this
 file names on its own; one from a reusable definition, or from a profile an
@@ -1256,7 +1306,7 @@ requests keep the label. When you rename a label, **Rename it on GitHub too**
 adds its old name there. See [Labels](profiles.md#labels) for what apply does
 with renames.
 
-Topics, custom properties, autolinks, and [variables](profiles.md#variables) are
+Topics, custom properties, and autolinks are
 not edited here yet. A profile keeps those it has, and reviews show what
 they change.
 
@@ -1272,7 +1322,7 @@ environment uses, so it imports where those definitions aren't. A reusable
 environment's file includes its shared variables too.
 
 **Import** beside **New profile**, and beside **New Actions policy**,
-**New ruleset**, and **New environment** in each library, takes a YAML
+**New ruleset**, **New environment**, and **New variable** in each library, takes a YAML
 file that **Export** made, or one you wrote. **Import** in **Rulesets**
 also takes a ruleset that GitHub's **Export ruleset** downloaded, as
 JSON. Each page takes only its own kind of file.
@@ -1329,7 +1379,7 @@ doesn't have it, and **Export** doesn't add it.
 the panel for selected repositories, applies a file once without adding
 anything to your profiles or libraries. It takes any file the other
 **Import** buttons take: a profile, an Actions policy, a ruleset, an
-environment, or a ruleset that GitHub exported.
+environment, a variable, or a ruleset that GitHub exported.
 
 The file's settings open as the apply's one-off edits, under a note naming
 the file, and the apply goes on as any change of settings once does. A

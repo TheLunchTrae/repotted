@@ -167,6 +167,7 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
             key={editor.file}
             name={`Own settings of ${repository}`}
             editor={editor}
+            sharedDefinitions={{ profiles, router }}
             listsConfigurationProblems
             saving={{
               save,

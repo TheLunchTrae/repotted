@@ -253,9 +253,7 @@ describe('--json', () => {
     const captured = await cli(github, 'capture', 'lunch/app', '--kind', 'variable', '--name', 'team', '-o', file);
 
     expect(captured).toMatchObject({ code: 0, err: `Wrote ${file}\n` });
-    expect(await readFile(file, 'utf8')).toBe(
-      'kind: variable\nowner_type: organization\nvariables:\n  - name: TEAM\n    value: A1\n',
-    );
+    expect(await readFile(file, 'utf8')).toBe('kind: variable\nvariables:\n  - name: TEAM\n    value: A1\n');
     github.state.variables = [];
     const planned = await cli(github, 'plan', 'lunch/app', '--profile', file);
     expect(planned.out).toContain('+ create variable "TEAM"\n      value: unset -> "A1"');

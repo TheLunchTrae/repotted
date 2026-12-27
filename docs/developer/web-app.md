@@ -482,7 +482,8 @@ that the Rulesets page shows, `Profiles.rulesetTypeShown`, are kept for the
 visit only, never in shared preferences, so opening a folder, selecting a
 profile or filtering rulesets commits nothing. A ruleset's type comes from
 its listing's `ruleset_target`, which core reads even from a file with a
-problem.
+problem. A variable's listing has its name and value in `variable` in the same
+way, so the library and the links to it show the value without opening files.
 
 A config repository is marked so a new browser can find it
 (`src/app/profiles/config-marker.ts`): the `repotted-config` topic, set through
@@ -506,14 +507,31 @@ tab by tab, with what each depends on; a test sets every one through the
 engine, so a setting the engine doesn't take fails there. A change is
 previewed with the engine's `previewProfileChanges` and saved with `editProfile`,
 which writes only the settings that changed and keeps the file's comments.
-Rulesets, environments, and labels are written whole. `entry-forms.ts` has
+Rulesets, environments, variables, and labels are written whole. `entry-forms.ts` has
 the functions that change one thing in an entry and leave the rest of it as
 the file has it, and `entry-edits.ts` holds each change with the saved entry
 it was made on, so a save never writes an entry over one that has since
 changed elsewhere. `views/profile-editor/entries.tsx` only draws them.
 
-`views/profiles/definitions.tsx` gives Actions policies, rulesets, and
-environments separate routes. It reuses `NewProfileForm` fixed to a kind
+`views/profile-editor/variables.tsx` draws the variables: the value field and
+**It isn't a secret** for one of a profile, and the list inside an
+environment's form, which holds typed variables and links to shared ones. The
+rules without a view are in `app/profile-editor/variables.ts`. `EntryEdits`
+decides whether a value that looks like a secret holds the save back
+(`secretCheckOf`): never one that the entry has saved already, and otherwise
+until `sayWhetherSecret` says it isn't one. The answers go by value, last as long as
+the editor, and are never stored. For a file that is being added,
+`EditorStore.fileBeingAdded` makes the values in it count as new, and
+names those the editor has no field for, such as the ones in definitions an
+import carries, which `ProfileSettings` asks about above the tabs. In a
+one-time apply from a file, a value the installation can't write isn't asked
+about. `ProfileRepair` asks the same about YAML that is corrected by hand. A new
+variable's form and a capture check the same in `Profiles.create`, where the
+answer holds only for the value it names: a capture that was refused keeps that
+value as `valueLikeSecret`, for the form that **Change** opens.
+
+`views/profiles/definitions.tsx` gives Actions policies, rulesets,
+environments, and variables separate routes. It reuses `NewProfileForm` fixed to a kind
 and the existing profile editor, preserving capture, duplicate, owner
 handling, and drafts. `Profiles.definitions` derives library
 lists from the same listings; the profile tree filters them out without
@@ -554,8 +572,12 @@ staged apply's own validation checks them, and close the apply again when it
 refuses them.
 
 `SharedDefinition` adds a reference picker to each related profile editor
-tab. `ProfileEditor` keeps the choice to save a new Actions policy, ruleset, or
-environment as a reusable definition with its other unsaved changes, and the
+tab. `EditorStore.sharedDefinitions` says which tabs get one: all of them for a
+profile, **Variables** for a repository's own settings, and for one apply's
+edits a picker that copies a variable's value, since a staged apply holds no
+references of its own. An environment's variables use the same
+`SharedDefinitionPicker` wherever the environment is edited. `ProfileEditor` keeps the choice to save a new Actions policy, ruleset, environment, or
+variable as a reusable definition with its other unsaved changes, and the
 profile store's `saveReusable` capability keeps that choice out of standalone
 definition and staged apply editors. `save-reusable-definitions.ts` writes the
 definitions and the profile that references them in one write turn, or none of

@@ -43,8 +43,8 @@ export function SignIn({ account }: { readonly account: Account }): JSX.Element 
         <p class="wordmark">Repotted</p>
         <h1>Set up every repository the same way</h1>
         <p class="muted">
-          Write down a repository's settings, rulesets, environments, and labels once, as a profile. Compare any
-          repository with it, review what differs, and apply the changes.
+          Write down a repository's settings, rulesets, environments, variables, and labels once, as a profile. Compare
+          any repository with it, review what differs, and apply the changes.
         </p>
         {state.status === 'checking' && (
           <Loading>

@@ -3,11 +3,12 @@ import * as z from 'zod/mini';
 
 import { readableEntries } from '../preferences/readable-entries.js';
 
-/** The sections the web app offers to own. It edits no autolinks or variables, so it leaves those to the CLI. */
+/** The sections the web app offers to own. It edits no autolinks, so it leaves those to the CLI. */
 export const ownableSections = [
   'actions_policies',
   'rulesets',
   'environments',
+  'variables',
   'labels',
 ] as const satisfies readonly AuthoritativeSection[];
 export type OwnableSection = (typeof ownableSections)[number];

@@ -176,7 +176,8 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   a profile with a problem. A reusable definition also has `kind`,
   `actions-policy`, `ruleset`, `environment` or `variable`, and a ruleset whose file sets
   its `target` has it as `ruleset_target`, `branch`, `tag` or `push`, even when
-  the file has a problem, unless the file only removes the ruleset. A file with references has
+  the file has a problem, unless the file only removes the ruleset. A variable's has `variable`, `{ name, value }`,
+  in the same way. A file with references has
   `references`, their absolute paths, those of its environments included. A repository's
   [own settings](profiles.md#a-repositorys-own-settings) have
   `kind: repository`, and `repository` with the `owner/name` they are for.

@@ -1,5 +1,5 @@
 import { isDeepEqual, policyActorTypes } from '@repotted/core';
-import type { ComponentChildren, JSX } from 'preact';
+import type { JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import { counted } from '../../app/counted.js';
@@ -46,14 +46,19 @@ import {
   withStatusChecks,
 } from '../../app/profile-editor/entry-forms.js';
 import type { EntryListBatch, ProfileEditor } from '../../app/profile-editor/profile-editor.js';
+import { asVariableName } from '../../app/profile-editor/variables.js';
 import { Check } from '../layout/check.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import { RulesetTypePill } from '../profiles/ruleset-type.js';
+import type { SharedDefinitions } from '../profiles/shared-definitions.js';
+import { VariableSummary } from '../profiles/variable-summary.js';
 import { type BatchAction, BatchActions, describeEntriesDone } from './batch-actions.js';
 import { BypassList } from './bypass-list.js';
+import { Group, TextBox, type TextProps, text } from './entry-fields.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { ReusableDefinitionOption } from './reusable-definition.js';
+import { EntryStateChoice, EnvironmentVariables, VariableNameNote, VariableValue } from './variables.js';
 
 /** GitHub's own label colors, as its color picker offers them. */
 const palette: readonly (readonly [string, string])[] = [
@@ -105,10 +110,6 @@ const pullRequestFlags: readonly (readonly [string, string])[] = [
 function luminance(hex: string): number {
   const [red = 0, green = 0, blue = 0] = [0, 2, 4].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-function text(value: unknown): string {
-  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 }
 
 interface FormProps {
@@ -177,95 +178,6 @@ function Choice<Value>({ label, options, value, onChoose }: ChoiceProps<Value>):
   );
 }
 
-interface TextProps {
-  readonly label: string;
-  readonly value: string;
-  /** Takes what is typed, and answers why it can't be a value when it can't. */
-  readonly onText: (text: string) => string | undefined;
-  readonly multiline?: boolean;
-  readonly mono?: boolean;
-  readonly placeholder?: string;
-  readonly note?: string | undefined;
-  readonly problem?: string | undefined;
-  readonly disabled?: boolean;
-  /** The field of the entry it edits, so going to a problem in it can find it. */
-  readonly field?: EntryField;
-  readonly nested?: boolean;
-}
-
-/**
- * A text box that keeps what is typed in it, as typed, while the entry it
- * edits is redrawn. Text that can't be a value stays with why until the box
- * is left, when it shows the entry's value again.
- */
-function TextBox({
-  label,
-  value,
-  onText,
-  multiline,
-  mono,
-  placeholder,
-  note,
-  problem,
-  disabled,
-  field,
-  nested,
-}: TextProps): JSX.Element {
-  const id = useId();
-  const [typed, setTyped] = useState<string | undefined>(undefined);
-  const [refused, setRefused] = useState<string | undefined>(undefined);
-  const wrong = refused ?? problem;
-  const shared = {
-    id,
-    class: `field${mono === true ? ' mono' : ''}${multiline === true ? ' field-lines' : ''}`,
-    'aria-invalid': wrong !== undefined,
-    'aria-describedby': `${id}-help`,
-    'data-entry-field': field,
-    placeholder,
-    disabled,
-    value: typed ?? value,
-    onBlur: (): void => {
-      setTyped(undefined);
-      setRefused(undefined);
-    },
-  };
-  const take = (next: string): void => {
-    setTyped(next);
-    setRefused(onText(next));
-  };
-  return (
-    <div class={nested === true ? 'setting setting-nested' : 'setting'}>
-      <div class="setting-head">
-        <div class="setting-text">
-          <label for={id}>
-            <strong>{label}</strong>
-          </label>
-          {note !== undefined && <span class="muted small">{note}</span>}
-        </div>
-        {multiline === true ? (
-          <textarea
-            {...shared}
-            rows={Math.max(3, (typed ?? value).split('\n').length + 1)}
-            onInput={(event) => {
-              take(event.currentTarget.value);
-            }}
-          />
-        ) : (
-          <input
-            {...shared}
-            onInput={(event) => {
-              take(event.currentTarget.value);
-            }}
-          />
-        )}
-      </div>
-      <p id={`${id}-help`} class="problem small" role={wrong === undefined ? undefined : 'alert'}>
-        {wrong}
-      </p>
-    </div>
-  );
-}
-
 function FieldProblem({ problem }: { readonly problem: string | undefined }): JSX.Element | null {
   return problem === undefined ? null : (
     <p class="problem small" role="alert">
@@ -290,24 +202,6 @@ function LinesBox({ lines, onLines, ...box }: LinesProps): JSX.Element {
         return undefined;
       }}
     />
-  );
-}
-
-interface GroupProps {
-  readonly title: string;
-  readonly description?: string;
-  readonly children: ComponentChildren;
-}
-
-function Group({ title, description, children }: GroupProps): JSX.Element {
-  return (
-    <section class="settings-group" aria-label={title}>
-      <div>
-        <h2>{title}</h2>
-        {description !== undefined && <p class="muted small">{description}</p>}
-      </div>
-      <div class="settings">{children}</div>
-    </section>
   );
 }
 
@@ -739,7 +633,19 @@ const branchChoices: readonly (readonly [string, DeploymentBranches])[] = [
   ['Chosen branches and tags', 'chosen'],
 ];
 
-function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.Element {
+function EnvironmentForm({
+  entry,
+  saved,
+  change,
+  problemIn,
+  editor,
+  row,
+  shared,
+}: FormProps & {
+  readonly editor: ProfileEditor;
+  readonly row: EntryRow;
+  readonly shared: SharedDefinitions;
+}): JSX.Element {
   const branches = deploymentBranches(entry);
   const savedReviewers = items(saved?.['reviewers']);
   const patterns = (type: 'branch' | 'tag'): JSX.Element => (
@@ -814,6 +720,14 @@ function EnvironmentForm({ entry, saved, change, problemIn }: FormProps): JSX.El
         {branches === 'chosen' && patterns('branch')}
         {branches === 'chosen' && patterns('tag')}
       </Group>
+      <EnvironmentVariables
+        editor={editor}
+        row={row}
+        entry={entry}
+        change={change}
+        problemIn={problemIn}
+        shared={shared}
+      />
     </>
   );
 }
@@ -966,6 +880,9 @@ function summary(row: EntryRow): string {
   if (row.list === 'labels') {
     return text(entry['description']);
   }
+  if (row.list === 'variables') {
+    return text(entry['value']);
+  }
   return typeof entry['wait_timer'] === 'number' ? `Waits ${counted(entry['wait_timer'], 'minute')}` : '';
 }
 
@@ -977,9 +894,10 @@ interface EntryFormProps {
   readonly onBack: () => void;
   /** Set when the form opened to go to a problem in it. */
   readonly goTo: EntryGoTo | undefined;
+  readonly shared: SharedDefinitions;
 }
 
-function EntryForm({ editor, row, entry, onBack, goTo, single }: EntryFormProps): JSX.Element {
+function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFormProps): JSX.Element {
   const noun = entryNouns[row.list];
   const back = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
@@ -1114,45 +1032,41 @@ function EntryForm({ editor, row, entry, onBack, goTo, single }: EntryFormProps)
             value={name}
             disabled={!renamable}
             problem={problemIn('name')}
+            mono={row.list === 'variables'}
+            uppercase={row.list === 'variables'}
             note={
-              !renamable
-                ? `It comes from ${row.source}, so it keeps its name.`
-                : renamed && row.list !== 'labels'
-                  ? `GitHub knows each ${noun.one} by its name, so applying this profile creates ${name.trim()} and leaves ${appliedName} on each repository as it is.`
-                  : undefined
+              !renamable ? (
+                `It comes from ${row.source}, so it keeps its name.`
+              ) : renamed && row.list !== 'labels' ? (
+                `GitHub knows each ${noun.one} by its name, so applying this profile creates ${name.trim()} and leaves ${appliedName} on each repository as it is.`
+              ) : row.list === 'variables' && name.trim() !== '' ? (
+                <VariableNameNote name={name} />
+              ) : undefined
             }
             onText={(typed) => {
-              change({ ...entry, name: typed });
+              change({ ...entry, name: row.list === 'variables' ? asVariableName(typed) : typed });
               return undefined;
             }}
           />
-          <div class="setting">
-            <div class="segments" role="radiogroup" aria-label={`What the profile does with the ${noun.one}`}>
-              <label>
-                <input
-                  type="radio"
-                  name="entry-state"
-                  checked={!absent}
-                  onChange={() => {
-                    run(editor.setAbsent(row, false));
-                  }}
-                />
-                <span>Manage it</span>
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="entry-state"
-                  checked={absent}
-                  onChange={() => {
-                    run(editor.setAbsent(row, true));
-                  }}
-                />
-                <span>Remove it from the repository</span>
-              </label>
-            </div>
-            {absent && <p class="muted small">Applying deletes it from each repository that follows the profile.</p>}
-          </div>
+          {!absent && row.list === 'variables' && (
+            <VariableValue
+              editor={editor}
+              row={row}
+              variable={entry}
+              change={change}
+              field="value"
+              problem={problemIn('value')}
+            />
+          )}
+          <EntryStateChoice
+            subject={noun.one}
+            removeLabel="Remove it from the repository"
+            absent={absent}
+            whenAbsent="Applying deletes it from each repository that follows the profile."
+            onAbsent={(removes) => {
+              run(editor.setAbsent(row, removes));
+            }}
+          />
         </Group>
         {!absent && row.list === 'actions_policies' && (
           <ActionPolicyForm entry={entry} saved={row.saved} change={change} problemIn={problemIn} />
@@ -1169,7 +1083,15 @@ function EntryForm({ editor, row, entry, onBack, goTo, single }: EntryFormProps)
           />
         )}
         {!absent && row.list === 'environments' && (
-          <EnvironmentForm entry={entry} saved={row.saved} change={change} problemIn={problemIn} />
+          <EnvironmentForm
+            entry={entry}
+            saved={row.saved}
+            change={change}
+            problemIn={problemIn}
+            editor={editor}
+            row={row}
+            shared={shared}
+          />
         )}
         {!absent && row.list === 'labels' && (
           <LabelForm entry={entry} saved={row.saved} change={change} problemIn={problemIn} savedName={appliedName} />
@@ -1218,9 +1140,11 @@ interface EntriesProps {
   readonly editor: ProfileEditor;
   readonly list: EntryList;
   readonly goTo?: EntryGoTo | undefined;
+  /** The libraries an environment takes shared variables from. */
+  readonly shared: SharedDefinitions;
 }
 
-export function Entries({ editor, list: kind, goTo, single }: EntriesProps): JSX.Element {
+export function Entries({ editor, list: kind, goTo, single, shared: sharedDefinitions }: EntriesProps): JSX.Element {
   const [openKey, setOpenKey] = useState<string | undefined>(goTo?.rowKey);
   // Only the form a go-to opened puts the keyboard in its field; one opened from the list again starts at the top.
   const [goingTo, setGoingTo] = useState<EntryGoTo | undefined>(goTo);
@@ -1278,6 +1202,7 @@ export function Entries({ editor, list: kind, goTo, single }: EntriesProps): JSX
           entry={shown.entry}
           goTo={goingTo?.rowKey === shown.key ? goingTo : undefined}
           single={single === true}
+          shared={sharedDefinitions}
           onBack={() => {
             setOpenKey(undefined);
             setGoingTo(undefined);
@@ -1383,6 +1308,12 @@ export function Entries({ editor, list: kind, goTo, single }: EntriesProps): JSX
                     >
                       {name}
                     </span>
+                  ) : kind === 'variables' ? (
+                    <VariableSummary
+                      name={name === '' ? `New ${noun.one}` : name}
+                      value={summary(row)}
+                      struck={entry === undefined}
+                    />
                   ) : (
                     <span class={entry === undefined ? 'row-name struck' : 'row-name'}>
                       {name === '' ? `New ${noun.one}` : name}
@@ -1391,7 +1322,7 @@ export function Entries({ editor, list: kind, goTo, single }: EntriesProps): JSX
                   {kind === 'rulesets' && entry !== undefined && entry['absent'] !== true && (
                     <RulesetTypePill target={rulesetTarget(entry)} />
                   )}
-                  <span class="muted small entry-summary">{summary(row)}</span>
+                  {kind !== 'variables' && <span class="muted small entry-summary">{summary(row)}</span>}
                   {row.outOfDate ? (
                     <span class="pill pill-remove">Changed elsewhere</span>
                   ) : (

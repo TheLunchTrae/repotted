@@ -4,6 +4,7 @@ import {
   declaredReferences,
   isDeepEqual,
   type ProfileImport,
+  type Variable,
   withBundledInside,
   withRewrittenReferences,
 } from '@repotted/core';
@@ -11,6 +12,8 @@ import { parse } from 'yaml';
 
 import { readFile, rm } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
+import type { Entry } from '../profile-editor/entry-forms.js';
+import { entriesAt, variablesSetIn } from '../profile-editor/variables.js';
 import { libraryFolder } from './definition-types.js';
 import { entriesIn, profilePaths, writeFileMakingFolder } from './profile-files.js';
 import { isInFolder } from './profile-folders.js';
@@ -193,6 +196,24 @@ export async function stageProfileImport(options: {
     await writeFileMakingFolder(stagedDefinition, stagedText(definition.bundled.text, stagedDefinition));
   }
   return { folder, staging, importedInto, file: stagedFile, definitions };
+}
+
+function entriesBehindDrafts(file: unknown, list: 'variables' | 'environments'): readonly Entry[] {
+  const nameOf = (entry: Entry): string => String(entry['name']).toLowerCase();
+  const entries = entriesAt(file, list);
+  const drafted = new Set(entries.filter((entry) => entry['draft'] === true).map(nameOf));
+  return entries.filter((entry) => entry['draft'] !== true && drafted.has(nameOf(entry)));
+}
+
+/** What saving the import writes and its editor shows no field for: the definitions it adds, and entries under a draft. */
+export async function variablesBesideEditor({ file, definitions }: StagedImport): Promise<readonly Variable[]> {
+  const imported: unknown = parse(await readFile(file, 'utf8'));
+  const behindDrafts = {
+    variables: entriesBehindDrafts(imported, 'variables'),
+    environments: entriesBehindDrafts(imported, 'environments'),
+  };
+  const added = definitions.filter(({ state }) => state === 'new').map(({ bundled }): unknown => parse(bundled.text));
+  return [behindDrafts, ...added].flatMap(variablesSetIn);
 }
 
 /**
