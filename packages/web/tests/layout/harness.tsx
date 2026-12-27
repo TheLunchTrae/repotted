@@ -5,9 +5,10 @@
 // `?config-repositories` gives two repositories the repotted-config topic, which
 // asks which one holds the profiles. `?queued-applies` starts it with an apply
 // queued two hours ago, which the header then waits to be asked to continue.
-// `?assigned-variables` gives lunch/mobile and its folder shared variables, and
-// lets the App read the ones that are only on GitHub. lunch/infra has another
-// value for one of them there, and lunch/app uses it in environments too.
+// `?assigned-variables` gives lunch/mobile and its folder shared variables, lists
+// secrets lunch/api needs, and lets the App read the variables that are only
+// on GitHub. lunch/infra has another value for one of them there, and lunch/app
+// uses it in environments too.
 // `?config-limits` keeps the config repository from having rulesets, and the App from reading its Pages site.
 // `?archived-hidden` leaves its archived repository out of the list, as it is until someone shows it.
 
@@ -60,6 +61,7 @@ const repositories = names.map((name, index) => {
     pushed_at: name === 'lunch/mobile' ? null : new Date(Date.now() - daysSinceLastPush * day).toISOString(),
   };
 });
+const longSecretName = 'APP_STORE_CONNECT_DISTRIBUTION_CERTIFICATE_PASSWORD';
 const assignsVariables = new URLSearchParams(location.search).has('assigned-variables');
 const account: FakeAccount = {
   login: 'trae',
@@ -306,6 +308,16 @@ if (assignsVariables) {
   await writeFile(
     '/profiles/browser/repositories/lunch/mobile.yaml',
     'kind: repository\napply_to: lunch/mobile\nvariables: [{ name: APP_SCHEME, value: Lunchbox }]\n',
+  );
+  await writeFile(
+    '/profiles/browser/repositories/lunch/api.yaml',
+    [
+      'kind: repository',
+      'apply_to: lunch/api',
+      `secrets: [{ name: ${longSecretName} }, { name: NPM_TOKEN }]`,
+      `environments: [{ name: a-preview-environment-with-a-long-name, secrets: [{ name: ${longSecretName} }] }]`,
+      '',
+    ].join('\n'),
   );
   await writeFile(
     '/profiles/browser/definitions/variable/CLOUDFLARE_ACCOUNT_ID.yaml',

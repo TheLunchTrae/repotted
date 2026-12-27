@@ -548,9 +548,9 @@ function SignedIn({
                 router.go('/apply');
               },
               onReviewProfiles: reviewProfiles,
-              onEditOwnSettings: (repository) => {
+              onEditOwnSettings: (repository, tab) => {
                 ownSettingsOpenedFrom.current = '/';
-                router.go(ownSettingsAddress(repository));
+                router.go(ownSettingsAddress(repository, tab));
               },
               onCompare: (repository, profile) => {
                 run(comparison.compare(repository, profile));

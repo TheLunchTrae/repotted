@@ -24,6 +24,7 @@ import {
   sectionTitles,
 } from '../apply/comparison.js';
 import { failureMessage, messageOf } from '../failure.js';
+import { secretNamesIn } from '../profile-editor/secret-names.js';
 import { branchPreviewFolder } from '../storage/kept-files.js';
 import { profilePaths, writeFileMakingFolder } from './profile-files.js';
 import type { ProfilesSource } from './profiles.js';
@@ -204,6 +205,17 @@ function entries(
   );
 }
 
+function secretNameRow(isListedBefore: boolean, isListedAfter: boolean): ReturnType<typeof wholeEntryChange> {
+  return isListedBefore === isListedAfter
+    ? undefined
+    : {
+        kind: isListedAfter ? 'adds' : 'removes',
+        key: isListedAfter ? 'new secret name' : 'secret name removed',
+        before: isListedBefore ? 'Listed' : 'Not listed',
+        after: isListedAfter ? 'Listed' : 'Not listed',
+      };
+}
+
 /** What a branch does to an entry as a whole, or undefined where it changes only what is in it. */
 function wholeEntryChange(
   noun: string,
@@ -287,12 +299,24 @@ export function previewSections(
         const from = was.get(key);
         const to = now.get(key);
         const fromOtherFile = sourceOf(section, key, to === undefined);
-        const whole = wholeEntryChange(noun, from, to);
+        const whole =
+          section === 'secrets'
+            ? secretNameRow(from !== undefined, to !== undefined)
+            : wholeEntryChange(noun, from, to);
         if (whole !== undefined) {
           rows.push({ label: key, ...whole, fromOtherFile });
           continue;
         }
-        for (const field of new Set([...Object.keys(from ?? {}), ...Object.keys(to ?? {})])) {
+        const [secretsBefore, secretsAfter] = [secretNamesIn(from), secretNamesIn(to)];
+        for (const name of new Set([...secretsBefore, ...secretsAfter])) {
+          const change = secretNameRow(secretsBefore.includes(name), secretsAfter.includes(name));
+          if (change !== undefined) {
+            rows.push({ label: `${key}: ${name}`, ...change, fromOtherFile });
+          }
+        }
+        const fields = new Set([...Object.keys(from ?? {}), ...Object.keys(to ?? {})]);
+        fields.delete('secrets');
+        for (const field of fields) {
           for (const change of narrowed(field, from?.[field], to?.[field])) {
             rows.push({
               kind: kindOf(change.from, change.to),

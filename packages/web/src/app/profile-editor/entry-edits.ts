@@ -7,6 +7,7 @@ import {
 } from '@repotted/core';
 
 import { basename } from '../../engine/path.js';
+import { ordinal } from '../counted.js';
 import { withMembers } from '../with-members.js';
 import { bypassListProblem } from './bypass-actors.js';
 import {
@@ -21,9 +22,10 @@ import {
   statusChecksProblem,
 } from './entry-forms.js';
 import { ownUnsets, type ResolvedProfile } from './own-drafts.js';
+import { isSameSecretName, placeOfSecretLikeValue } from './secret-names.js';
 import { problemOfValueLikeSecret, type SecretCheck, variablesOf } from './variables.js';
 
-export const entryLists = ['actions_policies', 'rulesets', 'environments', 'variables', 'labels'] as const;
+export const entryLists = ['actions_policies', 'rulesets', 'environments', 'variables', 'secrets', 'labels'] as const;
 export type EntryList = (typeof entryLists)[number];
 
 /** One value for each list, made in the order the editor shows the lists. */
@@ -33,6 +35,7 @@ export function perEntryList<Value>(valueOf: (list: EntryList) => Value): Readon
     rulesets: valueOf('rulesets'),
     environments: valueOf('environments'),
     variables: valueOf('variables'),
+    secrets: valueOf('secrets'),
     labels: valueOf('labels'),
   };
 }
@@ -45,10 +48,11 @@ export const entryNouns: Readonly<
   rulesets: { article: 'a', one: 'ruleset', many: 'rulesets', title: 'Ruleset' },
   environments: { article: 'an', one: 'environment', many: 'environments', title: 'Environment' },
   variables: { article: 'a', one: 'variable', many: 'variables', title: 'Variable' },
+  secrets: { article: 'a', one: 'secret name', many: 'secret names', title: 'Secret name' },
   labels: { article: 'a', one: 'label', many: 'labels', title: 'Label' },
 };
 
-/** Every kind of entry in a sentence, as `Actions policies, rulesets, environments, variables, and labels`. */
+/** Every kind of entry in a sentence, as `Actions policies, rulesets, environments, variables, secret names, and labels`. */
 export function everyKindOfEntry(number: 'one' | 'many', type: 'conjunction' | 'disjunction' = 'conjunction'): string {
   return new Intl.ListFormat('en', { type }).format(entryLists.map((list) => entryNouns[list][number]));
 }
@@ -78,6 +82,7 @@ export type EntryField =
   | 'value'
   | 'color'
   | 'renamed-from'
+  | 'secret-names'
   | 'entry';
 
 interface EntryProblem {
@@ -103,6 +108,10 @@ export interface EntryRow {
   readonly appliedIsFromHere: boolean;
   /** Undefined for one that is new. */
   readonly savedName: string | undefined;
+  /** What to call it: one that is off the list goes by the name it had, also while a save is writing it as new. */
+  readonly nameNowOrBefore: string;
+  /** How to call a secret whose name looks like a value, which is never repeated. */
+  readonly placeInsteadOfName: string | undefined;
   /** 'here', a base profile's file name, or undefined for one that is new. */
   readonly source: string | undefined;
   readonly unsaved: boolean;
@@ -125,6 +134,7 @@ export interface EntryRow {
 }
 
 type Row = Omit<EntryRow, 'applyProblem' | 'applyProblemField' | 'draftProblem'>;
+type UnnamedRow = Omit<Row, 'nameNowOrBefore' | 'placeInsteadOfName'>;
 
 /** A base profile's entry can only be overridden here, so taking it out is for one this profile names, or a new one. */
 export function canBeTakenOut(row: EntryRow): boolean {
@@ -203,9 +213,17 @@ function withTrimmedNameFirst(entry: Entry): Entry {
   return { name: nameOf(entry), ...rest };
 }
 
-/** What GitHub knows an entry by: a ruleset by its name as written, an environment, a variable or a label by its name in any case. */
+/** What GitHub knows an entry by: a ruleset by its name as written, any other entry by its name in any case. */
 function identity(list: EntryList, name: string): string {
   return list === 'rulesets' || list === 'actions_policies' ? name : name.toLowerCase();
+}
+
+/** With the place of the secret it is about when that is in an environment, since its name could be a value and isn't repeated. */
+export function messageOfInvalidValue(path: readonly PropertyKey[], message: string): string {
+  const [list, , part, index] = path;
+  return list === 'environments' && part === 'secrets' && typeof index === 'number'
+    ? `The ${ordinal(index + 1)} secret can't be used. ${message}`
+    : message;
 }
 
 const colorProblem = 'The color is six hex digits, such as a2eeef, with or without #.';
@@ -255,7 +273,7 @@ function invalidValue(list: EntryList, entry: Entry, invalid: InvalidValue): Ent
   }
   return {
     field: key === 'name' || key === 'color' || key === 'value' ? key : 'entry',
-    message: invalid.message,
+    message: messageOfInvalidValue([list, 0, ...invalid.path], invalid.message),
   };
 }
 
@@ -386,7 +404,7 @@ function variableValuesIn(list: EntryList, entry: Entry | undefined): readonly V
 
 /**
  * The changes to a profile's Actions policies, rulesets, environments,
- * variables, and labels that aren't saved, over the profile as saved: what applies and this
+ * variables, secret names, and labels that aren't saved, over the profile as saved: what applies and this
  * profile's own draft, which each row starts from. A change holds its entry
  * whole, since the engine writes an entry whole, with the saved entry it was
  * made on, so a change is never written over an entry that has since changed
@@ -488,10 +506,16 @@ export class EntryEdits {
     for (const { key } of Object.values(this.#slots.value).flat()) {
       this.#keysSinceSaves.delete(key);
     }
-    // A change that takes out an entry that is already gone has nothing left to do.
     const changes = new Map(this.#changes.value);
     for (const [key, change] of changes) {
-      if (change.entry === undefined && change.name !== undefined && this.#slot(change.list, key) === undefined) {
+      const takesOutWhatIsGone =
+        change.entry === undefined && change.name !== undefined && this.#slot(change.list, key) === undefined;
+      // A secret is a name and nothing else, so one that is listed by now is the one that was added.
+      const addsSecretNameThatIsListed =
+        change.list === 'secrets' &&
+        change.name === undefined &&
+        this.#slotNamed('secrets', nameOf(change.entry))?.applied !== undefined;
+      if (takesOutWhatIsGone || addsSecretNameThatIsListed) {
         changes.delete(key);
       }
     }
@@ -515,6 +539,20 @@ export class EntryEdits {
     const key = `${list}:new:${this.#lastNewEntryNumber}`;
     this.#set(key, { list, name: undefined, entry, savedEntryChangeWasMadeOn: undefined });
     return key;
+  }
+
+  /** A name that was taken off the list comes back as it was, also one that is new and that a save is writing. */
+  addSecretNames(names: readonly string[]): void {
+    for (const name of names) {
+      const takenOut = this.rows.value.secrets.find(
+        (row) => canBePutBack(row) && isSameSecretName(row.nameNowOrBefore, name),
+      );
+      if (takenOut === undefined) {
+        this.add('secrets', { name });
+      } else {
+        this.putBack(takenOut);
+      }
+    }
   }
 
   /** An entry changed back to what is saved is no change. */
@@ -551,10 +589,14 @@ export class EntryEdits {
   /**
    * Puts back an entry that is out of the profile: one an unsaved change
    * took out goes back as it is saved, and one the draft takes out goes back
-   * as it applies, which is a change to the draft.
+   * as it applies, which is a change to the draft. A new one that a save is
+   * writing goes back as the save writes it.
    */
   putBack(row: EntryRow): void {
-    if (row.unsaved) {
+    const writing = this.#changesSaveIsWriting.get(row.key);
+    if (row.savedName === undefined && writing !== undefined) {
+      this.#set(row.key, writing);
+    } else if (row.unsaved) {
       this.reset(row);
     } else if (row.applied !== undefined) {
       this.#put(row, { entry: row.applied });
@@ -940,7 +982,7 @@ export class EntryEdits {
         // A change to an entry the file had, which is gone from it now.
         outOfDate: change.name !== undefined,
       }));
-    const all = [...listed, ...others];
+    const all = [...listed, ...others].map((row, at) => this.#named(row, at));
     return all.map((row) => {
       // A draft is checked as its change is, since a save that applies finishes it.
       const applyProblem = this.#problem(row, all, true);
@@ -953,12 +995,24 @@ export class EntryEdits {
     });
   }
 
+  #named(row: UnnamedRow, at: number): Row {
+    const name =
+      row.entry === undefined
+        ? (row.savedName ?? nameOf(this.#changesSaveIsWriting.get(row.key)?.entry))
+        : nameOf(row.entry);
+    return {
+      ...row,
+      nameNowOrBefore: name,
+      placeInsteadOfName: row.list === 'secrets' ? placeOfSecretLikeValue(name, row.index ?? at) : undefined,
+    };
+  }
+
   /** Why a row can't be saved: for one that applies, anything; for a draft, which may be unfinished, only its name or a secret. */
   #problem(row: Row, all: readonly Row[], applies: boolean): EntryProblem | undefined {
     const { list, entry } = row;
     const name = nameOf(entry);
     if (row.outOfDate) {
-      const known = row.savedName ?? name;
+      const known = row.placeInsteadOfName ?? row.savedName ?? name;
       return {
         field: 'entry',
         message:
@@ -972,6 +1026,10 @@ export class EntryEdits {
     }
     if (name === '') {
       return { field: 'name', message: 'Give it a name.' };
+    }
+    const [invalid] = entryValueProblems(list, entry);
+    if (invalid !== undefined && row.placeInsteadOfName !== undefined) {
+      return invalidValue(list, entry, invalid);
     }
     const id = identity(list, name);
     const others = all.filter((other) => other !== row);
@@ -1016,7 +1074,6 @@ export class EntryEdits {
     if (problem !== undefined) {
       return problem;
     }
-    const invalid = entryValueProblems(list, entry)[0];
     return invalid === undefined ? undefined : invalidValue(list, entry, invalid);
   }
 }

@@ -1,7 +1,13 @@
 import { applyPlan, createPlan, parseRepo } from '@repotted/core';
 import { expect, test, vi } from 'vitest';
 
-import { answered, FakeGitHub, installedAccount, liveRuleset } from '../../../core/tests/support/fake-github.js';
+import {
+  answered,
+  FakeGitHub,
+  installedAccount,
+  liveEnvironment,
+  liveRuleset,
+} from '../../../core/tests/support/fake-github.js';
 import {
   type CompareRow,
   compareSections,
@@ -67,7 +73,7 @@ test('a comparison says what the profile would change, by section, and leaves ou
     'Labels | bug | new label | Not on GitHub -> Created',
   ]);
   expect(comparison.state.value).toMatchObject({ skippedDrafts: ['“Projects” in Repository'] });
-  expect(comparison.counts.value).toEqual({ differences: 5, locked: 0, matches: 1 });
+  expect(comparison.counts.value).toEqual({ differences: 5, locked: 0, matches: 1, missingSecrets: 0 });
   // GitHub didn't say which installations the account has, so nothing is locked and there is nowhere to send them.
   expect(comparison.state.value).toMatchObject({ appAccess: undefined });
   expect(github.calls.every((call) => call.method === 'GET')).toBe(true);
@@ -91,7 +97,7 @@ test('the search and the filter narrow the differences, and a new comparison cle
   // The installation was granted Administration, which settings need, and not Issues, which labels need.
   expect(comparison.shown.value.map((section) => section.title)).toEqual(['Labels']);
   expect(comparison.shown.value[0]?.rows[0]?.lockReason).toBe('Needs Issues write');
-  expect(comparison.counts.value).toEqual({ differences: 4, locked: 1, matches: 1 });
+  expect(comparison.counts.value).toEqual({ differences: 4, locked: 1, matches: 1, missingSecrets: 0 });
   expect(comparison.state.value).toMatchObject({
     appAccess: { settings: 'https://github.com/settings/installations/1' },
   });
@@ -148,17 +154,30 @@ test('a slower comparison never replaces a later one, and one put away shows not
   expect(comparison.state.value).toEqual({ kind: 'idle' });
 });
 
-test('a secret that is set is a match, and a missing one is neither a match nor a difference', async () => {
-  await saved('secrets: [{ name: NPM_TOKEN }, { name: DEPLOY_KEY }]\n');
-  const github = new FakeGitHub({ secrets: [{ name: 'DEPLOY_KEY', updated_at: '2026-11-02T08:30:00Z' }] });
+test('a secret that is set is a match, and a missing one always shows but is no difference', async () => {
+  await saved(
+    'secrets: [{ name: NPM_TOKEN }, { name: DEPLOY_KEY }]\nenvironments: [{ name: qa, secrets: [{ name: DEPLOY_KEY }] }]\n',
+  );
+  const github = new FakeGitHub({
+    secrets: [{ name: 'DEPLOY_KEY', updated_at: '2026-10-04T12:00:00Z' }],
+    environments: [liveEnvironment('qa')],
+  });
   const comparison = new Comparison(github, () => undefined);
+  const shown = (): unknown =>
+    comparison.shown.value
+      .find((section) => section.section === 'secrets')
+      ?.matches.map((row) => [row.label, row.key, row.value]);
 
   await comparison.compare('lunch/app', profile);
 
-  expect(comparison.state.value).toMatchObject({
-    sections: [],
-    matching: [{ title: 'Secrets', rows: [{ label: 'DEPLOY_KEY', key: 'secret' }] }],
-  });
+  expect(comparison.counts.value).toEqual({ differences: 0, locked: 0, matches: 2, missingSecrets: 2 });
+  const missing = [
+    ['NPM_TOKEN', 'secret', 'Not set on GitHub'],
+    ['DEPLOY_KEY', 'secret in qa', 'Not set on GitHub'],
+  ];
+  expect(shown()).toEqual(missing);
+  comparison.showOnlyDifferences.value = false;
+  expect(shown()).toEqual([missing[0], ['DEPLOY_KEY', 'secret', 'Set on GitHub Oct 4, 2026'], missing[1]]);
 });
 
 test("a repository's secret matches though an environment lacks one of the same name", async () => {
@@ -168,7 +187,17 @@ test("a repository's secret matches though an environment lacks one of the same 
 
   await comparison.compare('lunch/app', profile);
 
-  expect(comparison.state.value).toMatchObject({ matching: [{ title: 'Secrets', rows: [{ label: 'KEY' }] }] });
+  expect(comparison.state.value).toMatchObject({
+    matching: [
+      {
+        title: 'Secrets',
+        rows: [
+          { label: 'KEY', key: 'secret', secret: 'set' },
+          { label: 'KEY', key: 'secret in qa', secret: 'missing' },
+        ],
+      },
+    ],
+  });
 });
 
 type Changes = Parameters<typeof compareSections>[0]['changes'];

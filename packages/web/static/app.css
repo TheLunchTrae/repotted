@@ -1938,16 +1938,67 @@ a.row {
   white-space: nowrap;
 }
 
-.environment-variables {
+.environment-part {
   display: grid;
   gap: 10px;
   justify-items: start;
   min-width: 0;
 }
 
-.environment-variables > .rows,
-.environment-variables > .form-field {
+.environment-part > .rows,
+.environment-part > .form-field {
   width: 100%;
+}
+
+.secret-name-row {
+  display: flex;
+  align-items: center;
+}
+
+.secret-name {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+
+.select-box + .secret-name {
+  padding-inline-start: 12px;
+}
+
+.secret-name-row > .button {
+  flex: none;
+}
+
+.secret-name > .problem {
+  flex-basis: 100%;
+}
+
+.add-secret-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.add-secret-names > .field {
+  flex: 1;
+  min-width: 0;
+  max-width: 22rem;
+}
+
+.add-secret-names > .problem,
+.add-secret-names > .muted {
+  flex-basis: 100%;
+}
+
+.add-secret-names > .small:empty {
+  display: none;
 }
 
 .variable-fields {
@@ -1965,6 +2016,13 @@ a.row {
 
 .assigned-variables {
   width: 100%;
+}
+
+.panel-secrets {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .assigned-variable {
@@ -1998,6 +2056,10 @@ a.row {
 }
 
 @media (max-width: 760px) {
+  .entry-row > .secret-name > .row-name {
+    flex-basis: 100%;
+  }
+
   .row .variable-summary > *,
   .variable-summary > *,
   .shared-definition-row > span:has(> .variable-summary),

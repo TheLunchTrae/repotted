@@ -51,6 +51,7 @@ import {
   PanelProfiles,
   RowProfileTags,
 } from './repository-profiles.js';
+import { PanelSecrets } from './repository-secrets.js';
 import { AddVariableToSelected, EditVariablesDialog, PanelVariables } from './repository-variables.js';
 
 function OwnerFilter({ repositories }: { readonly repositories: Repositories }): JSX.Element {
@@ -878,7 +879,8 @@ interface StartHandlers {
     text: string,
   ) => Promise<string | undefined>;
   readonly onReviewProfiles: (repositories: readonly string[]) => void;
-  readonly onEditOwnSettings: (repository: string) => void;
+  /** `tab` is the part of them to open, as `secrets`. */
+  readonly onEditOwnSettings: (repository: string, tab?: string) => void;
   /** Opens the form for a new shared variable with what a repository has on GitHub. */
   readonly onMakeShared: (variable: { readonly name: string; readonly value: string }) => void;
 }
@@ -978,6 +980,15 @@ function RepositoryPanel({
           setEditing('variables');
         }}
         onMakeShared={handlers.onMakeShared}
+      />
+      <PanelSecrets
+        repository={repository}
+        repositories={repositories}
+        profiles={profiles}
+        assignments={assignments}
+        onEditOwnSettings={() => {
+          handlers.onEditOwnSettings(repository.full_name, 'secrets');
+        }}
       />
       <PanelApply repository={repository} assignments={assignments} onApplyProfiles={handlers.onApplyProfiles} />
       {editing === 'profiles' && (

@@ -378,8 +378,9 @@ one still matches its profile. Repotted never sets, changes or deletes a secret:
 there is no `absent: true` for one, and taking a name out of a profile leaves
 the secret on GitHub. Deleting a whole environment does delete its secrets.
 
-`capture` leaves secret names out, and doesn't read them. The web app keeps the
-names a profile lists, but doesn't show or edit them yet.
+`capture` leaves secret names out, and doesn't read them. In the web app, add
+and remove names in the [**Secrets** tab](web-app.md#list-secrets) of a profile
+or in an environment's form.
 
 ## Repository settings that name the repository
 

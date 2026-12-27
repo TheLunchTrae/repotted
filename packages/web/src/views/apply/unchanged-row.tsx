@@ -10,10 +10,10 @@ export function UnchangedRow({ row }: { readonly row: MatchRow }): JSX.Element {
         <span class="mono small muted">{row.key}</span>
       </span>
       <span class="compare-values muted">
-        {row.value !== undefined && <span class="visually-hidden">The profile sets </span>}
+        {row.value !== undefined && row.secret === undefined && <span class="visually-hidden">The profile sets </span>}
         {row.value}
       </span>
-      <span class="pill">No change</span>
+      <span class="pill">{row.secret === 'missing' ? 'Missing' : 'No change'}</span>
     </li>
   );
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { variableEntry } from '../../src/profiles/schema.js';
-import { looksLikeSecret } from '../../src/profiles/variable-values.js';
+import { holdsSecretInName, looksLikeSecret } from '../../src/profiles/variable-values.js';
 
 function problemsOf(entry: unknown): string[] {
   return (variableEntry.safeParse(entry).error?.issues ?? []).map((issue) => issue.message);
@@ -52,6 +52,49 @@ test.each([
 ])('%s is recognized', (described, parts, separator) => {
   expect(looksLikeSecret(parts.join(separator))).toBe(described);
   expect(looksLikeSecret(`key=${parts.join(separator)}`)).toBe(described);
+});
+
+test.each([
+  ['a GitHub token', ['ghp', 'a1'.repeat(18)], '_'],
+  ['a GitHub token', ['github', 'pat', `11${'a1'.repeat(10)}`, 'a1'.repeat(29)], '_'],
+  ['an npm token', ['npm', 'a1'.repeat(18)], '_'],
+  ['an AWS access key ID', ['AKIA', 'QWERTY2IOPASDFGH'], ''],
+  ['a Slack token', ['xoxb', '1234567890', 'abcdef'], '-'],
+  ['a Slack webhook', ['https://hooks.slack.com', 'services', 'T0001', 'B0001', 'abcdef'], '/'],
+  ['a Google API key', ['AIza', 'a1b2c'.repeat(7)], ''],
+  ['a Stripe live key', ['sk', 'live', 'a1'.repeat(12)], '_'],
+  ['an API key', ['sk', 'ant', 'api03', 'a1'.repeat(12)], '-'],
+  ['a private key', ['-----BEGIN RSA PRIVATE', 'KEY-----\nabc'], ' '],
+  ['a JSON Web Token', ['eyJhbGciOiJI', 'eyJzdWIiOiIx', 'a1'.repeat(12)], '.'],
+])('%s is found in a name with any text around it and in any case', (described, parts, separator) => {
+  const token = parts.join(separator);
+  for (const name of [token, `API_KEY_${token}`, `API_KEY${token}`, `${token}_OLD`, `API_KEY${token}OLD`]) {
+    expect(holdsSecretInName(name)).toBe(described);
+    expect(holdsSecretInName(name.toUpperCase())).toBe(described);
+    expect(holdsSecretInName(name.toLowerCase())).toBe(described);
+  }
+});
+
+test('an AWS access key ID without a digit is found where nothing goes on after it', () => {
+  const id = ['AKIA', 'QWERTYUIOPASDFGH'].join('');
+  for (const name of [id, `KEY${id}`, `KEY_${id}_OLD`]) {
+    expect(holdsSecretInName(name)).toBe('an AWS access key ID');
+  }
+});
+
+test.each([
+  'risk-engine-production-key-2',
+  'AKIA_ROLE',
+  'DISK_LIVE_ENVIRONMENT_PASSWORD_2',
+  'GHP_TOKEN',
+  'NPM_TOKEN',
+  'MY_GITHUB_PAT_FOR_THE_DEPLOYMENT_OF_EVERY_APP_IN_PRODUCTION',
+  'SLOVAKIACERTIFICATEPASSWORD',
+  'ASIAPACIFICPRODUCTIONCERTIFICATE',
+  'STRIPE_SK_LIVE_KEY',
+  'APP_STORE_CONNECT_DISTRIBUTION_CERTIFICATE_PASSWORD',
+])('%s is an ordinary name', (name) => {
+  expect(holdsSecretInName(name)).toBeUndefined();
 });
 
 test.each([

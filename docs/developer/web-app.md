@@ -553,11 +553,12 @@ tab by tab, with what each depends on; a test sets every one through the
 engine, so a setting the engine doesn't take fails there. A change is
 previewed with the engine's `previewProfileChanges` and saved with `editProfile`,
 which writes only the settings that changed and keeps the file's comments.
-Rulesets, environments, variables, and labels are written whole. `entry-forms.ts` has
+Rulesets, environments, variables, secret names, and labels are written whole. `entry-forms.ts` has
 the functions that change one thing in an entry and leave the rest of it as
 the file has it, and `entry-edits.ts` holds each change with the saved entry
 it was made on, so a save never writes an entry over one that has since
 changed elsewhere. `views/profile-editor/entries.tsx` only draws them.
+`entry-list.tsx` beside it has the parts that every list shares.
 
 `views/profile-editor/variables.tsx` draws the variables: the value field and
 **It isn't a secret** for one of a profile, and the list inside an
@@ -575,6 +576,25 @@ about. `ProfileRepair` asks the same about YAML that is corrected by hand. A new
 variable's form and a capture check the same in `Profiles.create`, where the
 answer holds only for the value it names: a capture that was refused keeps that
 value as `valueLikeSecret`, for the form that **Change** opens.
+
+`secrets` is one of the entry lists too, so drafts, batch selection, Undo and
+problems work as for any other. An entry is only a name, so
+`views/profile-editor/secret-names.tsx` draws the list without forms, for a
+profile and inside an environment's form. `readTypedSecretNames` in
+`app/profile-editor/secret-names.ts` reads what is typed or pasted.
+`ProfileEditor` keeps that text for each field, in memory alone, so it is there
+when the field shows again. `addTypedSecretNames` puts it on its list: a save, a
+preview, and Reset with Undo do so first, and so does whatever takes the field
+off the screen, such as another tab, a search or **Back to environments**. Text
+that can't be added stays, and holds a save back. What looks like a secret's
+value is never kept: it is taken out of the field as it is refused, and a pasted
+one never gets there. A problem doesn't repeat it, and says which of several
+names it is about by its place. So does the list (`placeInsteadOfName`) for one
+written into the file by hand. A name is checked with core's `holdsSecretInName`, which finds a token
+in any case and with any text around it; a variable's value is checked with the
+stricter `looksLikeSecret`.
+The own settings page gives `SecretNamesNotice` the note on who can see the
+names, since it is the one editor that knows which repository they are for.
 
 `views/profiles/definitions.tsx` gives Actions policies, rulesets,
 environments, and variables separate routes. It reuses `NewProfileForm` fixed to a kind
@@ -662,8 +682,9 @@ such as a whole number, then by `settingValueProblems`. An entry's problem
 names the field of its form it is in (`EntryField`), so the form shows it
 under that box. `ProfileEditor.problemsBlockingSave` lists everything that
 holds Save back, in tab order: typed text that can't be a value, a setting
-GitHub hides included; an entry that can't be saved to apply; and the engine's
-refusal of the changes together. `views/profile-editor/save-problems.tsx`
+GitHub hides included; an entry that can't be saved to apply; typed secret
+names that can't be added; and the engine's refusal of the changes together.
+`views/profile-editor/save-problems.tsx`
 draws it as the save bar's count and list, and `resetEverythingBlockingSave`
 resets each setting and unsaved entry in it. A saved draft entry offers
 navigation but no reset until it has an unsaved change. Ordinary tab
@@ -672,7 +693,10 @@ reopen a form the user closed.
 
 `comparison.ts` compares a repository with a profile: the engine's
 `createPlan` over the resolved profile, shown as rows by section, with
-`lockChanges` marking what the account's access can't change.
+`lockChanges` marking what the account's access can't change. The rows of
+secrets come from `Plan.secrets`, those of environments too. A missing one is
+among the rows that match, marked `secret: 'missing'`: it is counted apart and
+shows even while the rows with no difference are folded away.
 
 `review-search.ts` searches a review, or each one of a batch, for the page to
 show in place of the whole. It never touches the plan or what is left out. An
@@ -818,6 +842,11 @@ commit messages are given it.
 asked. `add-variables.ts` adds variables to a place in one save and words what
 it did.
 
+`secretsOf` gives the panel the names of the secrets a repository and each of its
+environments needs, from the same read. Names from every layer add up, while a
+later layer's environment replaces an earlier one with its names, as the merge
+does. `views/repositories/repository-secrets.tsx` draws them.
+
 A repository's own settings are the last of its layers. `RepositoryProfiles`
 finds them in the profile listings by the repository each file names, which
 it checks against the file's place, never
@@ -909,7 +938,10 @@ offers the review through the same `reviewProfiles` as the repository list's
 notice. It reads every repository, not only those in view, so
 `recordNothingToApply` keeps a hidden one's status right too, and asks only
 about those in view. The question names repositories once and is not kept:
-repositories own their profiles, so a profile's page has no list of them.
+repositories own their profiles, so a profile's page has no list of them. When
+the names of secrets are all that is new, `onlyNamesSecrets` changes its words,
+since an apply has nothing to write for a name. A name that is gone gives nothing
+to apply.
 
 A save that changes only a shared variable's value (`changedValueOf` in
 `variable-reach.ts`) opens a `VariableUpdate` (`src/app/apply/variable-update.ts`)

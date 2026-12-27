@@ -16,8 +16,14 @@ export function repositoryAddress(name: string): string {
 
 export const ownSettingsPage = '/own-settings';
 
-export function ownSettingsAddress(repository: string): string {
-  return `${ownSettingsPage}${queryFor(repository)}`;
+const tabKey = 'tab';
+
+export function ownSettingsAddress(repository: string, tab?: string): string {
+  return `${ownSettingsPage}${queryFor(repository)}${tab === undefined ? '' : `&${tabKey}=${tab}`}`;
+}
+
+export function tabInAddress(search: string): string | undefined {
+  return new URLSearchParams(search).get(tabKey) ?? undefined;
 }
 
 export function repositoryInAddress(search: string): string | undefined {

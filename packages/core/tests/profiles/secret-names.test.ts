@@ -124,13 +124,18 @@ describe('secret names', () => {
     const token = ['ghp', 'a1'.repeat(18)].join('_');
     for (const text of [
       `secrets: [{ name: ${token} }]`,
+      `secrets: [{ name: API_KEY${token.toUpperCase()} }]`,
+      `environments: [{ name: production, secrets: [{ name: API_KEY_${token} }] }]`,
       `secrets: [{ name: ${token}, draft: true }]`,
       `environments: [{ name: production, draft: true, secrets: [{ name: ${token} }] }]`,
+      `secrets: [{ name: ${token} }, { name: ${token} }]`,
+      `secrets: [{ name: ${token}, draft: true }, { name: ${token}, draft: true }]`,
+      `environments: [{ name: production, secrets: [{ name: ${token} }, { name: ${token} }] }]`,
     ]) {
       const message = await messageOf(resolveProfile(await write('token.yaml', text)));
 
       expect(message).toContain(`${nameNeverValue}, and this name looks like a GitHub token`);
-      expect(message).not.toContain(token);
+      expect(message.toLowerCase()).not.toContain(token);
     }
   });
 });

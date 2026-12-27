@@ -1,7 +1,12 @@
 import type { JSX } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useMemo } from 'preact/hooks';
 
-import { ownSettingsPage, repositoryAddress, repositoryInAddress } from '../../app/navigation/addressed-repository.js';
+import {
+  ownSettingsPage,
+  repositoryAddress,
+  repositoryInAddress,
+  tabInAddress,
+} from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import { defaultRepositorySettingsFile, writeDefaultRepositorySettings } from '../../app/profiles/built-in-profile.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
@@ -15,6 +20,8 @@ import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { RepairProfile } from '../profile-editor/profile-repair.js';
+import { SecretNamesNotice } from '../profile-editor/secret-names.js';
+import { PublicSecretNamesNotice } from '../profiles/public-variables.js';
 
 interface OwnSettingsProps {
   readonly repositories: Repositories;
@@ -65,9 +72,10 @@ export function OwnSettingsPage({
   const named = repositoryInAddress(router.search.value)?.toLowerCase();
   const list = repositories.list.value;
   const overDefaults = named !== undefined && named === repositoryWithDefaults?.toLowerCase();
-  const repository =
-    list?.repositories.find((item) => item.full_name.toLowerCase() === named)?.full_name ??
-    (overDefaults ? repositoryWithDefaults : undefined);
+  const listedRepository = list?.repositories.find((item) => item.full_name.toLowerCase() === named);
+  const repository = listedRepository?.full_name ?? (overDefaults ? repositoryWithDefaults : undefined);
+  const tab = tabInAddress(router.search.value);
+  const landOn = useMemo(() => (tab === undefined ? undefined : ({ kind: 'tab', tab } as const)), [tab]);
   const file = repository === undefined ? undefined : assignments.ownSettingsFileOf(repository);
   const listed = profiles.listed.value;
   const under = repository === undefined ? [] : assignments.profilesUnderOwnSettingsOf(repository);
@@ -127,7 +135,7 @@ export function OwnSettingsPage({
     }
     notifications?.show({
       message: `Own settings of ${repository} saved.`,
-      detail: 'Review an apply to change the repository.',
+      detail: 'Nothing changes on GitHub until you review an apply.',
     });
     // Unless the file still needs putting right, or another page was opened while the save ran.
     if (repair === undefined && router.path.peek() === ownSettingsPage) {
@@ -186,18 +194,31 @@ export function OwnSettingsPage({
             )}
           </>
         ) : (
-          <ProfileSettings
-            key={editor.file}
-            name={`Own settings of ${repository}`}
-            editor={editor}
-            sharedDefinitions={{ profiles, router }}
-            listsConfigurationProblems
-            saving={{
-              save,
-              discardDraft: () => Promise.resolve(),
-              onGitHub: profiles.source.value.kind === 'repository',
-            }}
-          />
+          <SecretNamesNotice.Provider
+            value={
+              listedRepository === undefined ? null : (
+                <PublicSecretNamesNotice
+                  repository={listedRepository}
+                  profiles={profiles}
+                  repositories={repositories}
+                />
+              )
+            }
+          >
+            <ProfileSettings
+              key={editor.file}
+              name={`Own settings of ${repository}`}
+              editor={editor}
+              sharedDefinitions={{ profiles, router }}
+              listsConfigurationProblems
+              landOn={landOn}
+              saving={{
+                save,
+                discardDraft: () => Promise.resolve(),
+                onGitHub: profiles.source.value.kind === 'repository',
+              }}
+            />
+          </SecretNamesNotice.Provider>
         )}
       </article>
     </div>

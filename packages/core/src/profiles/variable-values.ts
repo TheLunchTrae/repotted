@@ -21,9 +21,31 @@ const secretFormats: readonly (readonly [RegExp, string])[] = [
   [/\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{16,}/u, 'a JSON Web Token'],
 ];
 
+/**
+ * The same formats with any text around them and in any case, as a token pasted into a name and put in uppercase has.
+ * Each asks for more than `secretFormats` where words joined in an ordinary name could pass for one.
+ */
+const secretFormatsWithinNames: typeof secretFormats = [
+  [/gh[oprsu]_[a-z0-9]{36}|github_pat_[a-z0-9]{22}/iu, 'a GitHub token'],
+  [/npm_[a-z0-9]{36}/iu, 'an npm token'],
+  [/(?:akia|asia)(?:[a-z2-7]{16}(?![a-z0-9])|(?=[a-z]{0,15}[2-7])[a-z2-7]{16})/iu, 'an AWS access key ID'],
+  [/xox[a-z]-[\w-]{10}|xapp-\d-[\w-]{10}/iu, 'a Slack token'],
+  [/hooks\.slack\.com\/services\/T\w+\/B\w+\/\w/iu, 'a Slack webhook'],
+  [/aiza[\w-]{35}/iu, 'a Google API key'],
+  [/[rs]k_live_[a-z0-9]{20}/iu, 'a Stripe live key'],
+  [/sk-[\w-]{0,40}(?=[a-z]{0,19}\d)[a-z0-9]{20}/iu, 'an API key'],
+  [/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/iu, 'a private key'],
+  [/eyj[\w-]{8,}\.eyj[\w-]{8,}\.[\w-]{16}/iu, 'a JSON Web Token'],
+];
+
 /** What a value in a well-known secret format is, as "a GitHub token". A value in any other format gives undefined. */
 export function looksLikeSecret(value: string): string | undefined {
   return secretFormats.find(([format]) => format.test(value))?.[1];
+}
+
+/** As `looksLikeSecret`, for text given as a secret's name, which never holds a value whatever is around it. */
+export function holdsSecretInName(name: string): string | undefined {
+  return looksLikeSecret(name) ?? secretFormatsWithinNames.find(([format]) => format.test(name))?.[1];
 }
 
 export interface VariableLikeSecret {

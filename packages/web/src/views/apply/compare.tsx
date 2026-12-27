@@ -6,6 +6,7 @@ import { PendingButton } from '../layout/pending-button.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { Comparison } from '../../app/apply/comparison.js';
+import { counted } from '../../app/counted.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
 import { Link } from '../layout/link.js';
@@ -15,7 +16,7 @@ import { TextList } from '../layout/text-list.js';
 import { ChangeRow } from './change-row.js';
 import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collapsible-section.js';
 import { SkippedDrafts } from './review-notes.js';
-import { Count, SectionCounts } from './section-counts.js';
+import { SectionCounts, UnchangedCounts } from './section-counts.js';
 import { UnchangedRow } from './unchanged-row.js';
 
 interface CompareProps {
@@ -86,6 +87,8 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                     ? ', folded away'
                     : ''
                 }.`}
+              {counts.missingSecrets > 0 &&
+                ` ${counted(counts.missingSecrets, "secret the profile lists isn't", "secrets the profile lists aren't")} set on GitHub.`}
             </p>
           </div>
         </div>
@@ -123,7 +126,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                 </a>
               </p>
             )}
-            {counts.differences + counts.matches > 0 && (
+            {counts.differences + counts.matches + counts.missingSecrets > 0 && (
               <div class="filters" role="search" aria-label="This comparison">
                 <input
                   class="field"
@@ -200,7 +203,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                   summary={
                     <>
                       <SectionCounts rows={section.rows} />
-                      <Count amount={section.matches.length} one="with no change" many="with no change" />
+                      <UnchangedCounts rows={section.matches} />
                     </>
                   }
                   open={searching || collapsed.isOpen(section.section)}

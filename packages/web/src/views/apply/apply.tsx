@@ -32,7 +32,7 @@ import { ConfirmApply } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 import { ReviewSearch, unsearchedEntries } from './review-search.js';
-import { Count, SectionCounts } from './section-counts.js';
+import { SectionCounts, UnchangedCounts } from './section-counts.js';
 import { UnchangedRow } from './unchanged-row.js';
 
 interface ApplyProps {
@@ -346,7 +346,7 @@ export function ApplyPage({
                   summary={
                     <>
                       <SectionCounts rows={section.rows} />
-                      <Count amount={section.unchanged?.length ?? 0} one="with no change" many="with no change" />
+                      <UnchangedCounts rows={section.unchanged ?? []} />
                     </>
                   }
                   open={searching || collapsed.isOpen(section.section)}

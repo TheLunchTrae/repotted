@@ -9,6 +9,10 @@ export class FakeNode {
   readonly style = { removeProperty: () => undefined };
   parentNode: FakeNode | null = null;
   childNodes: FakeNode[] = [];
+  readonly #listeners = new Map<
+    string,
+    { readonly type: string; readonly listener: (this: FakeNode, event: unknown) => void }
+  >();
 
   constructor(name: string, text?: string) {
     this.nodeType = text === undefined ? 1 : 3;
@@ -59,16 +63,45 @@ export class FakeNode {
     this.attributes.delete(name);
   }
 
-  addEventListener(): undefined {
+  addEventListener(type: string, listener: (this: FakeNode, event: unknown) => void): undefined {
+    this.#listeners.set(type.toLowerCase(), { type, listener });
     return undefined;
+  }
+
+  /** Hands an event to what listens for it here. Nothing bubbles, so it goes to the element with the listener. */
+  fire(type: string, event: Readonly<Record<string, unknown>> = {}): void {
+    const listening = this.#listeners.get(type);
+    if (listening === undefined) {
+      throw new Error(`Nothing listens for ${type} on this ${this.localName}.`);
+    }
+    listening.listener.call(this, {
+      currentTarget: this,
+      preventDefault: () => undefined,
+      ...event,
+      type: listening.type,
+    });
+  }
+
+  focus(): void {
+    Reflect.set(document, 'activeElement', this);
+  }
+
+  get nextElementSibling(): FakeNode | null {
+    const sibling = this.nextSibling;
+    return sibling === null || sibling.nodeType === 1 ? sibling : sibling.nextElementSibling;
+  }
+
+  closest(name: string): FakeNode | null {
+    return this.localName === name ? this : (this.parentNode?.closest(name) ?? null);
   }
 
   removeEventListener(): undefined {
     return undefined;
   }
 
-  querySelector(): null {
-    return null;
+  /** Finds by an element's name alone, and nothing for any other selector. */
+  querySelector(name: string): FakeNode | null {
+    return this.all((element) => element.localName === name)[0] ?? null;
   }
 
   /** Every element in it for which `matches` holds, in the page's order. */

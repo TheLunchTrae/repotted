@@ -4,7 +4,7 @@ import { repoPattern } from '../github/client.js';
 import { ownerConflicts, ownerTypes } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
 import { activeSettings } from './setting-dependencies.js';
-import { looksLikeSecret, variableValueProblem } from './variable-values.js';
+import { holdsSecretInName, variableValueProblem } from './variable-values.js';
 
 /** Refuses a string the check has a problem with, in the check's own words. */
 function checkedWith(check: (text: string) => string | undefined): (text: string, context: z.RefinementCtx) => void {
@@ -544,11 +544,16 @@ function refusingUnknownSecretFields(issue: z.core.$ZodRawIssue): string | undef
 }
 
 const refusingTokenAsName = checkedWith((name) => {
-  const format = looksLikeSecret(name);
+  const format = holdsSecretInName(name);
   return format === undefined ? undefined : `${nameNeverValue}, and this name looks like ${format}`;
 });
 
 const secretName = variableOrSecretName('secret').superRefine(refusingTokenAsName);
+
+/** Whether the name has its own problem already, which doesn't repeat it as one about a duplicate would. */
+function isRefusedAsSecretName(list: string, name: string): boolean {
+  return list === 'secrets' && holdsSecretInName(name) !== undefined;
+}
 
 /** Strict, since a field dropped as unknown could be a secret's value. */
 export const secretEntry = z.strictObject(
@@ -603,7 +608,7 @@ export const environment = z
     ] as const) {
       const keys = new Set<string>();
       for (const [index, { name }] of (value[list] ?? []).entries()) {
-        if (keys.has(variableOrSecretKey(name))) {
+        if (keys.has(variableOrSecretKey(name)) && !isRefusedAsSecretName(list, name)) {
           context.addIssue({
             code: 'custom',
             message: `${noun} "${name}" appears more than once`,
@@ -793,7 +798,7 @@ export function duplicateEntries(
   const problems: ValueProblem[] = [];
   for (const entry of entries ?? []) {
     const name = entryName(list, entry);
-    if (keys.has(key(name))) {
+    if (keys.has(key(name)) && !isRefusedAsSecretName(list, name)) {
       problems.push({
         path: [list, all?.indexOf(entry) ?? 0, nameField],
         message: `${described} "${name}" appears more than once`,

@@ -7,12 +7,15 @@ import {
   sameName,
   sectionOfSettingKey,
   type SettingsByKey,
+  variableOrSecretKey,
 } from '@repotted/core';
 
 import { exclusionLabel } from '../apply/comparison.js';
 import { counted } from '../counted.js';
 import type { Confirmation } from '../notifications.js';
 import { foldersIn, repositoryFoldersKey } from '../preferences/preference-changes.js';
+import { isEntry } from '../profile-editor/entry-forms.js';
+import { secretNamesIn, withSecretNames } from '../profile-editor/secret-names.js';
 import { ownSettingsFilesOf } from './assignment-review.js';
 import type { RepositoriesListed } from './repositories.js';
 import {
@@ -47,6 +50,8 @@ export interface SavedChange {
   /** Those with something new to apply, each with its folder when the profile comes from it. */
   readonly repositories: readonly { readonly name: string; readonly folder: string | undefined }[];
   readonly kept: readonly KeptSetting[];
+  /** Whether names of secrets are all that is new, which an apply has nothing to change for. */
+  readonly onlyNamesSecrets: boolean;
 }
 
 interface RepositorySettings extends StatusAsSaved {
@@ -75,6 +80,29 @@ function changedKeys(before: SettingsByKey | undefined, after: SettingsByKey): S
       before?.has(key) === true && isDeepEqual(before.get(key), value) ? [] : [key],
     ),
   );
+}
+
+function secretNamesByPlace(settings: SettingsByKey): ReadonlySet<string> {
+  return new Set(
+    [...settings].flatMap(([key, value]) =>
+      sectionOfSettingKey(key) === 'secrets'
+        ? [key]
+        : secretNamesIn(value).map((name) => `${key}/secrets/${variableOrSecretKey(name)}`),
+    ),
+  );
+}
+
+function withoutSecretNames(settings: SettingsByKey): SettingsByKey {
+  return new Map(
+    [...settings].flatMap(([key, value]) =>
+      sectionOfSettingKey(key) === 'secrets' ? [] : [[key, isEntry(value) ? withSecretNames(value, []) : value]],
+    ),
+  );
+}
+
+function namesNewSecrets(before: SettingsByKey, after: SettingsByKey): boolean {
+  const namedBefore = secretNamesByPlace(before);
+  return [...secretNamesByPlace(after)].some((name) => !namedBefore.has(name));
 }
 
 /** What stops being managed stays on GitHub as it is, unless full ownership of its section removes it. */
@@ -194,7 +222,11 @@ export class ApplyAfterSave {
     const after = await this.#readRepositories();
     const changedValue = changedValueOf(before.saved, await readableProfile(before.file));
     const listed = await this.#page.onceRepositoriesListed();
-    const { repositories, kept, nothingToApply } = this.#changesBetween(before.repositories, after, listed);
+    const { repositories, kept, onlyNamesSecrets, nothingToApply } = this.#changesBetween(
+      before.repositories,
+      after,
+      listed,
+    );
     const variable =
       changedValue === undefined || listed === undefined
         ? undefined
@@ -222,7 +254,7 @@ export class ApplyAfterSave {
       return;
     }
     if (repositories.length > 0) {
-      this.offer.value = { profileName, repositories, kept };
+      this.offer.value = { profileName, repositories, kept, onlyNamesSecrets };
     } else if (kept.length > 0) {
       this.#page.say({
         message: `${profileName} saved. There's nothing new to apply.`,
@@ -294,13 +326,14 @@ export class ApplyAfterSave {
     before: SettingsByRepository,
     after: SettingsByRepository,
     listed: RepositoriesListed | undefined,
-  ): Pick<SavedChange, 'repositories' | 'kept'> & {
+  ): Pick<SavedChange, 'repositories' | 'kept' | 'onlyNamesSecrets'> & {
     readonly nothingToApply: ReadonlyMap<string, ComparedVersions>;
   } {
     const names = new Map((listed?.inView ?? []).map(({ full_name: name }) => [name.toLowerCase(), name]));
     const nothingToApply = new Map<string, ComparedVersions>();
     const repositories: SavedChange['repositories'][number][] = [];
     const kept: KeptSetting[] = [];
+    let onlyNamesSecrets = true;
     for (const [repository, { layered, status, versions }] of after) {
       const was = before.get(repository);
       const changedLayers = new Map(
@@ -314,9 +347,14 @@ export class ApplyAfterSave {
       if (changedLayers.size === 0 || status.kind === 'missing') {
         continue;
       }
-      const appliesSomething =
+      const changesSomething =
         was === undefined ||
-        givesSomethingToApply(was.layered.settings, layered.settings, this.#assignments.authoritativeOf(repository));
+        givesSomethingToApply(
+          withoutSecretNames(was.layered.settings),
+          withoutSecretNames(layered.settings),
+          this.#assignments.authoritativeOf(repository),
+        );
+      const appliesSomething = changesSomething || namesNewSecrets(was.layered.settings, layered.settings);
       if (!appliesSomething && was.status.kind === 'current' && was.applied !== undefined) {
         nothingToApply.set(repository, { appliedBefore: [was.applied], versions });
       }
@@ -325,6 +363,7 @@ export class ApplyAfterSave {
         continue;
       }
       if (appliesSomething && status.kind !== 'current') {
+        onlyNamesSecrets &&= !changesSomething;
         repositories.push({ name, folder: this.#folderBringing(name, [...changedLayers.keys()]) });
       }
       const ownSettings = ownSettingsFilesOf(this.#assignments, repository);
@@ -338,7 +377,7 @@ export class ApplyAfterSave {
           })),
       );
     }
-    return { repositories, kept, nothingToApply };
+    return { repositories, kept, onlyNamesSecrets, nothingToApply };
   }
 
   #folderBringing(repository: string, files: readonly string[]): string | undefined {

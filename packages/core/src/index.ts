@@ -48,7 +48,7 @@ export { isDeepEqual } from './shared/equal.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
 export { variableReferencesOf, withRewrittenVariableReferences } from './profiles/environment-variables.js';
-export { looksLikeSecret } from './profiles/variable-values.js';
+export { holdsSecretInName, looksLikeSecret } from './profiles/variable-values.js';
 export { tidiedProfileText } from './profiles/profile-fields.js';
 export type { ConfigurationProblem, EditableProfile } from './profiles/editing.js';
 export { ownerHas, ownerTypes, partOwnerTypeCannotHold, settingRules } from './profiles/owner.js';

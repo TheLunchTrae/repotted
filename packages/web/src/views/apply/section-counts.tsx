@@ -1,6 +1,6 @@
 import type { JSX } from 'preact';
 
-import type { CompareRow, SkippedSettingRow } from '../../app/apply/comparison.js';
+import type { CompareRow, MatchRow, SkippedSettingRow } from '../../app/apply/comparison.js';
 import { counted } from '../../app/counted.js';
 
 interface CountProps {
@@ -45,6 +45,17 @@ export function SectionCounts({ rows }: { readonly rows: readonly (CompareRow | 
         pill
       />
       <RowsToNotice rows={rows} />
+    </>
+  );
+}
+
+/** A listed secret that GitHub lacks needs no change either, but it isn't as the profile lists it. */
+export function UnchangedCounts({ rows }: { readonly rows: readonly MatchRow[] }): JSX.Element {
+  const missing = rows.filter((row) => row.secret === 'missing').length;
+  return (
+    <>
+      <Count amount={rows.length - missing} one="with no change" many="with no change" />
+      <Count amount={missing} one="missing" many="missing" />
     </>
   );
 }

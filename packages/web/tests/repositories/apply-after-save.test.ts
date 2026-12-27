@@ -95,6 +95,7 @@ test('a save asks to apply to the repositories that get something new, through t
       { name: 'Lunch/App', folder: 'Apps' },
     ],
     kept: [],
+    onlyNamesSecrets: false,
   });
 });
 
@@ -225,6 +226,33 @@ test('a saved definition asks about the repositories of the profiles that refere
     profileName: 'production',
     repositories: [{ name: 'lunch/api' }],
   });
+});
+
+test('a save that lists new secrets asks for a review of them, and one that only takes names off asks nothing', async () => {
+  const text = (secrets: string, environment = ''): string =>
+    `${wiki(true)}secrets: [${secrets}]\nenvironments: [{ name: qa, wait_timer: 5${environment} }]\n`;
+  const { applyAfterSave, assignments, save, markApplied } = await open(
+    { 'base.yaml': text('{ name: KEY }') },
+    { repositories: { 'lunch/api': { profiles: ['base.yaml'] } } },
+    ['lunch/api'],
+  );
+  await markApplied('lunch/api');
+  const offered = async (next: string): Promise<boolean | undefined> => {
+    await save('base.yaml', next);
+    const offer = applyAfterSave.offer.value;
+    applyAfterSave.offer.value = undefined;
+    await markApplied('lunch/api');
+    await assignments.check();
+    return offer?.onlyNamesSecrets;
+  };
+
+  expect(await offered(text('{ name: KEY }, { name: NPM_TOKEN }'))).toBe(true);
+  expect(await offered(text('{ name: KEY }', ', secrets: [{ name: KEY }]'))).toBe(true);
+  expect(await offered(text('{ name: KEY }, { name: OTHER }').replace('wait_timer: 5', 'wait_timer: 9'))).toBe(false);
+
+  await save('base.yaml', text('').replace('wait_timer: 5', 'wait_timer: 9'));
+  expect(applyAfterSave.offer.value).toBeUndefined();
+  expect(assignments.status('lunch/api')).toEqual({ kind: 'current' });
 });
 
 test('a save that ends after its page was left asks nothing, and a repository missing a profile is not asked about', async () => {
