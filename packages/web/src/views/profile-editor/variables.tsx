@@ -1,4 +1,4 @@
-import { type Variable, variableReferencesOf } from '@repotted/core';
+import { variableReferencesOf } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
@@ -9,7 +9,10 @@ import {
   asVariableName,
   isSameVariable,
   nameSoundsLikeSecret,
+  type KeyedVariable,
+  keyedVariables,
   type SecretCheck,
+  type VariableLikeSecret,
   variablesOf,
   withVariableReferences,
   withVariables,
@@ -43,6 +46,33 @@ export function NotASecretCheck({
   readonly onSay: (isNotSecret: boolean) => void;
 }): JSX.Element {
   return <Check label="It isn’t a secret" checked={check.saidNotToBeSecret} onCheck={onSay} />;
+}
+
+/** Asks about variables that have no field of their own to ask under. */
+export function VariablesLikeSecrets({
+  variables,
+  onSay,
+}: {
+  readonly variables: readonly VariableLikeSecret[];
+  readonly onSay: (value: string, isSecret: boolean) => void;
+}): JSX.Element | null {
+  return variables.length === 0 ? null : (
+    <div class="notice notice-drift variables-like-secrets">
+      {variables.map((variable, index) => (
+        <div key={index} role="group" aria-label={variable.name}>
+          <p>
+            <strong class="mono">{variable.name}</strong> {variable.problem}
+          </p>
+          <NotASecretCheck
+            check={variable}
+            onSay={(isNotSecret) => {
+              onSay(variable.value, !isNotSecret);
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function EntryStateChoice({
@@ -236,21 +266,22 @@ function TypedVariable({
 function LinkedVariable({
   reference,
   listing,
-  overridden,
+  typedInstead,
   shared,
   onRemove,
 }: {
   readonly reference: string;
   /** Undefined for one that isn't in the library, as one an import brings with it. */
   readonly listing: ProfileListing | undefined;
-  readonly overridden: boolean;
+  /** The variable of the same name typed in the environment. */
+  readonly typedInstead: Entry | undefined;
   readonly shared: SharedDefinitions;
   readonly onRemove: () => void;
 }): JSX.Element {
   const name = listing?.variable?.name ?? listing?.name ?? profileName(reference);
   const summary = (
     <>
-      <VariableSummary name={name} value={listing?.variable?.value ?? ''} struck={overridden} />
+      <VariableSummary name={name} value={listing?.variable?.value ?? ''} struck={typedInstead !== undefined} />
       <span class="pill">Shared</span>
     </>
   );
@@ -273,8 +304,12 @@ function LinkedVariable({
           Remove
         </button>
       </div>
-      {overridden && (
-        <p class="variable-overridden muted small">The value typed here is used instead of the shared one.</p>
+      {typedInstead !== undefined && (
+        <p class="variable-overridden muted small">
+          {typedInstead['absent'] === true
+            ? 'The variable is deleted from the environment instead, as set here.'
+            : 'The value typed here is used instead of the shared one.'}
+        </p>
       )}
     </li>
   );
@@ -304,8 +339,8 @@ export function EnvironmentVariables({
   const folder = dirname(editor.file);
   const listingOf = (reference: string): ProfileListing | undefined =>
     shared.profiles.definitions.value.find((listing) => listing.file === resolve(folder, reference));
-  const isTyped = (variable: Variable | undefined): boolean =>
-    typed.some((own) => isSameVariable(own['name'], variable?.name));
+  const rows = useRef<readonly KeyedVariable[]>([]);
+  rows.current = keyedVariables(typed, rows.current);
   // The button that removed a row goes with it.
   const afterRemoving = (next: Entry): void => {
     setAddedAt(undefined);
@@ -334,7 +369,7 @@ export function EnvironmentVariables({
                   key={reference}
                   reference={reference}
                   listing={listing}
-                  overridden={isTyped(listing?.variable)}
+                  typedInstead={typed.find((own) => isSameVariable(own['name'], listing?.variable?.name))}
                   shared={shared}
                   onRemove={() => {
                     afterRemoving(
@@ -347,10 +382,9 @@ export function EnvironmentVariables({
                 />
               );
             })}
-            {typed.map((variable, index) => (
+            {rows.current.map(({ key, variable }, index) => (
               <TypedVariable
-                // A variable has no key of its own, and its place stands for it until one is added or removed.
-                key={`${typed.length} ${index}`}
+                key={key}
                 editor={editor}
                 row={row}
                 index={index}

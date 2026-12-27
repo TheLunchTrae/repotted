@@ -2,9 +2,7 @@ import {
   type BundledChoice,
   type BundledDefinition,
   declaredReferences,
-  getIn,
   isDeepEqual,
-  isRecord,
   type ProfileImport,
   type Variable,
   withBundledInside,
@@ -14,6 +12,8 @@ import { parse } from 'yaml';
 
 import { readFile, rm } from '../../engine/files.js';
 import { basename, dirname, join, relative, resolve } from '../../engine/path.js';
+import type { Entry } from '../profile-editor/entry-forms.js';
+import { entriesAt, variablesSetIn } from '../profile-editor/variables.js';
 import { libraryFolder } from './definition-types.js';
 import { entriesIn, profilePaths, writeFileMakingFolder } from './profile-files.js';
 import { isInFolder } from './profile-folders.js';
@@ -198,23 +198,9 @@ export async function stageProfileImport(options: {
   return { folder, staging, importedInto, file: stagedFile, definitions };
 }
 
-type Holder = Readonly<Record<string, unknown>>;
-
-function recordsAt(holder: unknown, key: string): readonly Holder[] {
-  const listed = getIn(holder, [key]);
-  return (Array.isArray(listed) ? listed : []).filter(isRecord);
-}
-
-/** Those of its environments included. */
-function variablesSetIn(file: unknown): readonly Variable[] {
-  return [file, ...recordsAt(file, 'environments')]
-    .flatMap((holder) => recordsAt(holder, 'variables'))
-    .flatMap(({ name, value }) => (typeof name === 'string' && typeof value === 'string' ? [{ name, value }] : []));
-}
-
-function entriesBehindDrafts(file: unknown, list: 'variables' | 'environments'): readonly Holder[] {
-  const nameOf = (entry: Holder): string => String(entry['name']).toLowerCase();
-  const entries = recordsAt(file, list);
+function entriesBehindDrafts(file: unknown, list: 'variables' | 'environments'): readonly Entry[] {
+  const nameOf = (entry: Entry): string => String(entry['name']).toLowerCase();
+  const entries = entriesAt(file, list);
   const drafted = new Set(entries.filter((entry) => entry['draft'] === true).map(nameOf));
   return entries.filter((entry) => entry['draft'] !== true && drafted.has(nameOf(entry)));
 }

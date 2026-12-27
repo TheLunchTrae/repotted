@@ -523,8 +523,12 @@ until `sayWhetherSecret` says it isn't one. The answers go by value, last as lon
 the editor, and are never stored. For a file that is being added,
 `EditorStore.fileBeingAdded` makes the values in it count as new, and
 names those the editor has no field for, such as the ones in definitions an
-import carries, which `ProfileSettings` asks about above the tabs. A new
-variable's form and a capture check the same in `Profiles.create`.
+import carries, which `ProfileSettings` asks about above the tabs. In a
+one-time apply from a file, a value the installation can't write isn't asked
+about. `ProfileRepair` asks the same about YAML that is corrected by hand. A new
+variable's form and a capture check the same in `Profiles.create`, where the
+answer holds only for the value it names: a capture that was refused keeps that
+value as `valueLikeSecret`, for the form that **Change** opens.
 
 `views/profiles/definitions.tsx` gives Actions policies, rulesets,
 environments, and variables separate routes. It reuses `NewProfileForm` fixed to a kind

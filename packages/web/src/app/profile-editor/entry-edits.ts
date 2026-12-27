@@ -100,6 +100,7 @@ export interface EntryRow {
   readonly saved: Entry | undefined;
   /** As it applies now, here or from a base profile. */
   readonly applied: Entry | undefined;
+  readonly appliedIsFromHere: boolean;
   /** Undefined for one that is new. */
   readonly savedName: string | undefined;
   /** 'here', a base profile's file name, or undefined for one that is new. */
@@ -133,6 +134,14 @@ export function canBeTakenOut(row: EntryRow): boolean {
 /** What Put it back can bring back: one taken out by an unsaved change, or by the draft while it still applies. */
 export function canBePutBack(row: EntryRow): boolean {
   return row.entry === undefined && (row.unsaved || row.applied !== undefined);
+}
+
+/** What this profile gives in place of a linked definition of that name. Its draft doesn't, until it is finished. */
+export function entryOverLinkedOne(row: EntryRow): Entry | undefined {
+  if (row.inDraft !== undefined) {
+    return row.appliedIsFromHere ? row.applied : undefined;
+  }
+  return row.source === 'here' || row.source === undefined ? row.entry : undefined;
 }
 
 export type EntryChanges = ReadonlyMap<string, EntryChange>;
@@ -392,6 +401,7 @@ export class EntryEdits {
   readonly #keysSinceSaves = new Map<string, string>();
   /** By value, so it holds wherever the value is typed, for as long as the editor lasts. */
   readonly #valuesSaidNotToBeSecrets = signal<ReadonlySet<string>>(new Set());
+  readonly #variablesCannotBeWrittenIn = signal({ variables: false, environments: false });
   readonly #fileIsBeingAdded: boolean;
 
   /** What a file that is being added has counts as new, though it is in the file already. */
@@ -422,10 +432,26 @@ export class EntryEdits {
     this.#some((row) => this.#firstValueThatMayBeSecret(row) !== undefined),
   );
 
-  /** Undefined for a value that looks like no secret, or that is saved in the entry already. */
+  variablesCannotBeWrittenIn(lists: { readonly variables: boolean; readonly environments: boolean }): void {
+    this.#variablesCannotBeWrittenIn.value = lists;
+  }
+
+  /**
+   * Undefined for a value that looks like no secret, or that is saved in the
+   * entry already. So it is in a one-time apply from a file for one that the
+   * installation can't write: its field is off and the apply skips it. Any
+   * other one-off edits can also be saved to a profile, so theirs still count.
+   */
   secretCheckOf(row: Pick<EntryRow, 'list' | 'saved' | 'applied' | 'source'>, value: unknown): SecretCheck | undefined {
     const problem = problemOfValueLikeSecret(value);
     if (typeof value !== 'string' || problem === undefined) {
+      return undefined;
+    }
+    if (
+      this.#fileIsBeingAdded &&
+      (row.list === 'variables' || row.list === 'environments') &&
+      this.#variablesCannotBeWrittenIn.value[row.list]
+    ) {
       return undefined;
     }
     const savedValues =
@@ -876,6 +902,7 @@ export class EntryEdits {
         entry: change === undefined ? start : change.entry,
         saved: start,
         applied: slot.applied,
+        appliedIsFromHere: slot.openFileNamesAppliedEntry,
         savedName: nameOf(start ?? slot.applied),
         // A draft of a base profile's entry overrides it here once it is finished.
         source:
@@ -905,6 +932,7 @@ export class EntryEdits {
         entry: change.entry,
         saved: undefined,
         applied: undefined,
+        appliedIsFromHere: false,
         savedName: change.name,
         source: change.name === undefined ? undefined : 'here',
         unsaved: true,

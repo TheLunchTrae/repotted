@@ -1821,7 +1821,8 @@ a.row {
   gap: 20px;
 }
 
-.public-variables {
+.public-variables,
+.variables-like-secrets {
   overflow-wrap: anywhere;
 }
 
@@ -1838,9 +1839,11 @@ a.row {
   flex: 0 1 auto;
 }
 
+/* Contained, or WebKit makes the page as wide as the longest value. */
 .variable-summary > .variable-value {
   flex: 1 1 8rem;
   min-width: 0;
+  contain: inline-size;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1874,8 +1877,14 @@ a.row {
 @media (max-width: 760px) {
   .row .variable-summary > *,
   .variable-summary > *,
-  .shared-definition-row > span:has(> .variable-summary) {
+  .shared-definition-row > span:has(> .variable-summary),
+  .rows > .entry-row > .row > .variable-summary {
     flex-basis: 100%;
+  }
+
+  .rows > .entry-row > .row:has(> .variable-summary) {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
   }
 }
 

@@ -65,7 +65,12 @@ import {
   settingSections,
 } from './setting-fields.js';
 import { matchesSearch, parentOf, searchWords } from './setting-search.js';
-import { isSameVariable, problemOfValueLikeSecret, type SecretCheck, withoutVariableReferenceAt } from './variables.js';
+import {
+  isSameVariable,
+  type SecretCheck,
+  variablesLikeSecretsAmong,
+  withoutVariableReferenceAt,
+} from './variables.js';
 
 /**
  * How an editor reads, previews, and writes its file. A profile's editor
@@ -96,12 +101,6 @@ export interface EditorStore {
   readonly sharedDefinitions?: 'link every kind' | 'link variables' | 'copy variables';
   /** Set for a file Repotted is adding, whose values nobody has been asked about, with the variables it brings that have no row. */
   readonly fileBeingAdded?: { readonly variablesBeside: readonly Variable[] };
-}
-
-/** A variable saved with the file being added that the editor can't change, and that looks like a secret. */
-export interface VariableBesideLikeSecret extends SecretCheck {
-  readonly name: string;
-  readonly value: string;
 }
 
 export const profileStore: EditorStore = {
@@ -593,7 +592,7 @@ export class ProfileEditor {
   readonly ownReferencePaths = computed(() => [
     ...Object.values(this.references.value).flatMap((paths) => paths ?? []),
     ...this.#entryEdits.rows.value.environments
-      .filter((row) => row.source === 'here' || row.source === undefined)
+      .filter((row) => row.source === 'here' || row.source === undefined || row.unsaved)
       .flatMap((row) => variableReferencesOf(row.entry)),
   ]);
 
@@ -1073,13 +1072,10 @@ export class ProfileEditor {
     return this.#entryEdits.secretCheckOf(row, value);
   }
 
-  readonly variablesBesideLikeSecrets = computed((): readonly VariableBesideLikeSecret[] =>
-    (this.#store.fileBeingAdded?.variablesBeside ?? []).flatMap(({ name, value }) => {
-      const problem = problemOfValueLikeSecret(value);
-      return problem === undefined
-        ? []
-        : [{ name, value, problem, saidNotToBeSecret: this.#entryEdits.isSaidNotToBeSecret(value) }];
-    }),
+  readonly variablesBesideLikeSecrets = computed(() =>
+    variablesLikeSecretsAmong(this.#store.fileBeingAdded?.variablesBeside ?? [], (value) =>
+      this.#entryEdits.isSaidNotToBeSecret(value),
+    ),
   );
 
   readonly #someVariableBesideMayBeSecret = computed(() =>
@@ -1102,6 +1098,12 @@ export class ProfileEditor {
 
   useInstallation(installation: AppAccess): void {
     this.#installation.value = installation;
+    this.#entryEdits.variablesCannotBeWrittenIn({
+      variables: this.entryListMissingPermissions.value.variables.length > 0,
+      environments:
+        this.entryListMissingPermissions.value.environments.length > 0 ||
+        this.environmentVariablesMissingPermissions.value.length > 0,
+    });
   }
 
   readonly query = computed(() => this.#finding.value.query);

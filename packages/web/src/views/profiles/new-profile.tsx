@@ -5,7 +5,7 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import type { Router } from '../../app/navigation/router.js';
 import type { OwnerChoice } from '../../app/profile-editor/profile-editor.js';
-import { asVariableName } from '../../app/profile-editor/variables.js';
+import { asVariableName, isSameVariable } from '../../app/profile-editor/variables.js';
 import { definitionTypes, libraryFolder } from '../../app/profiles/definition-types.js';
 import { nounsOf, shownFolder } from '../../app/profiles/profile-folders.js';
 import type { NewProfileStart, Profiles } from '../../app/profiles/profiles.js';
@@ -48,14 +48,19 @@ function EmptyOrAskedForm({
   const library = definitionTypes.find((item) => item.kind === definitionKind);
   const [targetName, setTargetName] = useState(asked?.profile.targetName ?? '');
   const isVariable = definitionKind === 'variable';
-  const [variable, setVariable] = useState(asked?.profile.variable ?? { value: '', saidNotToBeSecret: false });
+  const [variable, setVariable] = useState({ value: '', saidNotToBeSecret: false });
+  const [refusedValueIsNotSecret, setRefusedValueIsNotSecret] = useState(false);
   const [name, setName] = useState(asked?.profile.name ?? '');
   const [pickedFolder, setPickedFolder] = useState(asked?.profile.folder);
   const folders = profiles.foldersIn(definitionKind);
   const folder = folders.find((item) => item === pickedFolder) ?? libraryFolder(definitionKind);
-  const [kind, setKind] = useState<NewProfileStart['kind']>(
+  const [kind, setPickedKind] = useState<NewProfileStart['kind']>(
     (asked?.repository ?? repositoryToCapture) === undefined ? 'empty' : 'repository',
   );
+  const setKind = (picked: NewProfileStart['kind']): void => {
+    setPickedKind(picked);
+    setRefusedValueIsNotSecret(false);
+  };
   const [pickedSource, setPickedSource] = useState<string | undefined>(undefined);
   const [pickedFrom, setFrom] = useState(asked?.repository ?? repositoryToCapture);
   const [owner, setOwner] = useState<OwnerChoice>('any');
@@ -75,6 +80,11 @@ function EmptyOrAskedForm({
   const source = listings.find((listing) => profiles.pathOf(listing) === pickedSource);
   const from =
     captured.find((item) => item.full_name === pickedFrom)?.full_name ?? pickedFrom ?? captured[0]?.full_name ?? '';
+  // Another repository or name has another value, which wasn't asked about.
+  const refusedValue =
+    kind === 'repository' && from === asked?.repository && isSameVariable(targetName, asked.profile.targetName)
+      ? asked.valueLikeSecret
+      : undefined;
   const start: NewProfileStart | undefined =
     kind === 'empty'
       ? { kind }
@@ -109,7 +119,17 @@ function EmptyOrAskedForm({
       name,
       folder,
       ...(definitionKind === undefined ? {} : { definitionKind, targetName }),
-      ...(isVariable ? { variable } : {}),
+      ...(isVariable
+        ? {
+            variable:
+              kind !== 'repository'
+                ? variable
+                : {
+                    value: refusedValue ?? '',
+                    saidNotToBeSecret: refusedValue !== undefined && refusedValueIsNotSecret,
+                  },
+          }
+        : {}),
       ownerType: owner === 'any' ? undefined : owner,
     };
     if (start.kind === 'repository') {
@@ -171,6 +191,7 @@ function EmptyOrAskedForm({
           onChange={({ name: typedName, ...typed }) => {
             setTargetName(typedName);
             setVariable(typed);
+            setRefusedValueIsNotSecret(false);
             if (name === asVariableName(targetName)) {
               setName(asVariableName(typedName));
             }
@@ -262,6 +283,7 @@ function EmptyOrAskedForm({
               value={from}
               onChange={(event) => {
                 setFrom(event.currentTarget.value);
+                setRefusedValueIsNotSecret(false);
               }}
             >
               {captured.map((item) => (
@@ -272,14 +294,12 @@ function EmptyOrAskedForm({
             </select>
           )}
         </RadioChoice>
-        {isVariable && kind === 'repository' && asked !== undefined && (
+        {refusedValue !== undefined && (
           <Check
             label="Its value isn’t a secret"
             note="For a capture that stopped because the value looks like one."
-            checked={variable.saidNotToBeSecret}
-            onCheck={(saidNotToBeSecret) => {
-              setVariable({ ...variable, saidNotToBeSecret });
-            }}
+            checked={refusedValueIsNotSecret}
+            onCheck={setRefusedValueIsNotSecret}
           />
         )}
       </fieldset>

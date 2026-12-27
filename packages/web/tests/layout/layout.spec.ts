@@ -203,6 +203,16 @@ const screens: Readonly<Record<string, Screen>> = {
     },
     visibleOnceDrawn: (page) => page.getByText('Linked', { exact: true }),
   },
+  'repair with a value that looks like a secret': {
+    path: '/profiles',
+    reachFromPath: async (page) => {
+      await page.getByText('invalid', { exact: true }).click();
+      await page
+        .getByRole('textbox', { name: 'Profile YAML', exact: true })
+        .fill(`variables: [{ name: APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID, value: ${valueLikeSecret} }]`);
+    },
+    visibleOnceDrawn: (page) => page.getByRole('checkbox', { name: 'It isn’t a secret', exact: true }),
+  },
   'reusable items an import carries': {
     path: '/profiles',
     reachFromPath: (page) =>
@@ -1500,19 +1510,23 @@ test('closing the tab asks first while an apply is queued that the browser canno
   await question.dismiss();
 });
 
+async function expectToFit(page: Page, screen: Screen): Promise<void> {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await page.goto(screen.path);
+  await screen.reachFromPath?.(page);
+  await expect(screen.visibleOnceDrawn(page)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  const width = await page.evaluate(() => document.documentElement.clientWidth);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
+  expect(errors, 'page errors').toEqual([]);
+}
+
 for (const [name, screen] of Object.entries(screens)) {
   test(`${name} fits the screen`, async ({ page }) => {
-    const errors: Error[] = [];
-    page.on('pageerror', (error) => errors.push(error));
-    await page.goto(screen.path);
-    await screen.reachFromPath?.(page);
-    await expect(screen.visibleOnceDrawn(page)).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-
-    const width = await page.evaluate(() => document.documentElement.clientWidth);
-    expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'page width').toBeLessThanOrEqual(width);
-    expect(errors, 'page errors').toEqual([]);
+    await expectToFit(page, screen);
   });
 }
 
@@ -1844,6 +1858,14 @@ function rowNamed(page: Page, name: string): Locator {
 
 test.describe('with a mouse', () => {
   test.use({ isMobile: false, hasTouch: false, viewport: { width: 1280, height: 800 } });
+
+  for (const name of ['shared variables', 'profile with a shared variable']) {
+    test(`${name} fits a desktop`, async ({ page }) => {
+      const screen = screens[name];
+      expect(screen).toBeDefined();
+      await expectToFit(page, screen!);
+    });
+  }
 
   test('profiles are dragged into order, and Escape leaves the order as it was', async ({ page }) => {
     const rows = await openProfilesOfApp(page);

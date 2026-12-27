@@ -965,8 +965,9 @@ enter its name and choose **A repository**.
 In a profile's **Variables** tab, **Use a shared variable** links one, and
 **New variable** adds one with a value typed in the profile. **Also save as a
 shared variable** puts a new one in the library and links it. A value typed in
-the profile is used instead of a linked one of the same name, and the linked
-one says so. In an apply's one-off edits, **Use a shared variable** copies the
+the profile is used instead of a linked one of the same name, once it is more
+than a draft, and the linked one says so. One set to be removed from the
+repository is deleted there, whatever the linked one says. In an apply's one-off edits, **Use a shared variable** copies the
 value the variable has now, since the edits apply once.
 
 An environment has **Variables** of its own, for jobs that use it. They win
@@ -983,9 +984,11 @@ the repository** or **Remove it from the environment**.
 in workflow logs. When a value looks like a well-known secret, such as a GitHub
 token, **Save** and **Save as draft** wait until you change it or select **It
 isn't a secret**. That answer holds for that value while the editor is open. A
-value that is saved already isn't asked about again. An import and a capture
-ask about the values they bring too; for a capture that stopped, use
-**Change** on it to answer. A name such as `APP_TOKEN` only gets a hint. When your
+value that is saved already isn't asked about again. An import, a capture, and
+YAML you correct under **Fix the profile** ask about the values they bring too;
+for a capture that stopped, use **Change** on it to answer. A one-time apply
+doesn't ask about a value the Repotted App has no permission to write, since it
+skips it. A name such as `APP_TOKEN` only gets a hint. When your
 profiles are kept in a public repository, the library, a variable's page, and
 the **New variable** form say that anyone can see the values.
 

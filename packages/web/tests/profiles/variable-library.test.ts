@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 
 import { FakeGitHub } from '../../../core/tests/support/fake-github.js';
@@ -64,17 +64,23 @@ test('a new variable needs a name GitHub takes, a value, and an answer about one
 
 test('a capture of a value that looks like a secret saves nothing until it is said not to be one', async () => {
   const profiles = await setup({}, new FakeGitHub({ variables: [{ name: 'KEY', value: token }] }));
-  const capture = (saidNotToBeSecret: boolean): NewProfile => ({
-    ...newVariable('KEY', '', saidNotToBeSecret),
-    start: { kind: 'repository', repository: 'lunch/app' },
-  });
+  const { start: _start, ...variable } = newVariable('KEY', '');
+  const failed = async (value: string, saidNotToBeSecret: boolean) => {
+    profiles.captures.dismissFailed();
+    profiles.capture('lunch/app', { ...variable, variable: { value, saidNotToBeSecret } }, () => undefined);
+    await vi.waitFor(() => expect(profiles.captures.underWay.value).toEqual([]));
+    return profiles.captures.list.value[0];
+  };
 
-  const refused = await profiles.create(capture(false));
+  const capture = await failed('', false);
+  expect(capture?.valueLikeSecret).toBe(token);
+  const refused = capture?.progress.problem;
   expect(refused).toContain('KEY was not saved. This looks like a GitHub token.');
   expect(refused).not.toContain(token);
   expect(profiles.listings.value).toEqual([]);
 
-  expect(await profiles.create(capture(true))).toBeUndefined();
+  expect((await failed('another value', true))?.valueLikeSecret).toBe(token);
+  expect(await failed(token, true)).toBeUndefined();
   expect(listed(profiles, 'KEY')).toMatchObject({ variable: { value: token }, owner_type: null });
 });
 
@@ -137,6 +143,36 @@ test('an unsaved link from an environment keeps the variable from being deleted'
 
   expect(profiles.dependents(listed(profiles, 'TEAM')).map(({ name }) => name)).toEqual(['web']);
   expect(await profiles.remove([listed(profiles, 'TEAM')])).toMatch(/references/u);
+});
+
+test('an unsaved link in an environment from the library keeps the variable from being deleted', async () => {
+  const profiles = await setup({
+    ...team,
+    'definitions/environment/qa.yaml': 'kind: environment\nenvironments: [{ name: qa, wait_timer: 5 }]\n',
+    'web.yaml': 'references: { environments: [definitions/environment/qa.yaml] }\n',
+  });
+  await profiles.select(listed(profiles, 'web'));
+  const editor = profiles.editor.value!;
+  const qa = entry(editor, 'environments', 'qa');
+  expect(qa.source).toBe('qa.yaml');
+  await editor.changeEntry(qa, { ...qa.entry, references: { variables: [`${library}/TEAM.yaml`] } });
+
+  expect(profiles.dependents(listed(profiles, 'TEAM')).map(({ name }) => name)).toEqual(['web']);
+  await editor.resetEntry(entry(editor, 'environments', 'qa'));
+  expect(profiles.dependents(listed(profiles, 'TEAM'))).toEqual([]);
+});
+
+test('an unsaved link in own settings that were never saved keeps the variable from being deleted', async () => {
+  const profiles = await setup(team);
+  await profiles.openOwnSettings('lunch/app', `${root}/repositories/lunch/app.yaml`, () => []);
+  const editor = profiles.ownSettingsEditor('lunch/app')!;
+  await editor.setReferences({ variables: [`../../${library}/TEAM.yaml`] });
+
+  expect(await profiles.remove([listed(profiles, 'TEAM')])).toBe(
+    "Remove the references in lunch/app's own settings first.",
+  );
+  await editor.setReferences({});
+  expect(await profiles.remove([listed(profiles, 'TEAM')])).toBeUndefined();
 });
 
 test("a repository's own settings can link a shared variable", async () => {

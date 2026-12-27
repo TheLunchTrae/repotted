@@ -198,7 +198,7 @@ await writeFile(
 // A name and a value as long as people give them, neither with a place to wrap.
 await writeFile(
   '/profiles/browser/definitions/variable/APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID.yaml',
-  'kind: variable\nvariables: [{ name: APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID, value: 00000000-1111-2222-3333-444444444444-and-a-tail-with-no-spaces }]\n',
+  `kind: variable\nvariables: [{ name: APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID, value: ${'0123456789abcdef-'.repeat(12)} }]\n`,
 );
 await writeFile(
   '/profiles/browser/definitions/variable/APPLE_TEAM_ID.yaml',

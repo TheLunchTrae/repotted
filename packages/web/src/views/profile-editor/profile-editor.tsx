@@ -37,7 +37,7 @@ import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { PatternChecks } from './pattern-checks.js';
 import { SavePreviewDialog } from './save-preview.js';
 import { SaveProblems } from './save-problems.js';
-import { NotASecretCheck } from './variables.js';
+import { VariablesLikeSecrets } from './variables.js';
 
 function Control({ row, editor }: { readonly row: SettingRow; readonly editor: ProfileEditor }): JSX.Element {
   const { field, value, typedTextProblem: invalid, textBeingTyped: text } = row;
@@ -413,28 +413,6 @@ function DraftBanner({ editor, saving }: DraftProps): JSX.Element | null {
   );
 }
 
-/** Asks about the variables that the file being added brings and the editor has no field for. */
-function VariablesBeside({ editor }: Pick<DraftProps, 'editor'>): JSX.Element | null {
-  const variables = editor.variablesBesideLikeSecrets.value;
-  return variables.length === 0 ? null : (
-    <div class="notice notice-drift">
-      {variables.map((variable, index) => (
-        <div key={index} role="group" aria-label={variable.name}>
-          <p>
-            <strong class="mono">{variable.name}</strong> {variable.problem}
-          </p>
-          <NotASecretCheck
-            check={variable}
-            onSay={(isNotSecret) => {
-              run(editor.sayWhetherSecret(variable.value, !isNotSecret));
-            }}
-          />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function configurationNoticeId(editor: ProfileEditor, problem: ConfigurationProblem): string {
   return `configuration-${String(editor.configurationProblems.value.indexOf(problem))}`;
 }
@@ -615,7 +593,12 @@ export function ProfileSettings({
         <InvalidProfile editor={editor} onGoTo={goTo} />
       )}
       <DraftBanner editor={editor} saving={saving} />
-      <VariablesBeside editor={editor} />
+      <VariablesLikeSecrets
+        variables={editor.variablesBesideLikeSecrets.value}
+        onSay={(value, isSecret) => {
+          run(editor.sayWhetherSecret(value, isSecret));
+        }}
+      />
       {editor.problemsBlockingSave.value.map((problem) => {
         const place = problem.place;
         if (place.kind !== 'configuration') {

@@ -3,8 +3,9 @@ import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 
 import { stagedStore } from '../../src/app/apply/apply.js';
+import { entryOverLinkedOne } from '../../src/app/profile-editor/entry-edits.js';
 import type { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
-import { nameSoundsLikeSecret, variableNameProblem } from '../../src/app/profile-editor/variables.js';
+import { keyedVariables, nameSoundsLikeSecret, variableNameProblem } from '../../src/app/profile-editor/variables.js';
 import { readFile } from '../../src/engine/files.js';
 import { entry, opened, write } from '../support/profile-editor.js';
 
@@ -138,6 +139,71 @@ test('a file being added is asked about though nothing in it changed', async () 
   await editor.sayWhetherSecret(otherToken, false);
   expect(editor.cannotGoOnToReview.value).toBe(false);
   expect(editor.canSaveNewFile.value).toBe(true);
+});
+
+test.each([
+  ['variables', { environments: 'write' }],
+  ['environments', { actions_variables: 'write' }],
+] as const)('a one-time apply asks about no value the installation can’t write: %s', async (list, given) => {
+  const variables = `variables: [{ name: KEY, value: ${token} }]`;
+  const text = `apply_to: lunch/app\n${list === 'variables' ? variables : `environments: [{ name: qa, ${variables} }]`}\n`;
+  const installation = {
+    status: 'installed',
+    permissions: { administration: 'write', actions: 'write', metadata: 'read', ...given },
+    settings_url: null,
+  } as const;
+  const imported = await opened({ 'web.yaml': text }, 'web.yaml', {
+    ...stagedStore,
+    fileBeingAdded: { variablesBeside: [] },
+  });
+  expect(imported.cannotGoOnToReview.value).toBe(true);
+  imported.useInstallation(installation);
+  expect(imported.problemsBlockingSave.value).toEqual([]);
+  expect(imported.cannotGoOnToReview.value).toBe(false);
+
+  const edited = await opened({ 'web.yaml': 'apply_to: lunch/app\n' });
+  await edited.addEntry('variables', { name: 'KEY', value: token });
+  edited.useInstallation(installation);
+  expect(edited.cannotGoOnToReview.value).toBe(true);
+});
+
+test('only what applies here is used over a linked variable, and a draft is once it is finished', async () => {
+  const editor = await opened({
+    'TEAM.yaml': "kind: variable\nvariables: [{ name: TEAM, value: 'A1' }]\n",
+    'KEY.yaml': "kind: variable\nvariables: [{ name: KEY, value: 'A1' }]\n",
+    'web.yaml': [
+      'references: { variables: [TEAM.yaml, KEY.yaml] }',
+      'variables:',
+      "  - { name: TEAM, value: 'B2', draft: true }",
+      '  - { name: KEY, absent: true }',
+      "  - { name: KEY, value: 'B2', draft: true }",
+      '',
+    ].join('\n'),
+  });
+  const overLinked = (name: string): unknown => entryOverLinkedOne(entry(editor, 'variables', name));
+
+  expect(overLinked('TEAM')).toBeUndefined();
+  expect(overLinked('KEY')).toEqual({ name: 'KEY', absent: true });
+  await editor.changeEntry(entry(editor, 'variables', 'TEAM'), { name: 'TEAM', value: 'C3' });
+  expect(overLinked('TEAM')).toEqual({ name: 'TEAM', value: 'C3' });
+});
+
+test('a variable keeps its key while others are added, edited and removed', () => {
+  const [team, key, id] = ['TEAM', 'KEY', 'ID'].map((name) => ({ name }));
+  const keysOf = (keyed: ReturnType<typeof keyedVariables>): unknown => keyed.map((item) => item.key);
+  const start = keyedVariables([team!, key!], []);
+  expect(keysOf(start)).toEqual([1, 2]);
+
+  const removedOnGitHub = keyedVariables([team!, { name: 'KEY', absent: true }], start);
+  expect(keysOf(removedOnGitHub)).toEqual([1, 2]);
+  const added = keyedVariables([...removedOnGitHub.map(({ variable }) => variable), id!], removedOnGitHub);
+  expect(keysOf(added)).toEqual([1, 2, 3]);
+  const withoutTeam = keyedVariables(
+    added.slice(1).map(({ variable }) => variable),
+    added,
+  );
+  expect(keysOf(withoutTeam)).toEqual([2, 3]);
+  expect(keysOf(keyedVariables([team!, key!, id!], withoutTeam))).toEqual([4, 5, 3]);
 });
 
 test.each([

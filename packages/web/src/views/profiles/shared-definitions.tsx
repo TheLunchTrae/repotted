@@ -2,6 +2,7 @@ import type { ProfileReferences } from '@repotted/core';
 import type { ComponentChildren, JSX } from 'preact';
 
 import type { Router } from '../../app/navigation/router.js';
+import { entryOverLinkedOne } from '../../app/profile-editor/entry-edits.js';
 import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import { isSameVariable } from '../../app/profile-editor/variables.js';
 import { definitionTypes, reusableNoun } from '../../app/profiles/definition-types.js';
@@ -176,9 +177,9 @@ export function SharedDefinition({ section, profiles, editor, router }: SharedDe
     const { [kind]: _removed, ...others } = references;
     run(editor.setReferences(names.length === 0 ? others : { ...others, [kind]: [...names] }));
   };
-  const typedHere = editor.entries.value.variables.filter(
-    (row) => row.entry !== undefined && (row.source === 'here' || row.source === undefined),
-  );
+  const variablesHere = editor.entries.value.variables
+    .map(entryOverLinkedOne)
+    .filter((variable) => variable !== undefined);
   return (
     <fieldset
       class="shared-definition-group"
@@ -196,9 +197,9 @@ export function SharedDefinition({ section, profiles, editor, router }: SharedDe
         const definition = profiles.definitions.value.find(
           (item) => item.kind === library.kind && item.file === resolve(folder, name),
         );
-        const overridden =
-          definition?.variable !== undefined &&
-          typedHere.some((row) => isSameVariable(row.entry?.['name'], definition.variable?.name));
+        const variableHere = variablesHere.find((variable) =>
+          isSameVariable(variable['name'], definition?.variable?.name),
+        );
         return (
           <LinkedDefinition
             key={name}
@@ -207,7 +208,13 @@ export function SharedDefinition({ section, profiles, editor, router }: SharedDe
             library={library}
             profiles={profiles}
             router={router}
-            note={overridden ? `The value typed in ${editor.placeInProse} is used instead.` : undefined}
+            note={
+              variableHere === undefined
+                ? undefined
+                : variableHere['absent'] === true
+                  ? `The variable is deleted from the repository instead, as set in ${editor.placeInProse}.`
+                  : `The value typed in ${editor.placeInProse} is used instead.`
+            }
             onRemove={() => {
               change(named.filter((item) => item !== name));
             }}
