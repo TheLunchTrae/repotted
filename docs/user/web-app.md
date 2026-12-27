@@ -581,9 +581,9 @@ anything else by then, nothing more is written to it.
 The values of [secrets](#enter-the-values-of-secrets) are the exception, since
 Repotted doesn't keep them. The tab asks before it closes while one is still to
 be set. If it closes anyway, the changes carry on at your next visit, and the
-card then says which secrets weren't set, as in **1 secret not set**. Click
-**Enter value** to review the repository again and enter it, or **Dismiss** to
-leave it.
+card then says **1 secret not finished** and names it: it wasn't set, or
+Repotted can't tell whether it was. Click **Enter value** to review the
+repository again and enter it, or **Dismiss** to leave it.
 
 When more than an hour has passed since you clicked **Apply now**, Repotted
 writes nothing by itself. The header shows **Continue with N changes**
@@ -595,7 +595,8 @@ A repository that couldn't be finished after a reload stays in the card,
 with why, and the card turns red. **Open repository** goes to it, where you
 can review an apply again. **Try again** writes what is left of a change
 GitHub refused or couldn't be reached for, or a secret that wasn't set, while
-the tab still has its value. **Dismiss** removes the entry
+the tab still has its value. Once a newer apply sets the same secret, the older
+one no longer offers to. **Dismiss** removes the entry
 and leaves the repository as it is. Applying to the repository again
 replaces the entry, but [an update of a shared variable](#change-a-shared-variable)
 replaces only an earlier update of that variable.

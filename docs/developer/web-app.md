@@ -1080,7 +1080,9 @@ that the secret is set nor that it isn't. A secret that fails keeps its value
 and doesn't stop the others, except after a rate limit. The changes are written
 by then, so an entry whose secrets fail ends with a `SecretsNotSetError`, not an
 `ApplyError`, and the page reviews what is left. A page that was left before that
-review is shown moves on, so the values and the problem stay with the queue.
+review is shown moves on, so the values and the problem stay with the queue. A
+secret that is set also leaves the repository's earlier applies, where another
+try would write the older value over it.
 
 Names without their entry read as an apply whose changes are written, so the
 names are removed before the entry wherever both go, and with an entry that
@@ -1089,7 +1091,8 @@ can't be read.
 A value goes when it is written, when its entry is dismissed or replaced by
 another review of the repository, and when an entry is out of date with no page
 to review it again. `forgetSecretValues` drops them all when the sign-in ends,
-however it does: the signed-in shell calls it as it goes. A later visit finds
+however it does: the signed-in shell calls it as it goes, after closing the
+apply's page, which would otherwise count what is left as shown. A later visit finds
 the names without values, and the header's card asks for them again. The page
 asks before it closes while any value is held.
 

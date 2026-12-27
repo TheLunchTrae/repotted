@@ -198,7 +198,7 @@ export function QueueStatus({
         : problems === unfinishedCaptures
           ? (['capture', 'captures', 'not finished'] as const)
           : problems === secretsNotSet
-            ? (['secret', 'secrets', 'not set'] as const)
+            ? (['secret', 'secrets', 'not finished'] as const)
             : (['item', 'items', 'not finished'] as const);
   const heldAmount =
     held === undefined
@@ -236,7 +236,7 @@ export function QueueStatus({
             : problems > 0
               ? [
                   [String(problems), false],
-                  [` ${problems === 1 ? problemNoun : problemNounPlural}`, problems !== secretsNotSet],
+                  [` ${problems === 1 ? problemNoun : problemNounPlural}`, true],
                   [` ${problemOutcome}`, false],
                 ]
               : // Queued a moment ago, before its turn comes.

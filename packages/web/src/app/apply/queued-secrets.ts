@@ -105,7 +105,9 @@ function problemInWords(secret: SecretToSet, problem: Problem): string {
   const name = secretInWords(secret);
   switch (problem.kind) {
     case 'refused':
-      return `${name} wasn't set: ${problem.reason}.`;
+      return secret.mayBeWritten
+        ? `This try didn't set ${name}: ${problem.reason}. An earlier one may have.`
+        : `${name} wasn't set: ${problem.reason}.`;
     case 'not-confirmed':
       return `GitHub didn't confirm ${name}, so it may or may not be set: ${problem.reason}.`;
     case 'changed-since-review':
@@ -124,6 +126,10 @@ function valuesGoneInWords({ secrets, signInLost }: SecretsOfApply): string {
     these.length === 0 ? [] : [`${when} ${listed(these)} ${these.length === 1 ? 'was' : 'were'} ${state}`],
   );
   return `${what} ${sentences.join(', and ')}, and Repotted doesn't keep values. Enter ${secrets.length === 1 ? 'it' : 'them'} again.`;
+}
+
+function allBut(secrets: readonly SecretToSet[], secret: SecretPlace): readonly SecretToSet[] {
+  return secrets.filter((other) => secretPlaceKey(other) !== secretPlaceKey(secret));
 }
 
 function answeredWithoutWriting(error: unknown): boolean {
@@ -234,13 +240,16 @@ export class QueuedSecrets {
    */
   async write(id: string): Promise<void> {
     await this.#change(id, (apply) => ({ ...apply, waitsToTryAgain: false }));
-    const secrets = this.of(id)?.secrets ?? [];
+    const apply = this.of(id);
+    if (apply === undefined) {
+      return;
+    }
     let rateLimit: Problem | undefined;
-    for (const secret of secrets) {
+    for (const secret of apply.secrets) {
       if (this.#valuesByApply.get(id)?.valueFor(secret) === undefined) {
         continue;
       }
-      const problem = rateLimit ?? (await this.#set(id, secret));
+      const problem = rateLimit ?? (await this.#set(apply, secret));
       if (problem !== undefined) {
         await this.#changeSecret(id, secret, (current) => ({ ...current, problem }));
         rateLimit = problem.kind === 'refused' && problem.isRateLimit === true ? problem : undefined;
@@ -248,9 +257,10 @@ export class QueuedSecrets {
     }
   }
 
-  async #set(id: string, secret: SecretToSet): Promise<Problem | undefined> {
+  async #set(applyOfSecret: SecretsOfApply, secret: SecretToSet): Promise<Problem | undefined> {
     const { github } = this.#options;
-    const repo = parseRepo(this.of(id)?.repository ?? '');
+    const { id } = applyOfSecret;
+    const repo = parseRepo(applyOfSecret.repository);
     let asked = false;
     try {
       const live = await readSecrets(github, repo, secret.environment);
@@ -299,9 +309,24 @@ export class QueuedSecrets {
     await this.#change(id, (apply) => ({
       ...apply,
       secretsSet: apply.secretsSet + 1,
-      secrets: apply.secrets.filter((other) => secretPlaceKey(other) !== secretPlaceKey(secret)),
+      secrets: allBut(apply.secrets, secret),
     }));
+    await this.#takeOutOfEarlierApplies(applyOfSecret, secret);
     return undefined;
+  }
+
+  /** Trying one of those again would write its older value over the one that is now set. */
+  async #takeOutOfEarlierApplies({ repository, position }: SecretsOfApply, secret: SecretPlace): Promise<void> {
+    const earlier = this.#applies.value.filter(
+      (apply) =>
+        apply.position < position &&
+        apply.repository.toLowerCase() === repository.toLowerCase() &&
+        allBut(apply.secrets, secret).length < apply.secrets.length,
+    );
+    for (const { id } of earlier) {
+      this.#valuesByApply.get(id)?.forget(secret);
+      await this.#change(id, (apply) => ({ ...apply, secrets: allBut(apply.secrets, secret) }));
+    }
   }
 
   /** What GitHub was found to have instead of what was reviewed is then replaced, since the person was told of it. */

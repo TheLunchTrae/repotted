@@ -608,6 +608,9 @@ export class Apply {
         try {
           return await this.#review(state.repository, file, [partly, 'This is what is left.'].join(' '));
         } catch (again) {
+          if (isSignedOut(again)) {
+            throw again;
+          }
           // What was written is said even when what is left can't be read.
           throw new Error([partly, `What is left couldn't be read: ${messageOf(again)}`].join(' '), { cause: again });
         }
@@ -657,6 +660,7 @@ export class Apply {
   async close(): Promise<void> {
     if (this.state.value.kind === 'applying') {
       this.#leftWhileApplying = true;
+      this.secretValues.forgetAll();
       return;
     }
     const file = this.#forget();
@@ -791,6 +795,8 @@ export class Apply {
         }
       }
     } catch (error) {
+      // The page goes with the sign-in, so what is left is the queue's to say.
+      this.#leftWhileApplying ||= kind === 'applying' && isSignedOut(error);
       const message = failureMessage(error, this.#onSignedOut);
       const hasEditsToGoBackTo = await succeeds(stat(file));
       if (kind === 'applying') {

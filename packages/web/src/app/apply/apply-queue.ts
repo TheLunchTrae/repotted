@@ -340,7 +340,10 @@ export class ApplyQueue {
       secretsSet: 0,
       secretsNotSet: 0,
       status: entry.problem?.kind ?? (entry.id === this.#writing.value ? 'writing' : entry.held ? 'held' : 'waiting'),
-      message: entry.problem?.message,
+      message:
+        entry.problem?.kind === 'stale' && this.#secrets.of(entry.id) !== undefined
+          ? [entry.problem.message, 'Then enter its secrets again.'].join(' ')
+          : entry.problem?.message,
     };
   }
 

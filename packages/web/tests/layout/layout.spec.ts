@@ -2012,7 +2012,7 @@ test('a secret entered again is masked, is asked about before it is left, and is
   page,
 }) => {
   await page.goto('/?secrets-to-enter');
-  await expect(page.locator('.queue-menu > summary')).toHaveAccessibleName('1 secret not set');
+  await expect(page.locator('.queue-menu > summary')).toHaveAccessibleName('1 secret not finished');
   await enterSecretAgain(page);
   const field = page.getByRole('textbox', { name: longestSecret, exact: true });
   const masking = (): Promise<string> =>

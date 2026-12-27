@@ -18,6 +18,7 @@ import { environmentSecret, repositorySecret, reviewOn, tabOn } from '../support
 
 const updated_at = '2026-10-04T08:30:00Z';
 const putRepositorySecret = 'PUT /repos/lunch/app/actions/secrets/NPM_TOKEN';
+const putEnvironmentSecret = 'PUT /repos/lunch/app/environments/production/secrets/SIGNING_KEY';
 const lost = new GitHubError(500, 'Failed to fetch', { receivedResponse: false });
 
 function typeBoth(apply: Apply): void {
@@ -72,7 +73,7 @@ test('secrets are set after the changes and the record, each sealed with its own
   expect(writes(github)).toEqual([
     'PATCH /repos/lunch/app',
     'PUT /repos/lunch/app/environments/production',
-    'PUT /repos/lunch/app/environments/production/secrets/SIGNING_KEY',
+    putEnvironmentSecret,
     putRepositorySecret,
   ]);
   expect(steps).toEqual([...writes(github).slice(0, 2), 'record']);
@@ -152,11 +153,19 @@ test.each([
   ]);
 
   github.state.secrets = [{ name: 'NPM_TOKEN', updated_at }];
+  github.fail(putRepositorySecret, answered(422, 'Not now'), 1);
+  await queue.tryAgain(queue.applies.value[0]?.id ?? '');
+  await vi.waitFor(() => {
+    expect(rows(queue)).toEqual([
+      { status: 'failed', message: "This try didn't set NPM_TOKEN: Not now. An earlier one may have." },
+    ]);
+  });
+
   await queue.tryAgain(queue.applies.value[0]?.id ?? '');
   await vi.waitFor(() => {
     expect(queue.applies.value).toEqual([]);
   });
-  expect(writes(github).filter((write) => write === putRepositorySecret)).toHaveLength(2);
+  expect(writes(github).filter((write) => write === putRepositorySecret)).toHaveLength(3);
 });
 
 test('one GitHub refuses leaves the others to be set, and a rate limit stops the rest from being asked', async () => {
@@ -179,11 +188,7 @@ test('one GitHub refuses leaves the others to be set, and a rate limit stops the
   // What is left has no change, so the value alone turns Apply on.
   expect(apply.canApply.value).toBe(true);
   apply.secretValues.type(environmentSecret, 'newer key');
-  github.fail(
-    'PUT /repos/lunch/app/environments/production/secrets/SIGNING_KEY',
-    answered(429, 'API rate limit exceeded'),
-    1,
-  );
+  github.fail(putEnvironmentSecret, answered(429, 'API rate limit exceeded'), 1);
   const askedSoFar = github.writes.length;
   await apply.apply();
 
@@ -326,9 +331,20 @@ test('an apply that is out of date gives its values back to the page, and forget
 
   github.state.environments = [liveEnvironment('production')];
   await appliedWithoutPage(apply, queue);
-  expect(rows(queue)).toMatchObject([{ status: 'stale' }]);
+  const outOfDate = [
+    {
+      status: 'stale',
+      message:
+        'lunch/app changed since you reviewed this apply, so nothing was written. Review it again. Then enter its secrets again.',
+    },
+  ];
+  expect(rows(queue)).toEqual(outOfDate);
   expect(queue.holdsSecretValues.value).toBe(false);
   expect(secretsWritten(github.calls)).toEqual([]);
+
+  const { queue: next } = tabOn(github);
+  await next.load();
+  expect(rows(next)).toEqual(outOfDate);
 });
 
 /** A tab that closes as it waits for the answer to the first request that `isLast` holds for. */
@@ -563,6 +579,66 @@ test('a new apply leaves a secret that waits for another try to its turn', async
   expect(secretsWritten(github.calls).at(-1)).toBe('actions/secrets/NPM_TOKEN = token');
   expect(queue.applies.value.some(({ id }) => id === failed)).toBe(false);
   expect(queue.holdsSecretValues.value).toBe(false);
+});
+
+test('a secret a newer apply sets is no longer an older one’s to try again, which keeps its others', async () => {
+  const github = new FakeGitHub();
+  const reached = Promise.withResolvers<undefined>();
+  const answer = Promise.withResolvers<undefined>();
+  const { apply, queue } = tabOn({
+    request: async (method, path, body) => {
+      if (path.startsWith('/repos/lunch/other')) {
+        reached.resolve(undefined);
+        await answer.promise;
+        throw answered(404, 'Not Found');
+      }
+      return github.request(method, path, body);
+    },
+  });
+  github.fail(putRepositorySecret, answered(422, 'Not now'), 2);
+  github.fail(putEnvironmentSecret, answered(422, 'Not now'), 2);
+  await reviewOn(apply);
+  typeBoth(apply);
+  await appliedWithoutPage(apply, queue);
+  const older = queue.applies.value[0]?.id ?? '';
+
+  await reviewOn(apply);
+  apply.secretValues.type(repositorySecret, 'newer token');
+  const state = apply.state.value;
+  if (state.kind !== 'reviewed') {
+    throw new Error('Expected a review');
+  }
+  const { source: _source, ...plan } = state.plan;
+  const elsewhere = queue
+    .add({
+      repository: 'lunch/other',
+      profileName: 'web',
+      plan: { ...plan, repository: 'lunch/other' },
+      assignmentKey: undefined,
+      record: undefined,
+    })
+    .catch(() => undefined);
+  await reached.promise;
+  // Waiting for its turn, the older one isn't replaced by the newer, and then fails again.
+  await queue.tryAgain(older);
+  const newer = apply.apply();
+  answer.resolve(undefined);
+  await Promise.all([elsewhere, newer]);
+
+  expect(apply.state.value.kind).toBe('applied');
+  // After the two tries of the older one, which GitHub refused.
+  expect(secretsWritten(github.calls).slice(4)).toEqual(['actions/secrets/NPM_TOKEN = newer token']);
+  expect(queue.applies.value.find(({ id }) => id === older)).toMatchObject({
+    status: 'failed',
+    secretsNotSet: 1,
+    message: "SIGNING_KEY for production wasn't set: Not now.",
+  });
+
+  await queue.tryAgain(older);
+  await vi.waitFor(() => {
+    expect(queue.applies.value.some(({ id }) => id === older)).toBe(false);
+  });
+  expect(secretsWritten(github.calls).slice(5)).toEqual(['environments/production/secrets/SIGNING_KEY = key']);
 });
 
 test('names are never kept without an entry whose changes aren’t written, which would read as written', async () => {
