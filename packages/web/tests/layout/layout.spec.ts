@@ -127,6 +127,10 @@ async function saveBaseWithSettings(page: Page, settings: Readonly<Record<string
   await page.getByRole('button', { name: 'Save', exact: true }).click();
 }
 
+async function showRulesetType(page: Page, type: string): Promise<void> {
+  await page.locator('.ruleset-type-filter label').filter({ hasText: type }).click();
+}
+
 const screens: Readonly<Record<string, Screen>> = {
   'queued applies waiting to continue': {
     path: '/?queued-applies',
@@ -135,7 +139,12 @@ const screens: Readonly<Record<string, Screen>> = {
   },
   'shared rulesets': {
     path: '/rulesets',
-    visibleOnceDrawn: (page) => page.getByRole('link', { name: /Main Used by 2 profiles/u }),
+    visibleOnceDrawn: (page) => page.getByRole('link', { name: /Main Branch Used by 2 profiles/u }),
+  },
+  'shared rulesets of a type none has': {
+    path: '/rulesets',
+    reachFromPath: (page) => showRulesetType(page, 'Tags'),
+    visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'No rulesets found', exact: true }),
   },
   'selected shared rulesets': {
     path: '/rulesets',
@@ -1306,7 +1315,7 @@ test("the header's sync brings in a reusable ruleset pushed from elsewhere", asy
     ),
   );
   await sync.click();
-  await expect(page.getByRole('link', { name: /^Release Used by 0 profiles/u })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Release No type Used by 0 profiles/u })).toBeVisible();
   await expect(page.locator('.toasts [role="status"]')).toHaveText(
     'Profiles and repositories refreshed.Synced with trae/repotted-config.',
   );
@@ -1525,7 +1534,7 @@ test('a library opens each screen at its top, and moves the keyboard to its way 
 }) => {
   await page.goto('/rulesets');
   const back = page.getByRole('link', { name: '← All rulesets', exact: true });
-  const row = page.getByRole('link', { name: /^Main Used by 2 profiles/u });
+  const row = page.getByRole('link', { name: /^Main Branch Used by 2 profiles/u });
   const create = page.getByRole('link', { name: 'New ruleset', exact: true });
   await row.waitFor();
   await page.evaluate(() => {
@@ -1547,6 +1556,39 @@ test('a library opens each screen at its top, and moves the keyboard to its way 
   await expect(back).toBeFocused();
 });
 
+test('the Rulesets page shows one type of ruleset at a time, and selects only what it shows', async ({ page }) => {
+  await page.goto('/rulesets');
+  await importFile(page, 'releases.yaml', 'kind: ruleset\nrulesets: [{ name: Releases, target: tag }]\n');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const branches = page.getByRole('link', { name: /^Main Branch Used by 2 profiles/u });
+  const tags = page.getByRole('link', { name: /^releases Tag Used by 0 profiles/u });
+  const count = page.locator('.toolbar [role="status"]');
+  await expect(branches).toBeVisible();
+  await expect(tags).toBeVisible();
+  await expect(count).toHaveText('2 rulesets');
+
+  await showRulesetType(page, 'Tags');
+  await expect(branches).toHaveCount(0);
+  await expect(tags).toBeVisible();
+  await expect(count).toHaveText('1 of 2 rulesets');
+  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '1 ruleset selected', exact: true })).toBeVisible();
+
+  await page.getByRole('radio', { name: 'All', exact: true }).check();
+  await expect(branches).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Select Main', exact: true })).not.toBeChecked();
+});
+
+test('clearing a ruleset filter that matches nothing brings the list back, with the keyboard on the filter', async ({
+  page,
+}) => {
+  await page.goto('/rulesets');
+  await showRulesetType(page, 'Tags');
+  await page.getByRole('button', { name: 'Clear filter', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'All', exact: true })).toBeFocused();
+  await expect(page.getByRole('link', { name: /^Main Branch Used by 2 profiles/u })).toBeVisible();
+});
+
 test('moving a library definition updates consumers without moving selected profiles', async ({ page }) => {
   await page.goto('/profiles');
   await page.getByRole('checkbox', { name: 'Select base', exact: true }).check();
@@ -1558,7 +1600,9 @@ test('moving a library definition updates consumers without moving selected prof
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('branches');
   await page.getByRole('button', { name: 'Create folder', exact: true }).click();
   await expect(
-    page.getByRole('region', { name: 'branches', exact: true }).getByRole('link', { name: /Main Used by 2 profiles/u }),
+    page
+      .getByRole('region', { name: 'branches', exact: true })
+      .getByRole('link', { name: /Main Branch Used by 2 profiles/u }),
   ).toHaveAttribute('href', '/rulesets?definition=definitions%2Fruleset%2Fbranches%2FMain.yaml');
   await openPage(page, 'Profiles');
   await expect(page.getByRole('checkbox', { name: 'Select base', exact: true })).toBeChecked();
@@ -2226,7 +2270,9 @@ test("a folder's profiles and a reusable item are at least 44px tall to the touc
   expect(await heightOf(page.locator('.folder-profile-plus'))).toBeGreaterThanOrEqual(44);
 
   await page.goto('/rulesets');
-  expect(await heightOf(page.getByRole('link', { name: /Main Used by 2 profiles/u }))).toBeGreaterThanOrEqual(44);
+  expect(await heightOf(page.getByRole('link', { name: /Main Branch Used by 2 profiles/u }))).toBeGreaterThanOrEqual(
+    44,
+  );
 });
 
 test('a button at work shows the progress cursor, and groups and small headings have no browser frame or space', async ({
@@ -2549,7 +2595,7 @@ test('importing a profile with reusable items asks how to keep them', async ({ p
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL('/profiles');
   await openPage(page, 'Rulesets');
-  await expect(page.getByRole('link', { name: /^Main imported Used by 1 profile/u })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Main imported No type Used by 1 profile/u })).toBeVisible();
 });
 
 test('going back from the question about reusable items drops the import', async ({ page }) => {

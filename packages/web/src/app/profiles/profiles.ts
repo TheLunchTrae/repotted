@@ -94,6 +94,7 @@ import {
   type StagedImport,
 } from './profile-import.js';
 import { profileNameProblem } from './profile-name.js';
+import { rulesetTypeOf, type RulesetType } from './ruleset-types.js';
 import { saveReusableDefinitions } from './save-reusable-definitions.js';
 import { type UncapturedSettings, uncapturedSettings } from './uncaptured-settings.js';
 
@@ -179,7 +180,7 @@ export interface ProfileFolderNode {
   readonly path: string;
   /** Counts the profiles that show in it and in the folders under it. */
   readonly count: number;
-  /** Whether it holds no profile and no folder, whatever a search shows. */
+  /** Whether it holds no profile and no folder, whatever a search or filter shows. */
   readonly empty: boolean;
   readonly open: boolean;
   readonly folders: readonly ProfileFolderNode[];
@@ -421,6 +422,8 @@ export class Profiles {
   readonly hasList = signal(false);
   readonly profileWorkUnderWay = signal(false);
   readonly search = signal('');
+  /** The one type of ruleset that the Rulesets page shows; undefined for every type. */
+  readonly rulesetTypeShown = signal<RulesetType | undefined>(undefined);
   /** Until the next change of where profiles are kept. */
   readonly connectError = signal<string | undefined>(undefined);
   /** Whether this browser has a choice of where profiles are kept, saved now or on an earlier visit. */
@@ -540,14 +543,16 @@ export class Profiles {
 
   /** A library's definitions by folder; one kept outside the library's own folder is in no folder here. */
   libraryTree(kind: DefinitionKind): ProfileFolderNode {
-    return this.#treeOf(kind, '');
+    return this.#treeOf(kind, '', kind === 'ruleset' ? this.rulesetTypeShown.value : undefined);
   }
 
-  #treeOf(kind: DefinitionKind | undefined, search: string): ProfileFolderNode {
+  #treeOf(kind: DefinitionKind | undefined, search: string, rulesetType?: RulesetType): ProfileFolderNode {
     const words = search.trim().toLowerCase();
     const listings = this.listings.value.filter((listing) => listing.kind === kind);
-    const shown = listings.filter((listing) =>
-      `${shownFolder(folderOnPage(listing.folder, kind))}/${listing.name}`.toLowerCase().includes(words),
+    const shown = listings.filter(
+      (listing) =>
+        (rulesetType === undefined || rulesetTypeOf(listing.ruleset_target) === rulesetType) &&
+        `${shownFolder(folderOnPage(listing.folder, kind))}/${listing.name}`.toLowerCase().includes(words),
     );
     const folders = this.foldersIn(kind);
     const build = (path: string): ProfileFolderNode => {
@@ -563,7 +568,8 @@ export class Profiles {
         folders: inside
           .map(build)
           .filter(
-            (folder) => words === '' || folder.count > 0 || shownFolder(folder.path).toLowerCase().includes(words),
+            (folder) =>
+              folder.count > 0 || (rulesetType === undefined && shownFolder(folder.path).toLowerCase().includes(words)),
           ),
         profiles: inChosenOrder(
           under.filter((listing) => folderOnPage(listing.folder, kind) === path),

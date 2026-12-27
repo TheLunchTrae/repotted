@@ -1,4 +1,4 @@
-import { rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { expect, test } from 'vitest';
@@ -241,4 +241,33 @@ test.each(['profile', 'staged'] as const)('a policy edit during %s revalidation 
   github.release();
   await expect(applying).rejects.toThrow('changed while');
   expect(fake.writes).toEqual([]);
+});
+
+test('a listed ruleset names its target, even with a problem, and not one it leaves out or that is no target', async () => {
+  const targets = {
+    'branch.yaml': 'kind: ruleset\nrulesets: [{ name: Main, target: branch }]\n',
+    'draft.yaml':
+      'kind: ruleset\nrulesets: [{ name: Releases, target: push, draft: true }, { name: Releases, target: tag }]\n',
+    'draft-alone.yaml': 'kind: ruleset\nrulesets: [{ name: Releases, target: tag, draft: true }]\n',
+    'left-out.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n',
+    'needs-repair.yaml': 'kind: ruleset\nrulesets: [{ name: Pushes, target: push, enforcement: sometimes }]\n',
+    'no-list.yaml': 'kind: ruleset\nrulesets: Main\n',
+    'no-target.yaml': 'kind: ruleset\nrulesets: [{ name: Main, target: branches }]\n',
+    'profile.yaml': 'rulesets: [{ name: Main, target: branch }]\n',
+  };
+  await mkdir(path.join(folder, 'targets'));
+  for (const [name, text] of Object.entries(targets)) {
+    await write(`targets/${name}`, text);
+  }
+  const listings = await listProfiles(path.join(folder, 'targets'));
+  expect(listings.map((listing) => [listing.name, listing.ruleset_target, listing.problem === null])).toEqual([
+    ['branch', 'branch', true],
+    ['draft-alone', 'tag', true],
+    ['draft', 'tag', true],
+    ['left-out', undefined, true],
+    ['needs-repair', 'push', false],
+    ['no-list', undefined, false],
+    ['no-target', undefined, false],
+    ['profile', undefined, true],
+  ]);
 });

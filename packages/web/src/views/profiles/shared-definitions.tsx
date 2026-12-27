@@ -4,8 +4,10 @@ import type { JSX } from 'preact';
 import type { Router } from '../../app/navigation/router.js';
 import { definitionTypes } from '../../app/profiles/definition-types.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
+import { rulesetTypeLabel } from '../../app/profiles/ruleset-types.js';
 import { relative, resolve } from '../../engine/path.js';
 import { Link } from '../layout/link.js';
+import { RulesetTypePill } from './ruleset-type.js';
 
 interface SharedDefinitionProps {
   readonly section: string;
@@ -51,6 +53,7 @@ export function SharedDefinition({
           <div class="shared-definition-row" key={name}>
             <span>
               <strong>{definition === undefined ? name : profiles.shownPathOf(definition)}</strong>
+              {definition?.kind === 'ruleset' && <RulesetTypePill target={definition.ruleset_target} />}
               <span class="pill">Linked</span>
             </span>
             {router !== undefined && definition !== undefined && (
@@ -97,6 +100,7 @@ export function SharedDefinition({
             .map((definition) => (
               <option key={definition.file} value={relative(folder, definition.file)}>
                 {profiles.shownPathOf(definition)}
+                {definition.ruleset_target !== undefined && ` (${rulesetTypeLabel(definition.ruleset_target)})`}
               </option>
             ))}
         </select>

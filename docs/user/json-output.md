@@ -169,7 +169,9 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   `problem` says why the profile cannot be used, or is null. `owner_type` is
   the profile's owner type, `user` or `organization`, or null for any owner or
   a profile with a problem. A reusable definition also has `kind`,
-  `actions-policy`, `ruleset` or `environment`, and a file with references has
+  `actions-policy`, `ruleset` or `environment`, and a ruleset whose file sets
+  its `target` has it as `ruleset_target`, `branch`, `tag` or `push`, even when
+  the file has a problem. A file with references has
   `references`, their absolute paths. A repository's
   [own settings](profiles.md#a-repositorys-own-settings) have
   `kind: repository`, and `repository` with the `owner/name` they are for.

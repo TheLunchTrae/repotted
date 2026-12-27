@@ -7,7 +7,7 @@ import { Profiles } from '../../src/app/profiles/profiles.js';
 import { readFile, writeFile } from '../../src/engine/files.js';
 import { memory } from '../support/preferences.js';
 import { field, heldSave, write } from '../support/profile-editor.js';
-import { listed, writeFiles } from '../support/profile-files.js';
+import { drawn, listed, writeFiles } from '../support/profile-files.js';
 
 const webProfile = '/profiles/browser/web.yaml';
 
@@ -364,4 +364,35 @@ test('unfinished entries remain available to fix when references change', async 
     { name: 'production' },
     { name: 'local' },
   ]);
+});
+
+test('the ruleset type shown narrows the Rulesets library alone, with the folders that hold none of it left out', async () => {
+  const kept = new Profiles(new FakeGitRepository(), memory(), () => undefined);
+  await writeFiles({
+    'definitions/ruleset/Apps/Main.yaml': 'kind: ruleset\nrulesets: [{ name: Main, target: branch }]\n',
+    'definitions/ruleset/Apps/Releases.yaml': 'kind: ruleset\nrulesets: [{ name: Releases, target: tag }]\n',
+    'definitions/ruleset/Branches/Develop.yaml': 'kind: ruleset\nrulesets: [{ name: Develop, target: branch }]\n',
+    'definitions/ruleset/Broken.yaml': 'kind: ruleset\nrulesets: [{ name: Broken, target: branches }]\n',
+    'definitions/ruleset/Tags.yaml': 'kind: ruleset\nrulesets: [{ name: Tags, target: tag }]\n',
+    'definitions/environment/production.yaml': 'kind: environment\nenvironments: [{ name: production }]\n',
+  });
+  await kept.refresh();
+  const everything = ['Broken', 'Tags', 'Apps/ 2', '  Main', '  Releases', 'Branches/ 1', '  Develop'];
+  expect(drawn(kept.libraryTree('ruleset'))).toEqual(everything);
+  kept.selectForBatch([listed(kept, 'Main')], true);
+
+  kept.rulesetTypeShown.value = 'tag';
+  expect(drawn(kept.libraryTree('ruleset'))).toEqual(['Tags', 'Apps/ 1', '  Releases']);
+  expect(drawn(kept.libraryTree('environment'))).toEqual(['production']);
+  expect(kept.isInBatch(listed(kept, 'Main'))).toBe(true);
+  kept.toggleFolder('definitions/ruleset/Apps');
+  expect(drawn(kept.libraryTree('ruleset'))).toEqual(['Tags', 'Apps/ 1 closed']);
+  kept.toggleFolder('definitions/ruleset/Apps');
+
+  kept.rulesetTypeShown.value = 'none';
+  expect(drawn(kept.libraryTree('ruleset'))).toEqual(['Broken']);
+  kept.rulesetTypeShown.value = 'push';
+  expect(drawn(kept.libraryTree('ruleset'))).toEqual([]);
+  kept.rulesetTypeShown.value = undefined;
+  expect(drawn(kept.libraryTree('ruleset'))).toEqual(everything);
 });

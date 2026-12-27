@@ -62,7 +62,9 @@ import {
   profileFileKind,
   type ProfileFileKind,
   repositorySettings,
+  ruleset,
   type RulesetEntry,
+  type RulesetTarget,
   securitySettings,
   type ValueProblem,
 } from './schema.js';
@@ -1288,6 +1290,17 @@ export interface ProfileListing {
   readonly owner_type: OwnerType | null;
   /** The repository whose own settings the file holds, even when it doesn't resolve. */
   readonly repository?: string | undefined;
+  /** What a reusable ruleset covers, even when it doesn't resolve; left out when the file names none that can be read. */
+  readonly ruleset_target?: RulesetTarget | undefined;
+}
+
+/** A definition can hold a draft beside the entry that applies, whose target is the one that counts. */
+function rulesetTargetIn(definition: unknown): RulesetTarget | undefined {
+  const rulesets = getIn(definition, ['rulesets']);
+  const entries: unknown[] = Array.isArray(rulesets) ? rulesets : [];
+  const records = entries.filter(isRecord);
+  const entry = records.find((record) => !isDraft(record)) ?? records[0];
+  return ruleset.shape.target.safeParse(entry?.['target']).data;
 }
 
 function repositoryNamedIn(value: unknown): string | undefined {
@@ -1325,6 +1338,7 @@ async function listFolder(
     let kind: ProfileFileKind | undefined;
     let repository: string | undefined;
     let references: readonly string[] = [];
+    let target: RulesetTarget | undefined;
     try {
       const text = await readFile(file, 'utf8');
       references = declaredReferences(text).map((reference) => path.resolve(path.dirname(file), reference));
@@ -1333,6 +1347,7 @@ async function listFolder(
       repository = kind === 'repository' ? repositoryNamedIn(raw) : undefined;
       // One that names no repository is nobody's own settings, so it lists as a file with a problem like any other.
       kind = kind === 'repository' && repository === undefined ? undefined : kind;
+      target = kind === 'ruleset' ? rulesetTargetIn(raw) : undefined;
       const { links } = await readChain(file, profileLayer);
       file = links[0].file;
       owner = resolveChain(links, file).resolved.profile.owner_type ?? null;
@@ -1347,6 +1362,7 @@ async function listFolder(
       owner_type: owner,
       ...(kind === undefined ? {} : { kind }),
       ...(repository === undefined ? {} : { repository }),
+      ...(target === undefined ? {} : { ruleset_target: target }),
       ...(references.length === 0 ? {} : { references }),
     });
   }

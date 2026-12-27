@@ -508,6 +508,12 @@ input[type='checkbox']:disabled {
   white-space: nowrap;
 }
 
+.pill-no-type {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--muted);
+}
+
 .pills {
   display: flex;
   flex-wrap: wrap;
@@ -1233,6 +1239,14 @@ summary::-webkit-details-marker {
   cursor: pointer;
 }
 
+a.row {
+  text-decoration: none;
+}
+
+a.row > .row-name {
+  text-decoration: underline;
+}
+
 .row:hover:where(:not(:disabled)) {
   background: var(--sunken);
 }
@@ -1718,6 +1732,16 @@ button.link.profiles-back {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
+}
+
+/* Wide enough for the longest of each, so they line up from row to row. */
+.profile-row .pill-type {
+  min-width: 5.5em;
+  text-align: center;
+}
+
+.definition-row-users {
+  min-width: 9.5em;
 }
 
 /* A folder inside another sits under its parent's heading, on a line that shows where the parent ends. */

@@ -61,7 +61,7 @@ export {
   profileFileJsonSchema,
   profileReferences,
 } from './profiles/schema.js';
-export type { DefinitionKind, ProfileReferences } from './profiles/schema.js';
+export type { DefinitionKind, ProfileReferences, RulesetTarget } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';
 export type { InstallationMissingPermissions, RefusedInstallation } from './github/repositories.js';
 export { listBranches, profilesDifferBetweenCommits, readBranchChanges } from './profiles/branch-changes.js';
