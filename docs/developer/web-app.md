@@ -26,8 +26,8 @@ browser.
   - `preferences/`: the choices kept in this browser, and those kept beside
     the profiles in the config repository.
   - `profiles/`: where the profiles are, the local folder they sync with, the
-    built-in protection for the config repository, and the preview of one of
-    its branches.
+    default settings for the config repository, and the preview of one of its
+    branches.
   - `profile-editor/`: one open profile, its entries and settings, and the
     searches and checks it runs.
   - `apply/`: comparing a repository with a profile, and applying to one
@@ -754,11 +754,22 @@ cleanup and late work from an apply left behind cannot remove or replace a
 later one. A late file creation is cleaned up when its work settles. Drafts
 belong to profiles and never form an apply state.
 
-`config-protection.ts` holds the built-in protection for a config
-repository that a personal account owns, as profile YAML, and checks the
-repository the profiles are kept in against it. Its apply is an ordinary
-apply whose staged file lists `/built-in/<name>.yaml` in `extends`, which `Apply` marks
-`builtIn` so the edits can't be saved back to it.
+`built-in-profile.ts` holds the default settings for a config repository that
+a personal account owns, as profile YAML, and writes them outside the profiles
+folder, to `/built-in`. The user's changes to them are the repository's own
+settings, so nothing else is saved: the own settings page puts the built-in file
+under its layers when it shows the config repository, and an apply of the
+built-in file puts the own settings over it, as any apply does.
+`assignedProfilesAround` puts it under the repository's profiles too, so the
+apply leaves out what they set. `Apply` marks such an apply `builtIn`, so its
+edits can't be saved to the file, and `assignmentSource` looks past the file, so
+applying records the own settings when the repository uses no profiles.
+
+`default-repository-settings.ts` checks the repository by planning the same
+staged apply, so Settings counts the changes the review shows. Settings checks
+again when `versionsTextOf` the repository changes.
+`rulesets-that-block-syncs.ts` finds the rulesets that would refuse a sync's
+commits, by everything that applies to the repository.
 
 `batch-apply.ts` reviews several repositories through the engine's batch in
 `/apply/<id>/batch`. Each member starts from the selected profile or its

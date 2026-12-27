@@ -1,5 +1,5 @@
 import { computed, type ReadonlySignal } from '@preact/signals';
-import type { GitHub } from '@repotted/core';
+import { type GitHub, parseRepo, sameName } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
@@ -16,9 +16,10 @@ import { repositoryFoldersKey } from '../app/preferences/preference-changes.js';
 import type { BrowserPreferences } from '../app/preferences/preferences.js';
 import { SharedPreferences } from '../app/preferences/shared-preferences.js';
 import { BranchPreview } from '../app/profiles/branch-preview.js';
+import { defaultRepositorySettingsFile, writeDefaultRepositorySettings } from '../app/profiles/built-in-profile.js';
 import { ConfigDiscovery } from '../app/profiles/config-discovery.js';
 import { configTopic } from '../app/profiles/config-marker.js';
-import { ConfigProtection } from '../app/profiles/config-protection.js';
+import { DefaultRepositorySettings } from '../app/profiles/default-repository-settings.js';
 import { definitionTypes } from '../app/profiles/definition-types.js';
 import type { LocalFolders } from '../app/profiles/local-folder.js';
 import { Profiles } from '../app/profiles/profiles.js';
@@ -91,8 +92,9 @@ function SignedIn({
   user,
 }: AppProps & { readonly user: User }): JSX.Element {
   const notifications = useMemo(() => new Notifications(), []);
-  // The top page of the section each page's apply was started in: Settings for one that protects the config repository.
+  // The top page of the section each page's apply was started in: Settings for one of the config repository's default settings.
   const applyStartedIn = useRef({ '/apply': '/', '/batch': '/' });
+  const ownSettingsOpenedFrom = useRef<'/' | '/settings'>('/');
   const {
     repositories,
     profiles,
@@ -102,7 +104,7 @@ function SignedIn({
     apply,
     batch,
     queue,
-    protection,
+    defaults,
     preview,
     reviewProfiles,
     applyAfterSave,
@@ -212,7 +214,7 @@ function SignedIn({
       apply: applying,
       batch: batching,
       queue: queued,
-      protection: new ConfigProtection(github, refused),
+      defaults: new DefaultRepositorySettings(github, refused, assigned),
       preview: new BranchPreview(github, kept, refused),
       reviewProfiles,
       variablesOnGitHub: new VariablesOnGitHub(github, refused),
@@ -266,7 +268,7 @@ function SignedIn({
     run(assignments.check());
   }, [assignments, listings, savedAssignments, savedFolders]);
   const [repositoryToCapture, setRepositoryToCapture] = useState<string | undefined>(undefined);
-  const openingProtection = useRef(false);
+  const openingDefaults = useRef(false);
   useEffect(() => {
     const ask = (event: BeforeUnloadEvent): void => {
       if (
@@ -538,6 +540,7 @@ function SignedIn({
               },
               onReviewProfiles: reviewProfiles,
               onEditOwnSettings: (repository) => {
+                ownSettingsOpenedFrom.current = '/';
                 router.go(ownSettingsAddress(repository));
               },
               onCompare: (repository, profile) => {
@@ -547,7 +550,18 @@ function SignedIn({
             }}
           />
         ) : path === ownSettingsPage ? (
-          <OwnSettingsPage repositories={repositories} profiles={profiles} assignments={assignments} router={router} />
+          <OwnSettingsPage
+            repositories={repositories}
+            profiles={profiles}
+            assignments={assignments}
+            router={router}
+            repositoryWithDefaults={
+              source.kind === 'repository' && sameName(parseRepo(source.repository).owner, user.login)
+                ? source.repository
+                : undefined
+            }
+            openedFrom={ownSettingsOpenedFrom.current}
+          />
         ) : path === '/batch' ? (
           <BatchPage
             batch={batch}
@@ -605,27 +619,27 @@ function SignedIn({
             profiles={profiles}
             repositories={repositories}
             keeping={keeping.value}
-            protection={protection}
-            onReviewProtection={() => {
-              const state = protection.state.value;
+            assignments={assignments}
+            defaults={defaults}
+            onReviewDefaults={(repository) => {
               // A second press while the first is starting would start a second apply over the first.
-              if (state.kind === 'checked' && !openingProtection.current) {
-                openingProtection.current = true;
-                return protection
-                  .writeProfileForApply()
-                  .then((profile) => {
-                    if (profile !== undefined) {
-                      applyStartedIn.current['/apply'] = '/settings';
-                      router.go('/apply');
-                      return apply.start(state.repository, profile);
-                    }
-                    return undefined;
-                  })
-                  .finally(() => {
-                    openingProtection.current = false;
-                  });
+              if (openingDefaults.current) {
+                return Promise.resolve();
               }
-              return Promise.resolve();
+              openingDefaults.current = true;
+              return writeDefaultRepositorySettings()
+                .then(() => {
+                  applyStartedIn.current['/apply'] = '/settings';
+                  router.go('/apply');
+                  return apply.startReview(repository, [defaultRepositorySettingsFile]);
+                })
+                .finally(() => {
+                  openingDefaults.current = false;
+                });
+            }}
+            onEditDefaults={(repository) => {
+              ownSettingsOpenedFrom.current = '/settings';
+              router.go(ownSettingsAddress(repository));
             }}
             onSignOut={signOut}
           />

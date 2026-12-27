@@ -2602,6 +2602,17 @@ export class Profiles {
     await editor?.save((write) => this.write(write, editor.file));
   }
 
+  /** Takes away everything the repository's own settings set, unsaved changes too. Answers why it couldn't. */
+  async removeOwnSettings(repository: string, file: string): Promise<string | undefined> {
+    try {
+      await this.write(() => rm(file, { force: true }), file);
+    } catch (error) {
+      return messageOf(error);
+    }
+    await this.ownSettingsEditor(repository)?.resetAll();
+    return undefined;
+  }
+
   /** `beforeWriting` runs right before the save, in its turn, so nothing changes the folder between them. */
   async save(mode: SaveMode = 'applies', beforeWriting?: () => Promise<void>): Promise<void> {
     const editor = this.editor.value;

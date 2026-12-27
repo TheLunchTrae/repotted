@@ -1,19 +1,20 @@
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { Loading } from '../layout/loading.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import type { Account, User } from '../../app/account/account.js';
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
-import type { ConfigProtection } from '../../app/profiles/config-protection.js';
+import type { DefaultRepositorySettings } from '../../app/profiles/default-repository-settings.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
+import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import type { Keeping } from '../../app/storage/kept-files.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { Banners } from '../profiles/profiles.js';
 import { SyncNote } from '../profiles/sync-note.js';
+import { DefaultSettingsOffer, DefaultSettingsRow } from './default-repository-settings.js';
 
 interface ConnectFormProps {
   readonly profiles: Profiles;
@@ -130,123 +131,16 @@ function ConnectForm({ profiles, repositories, onClose, onConnected }: ConnectFo
   );
 }
 
-const protectionText =
-  "Stops the default branch from being deleted or force pushed, and turns off what Repotted doesn't use there: Actions, issues, projects, the wiki, discussions, and Pages. Pull requests stay as they are, and your profiles still commit straight to the branch.";
-
-interface ProtectionProps {
-  readonly protection: ConfigProtection;
-  readonly repository: string;
-  readonly onReview: () => Promise<void>;
-}
-
-/** The offer to protect the repository the profiles were just put in, until it is taken or put off. */
-function ProtectionOffer({
-  protection,
-  repository,
-  onReview,
-  onDismiss,
-}: ProtectionProps & { readonly onDismiss: () => void }): JSX.Element | null {
-  const [reviewing, review] = usePendingAction();
-  const state = protection.state.value;
-  if (state.kind !== 'checked' || state.repository !== repository || state.changeCount === 0) {
-    return null;
-  }
-  return (
-    <div class="notice" role="region" aria-labelledby="protection-offer">
-      <strong id="protection-offer">
-        Protect <span class="mono">{repository}</span>?
-      </strong>
-      <p class="small">
-        Repotted has a built-in protection for a personal config repository: it blocks deleting and force pushing the
-        default branch, and turns off what Repotted doesn't use there: Actions, issues, projects, the wiki, discussions,
-        and Pages. You review the changes before anything is applied.
-      </p>
-      <div class="notice-actions">
-        <PendingButton
-          pending={reviewing}
-          class="button button-primary"
-          type="button"
-          onClick={() => {
-            run(review(onReview));
-          }}
-        >
-          Review protection…
-        </PendingButton>
-        <button class="button button-quiet" type="button" onClick={onDismiss}>
-          Not now
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ProtectionRow({ protection, repository, onReview }: ProtectionProps): JSX.Element | null {
-  const [reviewing, review] = usePendingAction();
-  const state = protection.state.value;
-  if (state.kind === 'idle' || state.kind === 'none' || state.repository !== repository) {
-    return null;
-  }
-  const limits = state.kind === 'checked' ? state.limits.join(', and ') : '';
-  return (
-    <div class="setting-row">
-      <div class="setting-text">
-        <strong>Protect this repository</strong>
-        <span class="muted small">{protectionText}</span>
-        {state.kind === 'checking' ? (
-          <Loading>Checking the repository…</Loading>
-        ) : state.kind === 'failed' ? (
-          <span class="problem small" role="alert">
-            Couldn't check the repository. {/[.!?]$/u.test(state.message) ? state.message : `${state.message}.`}
-          </span>
-        ) : (
-          <span class="muted small" role="status">
-            {state.changeCount === 0
-              ? limits === ''
-                ? 'Protected.'
-                : `Protected, except for what can't be checked or set here: ${limits}.`
-              : `Not fully protected: ${state.changeCount === 1 ? '1 change' : `${state.changeCount} changes`} to review.${
-                  limits === '' ? '' : ` Some of it can't be checked or set here: ${limits}.`
-                }`}
-          </span>
-        )}
-      </div>
-      {state.kind === 'failed' || state.kind === 'checking' ? (
-        <PendingButton
-          pending={state.kind === 'checking'}
-          class="button button-quiet"
-          type="button"
-          onClick={() => {
-            run(protection.check(repository));
-          }}
-        >
-          Check again
-        </PendingButton>
-      ) : (
-        state.changeCount > 0 && (
-          <PendingButton
-            pending={reviewing}
-            class="button button-quiet"
-            type="button"
-            onClick={() => {
-              run(review(onReview));
-            }}
-          >
-            Review protection…
-          </PendingButton>
-        )
-      )}
-    </div>
-  );
-}
-
 interface SettingsProps {
   readonly account: Account;
   readonly user: User;
   readonly profiles: Profiles;
   readonly repositories: Repositories;
   readonly keeping: Keeping;
-  readonly protection: ConfigProtection;
-  readonly onReviewProtection: () => Promise<void>;
+  readonly assignments: RepositoryProfiles;
+  readonly defaults: DefaultRepositorySettings;
+  readonly onReviewDefaults: (repository: string) => Promise<void>;
+  readonly onEditDefaults: (repository: string) => void;
   readonly onSignOut: () => void;
 }
 
@@ -256,25 +150,28 @@ export function SettingsPage({
   profiles,
   repositories,
   keeping,
-  protection,
-  onReviewProtection,
+  assignments,
+  defaults,
+  onReviewDefaults,
+  onEditDefaults,
   onSignOut,
 }: SettingsProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const [choosingFolder, chooseFolder] = usePendingAction();
   const [movingToBrowser, moveToBrowser] = usePendingAction();
   const [connecting, setConnecting] = useState(false);
-  // The repository the profiles were just put in, which the protection is offered for until it is put off.
+  // The repository the profiles were just put in, which the default settings are offered for until they are put off.
   const [offered, setOffered] = useState<string | undefined>(undefined);
   const source = profiles.source.value;
   const kept = source.kind === 'repository' ? source.repository : undefined;
+  const settingsOfKept = kept === undefined ? undefined : assignments.versionsTextOf(kept);
   useEffect(() => {
     if (kept === undefined) {
-      protection.forget();
-    } else {
-      run(protection.check(kept));
+      defaults.forget();
+    } else if (settingsOfKept !== undefined) {
+      run(defaults.check(kept));
     }
-  }, [protection, kept]);
+  }, [defaults, kept, settingsOfKept]);
   const busy = profiles.profileWorkUnderWay.value;
   const onGitHub = source.kind === 'repository';
   const inFolder = source.kind === 'folder';
@@ -345,10 +242,10 @@ export function SettingsPage({
           ) : (
             <>
               {kept !== undefined && offered === kept && (
-                <ProtectionOffer
-                  protection={protection}
+                <DefaultSettingsOffer
+                  defaults={defaults}
                   repository={kept}
-                  onReview={onReviewProtection}
+                  onReview={onReviewDefaults}
                   onDismiss={() => {
                     setOffered(undefined);
                   }}
@@ -402,7 +299,14 @@ export function SettingsPage({
                   )}
                 </div>
                 {kept !== undefined && (
-                  <ProtectionRow protection={protection} repository={kept} onReview={onReviewProtection} />
+                  <DefaultSettingsRow
+                    defaults={defaults}
+                    repository={kept}
+                    profiles={profiles}
+                    assignments={assignments}
+                    onReview={onReviewDefaults}
+                    onEdit={onEditDefaults}
+                  />
                 )}
                 <div class="setting-row">
                   <div class="setting-text">

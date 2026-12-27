@@ -453,21 +453,42 @@ const screens: Readonly<Record<string, Screen>> = {
         .getByRole('textbox', { name: 'Folder in the repository' }),
   },
   settings: { path: '/settings', visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Account' }) },
-  "settings with what the config repository's protection can't have": {
+  "settings with what the config repository can't have of the defaults": {
     path: '/settings?config-limits',
     reachFromPath: useConfigRepositoryFromOpenSettings,
     visibleOnceDrawn: (page) =>
       page.getByText(
-        /^Not fully protected: 3 changes to review\. Some of it can't be checked or set here: GitHub refused to read GitHub Pages .* that needs the Pages read permission, and this repository’s plan does not support rulesets\.$/u,
+        /^3 changes to review\. Some of it can't be checked or set here: GitHub refused to read GitHub Pages .* that needs the Pages read permission, and this repository’s plan does not support rulesets\.$/u,
       ),
   },
-  'settings with the protection offer': {
+  'settings with the offer of the default repository settings': {
     path: '/settings',
     reachFromPath: useConfigRepositoryFromOpenSettings,
     visibleOnceDrawn: (page) =>
       page
-        .getByRole('region', { name: 'Protect trae/repotted-config?' })
-        .getByRole('button', { name: 'Review protection…' }),
+        .getByRole('region', { name: "Apply Repotted's default settings to trae/repotted-config?" })
+        .getByRole('button', { name: 'Review changes…' }),
+  },
+  'settings with changes to the default repository settings that would block a sync': {
+    path: '/settings',
+    reachFromPath: async (page) => {
+      await useConfigRepositoryFromOpenSettings(page);
+      const sync = page.getByRole('button', { name: 'Sync', exact: true });
+      await expect(sync).toBeEnabled();
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent('push-config-file', {
+            detail: {
+              path: 'repositories/trae/repotted-config.yaml',
+              text: "kind: repository\napply_to: trae/repotted-config\nrulesets: [{ name: 'A_ruleset_named_at_length_that_requires_pull_requests', conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } }, rules: [{ type: pull_request }] }]\n",
+            },
+          }),
+        ),
+      );
+      await sync.click();
+    },
+    visibleOnceDrawn: (page) =>
+      page.getByText(/^“A_ruleset_named_at_length_that_requires_pull_requests” would refuse commits/u),
   },
   profiles: { path: '/profiles', visibleOnceDrawn: (page) => page.getByText('website', { exact: true }) },
   'profiles in folders': {
@@ -1677,8 +1698,8 @@ test('a failed sync shows in Settings while its repository form is open', async 
   await keepProfilesOnGitHub(page);
   await page.goto('/settings');
   await expect(page.getByRole('button', { name: 'Sync', exact: true })).toBeEnabled();
-  // The protection check reads the same repository, so it ends first or it would take the failure.
-  await expect(page.getByText(/^(?:Not fully protected|Protected)/u)).toBeVisible();
+  // The check of the default settings reads the same repository, so it ends first or it would take the failure.
+  await expect(page.getByText(/^\d+ changes to review\./u)).toBeVisible();
   await page.getByRole('button', { name: 'Change repository…', exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new Event('fail-next-sync')));
   await page.getByRole('button', { name: 'Sync', exact: true }).click();
@@ -1962,6 +1983,31 @@ test("a repository's own settings go over its profiles from its panel to its rev
   await page.getByRole('button', { name: 'Review changes', exact: true }).click();
   await expect(page.getByRole('listitem').filter({ hasText: 'repository.has_issues' })).toContainText('Own setting');
   await expect(applied).toBeVisible();
+});
+
+test('the default repository settings are changed from Settings, applied with the changes, and reset', async ({
+  page,
+}) => {
+  await moveProfilesToGitHub(page);
+  await page.getByRole('button', { name: 'Edit default repository settings', exact: true }).click();
+  await expect(page.getByText("over Repotted's default repository settings.", { exact: false })).toBeVisible();
+  await chooseOption(page, 'Wiki', 'On');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await expect(page).toHaveURL('/settings');
+  await expect(page.getByText(/Your changes apply on top\.$/u)).toBeVisible();
+  await page.getByRole('button', { name: 'Apply default repository settings…', exact: true }).click();
+  const wiki = page.getByRole('listitem').filter({ hasText: 'repository.has_wiki' });
+  await expect(wiki).toContainText("this repository's own settings set it, over Repotted defaults");
+  await expect(page.getByRole('listitem').filter({ hasText: 'repository.has_issues' })).toContainText('Off');
+  await page.getByRole('button', { name: 'Discard apply', exact: true }).click();
+
+  await openPage(page, 'Settings');
+  const reset = page.getByRole('button', { name: 'Reset default repository settings', exact: true });
+  await reset.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(reset).toHaveCount(0);
+  await expect(page.getByText(/^\d+ changes to review\.$/u)).toBeVisible();
 });
 
 test('shared changes reach profile forms and related tabs save relative references', async ({ page }) => {

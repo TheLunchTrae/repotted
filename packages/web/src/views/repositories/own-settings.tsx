@@ -3,6 +3,7 @@ import { useEffect } from 'preact/hooks';
 
 import { ownSettingsPage, repositoryAddress, repositoryInAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
+import { defaultRepositorySettingsFile, writeDefaultRepositorySettings } from '../../app/profiles/built-in-profile.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { type RepositoryProfiles, shownProfileName } from '../../app/repositories/repository-profiles.js';
@@ -20,6 +21,10 @@ interface OwnSettingsProps {
   readonly profiles: Profiles;
   readonly assignments: RepositoryProfiles;
   readonly router: Router;
+  /** The one Repotted has default settings for, which its own settings change. It may not be in the list yet. */
+  readonly repositoryWithDefaults: string | undefined;
+  /** Where the page was opened from, which it goes back to. */
+  readonly openedFrom: '/' | '/settings';
 }
 
 function CannotRead({
@@ -48,11 +53,21 @@ function CannotRead({
 }
 
 /** One repository's own settings, over what its profiles set. Saving changes nothing on GitHub until an apply. */
-export function OwnSettingsPage({ repositories, profiles, assignments, router }: OwnSettingsProps): JSX.Element {
+export function OwnSettingsPage({
+  repositories,
+  profiles,
+  assignments,
+  router,
+  repositoryWithDefaults,
+  openedFrom,
+}: OwnSettingsProps): JSX.Element {
   const notifications = useNotifications();
   const named = repositoryInAddress(router.search.value)?.toLowerCase();
   const list = repositories.list.value;
-  const repository = list?.repositories.find((item) => item.full_name.toLowerCase() === named)?.full_name;
+  const overDefaults = named !== undefined && named === repositoryWithDefaults?.toLowerCase();
+  const repository =
+    list?.repositories.find((item) => item.full_name.toLowerCase() === named)?.full_name ??
+    (overDefaults ? repositoryWithDefaults : undefined);
   const file = repository === undefined ? undefined : assignments.ownSettingsFileOf(repository);
   const listed = profiles.listed.value;
   const under = repository === undefined ? [] : assignments.profilesUnderOwnSettingsOf(repository);
@@ -60,12 +75,15 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
   useEffect(() => {
     if (listed && repository !== undefined && file !== undefined) {
       run(
-        profiles.openOwnSettings(repository, file, () =>
-          assignments.profilesUnderOwnSettingsOf(repository).map((profilePath) => assignments.fileOf(profilePath)),
+        writeDefaultRepositorySettings().then(() =>
+          profiles.openOwnSettings(repository, file, () => [
+            ...(overDefaults ? [defaultRepositorySettingsFile] : []),
+            ...assignments.profilesUnderOwnSettingsOf(repository).map((profilePath) => assignments.fileOf(profilePath)),
+          ]),
         ),
       );
     }
-  }, [profiles, assignments, listed, repository, file, layers]);
+  }, [profiles, assignments, listed, repository, file, layers, overDefaults]);
   const editor = repository === undefined ? undefined : profiles.ownSettingsEditor(repository);
   if (repository === undefined) {
     return (
@@ -96,6 +114,11 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
       </div>
     );
   }
+  const goesBackTo = openedFrom === '/settings' ? openedFrom : repositoryAddress(repository);
+  const overThese = [
+    ...(overDefaults ? ["Repotted's default repository settings"] : []),
+    ...under.map(shownProfileName),
+  ];
   const save = async (): Promise<void> => {
     const repair = editor?.repair.peek();
     await profiles.saveOwnSettings(repository);
@@ -108,15 +131,15 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
     });
     // Unless the file still needs putting right, or another page was opened while the save ran.
     if (repair === undefined && router.path.peek() === ownSettingsPage) {
-      router.go(repositoryAddress(repository));
+      router.go(goesBackTo);
     }
   };
   return (
     <div class="page">
       <article class="page-body" aria-labelledby="own-settings-title">
         <p>
-          <Link class="link back-link" router={router} to={repositoryAddress(repository)}>
-            Back to repositories
+          <Link class="link back-link" router={router} to={goesBackTo}>
+            {openedFrom === '/settings' ? 'Back to settings' : 'Back to repositories'}
           </Link>
         </p>
         <div class="page-heading">
@@ -125,9 +148,9 @@ export function OwnSettingsPage({ repositories, profiles, assignments, router }:
               Own settings of <span class="mono">{repository}</span>
             </h1>
             <p class="muted">
-              {under.length === 0
+              {overThese.length === 0
                 ? 'They apply to this repository alone.'
-                : `They apply to this repository alone, over ${under.map(shownProfileName).join(', ')}.`}{' '}
+                : `They apply to this repository alone, over ${overThese.join(', ')}.`}{' '}
               Nothing changes on GitHub until you review an apply.
             </p>
           </div>

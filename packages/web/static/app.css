@@ -2124,6 +2124,13 @@ a.row {
   overflow-wrap: anywhere;
 }
 
+.setting-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .avatar {
   border-radius: 50%;
   background: var(--sunken);
