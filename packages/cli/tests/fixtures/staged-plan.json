@@ -33,6 +33,7 @@
       }
     }
   ],
+  "secrets": [],
   "skipped": [],
   "warnings": [],
   "exclude": [

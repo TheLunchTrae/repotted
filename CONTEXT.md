@@ -13,7 +13,7 @@
 - **Section**: one area of a repository's setup that a profile can manage:
   repository settings, merge methods, Actions settings, Actions policies, security settings,
   custom properties, GitHub Pages, autolinks, rulesets, deployment
-  environments, variables, or labels. Each section has one adapter that reads it and plans its
+  environments, variables, secrets, or labels. Each section has one adapter that reads it and plans its
   writes.
 - **Variable**: a GitHub Actions variable, a name and a value that workflows
   read, of a repository or of one of its environments. It isn't hidden, so it is
@@ -21,11 +21,15 @@
   and environments reference, so its value changes in one place. Saving a new
   value offers a **variable update**, which writes that variable alone in the
   places selected.
+- **Secret name**: the name of a GitHub Actions secret that a repository or one
+  of its environments needs. A profile lists names and never values, and a plan
+  says whether each is **set** or **missing** on GitHub. A missing secret is not
+  a change or drift, and no apply sets, changes or deletes one.
 - **Full section ownership**: an explicit apply choice that makes the complete
   resolved combination the desired set for selected list sections: autolinks,
   Actions policies, rulesets, environments, variables, or labels. It removes unlisted
   repository entries. Retained entries keep omitted fields, and exclusions
-  protect their targets. Partial management remains the default.
+  protect their targets. Secret names can't be owned. Partial management remains the default.
 - **Owner type**: what owns the repositories a profile is for, a personal
   account (`user`) or an organization. A profile without one is for any
   owner. A typed profile takes only what that owner has, and plans refuse a
@@ -63,6 +67,6 @@
   reviewed and applied as its staged apply is, one at a time, and a
   repository **left out** stays in the batch but out of its plans.
 - **Drift**: a difference between a repository and its profile.
-- **Draft**: an autolink, ruleset, environment, variable, label, or setting saved in a
+- **Draft**: an autolink, ruleset, environment, variable, secret name, label, or setting saved in a
   profile but left out of plans until it is finished. It may be unfinished
   or invalid.

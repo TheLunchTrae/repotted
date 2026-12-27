@@ -7,7 +7,6 @@ import {
   environmentKey,
   isListSection,
   labelKey,
-  type ListSection,
   listSectionEntries,
   type Profile,
 } from '../profiles/schema.js';
@@ -15,6 +14,7 @@ import { variablesLikeSecrets } from '../profiles/variable-values.js';
 import { type Change, changesWholeEntry, type Section, sections, type Warning } from './change.js';
 import { planEndpoint, readEndpoints } from './endpoints.js';
 import {
+  type AuthoritativeSection,
   authoritativeSchema,
   type Ownership,
   excludedEntry,
@@ -25,12 +25,13 @@ import {
 import { planActionPolicies, readActionPolicies } from './sections/action-policies.js';
 import { actionsEndpoints, planActions, readActions, readActionsEnabled } from './sections/actions.js';
 import { planAutolinks, readAutolinks } from './sections/autolinks.js';
-import { planEnvironments, readEnvironments } from './sections/environments.js';
+import { planEnvironments, planEnvironmentSecrets, readEnvironments } from './sections/environments.js';
 import { planLabels, readLabels } from './sections/labels.js';
 import { planPages, readPages } from './sections/pages.js';
 import { planCustomProperties, readCustomProperties } from './sections/properties.js';
 import { planRepository, readRepository, repositoryOwnerType } from './sections/repository.js';
 import { planRulesets, readRulesets } from './sections/rulesets.js';
+import { type NamedSecret, planSecrets, readSecrets, type SecretsPlan } from './sections/secrets.js';
 import { liveSecurityAndAnalysis, planSecurity, securityEndpoints } from './sections/security.js';
 import { planVariables, readRepositoryVariables } from './sections/variables.js';
 import { orderSettingChanges } from './setting-order.js';
@@ -51,6 +52,12 @@ export interface Plan extends Ownership {
   readonly repository: string;
   readonly desired: Profile;
   readonly changes: readonly Change[];
+  /**
+   * Each secret the profile names, the repository's before its environments',
+   * less those GitHub wouldn't list. None is a change, so what they say never
+   * makes a repository differ from its profile.
+   */
+  readonly secrets: readonly NamedSecret[];
   /** The profile's drafts, which the plan leaves out. */
   readonly skipped: readonly Skipped[];
   readonly warnings: readonly Warning[];
@@ -126,6 +133,11 @@ async function planRepositoryChanges(
   }
   const changes: Change[] = [];
   const warnings: Warning[] = [];
+  const secrets: NamedSecret[] = [];
+  const addSecrets = (plan: SecretsPlan): void => {
+    secrets.push(...plan.secrets);
+    warnings.push(...plan.warnings);
+  };
   const add = (plan: { changes: readonly Change[]; warnings: readonly Warning[] }): void => {
     changes.push(...plan.changes);
     warnings.push(...plan.warnings);
@@ -140,13 +152,20 @@ async function planRepositoryChanges(
       (endpoint.key === 'vulnerability_alerts' && security?.automated_security_fixes !== undefined),
   );
   const namedActionsEndpoints = actionsEndpoints.filter((endpoint) => Object.hasOwn(actions ?? {}, endpoint.key));
-  const manages = (section: ListSection): boolean => desired[section] !== undefined || owns(ownership, section);
+  const manages = (section: AuthoritativeSection): boolean =>
+    desired[section] !== undefined || owns(ownership, section);
   // Full ownership deletes what the profile leaves out, so only then does the plan look at entries it does not name.
   const keysOfNamedEntriesUnlessOwned = (
     section: 'rulesets' | 'environments',
     keyOf: (name: string) => string,
   ): ReadonlySet<string> | undefined =>
     owns(ownership, section) ? undefined : new Set((desired[section] ?? []).map((entry) => keyOf(entry.name)));
+  const keysOfEnvironmentsThatList = (list: 'variables' | 'secrets'): ReadonlySet<string> =>
+    new Set(
+      (desired.environments ?? [])
+        .filter((entry) => entry.absent !== true && (entry[list] ?? []).length > 0)
+        .map((entry) => environmentKey(entry.name)),
+    );
   const reads = {
     actions: actions !== undefined ? begin(github, () => readActions(github, repo)) : undefined,
     repository: readsRepository
@@ -172,15 +191,13 @@ async function planRepositoryChanges(
       ? begin(github, () =>
           readEnvironments(github, repo, {
             onlyNamed: keysOfNamedEntriesUnlessOwned('environments', environmentKey),
-            withVariables: new Set(
-              (desired.environments ?? [])
-                .filter((entry) => entry.absent !== true && (entry.variables ?? []).length > 0)
-                .map((entry) => environmentKey(entry.name)),
-            ),
+            withVariables: keysOfEnvironmentsThatList('variables'),
+            withSecrets: keysOfEnvironmentsThatList('secrets'),
           }),
         )
       : undefined,
     variables: manages('variables') ? begin(github, () => readRepositoryVariables(github, repo)) : undefined,
+    secrets: (desired.secrets ?? []).length > 0 ? begin(github, () => readSecrets(github, repo)) : undefined,
     labels: manages('labels') ? begin(github, () => readLabels(github, repo)) : undefined,
   };
   const liveActions = await reads.actions?.();
@@ -245,11 +262,15 @@ async function planRepositoryChanges(
     const entries = pruneEntries('rulesets', ownership, desired.rulesets ?? [], liveNames, byName);
     add(planRulesets(entries, live, repo));
   }
+  if (reads.secrets !== undefined) {
+    addSecrets(planSecrets(desired.secrets ?? [], await reads.secrets()));
+  }
   if (reads.environments !== undefined) {
     const live = await reads.environments();
     const liveNames = live.available ? live.environments.map((entry) => entry.name) : [];
     const entries = pruneEntries('environments', ownership, desired.environments ?? [], liveNames, byName);
     add(planEnvironments(entries, live, repo));
+    addSecrets(planEnvironmentSecrets(entries, live));
   }
   if (reads.variables !== undefined) {
     const live = await reads.variables();
@@ -320,6 +341,7 @@ async function planRepositoryChanges(
     repository: `${repo.owner}/${repo.name}`,
     desired,
     changes: orderSettingChanges(changes),
+    secrets,
     skipped,
     warnings,
     ...(ownership.authoritative === undefined ? {} : { authoritative: ownership.authoritative }),

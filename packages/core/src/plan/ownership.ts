@@ -1,13 +1,17 @@
 import { z } from 'zod';
 
 import type { OwnerType } from '../profiles/owner.js';
-import { type ListSection, listSections, listSectionEntries } from '../profiles/schema.js';
+import {
+  type ListSection,
+  listSectionEntries,
+  writtenListSection,
+  type WrittenListSection,
+} from '../profiles/schema.js';
 import { type Change, changesWholeEntry, type Section, type Warning } from './change.js';
 
-/** Any list section can be owned in full. */
-export type AuthoritativeSection = ListSection;
+export type AuthoritativeSection = WrittenListSection;
 export const authoritativeSchema = z
-  .array(z.enum(listSections))
+  .array(writtenListSection)
   .refine(
     (sections) => new Set(sections).size === sections.length,
     'Each authoritative section can be named only once',
@@ -38,7 +42,7 @@ export function excludedEntry(ownership: Ownership, section: ListSection, name: 
 }
 
 export function pruneEntries<Entry>(
-  section: ListSection,
+  section: AuthoritativeSection,
   ownership: Ownership,
   desired: readonly Entry[],
   liveNames: readonly string[],
@@ -68,8 +72,8 @@ export function ownershipWarnings(
     (warning) =>
       warning.section !== undefined &&
       owns(ownership, warning.section) &&
-      // Owning environments leaves their variables alone, so one whose variables can't be read is still known.
-      !(warning.section === 'environments' && warning.field === 'variables') &&
+      // Owning environments leaves their variables and secrets alone, so one whose own can't be read is still known.
+      !(warning.section === 'environments' && ['variables', 'secrets'].includes(warning.field ?? '')) &&
       (warning.cause === 'refused' || warning.cause === 'unavailable'),
   );
   if (blocked !== undefined) {

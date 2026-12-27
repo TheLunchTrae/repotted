@@ -4,7 +4,7 @@ import { repoPattern } from '../github/client.js';
 import { ownerConflicts, ownerTypes } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
 import { activeSettings } from './setting-dependencies.js';
-import { variableValueProblem } from './variable-values.js';
+import { looksLikeSecret, variableValueProblem } from './variable-values.js';
 
 /** Refuses a string the check has a problem with, in the check's own words. */
 function checkedWith(check: (text: string) => string | undefined): (text: string, context: z.RefinementCtx) => void {
@@ -506,13 +506,23 @@ export const ruleset = z.object({
 
 export const rulesetEntry = entryOf({ name: z.string().min(1) }, ruleset);
 
-const variableName = z
-  .string()
-  .regex(/^[A-Z_a-z]\w*$/u, 'A variable name is letters, digits and underscores, and cannot start with a digit')
-  .refine(
-    (name) => !/^GITHUB_/iu.test(name),
-    'A variable name cannot start with GITHUB_, which GitHub keeps for itself',
-  );
+/** GitHub names variables and secrets by the same rule. */
+function variableOrSecretName(noun: 'variable' | 'secret') {
+  return z
+    .string()
+    .regex(/^[A-Z_a-z]\w*$/u, `A ${noun} name is letters, digits and underscores, and cannot start with a digit`)
+    .refine(
+      (name) => !/^GITHUB_/iu.test(name),
+      `A ${noun} name cannot start with GITHUB_, which GitHub keeps for itself`,
+    );
+}
+
+/** GitHub treats the names of variables and secrets as case-insensitive and stores them in uppercase, so entries pair by this key. */
+export function variableOrSecretKey(name: string): string {
+  return name.toUpperCase();
+}
+
+const variableName = variableOrSecretName('variable');
 
 export const variable = z.object({
   name: variableName,
@@ -527,10 +537,33 @@ export const variable = z.object({
 
 export const variableEntry = entryOf({ name: variableName }, variable);
 
-/** GitHub treats variable names as case-insensitive and stores them in uppercase, so entries pair by this key. */
-export function variableKey(name: string): string {
-  return name.toUpperCase();
+const nameNeverValue = "A profile holds a secret's name, never its value";
+
+function refusingUnknownSecretFields(issue: z.core.$ZodRawIssue): string | undefined {
+  return issue.code === 'unrecognized_keys' ? `${nameNeverValue}, so name is all an entry can have` : undefined;
 }
+
+const refusingTokenAsName = checkedWith((name) => {
+  const format = looksLikeSecret(name);
+  return format === undefined ? undefined : `${nameNeverValue}, and this name looks like ${format}`;
+});
+
+const secretName = variableOrSecretName('secret').superRefine(refusingTokenAsName);
+
+/** Strict, since a field dropped as unknown could be a secret's value. */
+export const secretEntry = z.strictObject(
+  {
+    name: secretName,
+    absent: z.undefined({ error: "A profile can't delete a secret, so its entry can't have absent" }).optional(),
+    draft: unmarked,
+  },
+  { error: refusingUnknownSecretFields },
+);
+
+const draftSecret = z.strictObject(
+  { name: secretName, draft: z.literal(true) },
+  { error: refusingUnknownSecretFields },
+);
 
 export const environmentReviewer = z.object({
   type: z.enum(['User', 'Team']),
@@ -561,18 +594,24 @@ export const environment = z
     deployment_branch_policy: deploymentBranchPolicy.nullable().optional(),
     branch_policies: z.array(branchPolicy).optional(),
     variables: z.array(variableEntry).optional(),
+    secrets: z.array(secretEntry).optional(),
   })
   .superRefine((value, context) => {
-    const variableKeys = new Set<string>();
-    for (const [index, { name }] of (value.variables ?? []).entries()) {
-      if (variableKeys.has(variableKey(name))) {
-        context.addIssue({
-          code: 'custom',
-          message: `Variable "${name}" appears more than once`,
-          path: ['variables', index, 'name'],
-        });
+    for (const [list, noun] of [
+      ['variables', 'Variable'],
+      ['secrets', 'Secret'],
+    ] as const) {
+      const keys = new Set<string>();
+      for (const [index, { name }] of (value[list] ?? []).entries()) {
+        if (keys.has(variableOrSecretKey(name))) {
+          context.addIssue({
+            code: 'custom',
+            message: `${noun} "${name}" appears more than once`,
+            path: [list, index, 'name'],
+          });
+        }
+        keys.add(variableOrSecretKey(name));
       }
-      variableKeys.add(variableKey(name));
     }
     // Name patterns only apply, and GitHub only accepts them, under custom policies.
     if (value.branch_policies !== undefined && value.deployment_branch_policy?.custom_branch_policies !== true) {
@@ -655,10 +694,16 @@ export const listSections = [
   'rulesets',
   'environments',
   'variables',
+  'secrets',
   'labels',
 ] as const;
 
 export type ListSection = (typeof listSections)[number];
+
+/** Secrets are only named: a plan never changes one, so no apply can own them. */
+export const writtenListSection = z.enum(listSections).exclude(['secrets']);
+
+export type WrittenListSection = z.infer<typeof writtenListSection>;
 
 interface ListSectionEntries {
   /** One entry in a message, as in `ruleset "Main"`. */
@@ -674,7 +719,8 @@ export const listSectionEntries: Readonly<Record<ListSection, ListSectionEntries
   actions_policies: { noun: 'Actions policy', nameField: 'name', key: (name) => name, schema: actionPolicyEntry },
   rulesets: { noun: 'ruleset', nameField: 'name', key: (name) => name, schema: rulesetEntry },
   environments: { noun: 'environment', nameField: 'name', key: environmentKey, schema: environmentEntryInFile },
-  variables: { noun: 'variable', nameField: 'name', key: variableKey, schema: variableEntry },
+  variables: { noun: 'variable', nameField: 'name', key: variableOrSecretKey, schema: variableEntry },
+  secrets: { noun: 'secret', nameField: 'name', key: variableOrSecretKey, schema: secretEntry },
   labels: { noun: 'label', nameField: 'name', key: labelKey, schema: labelEntry },
 };
 
@@ -773,6 +819,7 @@ export const profile = z
     rulesets: z.array(rulesetEntry),
     environments: z.array(environmentEntry),
     variables: z.array(variableEntry),
+    secrets: z.array(secretEntry),
     labels: z.array(labelEntry),
   })
   .partial()
@@ -809,6 +856,15 @@ export const profile = z
 export const draftEntry = z.looseObject({
   name: z.string().min(1),
   draft: z.literal(true),
+});
+
+/** Its secrets are names even while it is unfinished. */
+const draftEnvironment = draftEntry.extend({
+  secrets: z
+    .array(
+      z.strictObject({ name: z.string().superRefine(refusingTokenAsName) }, { error: refusingUnknownSecretFields }),
+    )
+    .nullish(),
 });
 
 export const draftAutolink = z.looseObject({
@@ -892,9 +948,10 @@ export const profileFile = z.object({
     .optional(),
   rulesets: z.array(z.discriminatedUnion('draft', [draftEntry, rulesetEntry], markingKeyError('draft'))).optional(),
   environments: z
-    .array(z.discriminatedUnion('draft', [draftEntry, environmentEntryInFile], markingKeyError('draft')))
+    .array(z.discriminatedUnion('draft', [draftEnvironment, environmentEntryInFile], markingKeyError('draft')))
     .optional(),
   variables: z.array(z.discriminatedUnion('draft', [draftEntry, variableEntry], markingKeyError('draft'))).optional(),
+  secrets: z.array(z.discriminatedUnion('draft', [draftSecret, secretEntry], markingKeyError('draft'))).optional(),
   labels: z.array(z.discriminatedUnion('draft', [draftEntry, labelEntry], markingKeyError('draft'))).optional(),
   drafts: draftSettings.optional(),
 });
@@ -930,6 +987,7 @@ export type EnvironmentEntry = z.infer<typeof environmentEntry>;
 export type EnvironmentEntryInFile = z.infer<typeof environmentEntryInFile>;
 export type Variable = z.infer<typeof variable>;
 export type VariableEntry = z.infer<typeof variableEntry>;
+export type SecretEntry = z.infer<typeof secretEntry>;
 export type Label = z.infer<typeof label>;
 export type LabelEntry = z.infer<typeof labelEntry>;
 export type Profile = z.infer<typeof profile>;

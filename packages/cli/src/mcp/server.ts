@@ -58,6 +58,7 @@ const repository = z.string().describe('The repository as owner/name, for exampl
 const instructions = [
   'Repotted reads and changes GitHub repository settings, merge methods, Actions settings, security settings, custom properties, GitHub Pages, autolinks, Actions policies, rulesets, deployment environments, Actions variables and labels.',
   'capture describes a repository as a profile. plan compares a repository with a profile and lists the changes, without writing anything.',
+  "A profile can list the names of Actions secrets. plan says which are set and which are missing. Repotted never takes a secret's value, so never put one in a profile or ask for one here; the user sets it with gh secret set.",
   'check_actions says what allowed action patterns match on GitHub, and find_actions searches GitHub for repositories with an action; both only read.',
   'apply makes the changes of one earlier plan, by its plan_id, and only if the repository has not changed since. Show the user the plan and get their agreement before calling apply.',
 ].join(' ');
@@ -137,13 +138,14 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
               ? { text: profile ?? '', directory: options.profileBaseDirectory }
               : { profile: path.resolve(options.profileBaseDirectory, profilePath) },
         };
+        const secrets = plan.secrets.length === 0 ? '' : `\n\nsecrets: ${JSON.stringify(plan.secrets)}`;
         if (plan.changes.length === 0) {
-          return text(formatPlan(plan));
+          return text(`${formatPlan(plan)}${secrets}`);
         }
         const locks = lockChanges(await readAccess(github, repo), plan.changes);
         const id = randomUUID();
         plans.set(id, plan);
-        return text(`${formatPlan(plan, locks)}\n\nplan_id: ${id}`);
+        return text(`${formatPlan(plan, locks)}${secrets}\n\nplan_id: ${id}`);
       }),
   );
 

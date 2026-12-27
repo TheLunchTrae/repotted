@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { repoPattern } from '../github/client.js';
-import { listSections, profile } from '../profiles/schema.js';
+import { listSections, profile, writtenListSection } from '../profiles/schema.js';
 import { sections, skipCauses } from './change.js';
 import { authoritativeSchema } from './ownership.js';
 import type { Plan } from './plan.js';
@@ -30,7 +30,7 @@ const savedWrite = {
 
 const savedChange = z.union([
   z.object({
-    section: z.enum(sections).extract(listSections),
+    section: writtenListSection,
     entry: z.object({
       name: z.string(),
       branch_policy: z.object({ name: z.string(), type: z.enum(['branch', 'tag']) }).exactOptional(),
@@ -41,6 +41,8 @@ const savedChange = z.union([
   z.object({ section: z.enum(sections).exclude(listSections), ...savedWrite }),
 ]);
 
+const secretPlace = { name: z.string(), environment: z.string().exactOptional() };
+
 const savedPlan = z.object({
   source: planSource.optional(),
   authoritative: authoritativeSchema.exactOptional(),
@@ -49,6 +51,15 @@ const savedPlan = z.object({
   desired: profile,
   changes: z.array(savedChange),
   skipped: z.array(z.object({ section: z.enum(sections), target: z.string(), unset: z.literal(true).optional() })),
+  secrets: z
+    .array(
+      z.discriminatedUnion('state', [
+        z.object({ ...secretPlace, state: z.literal('missing') }),
+        z.object({ ...secretPlace, state: z.literal('set'), updated_at: z.string() }),
+      ]),
+    )
+    // A plan saved before profiles could name secrets lacks it.
+    .default([]),
   warnings: z.array(
     z.object({
       section: z.enum(sections).exactOptional(),

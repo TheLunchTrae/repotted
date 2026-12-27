@@ -65,7 +65,7 @@ export {
   policyActorTypes,
   profileFileJsonSchema,
   profileReferences,
-  variableKey,
+  variableOrSecretKey,
 } from './profiles/schema.js';
 export type { DefinitionKind, ProfileReferences, RulesetTarget, Variable } from './profiles/schema.js';
 export { currentUser, listRepositories, readAccess, readInstallationSettingsUrl } from './github/repositories.js';

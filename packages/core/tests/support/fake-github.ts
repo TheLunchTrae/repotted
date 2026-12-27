@@ -32,11 +32,17 @@ interface StoredEnvironment {
   deployment_branch_policy: { protected_branches: boolean; custom_branch_policies: boolean } | null;
   branch_policies: { id: number; name: string; type: string }[];
   variables?: StoredVariable[];
+  secrets?: StoredSecret[];
 }
 
 interface StoredVariable {
   name: string;
   value: string;
+}
+
+interface StoredSecret {
+  name: string;
+  updated_at: string;
 }
 
 /** GitHub's defaults for a new environment, apart from `changes`. */
@@ -69,6 +75,7 @@ export interface FakeState {
   rulesets: StoredRuleset[];
   environments: StoredEnvironment[];
   variables: StoredVariable[];
+  secrets: StoredSecret[];
   /**
    * Settings at endpoints of their own, by path under the repository, as
    * GitHub sends them. A path left out is one GitHub does not offer on the
@@ -260,6 +267,7 @@ export class FakeGitHub implements GitHub {
       rulesets: [],
       environments: [],
       variables: [],
+      secrets: [],
       settings: {},
       autolinks: [],
       labels: [],
@@ -316,6 +324,10 @@ export class FakeGitHub implements GitHub {
         query,
         body,
       );
+    }
+    const secrets = new RegExp(`^${base}/(?:actions|environments/([^/]+))/secrets$`, 'u').exec(route);
+    if (secrets !== null && method === 'GET') {
+      return this.listSecrets(secrets[1] === undefined ? undefined : decodeURIComponent(secrets[1]), query);
     }
     const environment = new RegExp(
       `^${base}/environments/([^/]+)(/deployment-branch-policies(?:/(\\d+))?)?$`,
@@ -755,14 +767,26 @@ export class FakeGitHub implements GitHub {
     throw answered(404, `Not Found: ${method} ${relative}`);
   }
 
+  private environmentNamed(name: string): StoredEnvironment {
+    const found = this.state.environments.find((item) => item.name.toLowerCase() === name.toLowerCase());
+    if (found === undefined) {
+      throw answered(404, 'Not Found');
+    }
+    return found;
+  }
+
+  private listSecrets(environment: string | undefined, query: string): unknown {
+    const stored = environment === undefined ? this.state.secrets : (this.environmentNamed(environment).secrets ?? []);
+    const { perPage, page } = paging(new URLSearchParams(query));
+    const size = Math.min(perPage, 100);
+    return { total_count: stored.length, secrets: stored.slice((page - 1) * size, page * size) };
+  }
+
   private variablesOf(environment: string | undefined): StoredVariable[] {
     if (environment === undefined) {
       return this.state.variables;
     }
-    const found = this.state.environments.find((item) => item.name.toLowerCase() === environment.toLowerCase());
-    if (found === undefined) {
-      throw answered(404, 'Not Found');
-    }
+    const found = this.environmentNamed(environment);
     found.variables ??= [];
     return found.variables;
   }
@@ -931,6 +955,7 @@ export class FakeGitHub implements GitHub {
       deployment_branch_policy: deploymentBranchPolicy,
       branch_policies: deploymentBranchPolicy?.custom_branch_policies === true ? (found?.branch_policies ?? []) : [],
       ...(found?.variables === undefined ? {} : { variables: found.variables }),
+      ...(found?.secrets === undefined ? {} : { secrets: found.secrets }),
     };
     this.state.environments = [...this.state.environments.filter((item) => item !== found), stored];
     return { name };

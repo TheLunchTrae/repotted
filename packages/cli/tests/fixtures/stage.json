@@ -33,6 +33,7 @@
     "rulesets": {},
     "environments": {},
     "variables": {},
+    "secrets": {},
     "labels": {},
     "drafts": {
       "repository": {},
@@ -46,6 +47,7 @@
       "rulesets": {},
       "environments": {},
       "variables": {},
+      "secrets": {},
       "labels": {},
       "unset": {}
     }

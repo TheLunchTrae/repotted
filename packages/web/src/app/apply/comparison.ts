@@ -26,6 +26,7 @@ import { profileName, profileNameBeside } from '../repositories/repository-profi
 type Change = Plan['changes'][number];
 type Warning = Plan['warnings'][number];
 type Skipped = Plan['skipped'][number];
+type Section = (typeof sectionsInShownOrder)[number];
 
 export interface CompareRow {
   readonly kind: 'changes' | 'adds' | 'removes';
@@ -62,7 +63,7 @@ export interface RowExclusion {
 }
 
 export interface CompareSection {
-  readonly section: Change['section'];
+  readonly section: Section;
   readonly title: string;
   readonly rows: readonly CompareRow[];
 }
@@ -83,7 +84,7 @@ export interface MatchRow {
 }
 
 export interface MatchSection {
-  readonly section: Change['section'];
+  readonly section: Section;
   readonly title: string;
   readonly rows: readonly MatchRow[];
 }
@@ -133,7 +134,7 @@ export type ComparisonState =
     }
   | ({ readonly kind: 'compared' } & Compared);
 
-export const sectionTitles: Readonly<Record<Change['section'], string>> = {
+export const sectionTitles: Readonly<Record<Section, string>> = {
   repository: 'Repository',
   merge: 'Merge',
   security: 'Security',
@@ -145,6 +146,7 @@ export const sectionTitles: Readonly<Record<Change['section'], string>> = {
   rulesets: 'Rulesets',
   environments: 'Environments',
   variables: 'Variables',
+  secrets: 'Secrets',
   labels: 'Labels',
 };
 
@@ -719,8 +721,8 @@ export function reviewSections(
 
 /**
  * Leaves out what the plan didn't read or said it skipped: a section,
- * setting or entry a warning left out, and the settings of a section that is made or
- * deleted whole.
+ * setting or entry a warning left out, a secret GitHub doesn't have, and the
+ * settings of a section that is made or deleted whole.
  */
 export function matchSections(plan: Plan): MatchSection[] {
   const desired: unknown = plan.desired;
@@ -739,6 +741,9 @@ export function matchSections(plan: Plan): MatchSection[] {
       const touched = new Set([
         ...changes.map((change) => change.entry?.name),
         ...skips.flatMap((warning) => (warning.section === section ? [warning.key] : [])),
+        ...(section === 'secrets'
+          ? plan.secrets.filter(({ state }) => state === 'missing').map(({ name }) => name)
+          : []),
       ]);
       rows = values.flatMap((entry: unknown): MatchRow[] => {
         const known = isRecord(entry) ? (entry['name'] ?? entry['key_prefix']) : undefined;

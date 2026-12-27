@@ -73,7 +73,7 @@ except those at endpoints of their own, which `repositoryEndpoints` in
 settings outside the permissions endpoints. The adapters in that folder read and write the
 rest: Actions permissions (`/actions/permissions`, its `/selected-actions`
 list and `/workflow` token permissions), topics, custom properties, Pages,
-autolinks, Actions policies (`/actions/policies`), rulesets, environments, variables (`/actions/variables`) and labels. `permissions.ts` gives the permission
+autolinks, Actions policies (`/actions/policies`), rulesets, environments, variables (`/actions/variables`), the names of secrets (`/actions/secrets`) and labels. `permissions.ts` gives the permission
 each endpoint needs. The notes below are what the code doesn't say.
 
 ### `repository` and `merge`
@@ -136,6 +136,15 @@ less than `readAllPages` asks for otherwise. GitHub stores names in uppercase.
 Its docs don't say whether a value can be empty, so the schema takes one and
 GitHub decides. An environment's variables are read only when the profile lists
 some for it. `capture` reads none, and `captureDefinition` one by name.
+
+### `secrets`
+
+`/actions/secrets` lists the repository's secrets and
+`/environments/{name}/secrets` an environment's, each with its name and dates.
+GitHub never gives out a value. The lists give 100 at once, as others do.
+`plan/sections/secrets.ts` reads them, only for a place whose entries name some
+and, for an environment, only once it exists. A profile holds names alone, a plan
+says which are set, and nothing writes a secret. `capture` reads none.
 
 ### `labels`
 
@@ -255,9 +264,9 @@ permission the App doesn't have yet needs it added to the App and to
 - Actions: read, to list environments, read the cache storage limit, and read
   the OIDC subject claim; write, to set the OIDC subject claim.
 - Variables: read and write, for a repository's variables.
-- Environments: read and write, for an environment's variables. Listing the
-  environments stays on Actions.
-- Secrets: read and write, which no code uses yet. See
+- Environments: read and write, for an environment's variables and to list its
+  secrets. Listing the environments stays on Actions.
+- Secrets: read, to list a repository's secrets; write, which no code uses yet. See
   [The GitHub App](github-app.md#register-the-app).
 - Contents: read and write, to sync profiles with a config repository.
 - Pages: read and write.
@@ -285,9 +294,11 @@ These have an API, but don't fit a profile:
   expiry.
 - The pull request creation cap's bypass list: GitHub documents no way to read
   it back.
-- Collaborators, team access, deploy keys, webhooks, secrets and
-  runners: access and credentials rather than settings, and some hold secrets a
-  profile file must never carry.
+- Collaborators, team access, deploy keys, webhooks and runners: access and
+  credentials rather than settings, and some hold secrets a profile file must
+  never carry.
+- The values of secrets, for the same reason. A profile lists only
+  [their names](#secrets).
 - Classic branch protection: rulesets cover it and can do more.
 - Copilot code review settings: GitHub doesn't offer that endpoint to GitHub
   Apps or fine-grained tokens.

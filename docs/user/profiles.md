@@ -10,7 +10,8 @@ each part.
 A profile has these sections, each optional. Keys are the field names of the
 [GitHub REST API](https://docs.github.com/rest), so GitHub's REST docs
 describe each one. Repotted ignores keys it doesn't know when loading and
-removes them when saving edits. A rule's
+removes them when saving edits, except in [a secret](#secrets), which it
+refuses with any key but its name. A rule's
 `parameters` and a ruleset's `conditions` are open records, which Repotted
 passes to GitHub as they are. Known fields still need valid values before
 a profile can be planned or applied.
@@ -26,8 +27,9 @@ a profile can be planned or applied.
 | `autolinks`         | A list of autolink references: `key_prefix`, `url_template`, `is_alphanumeric`                                                                                                                                                                                                                                                                                               |
 | `actions_policies`  | Named workflow policies: `name`, `enforcement`, `conditions.workflow_path`, and `rules`                                                                                                                                                                                                                                                                                      |
 | `rulesets`          | A list of repository rulesets, as the rulesets API describes them                                                                                                                                                                                                                                                                                                            |
-| `environments`      | A list of deployment environments: `name`, `wait_timer`, `prevent_self_review`, `can_admins_bypass`, `reviewers`, `deployment_branch_policy`, `branch_policies`, and `variables`                                                                                                                                                                                             |
+| `environments`      | A list of deployment environments: `name`, `wait_timer`, `prevent_self_review`, `can_admins_bypass`, `reviewers`, `deployment_branch_policy`, `branch_policies`, `variables`, and `secrets`                                                                                                                                                                                  |
 | `variables`         | A list of GitHub Actions variables for the whole repository: `name` and `value`                                                                                                                                                                                                                                                                                              |
+| `secrets`           | The names of GitHub Actions secrets for the whole repository: `name` alone, never a value                                                                                                                                                                                                                                                                                    |
 | `labels`            | A list of issue and pull request labels: `name`, `color`, `description`, and Repotted's own `renamed_from`                                                                                                                                                                                                                                                                   |
 
 Most keys are settings GitHub keeps on the repository. The rest each have an
@@ -94,14 +96,14 @@ A draft is part of a profile that you've saved but don't want applied yet. It
 can be unfinished or invalid. Plans leave every draft out, so a draft never
 reaches GitHub, and a plan lists each draft it skipped.
 
-- A ruleset, environment, variable, label, or autolink becomes a draft with `draft: true`.
+- A ruleset, environment, variable, secret, label, or autolink becomes a draft with `draft: true`.
   Only its name, or an autolink's `key_prefix`, has to be valid.
 - Draft settings go in a `drafts` section, which holds the same sections of
   settings as the profile: `repository`, `merge`, `actions`, `security`,
   `custom_properties`, and `pages`.
 - `drafts.unset` lists what finishing the draft stops managing: a setting by
   its section and key, such as `repository.has_wiki`, or a ruleset,
-  environment, variable, label or autolink by its list and name, such as
+  environment, variable, secret, label or autolink by its list and name, such as
   `rulesets/Legacy`. A key for something the file doesn't set changes
   nothing, and Repotted warns about it.
 
@@ -154,7 +156,8 @@ without touching the rest.
 
 To delete a ruleset, an environment, a variable, or a label, list it as
 `{ name: <name>, absent: true }`. Deleting an environment also deletes its
-secrets and variables. To delete an autolink, list it as
+secrets and variables. A profile can't delete a [secret](#secrets) by itself.
+To delete an autolink, list it as
 `{ key_prefix: <prefix>, absent: true }`, and to take down the Pages site, set
 `pages: { absent: true }`. To clear a custom property, set it to `null`. A
 custom property's name is 1 to 75 letters, digits, `_`, `-`, `$`, or `#`, as
@@ -248,6 +251,8 @@ administrators bypass its protection rules.
 - `variables` lists the environment's own GitHub Actions variables, as
   [Variables](#variables) describes. Variables the profile doesn't list stay as
   they are, and a new environment is created before its variables.
+- `secrets` lists the names of the environment's own GitHub Actions secrets, as
+  [Secrets](#secrets) describes.
 
 `references: { variables: [<path>, ...] }` in an environment brings it shared
 [variables](#share-a-variable), by paths from the file that holds the
@@ -330,6 +335,47 @@ environments:
 
 The web app keeps shared variables in
 [a library of their own](web-app.md#share-variables).
+
+## Secrets
+
+`secrets` lists the names of the GitHub Actions secrets a repository needs. A
+name listed inside an environment is for jobs that use that environment. A
+plan then says which of them GitHub has and which are missing:
+
+```yaml
+secrets:
+  - name: NPM_TOKEN
+environments:
+  - name: app-store
+    secrets:
+      - name: ASC_API_KEY
+```
+
+- A `name` follows the same rule as a [variable's](#variables).
+- An entry has no `value`. Repotted refuses a file with one, or with any other
+  key it doesn't know there, and never repeats what was written.
+- A name on its own can't be shared from a file as a variable can, but a
+  [reusable environment](reusable-environments.md) brings its names to every
+  repository that uses it.
+
+**Never put a secret's value in a profile.** Anyone who can read your profiles
+could read it, and Git would keep it. GitHub never gives out a secret's value
+either, so Repotted can say that a secret is set, and when it was last
+updated, but not what it holds. Set a missing one on GitHub or with the GitHub
+CLI, which asks for the value:
+
+```sh
+gh secret set NPM_TOKEN --repo octo-org/app
+gh secret set ASC_API_KEY --repo octo-org/app --env app-store
+```
+
+A missing secret is a note in the plan, not a change. A repository that lacks
+one still matches its profile. Repotted never sets, changes or deletes a secret:
+there is no `absent: true` for one, and taking a name out of a profile leaves
+the secret on GitHub. Deleting a whole environment does delete its secrets.
+
+`capture` leaves secret names out, and doesn't read them. The web app keeps the
+names a profile lists, but doesn't show or edit them yet.
 
 You can also apply the file directly or assign it to a repository, as a
 profile. [How references resolve](#how-references-resolve) says which value
@@ -450,8 +496,8 @@ A later profile changes only what it sets itself:
   such as `selected_actions` or `code_scanning_default_setup`.
 - `pages: { absent: true }` replaces an earlier site, and a site replaces an
   earlier `absent`.
-- A ruleset, environment, variable, label, or autolink replaces the earlier entry
-  of the same name or prefix whole, an environment with its variables. Entries with new names go after the earlier ones.
+- A ruleset, environment, variable, secret, label, or autolink replaces the earlier entry
+  of the same name or prefix whole, an environment with its variables and secret names. Entries with new names go after the earlier ones.
 - Drafts merge the same way, but only with drafts: a draft replaces an earlier
   draft of the same key, name or prefix, and never an entry or setting that
   applies.
@@ -459,9 +505,9 @@ A later profile changes only what it sets itself:
 Repotted checks the profiles after it merges them, so an earlier profile may
 leave out something that each profile applied after it adds.
 
-Within each file, ruleset, environment, variable, and label names and autolink prefixes
+Within each file, ruleset, environment, variable, secret, and label names and autolink prefixes
 must be unique among entries that apply, and separately among drafts.
-Environment, variable, and label names match without regard to case. Repotted refuses
+Environment, variable, secret, and label names match without regard to case. Repotted refuses
 duplicates before merging and reports the file that contains them.
 
 Repotted refuses a profile listed twice, and profiles for different
@@ -702,7 +748,8 @@ Inherited organization rulesets remain outside repository control, and the plan
 says so for a repository that an organization owns. Environment secrets,
 variables and custom protection rules are outside this ownership model: owning
 `variables` covers the repository's own, and a kept environment's secrets, and
-the variables the profile doesn't list for it, remain untouched.
+the variables the profile doesn't list for it, remain untouched. `secrets` can't
+be owned, so no apply deletes a secret for not being listed.
 
 Deleting an environment also deletes its secrets and variables. Deleting a
 label removes it from issues and pull requests. Every removal appears in the

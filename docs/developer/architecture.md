@@ -20,7 +20,7 @@ Environments are the exception: `plan/sections/environments.ts` turns GitHub's
 protection rules into `wait_timer`, `reviewers`, and `prevent_self_review`,
 reads `can_admins_bypass` from the environment itself, and reads
 `branch_policies` from a separate endpoint. The schema's objects strip unknown
-keys on load. A rule's `parameters` and a ruleset's `conditions` are open records
+keys on load, except a [secret's](#secret-names). A rule's `parameters` and a ruleset's `conditions` are open records
 passed to GitHub as they are. A branch name, as `default_branch` or a Pages site's branch, and an
 environment's deployment pattern are checked by git's rules for a ref name in
 `ref-names.ts`, in words the web app shows as they are; a pattern may also
@@ -67,17 +67,33 @@ dropped as an unknown field, which would apply it without what it built on,
 and the editor's **Remove invalid configuration** can take it out.
 `parseLayer` checks duplicate entry names and autolink prefixes in each file
 before merging, separately for entries that apply and drafts. It uses the
-same case-insensitive keys for environments, variables and labels as the merge, so
+same case-insensitive keys for environments, variables, secrets and labels as the merge, so
 replacement cannot hide a duplicate, and the error names the file at fault.
 Settings merge key by key, and so do the keys inside an object of settings,
 such as `selected_actions`. `flattenSettings` gives each setting its path, as
 `has_wiki` or `selected_actions.verified_allowed`, and `unflattenSettings`
 turns paths back into settings, so merging, the sources the resolved profile
 records, and saving a staged apply's edits all read a group the same way. A
-ruleset, environment, variable, label, or autolink replaces an earlier layer's entry of the same
+ruleset, environment, variable, secret, label, or autolink replaces an earlier layer's entry of the same
 name or prefix whole, and `pages: { absent: true }` replaces an earlier layer's site. The
 resolved profile records which file sets each value, which
 `repotted profile --json` reports and the web app shows.
+
+### Secret names
+
+`secrets`, in a profile and in an environment's entry, holds names and nothing
+else, so that a value can't reach a file, a plan or a message. `secretEntry` in
+`schema.ts` is a strict object, and so is a draft of one, and a draft
+environment's `secrets` can hold only names too. Elsewhere `profileFields` drops
+an unknown key before the schema sees it and a save tidies it out. It hands
+`secrets` over as written instead, so the schema refuses a `value`, or any key
+misspelled in its place, and the file stays as it was. The messages say what is wrong
+and never what was written, and a name in a well-known token's format is
+refused too.
+
+`secrets` is a list section, so layers, sources, drafts and exclusions treat it
+as they do the others. It isn't a `WrittenListSection`: a `Change` can't have it
+as its section, and full section ownership can't name it.
 
 ### A repository's own settings
 
@@ -161,7 +177,7 @@ as GitHub can report such a setting for a repository that doesn't have it.
 
 ### Drafts
 
-A [draft](../user/profiles.md#drafts) is a ruleset, environment, variable, label or autolink
+A [draft](../user/profiles.md#drafts) is a ruleset, environment, variable, secret, label or autolink
 with `draft: true`, or a setting under the profile's `drafts` section. Each file
 is split into what applies and its drafts as it is read, and the two merge
 separately. So drafts never change what applies: the resolved `profile` is
@@ -277,6 +293,17 @@ Apply compares a saved plan's changes whole with a new plan's, and
 doesn't name. A new member of a change goes into `savedChange` in the same
 change, or every saved plan reads as stale; a test applies a saved plan with a
 change to each list to hold that.
+
+`Plan.secrets` stands beside `changes` and lists each secret the profile names as
+`set` or `missing`. `plan/sections/secrets.ts` reads the lists,
+only for the repository or an existing environment whose entries name some; the
+secrets of an environment that the plan creates are missing without a request.
+Apply compares `changes`, ownership and exclusions, so a secret set after the review
+doesn't make a plan stale, and everything that asks whether a repository is in
+line goes by `changes`. `parsePlan` reads a plan saved without the list as one
+with none. `formatPlan` prints the missing ones as `gh secret set` commands. The
+CLI and the MCP server take no value, since a shell's history or an
+agent's transcript would keep it.
 
 ### Only what the profile names
 
@@ -624,7 +651,7 @@ reference links. Each referenced definition applies immediately before its
 consumer's inline layer, and an inline entry replaces a referenced one of the
 same name whole. Two references that supply one target are refused before that,
 since the replacement could hide the clash. Environment names match in any
-case, by `environmentKey`, and variable names by `variableKey`. Reusing one definition from several consumers
+case, by `environmentKey`, and variable and secret names by `variableOrSecretKey`. Reusing one definition from several consumers
 applies it at each consumer's position, so explicit later references keep their
 precedence. Source maps retain the definition's path. Normal resolved
 validation checks owner types and cross-section dependencies after merging.
@@ -642,8 +669,8 @@ metadata. It selects one exact name, or an environment's in any case, and
 refuses a missing or ambiguous target, an unavailable read, and environment
 protection the owner type can't have, instead of saving a weaker or empty
 definition. The planners keep live fields a definition leaves out, and never
-read or write an environment's secrets, or its variables unless the profile
-lists some for it.
+write an environment's secrets. They read its secrets' names, and read or write
+its variables, only when the profile lists some for it.
 
 An environment entry, in a profile or a definition, can hold
 `references.variables` of its own. `linkTo` reads those definitions with the
@@ -668,9 +695,9 @@ entries, independently of the general Actions settings.
 
 ### Explicit section ownership
 
-The sections an apply can own are the list sections, which
-`plan/ownership.ts` takes from `listSections` in `profiles/schema.ts`: the
-sections that are lists of named entries. Fixed sets of settings, such as
+The sections an apply can own are the list sections but `secrets`, which
+`plan/ownership.ts` takes from `writtenListSection` in `profiles/schema.ts`: the
+sections that are lists of named entries Repotted writes. Fixed sets of settings, such as
 Actions settings, have nothing to prune, so they are not ownable. Ownership
 belongs to staged applies and plans, never profiles: it applies to the
 resolved combination of layered profiles, and one layer cannot say whether its

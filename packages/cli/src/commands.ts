@@ -664,7 +664,7 @@ function parseEntryEdit(list: EntryEdit['list'], text: string): EntryEdit {
   }
   const entry = z.looseObject({ name: z.string().min(1) }).safeParse(value);
   if (!entry.success) {
-    throw new UsageError(`--${list.slice(0, -1)} takes a JSON object with a name, as in {"name":"Main"}: ${text}`);
+    throw new UsageError(`--${list.slice(0, -1)} takes a JSON object with a name, as in {"name":"Main"}`);
   }
   return { list, name: entry.data.name, draft: entry.data['draft'] === true, entry: entry.data };
 }

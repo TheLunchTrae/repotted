@@ -7,6 +7,7 @@ import {
   editProfile,
   getIn,
   isDeepEqual,
+  listSections,
   type OwnerNeed,
   ownerHas,
   type OwnerType,
@@ -1655,7 +1656,7 @@ export class ProfileEditor {
     }
     const usableReferences = section === 'references' ? this.#usableReferences(problem) : undefined;
     const target =
-      at !== undefined && ['autolinks', ...entryLists].some((list) => list === section)
+      at !== undefined && listSections.some((list) => list === section)
         ? [section ?? '', String(at)]
         : settingPath(path) !== undefined
           ? path
@@ -2383,7 +2384,7 @@ export class ProfileEditor {
                 if (
                   problem.file !== this.file ||
                   typeof index !== 'number' ||
-                  !['autolinks', ...entryLists].some((known) => known === list)
+                  !listSections.some((known) => known === list)
                 ) {
                   return problem;
                 }

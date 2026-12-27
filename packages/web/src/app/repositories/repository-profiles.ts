@@ -6,7 +6,7 @@ import {
   repositoryOfOwnSettingsPath,
   resolveProfile,
   stringifyProfile,
-  variableKey,
+  variableOrSecretKey,
 } from '@repotted/core';
 
 import { basename, join, relative } from '../../engine/path.js';
@@ -324,7 +324,7 @@ export class RepositoryProfiles implements ProfileAssignments {
 
   /** As GitHub has it, which its file can be named differently from. */
   readonly variableNameOf = (profilePath: string): string =>
-    variableKey(this.#listed.value.get(profilePath)?.variable?.name ?? profileName(profilePath));
+    variableOrSecretKey(this.#listed.value.get(profilePath)?.variable?.name ?? profileName(profilePath));
 
   /** The value that wins for each variable the repository gets, in the order what sets it applies. */
   variablesOf(repository: string): readonly RepositoryVariable[] {
@@ -345,7 +345,7 @@ export class RepositoryProfiles implements ProfileAssignments {
         continue;
       }
       for (const { name, value, isLinked } of this.#variablesSetBy(profilePath)) {
-        const key = variableKey(name);
+        const key = variableOrSecretKey(name);
         winning.delete(key);
         winning.set(key, {
           name: key,

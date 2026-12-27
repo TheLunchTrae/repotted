@@ -565,7 +565,7 @@ function layerEdits(layer: ProfileFile, folders?: { readonly from: string; reado
   if (layer.autolinks !== undefined) {
     throw new ProfileError('Cannot save autolinks to a profile from a staged apply; copy them into the profile file');
   }
-  for (const list of ['actions_policies', 'rulesets', 'environments', 'variables', 'labels'] as const) {
+  for (const list of ['actions_policies', 'rulesets', 'environments', 'variables', 'secrets', 'labels'] as const) {
     for (const entry of layer[list] ?? []) {
       edits.push({
         list,

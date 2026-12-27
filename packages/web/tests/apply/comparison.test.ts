@@ -148,10 +148,23 @@ test('a slower comparison never replaces a later one, and one put away shows not
   expect(comparison.state.value).toEqual({ kind: 'idle' });
 });
 
+test('a secret that is set is a match, and a missing one is neither a match nor a difference', async () => {
+  await saved('secrets: [{ name: NPM_TOKEN }, { name: DEPLOY_KEY }]\n');
+  const github = new FakeGitHub({ secrets: [{ name: 'DEPLOY_KEY', updated_at: '2026-11-02T08:30:00Z' }] });
+  const comparison = new Comparison(github, () => undefined);
+
+  await comparison.compare('lunch/app', profile);
+
+  expect(comparison.state.value).toMatchObject({
+    sections: [],
+    matching: [{ title: 'Secrets', rows: [{ label: 'DEPLOY_KEY', key: 'secret' }] }],
+  });
+});
+
 type Changes = Parameters<typeof compareSections>[0]['changes'];
 
 function compared(changes: Changes, locks: ReadonlyMap<number, string> = new Map()): string[] {
-  const plan = { repository: 'lunch/app', desired: {}, changes, skipped: [], warnings: [] };
+  const plan = { repository: 'lunch/app', desired: {}, changes, secrets: [], skipped: [], warnings: [] };
   return compareSections(plan, locks).flatMap((section) =>
     section.rows.map(
       (row: CompareRow) =>
@@ -564,6 +577,7 @@ test('a skip that names no setting the profile sets stays a note', () => {
     repository: 'lunch/app',
     desired: { pages: { build_type: 'legacy' as const } },
     changes: [],
+    secrets: [],
     skipped: [],
     warnings: [
       {

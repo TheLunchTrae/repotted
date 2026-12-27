@@ -1,5 +1,10 @@
 import { isRecord } from '../shared/records.js';
-import { type EnvironmentEntry, type EnvironmentEntryInFile, type VariableEntry, variableKey } from './schema.js';
+import {
+  type EnvironmentEntry,
+  type EnvironmentEntryInFile,
+  type VariableEntry,
+  variableOrSecretKey,
+} from './schema.js';
 
 type Entry = Readonly<Record<string, unknown>>;
 
@@ -22,11 +27,11 @@ export function joinedVariables<Named extends { readonly name: string }>(
   linked: readonly Named[],
   own: readonly Named[],
 ): Named[] {
-  const ownByKey = new Map(own.map((item) => [variableKey(item.name), item]));
-  const linkedKeys = new Set(linked.map((item) => variableKey(item.name)));
+  const ownByKey = new Map(own.map((item) => [variableOrSecretKey(item.name), item]));
+  const linkedKeys = new Set(linked.map((item) => variableOrSecretKey(item.name)));
   return [
-    ...linked.map((item) => ownByKey.get(variableKey(item.name)) ?? item),
-    ...own.filter((item) => !linkedKeys.has(variableKey(item.name))),
+    ...linked.map((item) => ownByKey.get(variableOrSecretKey(item.name)) ?? item),
+    ...own.filter((item) => !linkedKeys.has(variableOrSecretKey(item.name))),
   ];
 }
 

@@ -67,6 +67,7 @@ import {
   ruleset,
   type RulesetEntry,
   type RulesetTarget,
+  type SecretEntry,
   securitySettings,
   type ValueProblem,
   type Variable,
@@ -106,6 +107,7 @@ type OwnProfile = Omit<ProfileFile, ListSection | 'drafts'> & {
   rulesets?: RulesetEntry[] | undefined;
   environments?: EnvironmentEntryInFile[] | undefined;
   variables?: VariableEntry[] | undefined;
+  secrets?: SecretEntry[] | undefined;
   labels?: LabelEntry[] | undefined;
 };
 
@@ -115,6 +117,7 @@ export interface Drafts extends Partial<Record<SettingsSection, Readonly<Record<
   rulesets?: DraftEntry[] | undefined;
   environments?: DraftEntry[] | undefined;
   variables?: DraftEntry[] | undefined;
+  secrets?: DraftEntry[] | undefined;
   labels?: DraftEntry[] | undefined;
   unset?: string[] | undefined;
 }
@@ -421,7 +424,8 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
       throw new ProfileError(`${source}: ${layer.kind} definitions must describe exactly one target name`);
     }
   }
-  const { autolinks, actions_policies, rulesets, environments, variables, labels, drafts, ...settings } = layer;
+  const { autolinks, actions_policies, rulesets, environments, variables, secrets, labels, drafts, ...settings } =
+    layer;
   const [ownAutolinks, draftAutolinks] = partition<AutolinkEntry, DraftAutolink>(autolinks, isDraftAutolink);
   const [ownPolicies, draftPolicies] = partition<ActionPolicyEntry, DraftEntry>(actions_policies, isDraftEntry);
   const [ownRulesets, draftRulesets] = partition<RulesetEntry, DraftEntry>(rulesets, isDraftEntry);
@@ -430,6 +434,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     isDraftEntry,
   );
   const [ownVariables, draftVariables] = partition<VariableEntry, DraftEntry>(variables, isDraftEntry);
+  const [ownSecrets, draftSecrets] = partition<SecretEntry, DraftEntry>(secrets, isDraftEntry);
   const [ownLabels, draftLabels] = partition<LabelEntry, DraftEntry>(labels, isDraftEntry);
   const own = {
     autolinks: ownAutolinks,
@@ -437,6 +442,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     rulesets: ownRulesets,
     environments: ownEnvironments,
     variables: ownVariables,
+    secrets: ownSecrets,
     labels: ownLabels,
   };
   const ownDrafts = {
@@ -446,6 +452,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     rulesets: draftRulesets,
     environments: draftEnvironments,
     variables: draftVariables,
+    secrets: draftSecrets,
     labels: draftLabels,
   };
   // Checked in each file, since a merge pairs entries by name and would keep only the last of two.
@@ -585,8 +592,8 @@ function mergeSections(
 
 /**
  * Settings merge key by key, and so do the settings inside a group such as
- * `selected_actions`; an autolink, ruleset, environment, variable or label
- * in the override replaces the base entry of the same name whole. Drafts never merge
+ * `selected_actions`; an autolink, ruleset, environment, variable, secret or
+ * label in the override replaces the base entry of the same name whole. Drafts never merge
  * with what applies.
  */
 function mergeLayers<Layer extends OwnProfile | Drafts>(
@@ -752,7 +759,7 @@ function draftWarnings(drafts: Drafts): string[] {
 /**
  * Settings go by key, and a setting inside a group by `<group>.<key>`, as
  * `selected_actions.verified_allowed` under `actions`. Autolinks go by prefix,
- * and rulesets, environments, variables and labels by name.
+ * and rulesets, environments, variables, secrets and labels by name.
  */
 export type ProfileSources = Readonly<
   Record<SettingsSection | ListSection, Record<string, string>> & {
@@ -1062,6 +1069,7 @@ export function sourcesOf(
     rulesets: entryFiles<{ name: string }>(merged.rulesets, (entry) => entry.name),
     environments: entryFiles<{ name: string }>(merged.environments, (entry) => entry.name),
     variables: entryFiles<{ name: string }>(merged.variables, (entry) => entry.name),
+    secrets: entryFiles<{ name: string }>(merged.secrets, (entry) => entry.name),
     labels: entryFiles<{ name: string }>(merged.labels, (entry) => entry.name),
   };
 }

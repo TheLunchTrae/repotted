@@ -57,9 +57,11 @@ function schemaForValue(schema: z.core.$ZodType, value: unknown): z.core.$ZodTyp
 export function profileFields(value: unknown): { readonly known: unknown; readonly unknown: readonly FieldPath[] } {
   const unknown: FieldPath[] = [];
   const read = (schema: z.core.$ZodType, value: unknown, path: FieldPath): unknown => {
-    // References are instructions to load another file; a misspelled kind must not silently stop managing it.
+    // The schema refuses these whole: a misspelled kind of reference must not silently stop managing what it names,
+    // and a field that a secret can't have may hold its value, which has to be seen rather than dropped.
     const [section, , key] = path;
-    if (path.length === 1 ? section === 'references' : section === 'environments' && key === 'references') {
+    const part = path.length === 1 ? section : section === 'environments' ? key : undefined;
+    if (part === 'references' || part === 'secrets') {
       return value;
     }
     const field = schemaForValue(schemaAt(schema, path), value);

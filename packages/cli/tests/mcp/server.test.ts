@@ -118,6 +118,30 @@ describe('MCP server', () => {
     expect(planned.text).toContain('· skip draft ruleset "Later"');
   });
 
+  test('says which secrets a profile names are set or missing, and refuses a value without repeating it', async () => {
+    const updated_at = '2026-11-02T08:30:00Z';
+    const client = await connect(new FakeGitHub({ secrets: [{ name: 'DEPLOY_KEY', updated_at }] }));
+
+    const planned = await call(client, 'plan', {
+      repository: 'lunch/app',
+      profile: 'secrets: [{ name: DEPLOY_KEY }, { name: NPM_TOKEN }]',
+    });
+    const withValue = await call(client, 'plan', {
+      repository: 'lunch/app',
+      profile: 'secrets: [{ name: NPM_TOKEN, value: made-up-value-0123 }]',
+    });
+
+    expect(planned.text).toContain('lunch/app matches the profile.');
+    expect(planned.text).toContain('gh secret set NPM_TOKEN --repo lunch/app');
+    expect(planned.text).toContain(
+      `secrets: [{"name":"DEPLOY_KEY","state":"set","updated_at":"${updated_at}"},{"name":"NPM_TOKEN","state":"missing"}]`,
+    );
+    expect(planned.text).not.toContain('plan_id');
+    expect(withValue.isError).toBe(true);
+    expect(withValue.text).toContain('never its value');
+    expect(withValue.text).not.toContain('made-up-value');
+  });
+
   test('refuses a plan_id it did not hand out', async () => {
     const github = new FakeGitHub();
     const client = await connect(github);

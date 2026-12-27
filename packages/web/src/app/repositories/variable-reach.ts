@@ -6,7 +6,7 @@ import {
   listSectionEntries,
   resolveProfile,
   sameName,
-  variableKey,
+  variableOrSecretKey,
   variableReferencesOf,
 } from '@repotted/core';
 
@@ -117,7 +117,7 @@ function usesOfVariable(resolved: ResolvedProfile, variableFile: string, name: s
 /** As an apply names what the variable belongs to: the variable itself, or the environment that holds it. */
 function settingKeyOf({ environment }: Pick<VariableUse, 'environment'>, name: string): string {
   return environment === undefined
-    ? `variables/${variableKey(name)}`
+    ? `variables/${variableOrSecretKey(name)}`
     : `environments/${listSectionEntries.environments.key(environment)}`;
 }
 

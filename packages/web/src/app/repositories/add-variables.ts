@@ -1,4 +1,4 @@
-import { variableKey } from '@repotted/core';
+import { variableOrSecretKey } from '@repotted/core';
 
 import { withoutProfileFolders } from '../apply/apply.js';
 import { counted } from '../counted.js';
@@ -52,11 +52,11 @@ function namesOf(
   outcomes: ReadonlyMap<ProfileListing, AddingOutcome>,
   profiles: Profiles,
 ): string {
-  const picked = [...outcomes.keys()].map((variable) => variableKey(nameOf(variable)));
+  const picked = [...outcomes.keys()].map((variable) => variableOrSecretKey(nameOf(variable)));
   return inProse(
     variables.map((variable) =>
       outcomes.get(variable) === 'name-taken-there' ||
-      picked.filter((name) => name === variableKey(nameOf(variable))).length > 1
+      picked.filter((name) => name === variableOrSecretKey(nameOf(variable))).length > 1
         ? profiles.shownPathOf(variable)
         : nameOf(variable),
     ),

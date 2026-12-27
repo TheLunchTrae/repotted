@@ -1,4 +1,4 @@
-import type { ListSection } from '../profiles/schema.js';
+import type { WrittenListSection } from '../profiles/schema.js';
 import { type Change, entryChange } from './change.js';
 import { bodyChanges, matches } from './match.js';
 
@@ -17,7 +17,7 @@ export function planEntriesById<
   live,
   write,
 }: {
-  readonly section: ListSection;
+  readonly section: WrittenListSection;
   readonly base: string;
   readonly desired: readonly (Entry | { readonly name: string; readonly absent: true })[];
   readonly live: ReadonlyMap<string, { readonly id: number; readonly stored: Stored }>;
