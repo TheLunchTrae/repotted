@@ -26,7 +26,7 @@ import { dirname } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { failureMessage, messageOf, succeeds } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
-import { builtInFolder } from '../profiles/config-protection.js';
+import { builtInFolder, isBuiltIn } from '../profiles/built-in-profile.js';
 import {
   assignedProfilesAround,
   assignmentKey,
@@ -129,7 +129,8 @@ export function withoutProfileFolders(message: string): string {
     .replaceAll(`${builtInFolder}/`, '');
 }
 
-function cleaned(message: string, file: string): string {
+/** Also with `file`, the staged apply's own, named as what it is. */
+export function cleaned(message: string, file: string): string {
   return withoutProfileFolders(message.replaceAll(file, 'this apply'));
 }
 
@@ -436,7 +437,7 @@ export class Apply {
         (profile) =>
           !ownSettings.includes(profile) && !this.#assignments.isVariable(this.#assignments.pathOf(profile) ?? profile),
       ),
-      builtIn: staged.profiles.some((profile) => profile.startsWith(`${builtInFolder}/`)),
+      builtIn: staged.profiles.some(isBuiltIn),
       leftOut: staged.exclude,
       authoritative: staged.authoritative,
     };

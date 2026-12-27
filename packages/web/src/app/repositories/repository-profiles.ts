@@ -553,6 +553,16 @@ export class RepositoryProfiles implements ProfileAssignments {
         };
   }
 
+  /** Text that changes whenever what the repository's profiles and own settings set does; undefined until that is known. */
+  versionsTextOf(repository: string): string | undefined {
+    const profiles = this.profilesOf(repository);
+    const { versions, unresolvable } = this.#read.value;
+    return !this.areProfilesListed.value ||
+      profiles.some((path) => this.isListed(path) && !versions.has(path) && !unresolvable.has(path))
+      ? undefined
+      : JSON.stringify(profiles.map((path) => [path, versions.get(path) ?? null]));
+  }
+
   #appliesWithoutOwnProfiles(repository: string): boolean {
     return this.inheritedProfilesOf(repository).length > 0 || this.ownSettingsOf(repository).length > 0;
   }

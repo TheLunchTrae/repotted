@@ -425,7 +425,7 @@ From there you can:
   override it. An
   apply that starts from own settings alone has no profile to save to, so it
   doesn't offer this. An apply of the
-  [built-in protection](#protect-the-config-repository) has no profile to
+  [default settings for the config repository](#default-settings-for-the-config-repository) has no profile to
   save to either.
 - Click **Discard apply** to throw the apply away. The profile stays as it
   is.
@@ -1601,7 +1601,8 @@ a name, and choose who can see it:
 
 - **Private**, which is picked at first: only you and the people you invite
   can read it. On GitHub's free plan, a private repository can't have the
-  rulesets of the [built-in protection](#protect-the-config-repository).
+  rulesets of the
+  [default settings](#default-settings-for-the-config-repository).
 - **Public**: anyone can read everything in it: your profiles, the values of
   your variables, and the names of your secrets.
 
@@ -1662,24 +1663,66 @@ by the topic. An archived repository isn't offered. A profile that sets
 `repository.topics` replaces every topic when it is applied, so a profile
 applied to your config repository should list `repotted-config` too.
 
-### Protect the config repository
+### Default settings for the config repository
 
-Repotted has a built-in protection for a personal repository that keeps
-your profiles. It stops the default branch from being deleted or force
-pushed, and turns off what Repotted doesn't use there: Actions, issues,
-projects, the wiki, discussions, and GitHub Pages. Should Actions be turned on
-again, workflows get a read-only token by default and can't approve pull
-requests.
+Repotted has default settings for a personal repository that keeps your
+profiles. They stop the default branch from being deleted or force pushed,
+and turn off what Repotted doesn't use there: Actions, issues, projects, the
+wiki, discussions, and GitHub Pages. Should Actions be turned on again,
+workflows get a read-only token by default and can't approve pull requests.
 
 Pull requests stay as they are, so a change to your profiles, such as one an
 agent makes, can still come as one that you [preview](#preview-a-branch). They
-are never required, so syncs still commit straight to the branch. Nothing is
-applied until you review it.
+are never required, so syncs still commit straight to the branch.
+
+Right after you create a repository, or pick a personal one in **Use a GitHub
+repository…**, Settings offers them above the list, when the repository doesn't
+already have them all. Click **Review changes…** to see each change before you apply it, or
+**Not now** to hide the offer.
+
+While profiles are kept in a personal repository, the **Default repository
+settings** row in Settings says **Applied**, or how many changes are left to
+review. **Apply default repository settings…** opens the review; nothing is
+written before you apply it. If the check fails, the row says why, with
+**Check again**. A newer Repotted can add to the defaults, and the row then
+shows what is left to review.
+
+A private repository on GitHub's free plan can't have rulesets, so there the
+defaults leave the default branch as it is and do the rest, and the row says
+so. It also says when the Repotted App may not read a setting. A
+repository owned by an organization is offered no defaults yet, and
+neither is one you aren't an admin of, since only an admin can change these
+settings.
+
+#### Change the defaults
+
+Click **Edit** in the row to change them, such as to keep the wiki on or add a
+ruleset. The page shows every setting, with **From Repotted defaults.yaml**
+under each that Repotted sets. What you change is saved as the
+[repository's own settings](#give-a-repository-its-own-settings), and only what
+you change, so a default that a newer Repotted adds or changes still reaches
+you. Review an apply to change the repository.
+
+**Reset…** goes back to Repotted's defaults. It removes everything in the
+repository's own settings, including what you added from the Repositories page.
+
+The defaults come first, then any profiles the repository or its folder uses,
+and its own settings last. A later one wins, so the defaults leave alone what
+your profiles set. An apply from the Repositories page applies the profiles
+and own settings without the defaults, so with **Full section ownership** of
+rulesets it deletes the ones the defaults added.
+
+If a ruleset you add would refuse the commits that syncs make straight to the
+default branch, such as one that requires pull requests, the row names it. You
+can apply it all the same, but your profiles then can't sync until you change
+it or give yourself a bypass.
+
+#### What GitHub keeps when a feature goes off
 
 If you use one of these features there, the review shows it going from **On**
-to **Off**, or a Pages site being removed, and **Leave out** keeps it. The
-Settings row then goes on counting it as left to review. Turning a feature off
-does this to what it holds:
+to **Off**, or a Pages site being removed. **Leave out** keeps it for one
+apply, and **Edit** in Settings keeps it for good. Turning a feature off does
+this to what it holds:
 
 - **Issues and the wiki:** GitHub hides them, and they come back when you turn
   the feature on again.
@@ -1692,27 +1735,6 @@ does this to what it holds:
 - **Pages:** the site goes offline and its settings, such as a custom domain,
   are deleted. The files it was built from stay, but you'd have to set the site
   up again.
-
-Right after you create a repository, or pick a personal one in **Use a GitHub
-repository…**, Settings offers it above the list, when the repository doesn't already have
-it all. Click **Review protection…** to see each change and apply it as you
-would a profile, or **Not now** to hide the offer.
-
-While profiles are kept in a personal repository, the **Protect this
-repository** row in Settings says whether it has the protection: **Protected**,
-or how many changes are left to review, with **Review protection…**. If the
-check fails, it says why, with **Check again**. A newer Repotted can add to
-the protection, and the row then shows what is left to review.
-
-A private repository on GitHub's free plan can't have rulesets, so there the
-protection leaves the default branch as it is and does the rest, and the row
-says so. It also says when the Repotted App may not read a setting. A
-repository owned by an organization is offered no protection yet, and
-neither is one you aren't an admin of, since only an admin can change these
-settings.
-
-The built-in protection isn't one of your profiles. One-off edits to its
-apply stay with that apply, so its apply has no **Save edits to profile**.
 
 ### Preview a branch
 
@@ -1799,7 +1821,7 @@ last sync went, with the buttons that move them to a GitHub repository, new or
 not, or back to the browser. When they're kept in a GitHub repository, **Open on
 GitHub** opens that repository in a new tab. While they are kept in a personal repository, it also says
 whether that repository has the
-[built-in protection](#protect-the-config-repository).
+[default settings](#default-settings-for-the-config-repository).
 
 **About Repotted**, below **Profiles**, links to Repotted's source repository.
 **View on GitHub** opens it in a new tab, where you can browse the code,
