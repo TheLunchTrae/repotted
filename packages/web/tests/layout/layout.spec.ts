@@ -2649,6 +2649,7 @@ test.describe('with a mouse', () => {
       ['/rulesets', 'Main', 'Selected rulesets'],
       ['/environments', 'production', 'Selected environments'],
       ['/actions-policies', 'Approved', 'Selected Actions policies'],
+      ['/variables', 'APPLE_TEAM_ID', 'Selected variables'],
     ] as const) {
       await page.goto(path);
       const checkbox = page.getByRole('checkbox', { name: `Select ${name}`, exact: true });
