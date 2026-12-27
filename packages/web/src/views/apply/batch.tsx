@@ -22,8 +22,15 @@ import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { AppliedProfiles } from './applied-profiles.js';
 import { waitingForEarlier } from './apply.js';
 import { ChangeRow } from './change-row.js';
+import {
+  CollapseAll,
+  type CollapsedSections,
+  CollapsibleSection,
+  useCollapsedSections,
+} from './collapsible-section.js';
 import { ConfirmApply } from './confirm-apply.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
+import { Count, RowsToNotice } from './section-counts.js';
 
 function statusOf(member: BatchMemberView): { readonly text: string; readonly tone: string } {
   switch (member.status) {
@@ -40,6 +47,8 @@ function statusOf(member: BatchMemberView): { readonly text: string; readonly to
   }
 }
 
+const allRepositories = 'All repositories';
+
 type About = NonNullable<LinkedReviewNote['about']>;
 
 interface MemberProps {
@@ -50,6 +59,7 @@ interface MemberProps {
   /** Undefined for a batch with no edits to go back to. */
   readonly onEdit: ((about: About) => void) | undefined;
   readonly editDisabled: boolean;
+  readonly collapsed: CollapsedSections;
 }
 
 function Member({
@@ -59,44 +69,60 @@ function Member({
   reviewingOrApplying: working,
   onEdit,
   editDisabled,
+  collapsed,
 }: MemberProps): JSX.Element {
   const variables = assignments.shownVariablesOf(member.repository);
   const { nouns } = nounsOfAssigned(partsOf(member.profiles, (name) => variables.includes(name)));
   const status = statusOf(member);
   const out = member.status === 'left-out';
   return (
-    <section class="settings-group" aria-label={member.repository}>
-      <div class="entry-bar">
-        <h2>
-          <span class="mono">{member.repository}</span> <span class={status.tone}>{status.text}</span>
-        </h2>
-        {(out || member.status === 'failed') && (
-          <button
-            class="button button-quiet button-small"
-            type="button"
-            disabled={working}
-            aria-label={`Remove ${member.repository} from the batch`}
-            onClick={() => {
-              run(batch.remove(member.repository));
-            }}
-          >
-            Remove from batch
-          </button>
-        )}
-        <label class="check">
-          <input
-            type="checkbox"
-            checked={!out}
-            disabled={working}
-            aria-label={`Apply to ${member.repository} in this batch`}
-            onChange={(event) => {
-              run(batch.leaveOutRepository(member.repository, !event.currentTarget.checked));
-            }}
-          />
-          <span>In this batch</span>
-        </label>
-      </div>
-      <ProblemNotice>{member.comparisonFailureMessage}</ProblemNotice>
+    <CollapsibleSection
+      name={member.repository}
+      mono
+      summary={
+        <>
+          <span class={status.tone}>{status.text}</span>{' '}
+          {member.status === 'needs-access' && <Count amount={member.changes} one="change" />}
+          <RowsToNotice rows={[...member.sections.flatMap((section) => section.rows), ...member.skippedSettings]} />
+          <Count amount={member.warnings.length + member.skippedDrafts.length} one="note" />
+          <Count amount={member.leftOut.length} one="left out" many="left out" />
+        </>
+      }
+      open={collapsed.isOpen(member.repository)}
+      onToggle={() => {
+        collapsed.toggle(member.repository);
+      }}
+      besideHeading={
+        <>
+          {(out || member.status === 'failed') && (
+            <button
+              class="button button-quiet button-small"
+              type="button"
+              disabled={working}
+              aria-label={`Remove ${member.repository} from the batch`}
+              onClick={() => {
+                run(batch.remove(member.repository));
+              }}
+            >
+              Remove from batch
+            </button>
+          )}
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={!out}
+              disabled={working}
+              aria-label={`Apply to ${member.repository} in this batch`}
+              onChange={(event) => {
+                run(batch.leaveOutRepository(member.repository, !event.currentTarget.checked));
+              }}
+            />
+            <span>In this batch</span>
+          </label>
+        </>
+      }
+      alwaysShown={<ProblemNotice>{member.comparisonFailureMessage}</ProblemNotice>}
+    >
       {member.profiles.length > 0 && (
         <p class="muted small">
           {nouns.charAt(0).toUpperCase()}
@@ -161,7 +187,7 @@ function Member({
           ))}
         </p>
       )}
-    </section>
+    </CollapsibleSection>
   );
 }
 
@@ -202,6 +228,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   const [reviewing, review] = usePendingAction();
   const state = batch.state.value;
   const [confirming, setConfirming] = useState(false);
+  const collapsed = useCollapsedSections();
   // A review note's Edit goes back to the edits at what it names, as a new object each time, so the same note goes again.
   const [editing, setEditing] = useState<{ readonly about: About } | undefined>(undefined);
   const editor = batch.editor.value;
@@ -390,16 +417,32 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                 </p>
               </div>
             )}
+            <CollapseAll
+              sections={[
+                ...(editor === undefined ? [allRepositories] : []),
+                ...members.map((member) => member.repository),
+              ]}
+              collapsed={collapsed}
+            />
             {editor === undefined && (
-              <section class="settings-group" aria-label="All repositories">
-                <div>
-                  <h2>All repositories</h2>
-                  <p class="muted small">
-                    Each change that can be left out, and the repositories it affects. Repositories that need access
-                    wait until access is granted. Leaving a change out everywhere leaves it out of every repository's
-                    apply; the profile keeps it.
-                  </p>
-                </div>
+              <CollapsibleSection
+                name={allRepositories}
+                summary={
+                  <>
+                    <Count amount={batch.changes.value.length} one="change" />
+                    <Count amount={batch.leftOut.value.length} one="left out" many="left out" />
+                  </>
+                }
+                open={collapsed.isOpen(allRepositories)}
+                onToggle={() => {
+                  collapsed.toggle(allRepositories);
+                }}
+              >
+                <p class="muted small">
+                  Each change that can be left out, and the repositories it affects. Repositories that need access wait
+                  until access is granted. Leaving a change out everywhere leaves it out of every repository's apply;
+                  the profile keeps it.
+                </p>
                 {batch.changes.value.length > 0 && (
                   <ul class="rows" role="list">
                     {batch.changes.value.map((change) => (
@@ -452,13 +495,14 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
                     ))}
                   </ul>
                 )}
-              </section>
+              </CollapsibleSection>
             )}
             <div class="groups">
               {members.map((member) => (
                 <Member
                   key={member.repository}
                   member={member}
+                  collapsed={collapsed}
                   batch={batch}
                   assignments={assignments}
                   reviewingOrApplying={reviewingOrApplying}

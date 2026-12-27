@@ -21,9 +21,11 @@ import { run } from '../layout/run.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { AppliedProfiles } from './applied-profiles.js';
 import { ChangeRow } from './change-row.js';
+import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collapsible-section.js';
 import { ConfirmApply } from './confirm-apply.js';
 import { OwnershipChoices } from './ownership.js';
 import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
+import { Count, SectionCounts } from './section-counts.js';
 
 interface ApplyProps {
   readonly apply: Apply;
@@ -34,6 +36,8 @@ interface ApplyProps {
   /** How many queued applies are written before this page's. */
   readonly earlierApplies: number;
 }
+
+const leftOutSection = 'left out';
 
 export function waitingForEarlier(earlier: number): string {
   return `Waiting for ${earlier === 1 ? '1 earlier apply' : `${earlier} earlier applies`} to finish. Then this one is written.`;
@@ -52,6 +56,7 @@ export function ApplyPage({
   const [reviewing, review] = usePendingAction();
   const state = apply.state.value;
   const [confirming, setConfirming] = useState(false);
+  const collapsed = useCollapsedSections();
   useLeaveQuestion(router, () => {
     const current = apply.state.peek();
     if (current.kind === 'idle' || !apply.holdsOneOffEdits.peek()) {
@@ -90,6 +95,7 @@ export function ApplyPage({
   }
   const counts = apply.counts.value;
   const { nouns: assignedNouns } = assignments.nounsOf(assignments.profilesOf(state.repository));
+  const sections = state.kind === 'reviewed' ? reviewSections(state.sections, state.skippedSettings) : [];
   const working = state.kind === 'reviewing' || state.kind === 'applying';
   const discard = (
     <button
@@ -295,10 +301,24 @@ export function ApplyPage({
                 )}
               </div>
             )}
+            <CollapseAll
+              sections={[
+                ...sections.map((section) => section.section),
+                ...(state.leftOut.length > 0 ? [leftOutSection] : []),
+              ]}
+              collapsed={collapsed}
+            />
             <div class="groups">
-              {reviewSections(state.sections, state.skippedSettings).map((section) => (
-                <section key={section.section} class="settings-group" aria-label={section.title}>
-                  <h2>{section.title}</h2>
+              {sections.map((section) => (
+                <CollapsibleSection
+                  key={section.section}
+                  name={section.title}
+                  summary={<SectionCounts rows={section.rows} />}
+                  open={collapsed.isOpen(section.section)}
+                  onToggle={() => {
+                    collapsed.toggle(section.section);
+                  }}
+                >
                   <ul class="rows" role="list">
                     {section.rows.map((row) =>
                       row.kind === 'skipped' ? (
@@ -323,14 +343,18 @@ export function ApplyPage({
                       ),
                     )}
                   </ul>
-                </section>
+                </CollapsibleSection>
               ))}
               {state.leftOut.length > 0 && (
-                <section class="settings-group" aria-label="Left out of this apply">
-                  <div>
-                    <h2>Left out of this apply</h2>
-                    <p class="muted small">The profile keeps these. Only this apply leaves them as they are.</p>
-                  </div>
+                <CollapsibleSection
+                  name="Left out of this apply"
+                  summary={<Count amount={state.leftOut.length} one="left out" many="left out" />}
+                  open={collapsed.isOpen(leftOutSection)}
+                  onToggle={() => {
+                    collapsed.toggle(leftOutSection);
+                  }}
+                >
+                  <p class="muted small">The profile keeps these. Only this apply leaves them as they are.</p>
                   <ul class="rows" role="list">
                     {state.leftOut.map((key) => (
                       <li key={key} class="compare-row">
@@ -348,7 +372,7 @@ export function ApplyPage({
                       </li>
                     ))}
                   </ul>
-                </section>
+                </CollapsibleSection>
               )}
             </div>
           </>

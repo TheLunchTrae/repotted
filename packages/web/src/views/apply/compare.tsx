@@ -13,7 +13,9 @@ import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { TextList } from '../layout/text-list.js';
 import { ChangeRow } from './change-row.js';
+import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collapsible-section.js';
 import { SkippedDrafts } from './review-notes.js';
+import { Count, SectionCounts } from './section-counts.js';
 
 interface CompareProps {
   readonly comparison: Comparison;
@@ -22,6 +24,7 @@ interface CompareProps {
 
 export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
   const search = useRef<HTMLInputElement>(null);
+  const collapsed = useCollapsedSections();
   const state = comparison.state.value;
   const startedFrom = comparison.backLink.value;
   const back =
@@ -51,6 +54,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
   }
   const counts = comparison.counts.value;
   const shown = comparison.shown.value;
+  const searching = comparison.search.value.trim() !== '';
   return (
     <div class="page">
       <article class="page-body" aria-labelledby="compare-heading">
@@ -166,7 +170,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                 )}
               </div>
             )}
-            {shown.length === 0 && comparison.search.value.trim() !== '' && (
+            {shown.length === 0 && searching && (
               <div class="empty">
                 <h2>No matching settings</h2>
                 <p>
@@ -186,10 +190,24 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                 </button>
               </div>
             )}
+            {!searching && <CollapseAll sections={shown.map((section) => section.section)} collapsed={collapsed} />}
             <div class="groups">
               {shown.map((section) => (
-                <section key={section.section} class="settings-group" aria-label={section.title}>
-                  <h2>{section.title}</h2>
+                <CollapsibleSection
+                  key={section.section}
+                  name={section.title}
+                  summary={
+                    <>
+                      <SectionCounts rows={section.rows} />
+                      <Count amount={section.matches.length} one="with no change" many="with no change" />
+                    </>
+                  }
+                  open={searching || collapsed.isOpen(section.section)}
+                  disabled={searching}
+                  onToggle={() => {
+                    collapsed.toggle(section.section);
+                  }}
+                >
                   <ul class="rows" role="list">
                     {section.rows.map((row) => (
                       <ChangeRow key={`${row.label} ${row.key}`} row={row} wantedIntro="; the profile wants " />
@@ -208,7 +226,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                       </li>
                     ))}
                   </ul>
-                </section>
+                </CollapsibleSection>
               ))}
             </div>
           </>

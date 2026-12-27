@@ -657,6 +657,15 @@ reopen a form the user closed.
 `createPlan` over the resolved profile, shown as rows by section, with
 `lockChanges` marking what the account's access can't change.
 
+`CollapsibleSection` (`views/apply/collapsible-section.tsx`) draws each section
+of a comparison, a review, and a batch, with a heading that collapses it. The
+page keeps which are collapsed in `useCollapsedSections`, for as long as it is
+open and nowhere else, so a change left out doesn't open them again and a new
+review starts with all of them open. A heading counts rows as differences,
+since the page's total counts changes and one change can take several rows.
+What shouldn't go unseen in a collapsed section, such as a removal, is counted
+in its heading too.
+
 `branch-preview.ts` previews a branch of the config repository. The engine's
 `readBranchChanges` (`packages/core/src/profiles/branch-changes.ts`) asks GitHub's
 compare API what the branch changes since it left the default branch, then

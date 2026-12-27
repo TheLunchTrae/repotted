@@ -435,7 +435,7 @@ const screens: Readonly<Record<string, Screen>> = {
       await page.getByRole('checkbox', { name: 'Select lunch/api' }).check();
       await page.getByRole('button', { name: 'Review apply', exact: true }).click();
     },
-    visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'All repositories', exact: true }),
+    visibleOnceDrawn: (page) => page.getByRole('region', { name: 'All repositories', exact: true }),
   },
   'found config repositories': {
     path: '/?config-repositories',
@@ -1247,6 +1247,53 @@ test('Escape clears the search of a comparison', async ({ page }) => {
   await search.dispatchEvent('keydown', { key: 'Escape' });
   await expect(search).toHaveValue('');
   await expect(page.getByRole('heading', { name: 'No matching settings', exact: true })).toHaveCount(0);
+});
+
+test('a review collapses at its headings, which still say what it holds, and stays so once a change is left out', async ({
+  page,
+}) => {
+  await page.goto('/?repository=lunch/a_repository_name_with_no_hyphens_in_it_at_all');
+  await page.getByRole('button', { name: 'Review apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+  const repository = page.getByRole('region', { name: 'Repository', exact: true });
+  const heading = repository.getByRole('heading').getByRole('button');
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
+  await repository.getByRole('button', { name: 'Leave out Wiki, repository.has_wiki', exact: true }).click();
+  const leftOut = page.getByRole('region', { name: 'Left out of this apply', exact: true });
+  await expect(leftOut.getByRole('button', { name: 'Put back repository.has_wiki', exact: true })).toBeVisible();
+
+  await heading.focus();
+  await page.keyboard.press('Enter');
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAttribute('aria-expanded', 'false');
+  await expect(heading).toHaveAccessibleName(/^Repository \d+ differences$/u);
+  await expect(repository.getByRole('list')).toHaveCount(0);
+  await leftOut.getByRole('button', { name: 'Put back repository.has_wiki', exact: true }).click();
+  await expect(leftOut).toHaveCount(0);
+  await expect(heading).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+});
+
+test('every repository of a batch collapses and expands at once', async ({ page }) => {
+  await page.goto('/');
+  for (const name of ['lunch/app', 'lunch/api']) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  const selected = page.getByRole('complementary', { name: 'Selected repositories' });
+  await selected.getByRole('combobox', { name: 'Apply a profile to them' }).selectOption({ label: 'base' });
+  await selected.getByRole('button', { name: 'Review apply' }).click();
+  const headings = page.locator('.section-title > button');
+  await expect(headings).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Collapse all', exact: true }).click();
+  await expect(page.locator('.section-title > [aria-expanded="false"]')).toHaveCount(3);
+  await expect(page.getByRole('checkbox', { name: 'Apply to lunch/app in this batch', exact: true })).toBeVisible();
+  await expect(page.locator('.compare-row')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Apply to 2 repositories', exact: true })).toBeEnabled();
+  expect(await page.evaluate(elementsPastViewportEdges), 'the collapsed batch fits').toEqual([]);
+
+  await page.getByRole('button', { name: 'Expand all', exact: true }).click();
+  await expect(page.locator('.section-title > [aria-expanded="true"]')).toHaveCount(3);
 });
 
 test('a link to an invalid setting, and Go to it, take the keyboard there and mark it', async ({ page }) => {
@@ -2729,7 +2776,7 @@ test('folder profiles only open move reviews when enabled', async ({ page }) => 
   }
   await page.getByRole('combobox', { name: 'Move to a folder' }).selectOption('Work');
   await page.getByRole('button', { name: 'Move', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'All repositories', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'All repositories', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/batch$/u);
   await expect(page.getByRole('region', { name: 'lunch/docs', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'lunch/mobile', exact: true })).toBeVisible();
