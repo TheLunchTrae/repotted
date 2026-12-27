@@ -1,5 +1,5 @@
 import type { Change } from '../plan/change.js';
-import type { Method } from './client.js';
+import { GitHubError, type Method } from './client.js';
 
 type AppPermission =
   | 'administration'
@@ -102,6 +102,16 @@ export function requiredPermission(method: Method, path: string): string {
   return describePermissions(requiredPermissions(method, path));
 }
 
+/** Undefined when GitHub refused for another reason, such as a rate limit or an organization's policy. */
+export function permissionMissingFor(error: unknown, method: Method, path: string): string | undefined {
+  return error instanceof GitHubError &&
+    error.status === 403 &&
+    !error.rateLimited &&
+    /not accessible by/iu.test(error.message)
+    ? requiredPermission(method, path)
+    : undefined;
+}
+
 export type Role = 'admin' | 'maintain' | 'write' | 'triage' | 'read';
 
 /**
@@ -169,28 +179,30 @@ export function permissionsMissingToManage(app: AppAccess, relativePath: string)
   ]);
 }
 
+/** Undefined when the access allows the write, and for what it leaves unknown. */
+export function lockReason({ role, app }: Access, method: Method, path: string): string | undefined {
+  if (app.status === 'not_installed') {
+    return 'Needs the GitHub App installed on this repository';
+  }
+  if (role !== null && role !== 'admin') {
+    return 'Needs admin on this repository';
+  }
+  if (app.status === 'unknown') {
+    return undefined;
+  }
+  const missing = requiredPermissions(method, path).filter(
+    (permission) => !grants(app.permissions[permission.name], permission.level),
+  );
+  return missing.length > 0 ? `Needs ${describePermissions(missing)}` : undefined;
+}
+
 /**
  * What the access leaves unknown locks nothing. Limits of the repository's plan
  * or its owner's policies show only when a write fails.
  */
 export function lockChanges(access: Access, changes: readonly Change[]): Lock[] {
-  const locks: Lock[] = [];
-  for (const [index, change] of changes.entries()) {
-    const { app } = access;
-    let reason: string | undefined;
-    if (app.status === 'not_installed') {
-      reason = 'Needs the GitHub App installed on this repository';
-    } else if (access.role !== null && access.role !== 'admin') {
-      reason = 'Needs admin on this repository';
-    } else if (app.status === 'installed') {
-      const missing = requiredPermissions(change.request.method, change.request.path).filter(
-        (permission) => !grants(app.permissions[permission.name], permission.level),
-      );
-      reason = missing.length > 0 ? `Needs ${describePermissions(missing)}` : undefined;
-    }
-    if (reason !== undefined) {
-      locks.push({ change: index, reason });
-    }
-  }
-  return locks;
+  return changes.flatMap(({ request }, change) => {
+    const reason = lockReason(access, request.method, request.path);
+    return reason === undefined ? [] : [{ change, reason }];
+  });
 }

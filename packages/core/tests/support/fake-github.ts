@@ -43,7 +43,16 @@ interface StoredVariable {
 interface StoredSecret {
   name: string;
   updated_at: string;
+  /** As it was written, which GitHub never gives out. */
+  encrypted_value?: string;
 }
+
+/** The made-up key every place of the fake has for its secrets, and what opens them. */
+export const keyForSecrets = {
+  id: '568250167242549743',
+  sealsValuesTo: 'dh2I7IMEE5Gd/p1NHVbxfmU8jJlAgt9bE3uQoK5u33Q=',
+  opensValuesWith: 'L605/v1/o+IAqcYm7vWZ5hotBVxIqCiKTn5MS8o5KPg=',
+};
 
 /** GitHub's defaults for a new environment, apart from `changes`. */
 export function liveEnvironment(name: string, changes: Partial<StoredEnvironment> = {}): StoredEnvironment {
@@ -325,9 +334,15 @@ export class FakeGitHub implements GitHub {
         body,
       );
     }
-    const secrets = new RegExp(`^${base}/(?:actions|environments/([^/]+))/secrets$`, 'u').exec(route);
-    if (secrets !== null && method === 'GET') {
-      return this.listSecrets(secrets[1] === undefined ? undefined : decodeURIComponent(secrets[1]), query);
+    const secret = new RegExp(`^${base}/(?:actions|environments/([^/]+))/secrets(?:/([^/]+))?$`, 'u').exec(route);
+    if (secret !== null) {
+      return this.handleSecret(
+        method,
+        this.secretsOf(secret[1] === undefined ? undefined : decodeURIComponent(secret[1])),
+        secret[2],
+        query,
+        body,
+      );
     }
     const environment = new RegExp(
       `^${base}/environments/([^/]+)(/deployment-branch-policies(?:/(\\d+))?)?$`,
@@ -775,11 +790,51 @@ export class FakeGitHub implements GitHub {
     return found;
   }
 
-  private listSecrets(environment: string | undefined, query: string): unknown {
-    const stored = environment === undefined ? this.state.secrets : (this.environmentNamed(environment).secrets ?? []);
-    const { perPage, page } = paging(new URLSearchParams(query));
-    const size = Math.min(perPage, 100);
-    return { total_count: stored.length, secrets: stored.slice((page - 1) * size, page * size) };
+  private secretsOf(environment: string | undefined): StoredSecret[] {
+    if (environment === undefined) {
+      return this.state.secrets;
+    }
+    const found = this.environmentNamed(environment);
+    found.secrets ??= [];
+    return found.secrets;
+  }
+
+  /** GitHub stores names in uppercase, finds them in any case, and takes a value only sealed with the key it gave. */
+  private handleSecret(
+    method: Method,
+    stored: StoredSecret[],
+    name: string | undefined,
+    query: string,
+    body: unknown,
+  ): unknown {
+    if (method === 'GET' && name === undefined) {
+      const { perPage, page } = paging(new URLSearchParams(query));
+      const size = Math.min(perPage, 100);
+      return {
+        total_count: stored.length,
+        secrets: stored
+          .slice((page - 1) * size, page * size)
+          .map(({ encrypted_value: _encrypted, ...listed }) => listed),
+      };
+    }
+    if (method === 'GET' && name === 'public-key') {
+      return { key_id: keyForSecrets.id, key: keyForSecrets.sealsValuesTo };
+    }
+    if (method !== 'PUT' || name === undefined) {
+      throw answered(404, 'Not Found');
+    }
+    const { encrypted_value, key_id } = record(body);
+    if (typeof encrypted_value !== 'string' || key_id !== keyForSecrets.id) {
+      throw answered(422, 'Bad request - the value is not sealed with the current key');
+    }
+    const found = stored.find((item) => item.name.toUpperCase() === name.toUpperCase());
+    const updated_at = new Date(Date.UTC(2026, 11, 1) + this.nextId++ * 1000).toISOString();
+    if (found === undefined) {
+      stored.push({ name: name.toUpperCase(), updated_at, encrypted_value });
+      return {};
+    }
+    Object.assign(found, { updated_at, encrypted_value });
+    return undefined;
   }
 
   private variablesOf(environment: string | undefined): StoredVariable[] {

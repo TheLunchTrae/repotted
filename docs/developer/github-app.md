@@ -74,9 +74,8 @@ settings, GitHub Apps, New GitHub App, uses too:
   Metadata, read, which GitHub requires. No other permissions and no events.
   [Settings coverage](settings-coverage.md#permissions-the-repotted-app-needs)
   says what needs each one. Plans use Secrets only to read names, since GitHub
-  never gives out a value. No code writes a secret yet: a follow-up asks for
-  values during an apply, and asking for write already means each owner accepts
-  new permissions once.
+  never gives out a value. Only the web app writes secrets, when someone
+  [enters a value](web-app.md#the-values-of-secrets) in a review.
 - Where it can be installed: any account.
 
 Then copy the client ID, not the App ID, into `repottedGitHubApp.clientId`.

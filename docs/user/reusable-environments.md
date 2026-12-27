@@ -112,6 +112,7 @@ Omitted protection settings keep their live values. Specifying `reviewers`
 replaces that list; specifying `branch_policies` manages the whole pattern
 list. See [Environments](profiles.md#environments) for these fields.
 The values of its secrets are never part of a definition, and capturing one
-leaves out its variables and the names of its secrets. Secrets stay untouched, listed or not, as do
+leaves out its variables and the names of its secrets. Secrets stay untouched, listed or not,
+but for those you [enter a value for](web-app.md#enter-the-values-of-secrets) in the web app, as do
 variables the definition doesn't list, unless you delete the live environment with `absent: true`: GitHub then
 deletes them too.

@@ -245,7 +245,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
   const collapsed = useCollapsedSections();
   const [search, setSearch] = useState('');
   const showEverything = (): void => {
-    collapsed.expandEverything();
+    collapsed.startAfresh();
     setSearch('');
   };
   // A review note's Edit goes back to the edits at what it names, as a new object each time, so the same note goes again.

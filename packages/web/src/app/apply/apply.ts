@@ -18,6 +18,7 @@ import {
   repositoryOfOwnSettingsPath,
   resolveStagedApply,
   saveStagedEdits,
+  secretLockReason,
   StalePlanError,
 } from '@repotted/core';
 
@@ -47,11 +48,16 @@ import { profileVersion } from '../repositories/repository-profiles.js';
 import { type AppliedVersion, isSameList } from '../repositories/saved-assignments.js';
 import { type ApplyQueue, type AssignmentRecord, checkAssignment, pageQueue, partlyWritten } from './apply-queue.js';
 import { type ComparedProfile, type PlanReview, reviewOfPlan } from './comparison.js';
+import { SecretsNotSetError } from './queued-secrets.js';
+import { openWhereTyped, type ReviewedSecret, type SecretGroup, secretGroupsOf } from './secret-groups.js';
+import { SecretValues } from './secret-values.js';
 
 export interface Reviewed extends PlanReview {
   /** Travels with the review, so no other plan can be applied in its place. */
   readonly plan: Plan;
   readonly lockedChangeCount: number;
+  /** The secrets the profiles list, which the review asks a value for. */
+  readonly secretGroups: readonly SecretGroup[];
   /** By the keys that put each back. */
   readonly leftOut: readonly string[];
   readonly appAccess: { readonly settings: string } | 'install' | undefined;
@@ -134,6 +140,10 @@ export function cleaned(message: string, file: string): string {
   return withoutProfileFolders(message.replaceAll(file, 'this apply'));
 }
 
+function changesWritten(count: number): string {
+  return count === 0 ? '' : `${count === 1 ? '1 change is' : `${count} changes are`} written.`;
+}
+
 function startedOver(changed: string): string {
   return `${changed} changed, so this apply started over. What you had left out, edited or changed about full ownership is back as it was saved.`;
 }
@@ -179,6 +189,8 @@ export class Apply {
   readonly addToRepositoryProfiles = signal(true);
   /** The file a one-time apply's edits came from, while the apply lasts. */
   readonly imported = signal<ImportedEdits | undefined>(undefined);
+  /** Typed on the review, and kept while the apply is: until they are queued, the apply is discarded, or the page is left. */
+  readonly secretValues = new SecretValues();
 
   readonly #github: GitHub;
   readonly #onSignedOut: () => void;
@@ -188,6 +200,8 @@ export class Apply {
   /** Whether it applies all of the repository's profiles, with its saved ownership. */
   #appliesWholeAssignment = false;
   #file: string | undefined;
+  /** Its page is gone, so the queue is what can say that something wasn't written. */
+  #leftWhileApplying = false;
   /** Counts what the state can go out of date by, so work that lands late changes nothing. */
   #turn = 0;
 
@@ -225,19 +239,32 @@ export class Apply {
       : { changes: 0, locked: 0 };
   });
 
+  readonly secretsToSet = computed((): readonly ReviewedSecret[] => {
+    const state = this.state.value;
+    return state.kind === 'reviewed'
+      ? state.secretGroups
+          .flatMap((group) => group.secrets)
+          .filter((secret) => secret.lockReason === undefined && this.secretValues.valueFor(secret) !== undefined)
+      : [];
+  });
+
   /**
    * Not while GitHub would refuse a change, since the apply would stop there
-   * and leave the changes after it unwritten.
+   * and leave the changes after it unwritten, nor while it would refuse a value.
    */
   readonly canApply = computed(
-    () => this.state.value.kind === 'reviewed' && this.counts.value.changes > 0 && this.counts.value.locked === 0,
+    () =>
+      this.state.value.kind === 'reviewed' &&
+      this.counts.value.changes + this.secretsToSet.value.length > 0 &&
+      this.counts.value.locked === 0 &&
+      this.secretsToSet.value.every((secret) => this.secretValues.problemWith(secret) === undefined),
   );
 
   readonly canRecordWithoutChanges = computed(() => {
     const state = this.state.value;
     return (
       state.kind === 'reviewed' &&
-      this.counts.value.changes === 0 &&
+      this.counts.value.changes + this.secretsToSet.value.length === 0 &&
       ((state.assignment.kind === 'own' && state.assignment.recordsVersions) ||
         (state.assignment.kind === 'add' && state.assignment.recordsVersions && this.addToRepositoryProfiles.value))
     );
@@ -489,19 +516,24 @@ export class Apply {
     return this.#profileFiles.length > 0 && ownSettingsDifferFrom(this.#assignments, repository, this.#profileFiles);
   }
 
+  /** Starting puts the apply before it away, and what was typed for its secrets still counts for this one. */
+  async #startAgain(repository: string, profiles: readonly string[], notice?: string): Promise<void> {
+    const typed = new SecretValues();
+    typed.takeFrom(this.secretValues);
+    const started = this.#start(repository, profiles, notice !== undefined, undefined, undefined, undefined, notice);
+    this.secretValues.takeFrom(typed);
+    await started;
+  }
+
   async reviewAgain(): Promise<void> {
     const state = this.state.value;
     if (state.kind !== 'reviewed' && state.kind !== 'failed') {
       return;
     }
     if (this.#appliesWholeAssignment && this.#assignmentKey !== assignmentKey(this.#assignments, state.repository)) {
-      await this.#start(
+      await this.#startAgain(
         state.repository,
         this.#assignments.profilesOf(state.repository).map((path) => this.#assignments.fileOf(path)),
-        true,
-        undefined,
-        undefined,
-        undefined,
         startedOver("The repository's profiles, variables or ownership"),
       );
       return;
@@ -510,19 +542,15 @@ export class Apply {
       const profiles = this.#profileFiles.filter(
         (profile) => repositoryOfOwnSettingsPath(this.#assignments.pathOf(profile) ?? '') === undefined,
       );
-      await this.#start(
+      await this.#startAgain(
         state.repository,
         withOwnSettings(this.#assignments, state.repository, profiles),
-        true,
-        undefined,
-        undefined,
-        undefined,
         startedOver("The repository's own settings"),
       );
       return;
     }
     if (state.kind === 'failed' && !state.hasEditsToGoBackTo) {
-      await this.#start(state.repository, this.#profileFiles);
+      await this.#startAgain(state.repository, this.#profileFiles);
       return;
     }
     await this.#work(state, 'reviewing', (_current, currentFile) =>
@@ -543,9 +571,12 @@ export class Apply {
     if (state.kind !== 'reviewed' || !(this.canApply.value || this.canRecordWithoutChanges.value)) {
       return;
     }
+    // Made before the page leaves the review, which is what tells the secrets to set.
+    const request = this.#request(state);
+    this.#leftWhileApplying = false;
     await this.#work(state, 'applying', async (current, file) => {
       try {
-        const written = await this.#queue.add(this.#request(state), this);
+        const written = await this.#queue.add(request, this);
         await rm(dirname(file), { recursive: true, force: true });
         return {
           kind: 'applied',
@@ -554,8 +585,8 @@ export class Apply {
           changes: written.applied.length,
         };
       } catch (error) {
-        // A page that moved on reviews nothing again: the queue keeps what went wrong.
-        if (!current()) {
+        // A page that is gone reviews nothing again: the queue keeps what went wrong.
+        if (!current() || this.#leftWhileApplying) {
           throw error;
         }
         if (error instanceof StalePlanError) {
@@ -565,16 +596,24 @@ export class Apply {
             `${state.repository} changed since you reviewed this apply, so nothing was written. This is what it needs now.`,
           );
         }
-        if (error instanceof ApplyError) {
-          const partly = partlyWritten(error);
-          try {
-            return await this.#review(state.repository, file, [partly, 'This is what is left.'].join(' '));
-          } catch (again) {
-            // What was written is said even when what is left can't be read.
-            throw new Error([partly, `What is left couldn't be read: ${messageOf(again)}`].join(' '), { cause: again });
-          }
+        const partly =
+          error instanceof ApplyError
+            ? partlyWritten(error)
+            : error instanceof SecretsNotSetError
+              ? [changesWritten(error.changes), error.message].join(' ').trim()
+              : undefined;
+        if (partly === undefined) {
+          throw error;
         }
-        throw error;
+        try {
+          return await this.#review(state.repository, file, [partly, 'This is what is left.'].join(' '));
+        } catch (again) {
+          if (isSignedOut(again)) {
+            throw again;
+          }
+          // What was written is said even when what is left can't be read.
+          throw new Error([partly, `What is left couldn't be read: ${messageOf(again)}`].join(' '), { cause: again });
+        }
       }
     });
   }
@@ -599,6 +638,7 @@ export class Apply {
       plan: state.plan,
       assignmentKey: state.assignmentKey,
       record,
+      secrets: { secrets: this.secretsToSet.peek(), values: this.secretValues },
     };
   }
 
@@ -619,6 +659,8 @@ export class Apply {
   /** Leaving discards the pending apply, but a write already under way finishes. */
   async close(): Promise<void> {
     if (this.state.value.kind === 'applying') {
+      this.#leftWhileApplying = true;
+      this.secretValues.forgetAll();
       return;
     }
     const file = this.#forget();
@@ -635,6 +677,7 @@ export class Apply {
     this.editor.value = undefined;
     this.editError.value = undefined;
     this.imported.value = undefined;
+    this.secretValues.forgetAll();
     this.#lastAppAccessRead = undefined;
     this.state.value = { kind: 'idle' };
     return file;
@@ -694,7 +737,10 @@ export class Apply {
       profileNames,
       plan: staged.plan,
       lockedChangeCount: locks.size,
+      secretGroups: secretGroupsOf(staged.plan, (secret) => secretLockReason(access, parseRepo(repository), secret)),
       ...review,
+      // Listed in their own groups, with their fields.
+      matching: review.matching.filter(({ section }) => section !== 'secrets'),
       warnings: [...review.warnings, ...missingProfileNotes(this.#assignments, repository, staged.staged.profiles)],
       leftOut: staged.staged.exclude,
       appAccess:
@@ -705,6 +751,19 @@ export class Apply {
             : undefined,
       notice,
     };
+  }
+
+  /** A value typed for a secret that the profiles no longer list goes. */
+  #withTypedSecrets(review: Reviewed & Target & { readonly kind: 'reviewed' }): ApplyState {
+    this.secretValues.forgetAllBut(review.secretGroups.flatMap(({ secrets }) => secrets));
+    return { ...review, secretGroups: openWhereTyped(review.secretGroups, this.secretValues) };
+  }
+
+  /** A page that is gone can show no problem and hold no value, so the queue keeps both. */
+  async #moveOnIfLeftWhileApplying(turn: number): Promise<void> {
+    if (turn === this.#turn && this.#leftWhileApplying) {
+      await this.#moveOn();
+    }
   }
 
   /** One piece of work counts at a time. */
@@ -721,8 +780,12 @@ export class Apply {
     this.state.value = { kind, repository, profileNames };
     try {
       const next = await work(() => turn === this.#turn, file);
+      if (kind === 'applying' && next.kind !== 'applied') {
+        await this.#moveOnIfLeftWhileApplying(turn);
+      }
       if (turn === this.#turn) {
-        this.state.value = next;
+        this.#queue.giveBackSecretValues(this, this.secretValues);
+        this.state.value = next.kind === 'reviewed' ? this.#withTypedSecrets(next) : next;
         if (kind === 'applying') {
           const shown = this.#queue.shownBy(this);
           if (next.kind === 'applied') {
@@ -732,9 +795,15 @@ export class Apply {
         }
       }
     } catch (error) {
+      // The page goes with the sign-in, so what is left is the queue's to say.
+      this.#leftWhileApplying ||= kind === 'applying' && isSignedOut(error);
       const message = failureMessage(error, this.#onSignedOut);
       const hasEditsToGoBackTo = await succeeds(stat(file));
+      if (kind === 'applying') {
+        await this.#moveOnIfLeftWhileApplying(turn);
+      }
       if (turn === this.#turn) {
+        this.#queue.giveBackSecretValues(this, this.secretValues);
         this.state.value = {
           kind: 'failed',
           repository,

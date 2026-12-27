@@ -7,7 +7,7 @@
 // outlasts its tab, and only the one tab that keeps the files runs the app, so
 // no two tabs run the same queue. Once an entry is written, its file holds
 // only what it has yet to record, without the plan, so no visit and no version
-// of the app can write it again.
+// of the app can write it again. The secrets it then sets are in queued-secrets.ts.
 
 import { computed, type ReadonlySignal, signal } from '@preact/signals';
 import {
@@ -32,6 +32,8 @@ import { counted } from '../counted.js';
 import { messageOf, succeeds } from '../failure.js';
 import { assignmentKey, type ProfileAssignments } from '../repositories/assignment-review.js';
 import { applyQueueFolder } from '../storage/kept-files.js';
+import { idOfSecretsFile, QueuedSecrets, SecretsNotSetError, type SecretsRequest } from './queued-secrets.js';
+import type { SecretValues } from './secret-values.js';
 
 /** A queue older than this waits to be asked for, rather than carrying on by itself when the app opens. */
 export const resumeWindowMs = 60 * 60 * 1000;
@@ -117,8 +119,14 @@ export interface QueuedApply {
   readonly repository: string;
   readonly profileName: string;
   readonly changes: number;
-  /** `stale` needs a new review; `failed` can be tried again. */
-  readonly status: 'waiting' | 'writing' | 'held' | 'stale' | 'failed';
+  readonly changesWritten: boolean;
+  /** Still to set, with a value held in this tab. */
+  readonly secretsToSet: number;
+  readonly secretsSet: number;
+  /** Listed because their turn ended without them. */
+  readonly secretsNotSet: number;
+  /** `stale` needs a new review, and `values-gone` one with the values entered again; `failed` can be tried again. */
+  readonly status: 'waiting' | 'writing' | 'held' | 'stale' | 'failed' | 'values-gone';
   readonly message: string | undefined;
 }
 
@@ -132,6 +140,8 @@ export interface ApplyRequest {
   readonly record: AssignmentRecord | undefined;
   /** Only for an apply that writes one variable alone. */
   readonly variableUpdate?: VariableUpdateScope;
+  /** From a review that asks for them: what to set once the changes are written. The queue takes the values over. */
+  readonly secrets?: SecretsRequest | undefined;
 }
 
 export interface AppliedOutcome {
@@ -167,12 +177,17 @@ export interface ApplyQueueOptions {
 }
 
 /**
- * Which applies count in how many repositories are applied to, by how many changes each writes. One that writes
+ * Which applies count in how many repositories are applied to, by how many changes and secrets each writes. One that writes
  * none only finds its repository already in line, so it counts only when every other does too.
  */
-function countedAmong(changes: readonly number[]): (writtenChanges: number) => boolean {
-  const writesToSome = changes.some((count) => count > 0);
-  return (writtenChanges) => writtenChanges > 0 || !writesToSome;
+function countedAmong(writes: readonly number[]): (writes: number) => boolean {
+  const writesToSome = writes.some((count) => count > 0);
+  return (count) => count > 0 || !writesToSome;
+}
+
+/** How much the apply's turn, under way or still to come, writes. */
+function writesOf({ changes, changesWritten, secretsToSet }: QueuedApply): number {
+  return (changesWritten ? 0 : changes) + secretsToSet;
 }
 
 /** Whether the update asks again about all that the other one did. */
@@ -237,7 +252,8 @@ export class ApplyQueue {
   readonly #options: ApplyQueueOptions;
   readonly #entries = signal<readonly Entry[]>([]);
   readonly #writing = signal<string | undefined>(undefined);
-  /** By entry, how many changes its reviewed plan has. */
+  readonly #secrets: QueuedSecrets;
+  /** By entry, how many changes and secrets it was to write. */
   readonly #finished = signal<ReadonlyMap<string, number>>(new Map());
   readonly #running = signal(false);
   readonly #waiters = new Map<string, Waiter>();
@@ -246,7 +262,7 @@ export class ApplyQueue {
    * until the page has shown how they ended or lets them go.
    */
   readonly #watched = signal<ReadonlyMap<string, object>>(new Map());
-  /** By page, the changes of each entry it waited for that is written, which the page has yet to show. */
+  /** By page, how much was written of each entry it waited for that is written, which the page has yet to show. */
   readonly #writtenUnshown = new Map<object, readonly number[]>();
   /** Written, with files that stay until what they record is saved. */
   readonly #recording = new Set<string>();
@@ -261,12 +277,13 @@ export class ApplyQueue {
   readonly #lastAdded = new Map<string, number>();
   /** By repository, in lower case, the position of the entry written last since the app opened, whose record is the one that counts. */
   readonly #lastWritten = new Map<string, number>();
-  /** The changes of each entry written that no page waits for, until they are confirmed. */
+  /** How much was written of each entry that no page waits for, until they are confirmed. */
   #finishedWithoutWaiter: readonly number[] = [];
   #added = 0;
 
   constructor(options: ApplyQueueOptions) {
     this.#options = options;
+    this.#secrets = new QueuedSecrets(options);
     options.hasUnsavedRecords.subscribe((hasUnsavedRecords) => {
       if (!hasUnsavedRecords) {
         this.#dropUnrecorded([...this.#unrecorded.keys()]).catch(() => undefined);
@@ -276,17 +293,62 @@ export class ApplyQueue {
 
   /** In the order they are written. A problem that a page waits to show is that page's to say. */
   readonly applies = computed((): readonly QueuedApply[] =>
-    this.#entries.value
-      .filter((entry) => entry.problem === undefined || !this.#watched.value.has(entry.id))
-      .map((entry) => ({
-        id: entry.id,
-        repository: entry.repository,
-        profileName: entry.profileName,
-        changes: entry.plan.changes.length,
-        status: entry.problem?.kind ?? (entry.id === this.#writing.value ? 'writing' : entry.held ? 'held' : 'waiting'),
-        message: entry.problem?.message,
-      })),
+    [...this.#secretsAfterChanges.value, ...this.#entries.value.map((entry) => this.#queued(entry))].filter(
+      ({ id, message }) => message === undefined || !this.#watched.value.has(id),
+    ),
   );
+
+  /** Of applies whose changes are written, which have left the entries. */
+  readonly #secretsAfterChanges = computed((): readonly QueuedApply[] =>
+    this.#secrets.applies.value
+      .filter(({ id }) => !this.#entries.value.some((entry) => entry.id === id))
+      .map((apply) => {
+        const hasTurn = apply.id === this.#writing.value || apply.waitsToTryAgain;
+        const holdsValues = this.#secrets.holdsValuesOf(apply.id);
+        return {
+          id: apply.id,
+          repository: apply.repository,
+          profileName: apply.profileName,
+          changes: apply.changes,
+          changesWritten: true,
+          secretsToSet: holdsValues ? apply.secrets.length : 0,
+          secretsSet: apply.secretsSet,
+          secretsNotSet: hasTurn ? 0 : apply.secrets.length,
+          status:
+            apply.id === this.#writing.value
+              ? 'writing'
+              : apply.waitsToTryAgain
+                ? 'waiting'
+                : holdsValues
+                  ? 'failed'
+                  : 'values-gone',
+          message: hasTurn
+            ? undefined
+            : `${this.#secrets.whyNotSet(apply)} ${this.#secrets.whatTryingAgainDoes(apply)}`.trim(),
+        };
+      }),
+  );
+
+  #queued(entry: Entry): QueuedApply {
+    return {
+      id: entry.id,
+      repository: entry.repository,
+      profileName: entry.profileName,
+      changes: entry.plan.changes.length,
+      changesWritten: false,
+      secretsToSet: this.#secrets.holdsValuesOf(entry.id) ? (this.#secrets.of(entry.id)?.secrets.length ?? 0) : 0,
+      secretsSet: 0,
+      secretsNotSet: 0,
+      status: entry.problem?.kind ?? (entry.id === this.#writing.value ? 'writing' : entry.held ? 'held' : 'waiting'),
+      message:
+        entry.problem?.kind === 'stale' && this.#secrets.of(entry.id) !== undefined
+          ? [entry.problem.message, 'Then enter its secrets again.'].join(' ')
+          : entry.problem?.message,
+    };
+  }
+
+  /** Whether closing the tab would lose the value of a secret that is still to be written. */
+  readonly holdsSecretValues = computed(() => this.#secrets.holdsValues.value);
 
   /** True from the first entry it takes up until it has none left to write. */
   readonly running = computed(() => this.#running.value);
@@ -300,12 +362,12 @@ export class ApplyQueue {
       return undefined;
     }
     const left = this.applies.value.filter((apply) => apply.status === 'waiting' || apply.status === 'writing');
-    const finishedChanges = [...this.#finished.value.values()];
-    const allChanges = [...finishedChanges, ...left.map((apply) => apply.changes)];
-    const isCounted = countedAmong(allChanges);
+    const finishedWrites = [...this.#finished.value.values()];
+    const allWrites = [...finishedWrites, ...left.map(writesOf)];
+    const isCounted = countedAmong(allWrites);
     return {
-      finished: finishedChanges.filter(isCounted).length,
-      total: allChanges.filter(isCounted).length,
+      finished: finishedWrites.filter(isCounted).length,
+      total: allWrites.filter(isCounted).length,
       current: left.find((apply) => apply.status === 'writing'),
     };
   });
@@ -335,7 +397,7 @@ export class ApplyQueue {
     );
     const kept: Entry[] = [];
     const written: WrittenApply[] = [];
-    for (const name of names) {
+    for (const name of names.filter((each) => idOfSecretsFile(each) === undefined)) {
       const id = name.replace(/\.json$/u, '');
       // One added since the app opened is in the queue already.
       if (
@@ -349,7 +411,7 @@ export class ApplyQueue {
       const read = await this.#read(id);
       if (read === undefined) {
         // Unreadable, or another account's, so it can never be run here.
-        await rm(fileOf(id), { force: true });
+        await this.#removeFilesOf([id]);
       } else if ('plan' in read) {
         kept.push(read);
       } else {
@@ -365,6 +427,7 @@ export class ApplyQueue {
       ...kept.map((entry) => ({ ...entry, held: (held || entry.held) && entry.problem === undefined })),
       ...this.#entries.value,
     ].toSorted((left, right) => left.position - right.position);
+    await this.#secrets.load();
     this.#run();
   }
 
@@ -457,6 +520,7 @@ export class ApplyQueue {
           (other.held || other.problem !== undefined) &&
           (request.variableUpdate === undefined || supersedes(request.variableUpdate, other)),
       );
+    const replacedSecrets = request.secrets === undefined ? [] : this.#secretsLeftOf(entry.repository);
     this.#entries.value = [...this.#entries.value.filter((other) => !replaced.includes(other)), entry];
     this.#lastAdded.set(entry.repository.toLowerCase(), entry.position);
     const outcome = new Promise<AppliedOutcome>((resolve, reject) => {
@@ -464,7 +528,14 @@ export class ApplyQueue {
     });
     this.#watched.value = new Map([...this.#watched.value, [entry.id, page]]);
     // Run whether or not the entry could be kept: the page that waits is told either way.
-    Promise.all([...replaced.map((other) => rm(fileOf(other.id), { force: true })), this.#keep(entry)])
+    Promise.all([
+      this.#removeFilesOf(replaced.map((other) => other.id)),
+      this.#secrets.remove(replacedSecrets),
+      this.#keep(entry),
+      request.secrets === undefined || request.secrets.secrets.length === 0
+        ? undefined
+        : this.#secrets.add(entry.id, request.secrets, { ...entry, changes: entry.plan.changes.length }),
+    ])
       .catch(() => undefined)
       .then(() => {
         this.#run();
@@ -530,9 +601,9 @@ export class ApplyQueue {
 
   /** How many entries are written before the first one the page waits for. */
   earlierThan(page: object): number {
-    const left = this.#leftToWrite();
+    const left = this.applies.value.filter(({ status }) => status === 'waiting' || status === 'writing');
     return Math.max(
-      left.findIndex((entry) => this.#watched.value.get(entry.id) === page),
+      left.findIndex(({ id }) => this.#watched.value.get(id) === page),
       0,
     );
   }
@@ -541,7 +612,16 @@ export class ApplyQueue {
   async shownBy(page: object): Promise<void> {
     this.#writtenUnshown.delete(page);
     // A file that can't be removed shows its problem again after a reload, which is all that is lost.
-    await this.#remove(this.#watchedBy(page).filter((entry) => entry.problem !== undefined)).catch(() => undefined);
+    const ids = this.#idsWatchedBy(page);
+    await Promise.all([
+      this.#remove(this.#entries.value.filter(({ id, problem }) => ids.includes(id) && problem !== undefined)),
+      this.#removeSecretsLeft(ids),
+    ]).catch(() => undefined);
+  }
+
+  /** Gives a page back the values of the applies it waited for that ended without writing them, to be reviewed again. */
+  giveBackSecretValues(page: object, values: SecretValues): void {
+    this.#secrets.giveBackValues(this.#idsWatchedBy(page), values);
   }
 
   /**
@@ -553,12 +633,13 @@ export class ApplyQueue {
    * others tell it now.
    */
   letGo(page: object): void {
-    const released = this.#watchedBy(page);
-    this.#unwatch(released.map((entry) => entry.id));
-    for (const entry of released) {
-      this.#waiters.get(entry.id)?.reject(new Error('The page moved on before the apply was written.'));
-      this.#waiters.delete(entry.id);
+    const released = this.#idsWatchedBy(page);
+    this.#unwatch(released);
+    for (const id of released) {
+      this.#waiters.get(id)?.reject(new Error('The page moved on before the apply was written.'));
+      this.#waiters.delete(id);
     }
+    this.#forgetValuesNoReviewTakesBack();
     this.#finishedWithoutWaiter = [...this.#finishedWithoutWaiter, ...(this.#writtenUnshown.get(page) ?? [])];
     this.#writtenUnshown.delete(page);
     if (!this.#running.value) {
@@ -566,8 +647,30 @@ export class ApplyQueue {
     }
   }
 
-  #watchedBy(page: object): readonly Entry[] {
-    return this.#entries.value.filter((entry) => this.#watched.value.get(entry.id) === page);
+  #idsWatchedBy(page: object): readonly string[] {
+    return [...this.#watched.value].filter(([, watching]) => watching === page).map(([id]) => id);
+  }
+
+  /** An apply that is out of date can't be tried again, so only a page that reviews it again has use for its values. */
+  #forgetValuesNoReviewTakesBack(): void {
+    this.#secrets.forgetValues(
+      this.#entries.value
+        .filter(({ id, problem }) => problem?.kind === 'stale' && !this.#watched.value.has(id))
+        .map(({ id }) => id),
+    );
+  }
+
+  /** The applies of the repository whose changes are written and whose secrets wait for the person, not for their turn. */
+  #secretsLeftOf(repository: string): readonly string[] {
+    return this.#secretsAfterChanges.value
+      .filter((apply) => apply.repository.toLowerCase() === repository.toLowerCase() && apply.message !== undefined)
+      .map(({ id }) => id);
+  }
+
+  async #removeSecretsLeft(ids: readonly string[]): Promise<void> {
+    const left = this.#secretsAfterChanges.value.filter(({ id, status }) => ids.includes(id) && status !== 'writing');
+    this.#unwatch(left.map(({ id }) => id));
+    await this.#secrets.remove(left.map(({ id }) => id));
   }
 
   #unwatch(ids: readonly string[]): void {
@@ -593,11 +696,20 @@ export class ApplyQueue {
 
   /** For an entry with a problem, which is then left as it is on GitHub. */
   async dismiss(id: string): Promise<void> {
-    await this.#remove(this.#entries.value.filter((entry) => entry.id === id && entry.problem !== undefined));
+    await Promise.all([
+      this.#remove(this.#entries.value.filter((entry) => entry.id === id && entry.problem !== undefined)),
+      this.#removeSecretsLeft([id]),
+    ]);
   }
 
-  /** Finishes a failed entry, which writes only what is left of its reviewed changes. */
+  /** Finishes a failed entry, which writes only what is left of its reviewed changes and secrets. */
   async tryAgain(id: string): Promise<void> {
+    if (this.#secretsAfterChanges.value.some((apply) => apply.id === id && apply.status === 'failed')) {
+      this.#finished.value = new Map([...this.#finished.value].filter(([other]) => other !== id));
+      await this.#secrets.tryAgain(id);
+      this.#run();
+      return;
+    }
     const entry = this.#entries.value.find((other) => other.id === id);
     if (entry?.problem?.kind !== 'failed') {
       return;
@@ -607,11 +719,18 @@ export class ApplyQueue {
     this.#run();
   }
 
-  /** For signing out. An entry being written finishes; nothing else is kept or run. */
+  /** For a sign-in that is gone, with all it had left to do in this tab. */
+  async forgetSecretValues(): Promise<void> {
+    await this.#secrets.forgetAllValues();
+  }
+
+  /** For signing out. The changes of an entry being written finish; nothing else is kept or run. */
   async discardAll(): Promise<void> {
     await Promise.all([
+      this.#removeSecretsLeft(this.#secretsAfterChanges.value.map(({ id }) => id)),
       this.#remove(this.#entries.value.filter((entry) => entry.id !== this.#writing.value)),
       this.#dropUnrecorded([...this.#unrecorded.keys(), ...this.#writtenEarlier.keys()], { alsoNotYetTried: true }),
+      this.forgetSecretValues(),
     ]);
   }
 
@@ -641,7 +760,13 @@ export class ApplyQueue {
       this.#waiters.delete(entry.id);
     }
     this.#unwatch(entries.map((entry) => entry.id));
-    await Promise.all(entries.map((entry) => rm(fileOf(entry.id), { force: true })));
+    await this.#removeFilesOf(entries.map((entry) => entry.id));
+  }
+
+  /** The names of its secrets go first: without the entry they would tell a later visit that its changes are written. */
+  async #removeFilesOf(entryIds: readonly string[]): Promise<void> {
+    await this.#secrets.remove(entryIds);
+    await Promise.all(entryIds.map((id) => rm(fileOf(id), { force: true })));
   }
 
   async #replace(entry: Entry): Promise<void> {
@@ -682,8 +807,16 @@ export class ApplyQueue {
     return this.#leftToWrite()[0];
   }
 
+  #nextToSetSecretsAgain(): string | undefined {
+    return this.#secrets.applies.value.find((apply) => apply.waitsToTryAgain)?.id;
+  }
+
+  #hasNext(): boolean {
+    return this.#nextToSetSecretsAgain() !== undefined || this.#next() !== undefined;
+  }
+
   #run(): void {
-    if (this.#running.value || this.#next() === undefined) {
+    if (this.#running.value || !this.#hasNext()) {
       return;
     }
     this.#running.value = true;
@@ -705,7 +838,13 @@ export class ApplyQueue {
     // A failed read leaves the profiles as they are known, which an entry's check then refuses if they differ.
     await this.#options.assignmentsLoaded.catch(() => undefined);
     let isFirst = true;
-    while (this.#next() !== undefined) {
+    while (this.#hasNext()) {
+      const again = this.#nextToSetSecretsAgain();
+      if (again !== undefined) {
+        await this.#setSecretsAgain(again);
+        isFirst = false;
+        continue;
+      }
       await this.#options.profilesMoved();
       const entry = this.#next();
       if (entry !== undefined) {
@@ -719,6 +858,64 @@ export class ApplyQueue {
     this.#writing.value = entry.id;
     const waiter = this.#waiters.get(entry.id);
     this.#waiters.delete(entry.id);
+    const writes = writesOf(this.#queued(entry));
+    const outcome = await this.#writeChanges(entry, isOnlyApply, writes, waiter);
+    if (outcome === undefined) {
+      return;
+    }
+    try {
+      const secretsNotSet = await this.#setSecrets(entry.id, writes);
+      if (secretsNotSet !== undefined) {
+        throw new SecretsNotSetError(entry.plan.changes.length, secretsNotSet);
+      }
+    } catch (error) {
+      waiter?.reject(error);
+      return;
+    }
+    const page = this.#watched.value.get(entry.id);
+    if (page === undefined) {
+      this.#finishedWithoutWaiter = [...this.#finishedWithoutWaiter, writes];
+    } else {
+      this.#writtenUnshown.set(page, [...(this.#writtenUnshown.get(page) ?? []), writes]);
+    }
+    this.#unwatch([entry.id]);
+    waiter?.resolve(outcome);
+  }
+
+  /** Answers why some aren't set, if so. Throws only GitHub's refusal of the sign-in, once what that ends is put away. */
+  async #setSecrets(id: string, writes: number): Promise<string | undefined> {
+    try {
+      await this.#secrets.write(id);
+    } catch (error) {
+      await this.#signInEnded(error);
+      throw error;
+    } finally {
+      this.#writing.value = undefined;
+      this.#finished.value = new Map([...this.#finished.value, [id, writes]]);
+    }
+    const left = this.#secrets.of(id);
+    return left === undefined ? undefined : this.#secrets.whyNotSet(left);
+  }
+
+  async #setSecretsAgain(id: string): Promise<void> {
+    this.#writing.value = id;
+    const writes = this.#secrets.of(id)?.secrets.length ?? 0;
+    try {
+      if ((await this.#setSecrets(id, writes)) === undefined) {
+        this.#finishedWithoutWaiter = [...this.#finishedWithoutWaiter, writes];
+      }
+    } catch {
+      // The sign-in ended, which has been said, and what is left is kept.
+    }
+  }
+
+  /** Writes the entry's changes and records them. Answers undefined when that failed, which is then kept with the entry. */
+  async #writeChanges(
+    entry: Entry,
+    isOnlyApply: boolean,
+    writes: number,
+    waiter: Waiter | undefined,
+  ): Promise<AppliedOutcome | undefined> {
     try {
       // Kept before GitHub is asked for anything, so an entry that is cut off is known to have begun.
       await this.#replace({ ...entry, hasBegun: true });
@@ -760,7 +957,6 @@ export class ApplyQueue {
       const recorded = written === undefined ? Promise.resolve(true) : this.#record(written);
       this.#recording.add(entry.id);
       this.#entries.value = this.#entries.value.filter((other) => other.id !== entry.id);
-      this.#finished.value = new Map([...this.#finished.value, [entry.id, entry.plan.changes.length]]);
       // The file goes once the record is saved, so an entry cut off before then is recorded by the next visit.
       recorded
         .then(async (saved) => {
@@ -783,47 +979,47 @@ export class ApplyQueue {
         .finally(() => {
           this.#recording.delete(entry.id);
         });
-      const page = this.#watched.value.get(entry.id);
-      if (page === undefined) {
-        this.#finishedWithoutWaiter = [...this.#finishedWithoutWaiter, entry.plan.changes.length];
-      } else {
-        this.#writtenUnshown.set(page, [...(this.#writtenUnshown.get(page) ?? []), entry.plan.changes.length]);
-      }
-      this.#unwatch([entry.id]);
-      waiter?.resolve({ applied, recorded });
+      return { applied, recorded };
     } catch (error) {
       // Only a write that failed partway can have left something written by this try.
       const hasBegun = entry.hasBegun || error instanceof ApplyError;
       if (isSignedOut(error) || (error instanceof ApplyError && isSignedOut(error.cause))) {
-        // What is left stays queued, and is kept as waiting to be asked for, so the next sign-in doesn't write it unasked.
-        const left = this.#entries.value.filter((other) => other.problem === undefined);
-        this.#entries.value = this.#entries.value.map((other) =>
-          other.problem === undefined
-            ? {
-                ...other,
-                hasBegun: other.id === entry.id ? hasBegun : other.hasBegun,
-                held: true,
-                signInLost: true,
-              }
-            : other,
-        );
-        this.#options.onSignedOut();
         waiter?.reject(error);
-        for (const other of this.#waiters.values()) {
-          other.reject(error);
-        }
-        this.#waiters.clear();
-        // Signing out takes the pages away, so the problems they waited to show are the next sign-in's to show.
-        this.#watched.value = new Map();
-        await Promise.all(left.map((other) => this.#keepIfQueued(other.id))).catch(() => undefined);
-        return;
+        await this.#signInEnded(error, { id: entry.id, hasBegun });
+        return undefined;
       }
       // Kept until a page that waits has shown it, so a page that moves on first loses nothing.
       const kept = this.#replace({ ...entry, hasBegun, problem: problemOf(entry, error) });
-      this.#finished.value = new Map([...this.#finished.value, [entry.id, entry.plan.changes.length]]);
+      this.#finished.value = new Map([...this.#finished.value, [entry.id, writes]]);
+      this.#forgetValuesNoReviewTakesBack();
       waiter?.reject(error);
       await kept;
+      return undefined;
     }
+  }
+
+  /** What is left stays queued, and is kept as waiting to be asked for, so the next sign-in doesn't write it unasked. */
+  async #signInEnded(error: unknown, cutOff?: Pick<Entry, 'id' | 'hasBegun'>): Promise<void> {
+    const left = this.#entries.value.filter((entry) => entry.problem === undefined);
+    this.#entries.value = this.#entries.value.map((entry) =>
+      entry.problem === undefined
+        ? {
+            ...entry,
+            hasBegun: entry.id === cutOff?.id ? cutOff.hasBegun : entry.hasBegun,
+            held: true,
+            signInLost: true,
+          }
+        : entry,
+    );
+    const valuesForgotten = this.forgetSecretValues();
+    this.#options.onSignedOut();
+    for (const waiting of this.#waiters.values()) {
+      waiting.reject(error);
+    }
+    this.#waiters.clear();
+    // Signing out takes the pages away, so the problems they waited to show are the next sign-in's to show.
+    this.#watched.value = new Map();
+    await Promise.all([valuesForgotten, ...left.map((entry) => this.#keepIfQueued(entry.id))]).catch(() => undefined);
   }
 
   /** With `onlyOverSavedState`, a repository whose saved profiles are no longer that is left as it is, which counts as saved. */

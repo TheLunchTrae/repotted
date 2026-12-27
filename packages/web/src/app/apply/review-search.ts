@@ -1,5 +1,6 @@
 import { getIn, isRecord, sectionsInShownOrder } from '@repotted/core';
 
+import { counted } from '../counted.js';
 import { entryNamesIn } from '../profile-editor/entry-names.js';
 import { settingSections } from '../profile-editor/setting-fields.js';
 import { hasWords, searchWords, settingSearchText } from '../profile-editor/setting-search.js';
@@ -17,9 +18,14 @@ import {
   sectionTitles,
   type SkippedSettingRow,
 } from './comparison.js';
+import type { ReviewedSecret, SecretGroup } from './secret-groups.js';
 
 type Row = CompareRow | SkippedSettingRow | MatchRow;
-type SearchedReview = PlanReview & { readonly leftOut: readonly string[] };
+type SearchedReview = PlanReview & {
+  readonly leftOut: readonly string[];
+  /** Only in a review that asks for the secrets' values. */
+  readonly secretGroups?: readonly SecretGroup[];
+};
 
 const settingPaths = settingSections.flatMap((section) =>
   section.groups.flatMap((group) => group.fields.map((field) => field.path)),
@@ -41,12 +47,14 @@ export interface FoundAmounts {
   readonly notApplied: number;
   readonly leftOut: number;
   readonly notes: number;
+  readonly secrets: number;
 }
 
 export interface FoundInReview {
   readonly sections: readonly FoundSection[];
   /** By the keys that put each back. */
   readonly leftOut: readonly string[];
+  readonly secretGroups: readonly SecretGroup[];
   readonly amounts: FoundAmounts;
   /** Whether the review removes or leaves out an entry or a site, of which it knows no more than that. */
   readonly holdsUnsearchedEntries: boolean;
@@ -236,6 +244,11 @@ function textOfLeftOut(key: string): string {
   return [key, exclusionLabel(key), ...settings.map((path) => settingSearchText(path))].join(' ');
 }
 
+/** By what the review shows of it, and never by a value typed for it. */
+function textOfSecret({ title }: SecretGroup, { name, state }: ReviewedSecret): string {
+  return [title, 'secret', name, state].join(' ');
+}
+
 /** Undefined for a search without words, which finds nothing and hides nothing. */
 export function searchReview(review: SearchedReview, search: string): FoundInReview | undefined {
   const words = searchWords(search);
@@ -267,11 +280,18 @@ export function searchReview(review: SearchedReview, search: string): FoundInRev
     })
     .filter(({ rows, unchanged }) => rows.length > 0 || unchanged.length > 0);
   const leftOut = review.leftOut.filter((key) => hasWords([textOfLeftOut(key)], words));
+  const secretGroups = (review.secretGroups ?? [])
+    .map((group) => ({
+      ...group,
+      secrets: group.secrets.filter((secret) => hasWords([textOfSecret(group, secret)], words)),
+    }))
+    .filter(({ secrets }) => secrets.length > 0);
   const rows = sections.flatMap((section) => section.rows);
   const differences = rows.filter((row) => row.kind !== 'skipped');
   return {
     sections,
     leftOut,
+    secretGroups,
     amounts: {
       differences: differences.length,
       needAccess: differences.filter((row) => row.lockReason !== undefined).length,
@@ -281,6 +301,7 @@ export function searchReview(review: SearchedReview, search: string): FoundInRev
       notes: [...review.warnings.map((note) => textOfNote(review, note)), ...review.skippedDrafts].filter((text) =>
         hasWords([text], words),
       ).length,
+      secrets: secretGroups.reduce((sum, { secrets }) => sum + secrets.length, 0),
     },
     holdsUnsearchedEntries:
       review.leftOut.some((key) => entryNounByList[key.split('/')[0] ?? ''] !== undefined) ||
@@ -329,6 +350,7 @@ export function searchBatch(
       notApplied: sumOf('notApplied'),
       leftOut: sumOf('leftOut'),
       notes: sumOf('notes'),
+      secrets: sumOf('secrets'),
     },
     holdsUnsearchedEntries: each.some((found) => found.holdsUnsearchedEntries),
     leaveOutKeys: new Set(
@@ -342,12 +364,13 @@ export function searchBatch(
 
 /** Whether anything the search names is being changed, and what else the review says of it. */
 export function searchAnswer(search: string, amounts: FoundAmounts, where = ''): string {
-  const { differences, needAccess, unchanged, notApplied, leftOut, notes } = amounts;
+  const { differences, needAccess, unchanged, notApplied, leftOut, notes, secrets } = amounts;
   const others = [
     unchanged > 0 ? `${unchanged} with no change` : '',
     notApplied > 0 ? `${notApplied} not applied` : '',
     leftOut > 0 ? `${leftOut} left out` : '',
     notes > 0 ? `${notes} in the notes` : '',
+    secrets > 0 ? counted(secrets, 'secret') : '',
   ].filter((text) => text !== '');
   if (!foundAnything(amounts)) {
     return `Nothing in this review matches “${search.trim()}”.`;

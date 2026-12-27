@@ -1,3 +1,5 @@
+import { inspect } from 'node:util';
+
 import { describe, expect, test } from 'vitest';
 
 import { GitHubError, parseRepo } from '../../../src/github/client.js';
@@ -6,8 +8,15 @@ import { captureProfile } from '../../../src/plan/capture.js';
 import { formatPlan } from '../../../src/plan/format.js';
 import { createPlan } from '../../../src/plan/plan.js';
 import { parsePlan } from '../../../src/plan/saved-plan.js';
+import {
+  readSecrets,
+  readSecretsPublicKey,
+  secretLockReason,
+  SecretWriteError,
+  writeSealedSecret,
+} from '../../../src/plan/sections/secrets.js';
 import { captureDefinition } from '../../../src/profiles/definitions.js';
-import { FakeGitHub, liveEnvironment } from '../../support/fake-github.js';
+import { FakeGitHub, keyForSecrets, liveEnvironment } from '../../support/fake-github.js';
 
 const repo = parseRepo('lunch/app');
 const refused = new GitHubError(403, 'Resource not accessible by integration');
@@ -168,4 +177,68 @@ test('full ownership cannot name secrets', async () => {
     createPlan(github, repo, { secrets: [] }, [], { authoritative: ['secrets'] }),
   ).rejects.toThrow('Invalid option');
   expect(github.calls).toEqual([]);
+});
+
+describe('a sealed value', () => {
+  const sealed = { encrypted_value: 'c2VhbGVk', key_id: keyForSecrets.id };
+
+  test('is written to the repository or an environment, new or in place of another', async () => {
+    const github = new FakeGitHub({
+      secrets: [{ name: 'NPM_TOKEN', updated_at }],
+      environments: [liveEnvironment('app store')],
+    });
+
+    expect(await readSecretsPublicKey(github, repo, { name: 'NPM_TOKEN' })).toEqual({
+      key_id: keyForSecrets.id,
+      key: keyForSecrets.sealsValuesTo,
+    });
+    await readSecretsPublicKey(github, repo, { name: 'KEY', environment: 'app store' });
+    await writeSealedSecret(github, repo, { name: 'NPM_TOKEN' }, sealed);
+    await writeSealedSecret(github, repo, { name: 'KEY', environment: 'app store' }, sealed);
+
+    expect(github.calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /repos/lunch/app/actions/secrets/public-key',
+      'GET /repos/lunch/app/environments/app%20store/secrets/public-key',
+      'PUT /repos/lunch/app/actions/secrets/NPM_TOKEN',
+      'PUT /repos/lunch/app/environments/app%20store/secrets/KEY',
+    ]);
+    expect(github.writes.map((call) => call.body)).toEqual([sealed, sealed]);
+    const live = await readSecrets(github, repo);
+    expect(live.available ? live.secrets.map(({ name }) => name) : []).toEqual(['NPM_TOKEN']);
+    expect(live.available ? live.secrets[0]?.updated_at : undefined).not.toBe(updated_at);
+  });
+
+  test.each([
+    ['a missing permission', refused, 'Needs Secrets write'],
+    ['any other reason', new GitHubError(422, 'Value is too large'), 'Value is too large'],
+  ])(
+    'GitHub refuses for %s says so by the secret and its place, without what was sent',
+    async (_name, error, reason) => {
+      const sent = Object.assign(error, { cause: { request: { body: sealed.encrypted_value } } });
+      const github = new FakeGitHub().fail(/^PUT /u, sent);
+
+      const failure = await writeSealedSecret(github, repo, { name: 'NPM_TOKEN' }, sealed).catch(
+        (thrown: unknown) => thrown,
+      );
+
+      expect(failure).toBeInstanceOf(SecretWriteError);
+      expect(failure).toMatchObject({
+        reason,
+        message: `Failed to set NPM_TOKEN: ${reason}`,
+        cause: { status: error.status },
+      });
+      expect(inspect(failure, { depth: Infinity })).not.toContain(sealed.encrypted_value);
+    },
+  );
+
+  test('is locked by the permission its own place needs', () => {
+    const access = (permissions: Record<string, string>) =>
+      ({ role: 'admin', app: { status: 'installed', permissions, settings_url: null } }) as const;
+    const inEnvironment = { name: 'KEY', environment: 'production' };
+
+    expect(secretLockReason(access({ secrets: 'read' }), repo, { name: 'KEY' })).toBe('Needs Secrets write');
+    expect(secretLockReason(access({ secrets: 'write' }), repo, inEnvironment)).toBe('Needs Environments write');
+    expect(secretLockReason(access({ environments: 'write' }), repo, inEnvironment)).toBeUndefined();
+    expect(secretLockReason({ role: null, app: { status: 'unknown' } }, repo, { name: 'KEY' })).toBeUndefined();
+  });
 });

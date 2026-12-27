@@ -6,7 +6,7 @@ export class FakeNode {
   readonly localName: string;
   readonly data: string;
   readonly attributes = new Map<string, string>();
-  readonly style = { removeProperty: () => undefined };
+  readonly style = { getPropertyValue: () => '', setProperty: () => undefined, removeProperty: () => undefined };
   parentNode: FakeNode | null = null;
   childNodes: FakeNode[] = [];
   readonly #listeners = new Map<
@@ -82,6 +82,14 @@ export class FakeNode {
     });
   }
 
+  getBoundingClientRect(): Readonly<Record<'top' | 'bottom' | 'height', number>> {
+    return { top: 0, bottom: 0, height: 0 };
+  }
+
+  showModal(): undefined {
+    return undefined;
+  }
+
   focus(): void {
     Reflect.set(document, 'activeElement', this);
   }
@@ -97,6 +105,10 @@ export class FakeNode {
 
   removeEventListener(): undefined {
     return undefined;
+  }
+
+  contains(node: FakeNode | null): boolean {
+    return node !== null && (node === this || this.contains(node.parentNode));
   }
 
   /** Finds by an element's name alone, and nothing for any other selector. */
@@ -118,12 +130,15 @@ export function stubDocument(): FakeNode {
     ...listeners,
     body,
     activeElement: null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
     createElementNS: (_namespace: string, name: string) => new FakeNode(name),
     createTextNode: (text: string) => new FakeNode('#text', text),
   });
   vi.stubGlobal('window', listeners);
   vi.stubGlobal('addEventListener', listeners.addEventListener);
   vi.stubGlobal('removeEventListener', listeners.removeEventListener);
+  vi.stubGlobal('getComputedStyle', () => ({ bottom: '0px' }));
   vi.stubGlobal('matchMedia', () => ({ ...listeners, matches: false }));
   const observer = function () {
     return { observe: () => undefined, disconnect: () => undefined };
