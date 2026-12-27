@@ -208,6 +208,30 @@ test('an entry named as a rule or a field is not taken for one', async () => {
   expect(searchReview(reviewed, 'required reviewers')?.amounts).toEqual(nothingFound);
 });
 
+test('a status check named as a rule is not taken for the rule', async () => {
+  const checks = (...contexts: readonly string[]) => ({
+    type: 'required_status_checks',
+    parameters: { required_status_checks: contexts.map((context) => ({ context })) },
+  });
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main', { rules: [checks('build')] })] });
+  const reviewed = await reviewOf({ rulesets: [{ name: 'Main', rules: [checks('build', 'update')] }] }, github);
+
+  expect(searchReview(reviewed, 'update')?.amounts.differences).toBe(1);
+  expect(searchReview(reviewed, 'restrict updates')?.amounts).toEqual(nothingFound);
+});
+
+test('an environment whose only branch policy is being added keeps no other to show', async () => {
+  const github = new FakeGitHub();
+  const environment = {
+    name: 'production',
+    deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+  };
+  await applyPlan(github, await createPlan(github, parseRepo('lunch/app'), { environments: [environment] }));
+  const reviewed = await reviewOf({ environments: [{ ...environment, branch_policies: [{ name: 'main' }] }] }, github);
+
+  expect(searchReview(reviewed, 'branch and tag patterns')?.amounts).toEqual({ ...nothingFound, differences: 1 });
+});
+
 test('a label being renamed is found by the field that renames it', async () => {
   const github = new FakeGitHub({
     labels: [{ id: 1, name: 'defect', color: 'd73a4a', description: null, default: false }],

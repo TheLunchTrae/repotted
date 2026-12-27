@@ -65,7 +65,7 @@ const {
 
 const namesBySection: Readonly<Record<string, readonly EntryName[]>> = {
   rulesets: [
-    ...ruleKinds.map(([type, name]) => ({ pattern: new RegExp(`"type":"${type}"|\\[${type}\\]`, 'u'), name })),
+    ...ruleKinds.map(([type, name]) => ({ pattern: new RegExp(`"type":"${type}"|^rules\\[${type}\\]`, 'mu'), name })),
     ...namesOfFields({
       ...Object.fromEntries(pullRequestFlags),
       target,

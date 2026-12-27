@@ -134,15 +134,17 @@ function restOfEntry(
     ),
     ...rows.filter((row) => row.label === name).flatMap((row) => [row.key, ...fieldsBehindRow(section, row)]),
   ]);
+  const isLeftToRows = (policy: unknown): boolean =>
+    rows.some((row) => row.label === `${name}: ${nameOfEntry(policy) ?? ''}`);
   return Object.fromEntries(
-    Object.entries(isRecord(entry) ? entry : {})
-      .filter(([field]) => !fieldsNotInRest.has(field))
-      .map(([field, value]) => [
-        field,
-        field === 'branch_policies' && Array.isArray(value)
-          ? value.filter((policy) => !rows.some((row) => row.label === `${name}: ${nameOfEntry(policy) ?? ''}`))
-          : value,
-      ]),
+    Object.entries(isRecord(entry) ? entry : {}).flatMap(([field, value]) => {
+      if (fieldsNotInRest.has(field)) {
+        return [];
+      }
+      const rest =
+        field === 'branch_policies' && Array.isArray(value) ? value.filter((policy) => !isLeftToRows(policy)) : value;
+      return Array.isArray(rest) && rest.length === 0 ? [] : [[field, rest]];
+    }),
   );
 }
 
