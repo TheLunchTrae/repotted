@@ -18,11 +18,16 @@ import { SyncNote } from '../profiles/sync-note.js';
 import { AddProfilesChoice } from './add-profiles-choice.js';
 import { CreateRepositoryForm } from './create-repository.js';
 
+interface SuggestedRepository {
+  readonly repository: string;
+  readonly addProfiles: boolean;
+}
+
 interface ConnectFormProps {
   readonly profiles: Profiles;
   readonly repositories: Repositories;
-  /** Named in the form as it opens, in place of the one the profiles are in. */
-  readonly suggested: string | undefined;
+  /** What the form opens with, in place of the repository the profiles are in. */
+  readonly suggested: SuggestedRepository | undefined;
   readonly onClose: () => void;
   readonly onConnected: () => void;
 }
@@ -30,9 +35,11 @@ interface ConnectFormProps {
 function ConnectForm({ profiles, repositories, suggested, onClose, onConnected }: ConnectFormProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
   const source = profiles.source.value;
-  const [repository, setRepository] = useState(suggested ?? (source.kind === 'repository' ? source.repository : ''));
+  const [repository, setRepository] = useState(
+    suggested?.repository ?? (source.kind === 'repository' ? source.repository : ''),
+  );
   const [path, setPath] = useState(suggested === undefined && source.kind === 'repository' ? source.path : '');
-  const [addLocal, setAddLocal] = useState(false);
+  const [addLocal, setAddLocal] = useState(suggested?.addProfiles ?? false);
   const [working, startConnecting] = usePendingAction();
   const error = profiles.connectError.value;
   const count = profiles.listings.value.length;
@@ -260,7 +267,7 @@ export function SettingsPage({
   const [choosingFolder, chooseFolder] = usePendingAction();
   const [movingToBrowser, moveToBrowser] = usePendingAction();
   const [form, setForm] = useState<'connect' | 'create' | undefined>(undefined);
-  const [suggested, setSuggested] = useState<string | undefined>(undefined);
+  const [suggested, setSuggested] = useState<SuggestedRepository | undefined>(undefined);
   // The repository the profiles were just put in, which the protection is offered for until it is put off.
   const [offered, setOffered] = useState<string | undefined>(undefined);
   const source = profiles.source.value;
@@ -331,8 +338,8 @@ export function SettingsPage({
                 login={user.login}
                 profiles={profiles}
                 onUseExisting={(repository) => {
+                  setSuggested({ repository, addProfiles: creation.asked.value.addProfiles });
                   creation.forget();
-                  setSuggested(repository);
                   setForm('connect');
                 }}
                 onClose={() => {
@@ -433,6 +440,7 @@ export function SettingsPage({
                     disabled={busy}
                     onClick={() => {
                       profiles.connectError.value = undefined;
+                      creation.forget();
                       setForm('create');
                     }}
                   >

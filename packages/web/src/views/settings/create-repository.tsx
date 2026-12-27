@@ -1,8 +1,8 @@
 import type { JSX } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
-import type { ConfigCreation, CreationProblem, NewRepositoryVisibility } from '../../app/profiles/config-creation.js';
+import type { ConfigCreation, CreationProblem } from '../../app/profiles/config-creation.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { PendingButton } from '../layout/pending-button.js';
@@ -43,8 +43,17 @@ function ProblemOfCreating({
     return (
       <div class="notice notice-problem" role="alert">
         <p>
-          You already have a repository named <span class="mono">{problem.repository}</span>, so nothing was created.
-          Choose another name, or keep your profiles in that one.
+          {problem.byLastTry ? (
+            <>
+              <span class="mono">{problem.repository}</span> is there now, so your last try most likely created it. Keep
+              your profiles in that one.
+            </>
+          ) : (
+            <>
+              You already have a repository named <span class="mono">{problem.repository}</span>, so nothing was
+              created. Choose another name, or keep your profiles in that one.
+            </>
+          )}
         </p>
         <div class="notice-actions">
           <button
@@ -84,16 +93,19 @@ export function CreateRepositoryForm({
   onConnected,
 }: CreateRepositoryFormProps): JSX.Element {
   const confirm = useProfileConfirmation(profiles);
-  const [name, setName] = useState('repotted-config');
-  const [visibility, setVisibility] = useState<NewRepositoryVisibility>('private');
-  const [addProfiles, setAddProfiles] = useState(true);
+  const { name, visibility, addProfiles } = creation.asked.value;
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The button that opened the form had the keyboard, and is gone.
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   const count = profiles.listings.value.length;
   const working = creation.working.value;
   const created = creation.created.value;
   const problem = creation.problem.value;
 
   const submit = async (): Promise<void> => {
-    const repository = await creation.create({ name, visibility, addProfiles: addProfiles && count > 0 });
+    const repository = await creation.create();
     if (repository !== undefined) {
       confirm('Config repository created.');
       onConnected(repository);
@@ -108,7 +120,9 @@ export function CreateRepositoryForm({
         run(submit());
       }}
     >
-      <h2>Create a repository for your profiles</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        Create a repository for your profiles
+      </h2>
       {created === undefined ? (
         <>
           <p class="muted">
@@ -127,7 +141,7 @@ export function CreateRepositoryForm({
               value={name}
               disabled={working !== undefined}
               onInput={(event) => {
-                setName(event.currentTarget.value);
+                creation.ask({ name: event.currentTarget.value });
               }}
             />
             <span class="muted small">
@@ -146,7 +160,7 @@ export function CreateRepositoryForm({
               help="Only you and the people you invite. On GitHub's free plan, a private repository can't have the rulesets that protect its branch."
               checked={visibility === 'private'}
               onPick={() => {
-                setVisibility('private');
+                creation.ask({ visibility: 'private' });
               }}
             />
             <RadioChoice
@@ -155,7 +169,7 @@ export function CreateRepositoryForm({
               help="Anyone can read everything in it, the names of your secrets included."
               checked={visibility === 'public'}
               onPick={() => {
-                setVisibility('public');
+                creation.ask({ visibility: 'public' });
               }}
             />
           </fieldset>
@@ -165,9 +179,15 @@ export function CreateRepositoryForm({
               count={count}
               checked={addProfiles}
               disabled={working !== undefined}
-              onChange={setAddProfiles}
+              onChange={(checked) => {
+                creation.ask({ addProfiles: checked });
+              }}
             />
           )}
+          <p class="muted small">
+            Repository folders, hidden repositories, and assigned profiles don't come along: they stay where your
+            profiles are now.
+          </p>
           {problem !== undefined && <ProblemOfCreating problem={problem} onUseExisting={onUseExisting} />}
         </>
       ) : (
@@ -179,11 +199,7 @@ export function CreateRepositoryForm({
             is created and {created.visibility}.
           </p>
           {problem?.kind === 'failed' && (
-            <ProblemNotice>
-              Your profiles aren't kept there yet: {asSentence(problem.message)} The Repotted App may be installed on
-              selected repositories without this one. <InstallationLink />, then try again. No second repository is
-              created.
-            </ProblemNotice>
+            <ProblemNotice>Your profiles aren't kept there yet: {asSentence(problem.message)}</ProblemNotice>
           )}
         </>
       )}

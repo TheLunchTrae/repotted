@@ -280,6 +280,7 @@ function SignedIn({
         batch.editor.value?.dirty.value === true ||
         profiles.backgroundChanges.underWay.value.length > 0 ||
         profiles.captures.underWay.value.length > 0 ||
+        creation.working.value !== undefined ||
         repositories.preferences.savesToGitHub.value !== undefined ||
         // Not kept in this browser, so closing the tab would lose them.
         (keeping.value !== 'keeping' && (profiles.savesToGitHub.value !== undefined || queue.running.value))
@@ -291,7 +292,7 @@ function SignedIn({
     return () => {
       window.removeEventListener('beforeunload', ask);
     };
-  }, [profiles, repositories, apply, batch, queue, keeping]);
+  }, [profiles, repositories, creation, apply, batch, queue, keeping]);
   const path = router.path.value;
   useEffect(() => {
     if (!profilePagePaths.has(path)) {
@@ -355,6 +356,7 @@ function SignedIn({
   }, [title]);
   const isWriting = (): boolean =>
     queue.running.value ||
+    creation.working.value !== undefined ||
     profiles.savingToGitHub.value ||
     repositories.preferences.savingToGitHub.value ||
     profiles.backgroundChanges.underWay.value.length > 0;

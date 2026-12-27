@@ -1605,10 +1605,9 @@ a name, and choose who can see it:
 - **Public**: anyone can read everything in it: your profiles, the values of
   your variables, and the names of your secrets.
 
-Repotted never changes who can see a repository afterward; GitHub's settings for the
-repository do.
-
-The box that adds the profiles you have now starts selected. Nothing is
+The box that adds the profiles you have now starts selected. Repository
+folders, hidden repositories, and assigned profiles don't come along: they
+stay where your profiles are now. Nothing is
 created until you click **Create private repository** or **Create public
 repository**. Repotted then creates it, empty, in your own GitHub account, and
 keeps your profiles in its root. To use an organization's repository or a
@@ -1626,8 +1625,8 @@ repositories only. When something goes wrong:
   Settings says why and keeps the new repository there until you
   reload. **Try again** goes on with it and never creates a second one. After **Not
   now** or a reload, connect it with **Use a GitHub repository…**.
-- **GitHub's answer didn't arrive:** the repository may be there. Try again
-  with the same name; if it is, Repotted says that you already have it.
+- **GitHub didn't confirm it:** the repository may be there. Try again with
+  the same name; if it is, Repotted says so and offers to use it.
 
 ### Find your config repository from a new browser
 

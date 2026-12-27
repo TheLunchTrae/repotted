@@ -1747,6 +1747,36 @@ test('a repository that is created and not connected stays on offer until it is 
   await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
 });
 
+test('a repository being created keeps its form through a look at another page, and holds signing out', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  await openFormToCreateRepository(page);
+  await expect(page.getByRole('heading', { name: 'Create a repository for your profiles' })).toBeFocused();
+  await page.getByRole('textbox', { name: /^Name/u }).fill('dotfiles');
+  await page.getByRole('radio', { name: /^Public/u }).check();
+  await page.evaluate(() => window.dispatchEvent(new Event('hold-github')));
+  await page.getByRole('button', { name: 'Create public repository', exact: true }).click();
+  await openPage(page, 'Profiles');
+  await openPage(page, 'Settings');
+
+  await expect(page.getByRole('textbox', { name: /^Name/u })).toHaveValue('dotfiles');
+  await expect(page.getByRole('radio', { name: /^Public/u })).toBeChecked();
+  await page.locator('.settings').getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByText(/^Changes are being written to GitHub\. Sign out once/u).first()).toBeVisible();
+
+  await openPage(page, 'Profiles');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-github')));
+  await openPage(page, 'Settings');
+  const taken = page.getByText(/^You already have a repository named trae\/dotfiles/u);
+  await expect(taken).toBeVisible();
+
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await openFormToCreateRepository(page);
+  await expect(page.getByRole('textbox', { name: /^Name/u })).toHaveValue('repotted-config');
+  await expect(taken).toHaveCount(0);
+});
+
 test('a taken name leads to the form for the repository that has it, which says when it is public', async ({
   page,
 }) => {
@@ -1758,6 +1788,7 @@ test('a taken name leads to the form for the repository that has it, which says 
 
   const repository = page.getByRole('combobox', { name: /^Repository Any repository/u });
   await expect(repository).toHaveValue('trae/claude-plugins');
+  await expect(page.getByRole('checkbox', { name: /^Add the .* from this browser/u })).toBeChecked();
   const isPublic = page.getByText(/^This repository is public/u);
   await expect(isPublic).toBeVisible();
   await repository.fill('trae/dotfiles');

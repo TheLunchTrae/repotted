@@ -544,7 +544,8 @@ it creates. Creating can't be undone, so what would hold the move back
 (`Profiles.whyHeldBack`) is asked first, and a repository that is created but not
 connected stays in `created` for the next try. GitHub refuses a name the account
 already has, so trying again with the same name after a lost answer creates
-nothing.
+nothing. The form's values are kept in it too, so a look at another page
+meanwhile changes nothing, and signing out waits while it works.
 
 `ProfileEditor` (`src/app/profile-editor/profile-editor.ts`) is the open profile's settings
 and its unsaved changes. `setting-fields.ts` lists the settings it offers,
