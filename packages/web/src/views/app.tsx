@@ -16,6 +16,7 @@ import { repositoryFoldersKey } from '../app/preferences/preference-changes.js';
 import type { BrowserPreferences } from '../app/preferences/preferences.js';
 import { SharedPreferences } from '../app/preferences/shared-preferences.js';
 import { BranchPreview } from '../app/profiles/branch-preview.js';
+import { ConfigCreation } from '../app/profiles/config-creation.js';
 import { ConfigDiscovery } from '../app/profiles/config-discovery.js';
 import { configTopic } from '../app/profiles/config-marker.js';
 import { ConfigProtection } from '../app/profiles/config-protection.js';
@@ -102,6 +103,7 @@ function SignedIn({
     apply,
     batch,
     queue,
+    creation,
     protection,
     preview,
     reviewProfiles,
@@ -212,6 +214,9 @@ function SignedIn({
       apply: applying,
       batch: batching,
       queue: queued,
+      creation: new ConfigCreation(github, user.login, kept, refused, () => {
+        run(listed.load());
+      }),
       protection: new ConfigProtection(github, refused),
       preview: new BranchPreview(github, kept, refused),
       reviewProfiles,
@@ -605,6 +610,7 @@ function SignedIn({
             profiles={profiles}
             repositories={repositories}
             keeping={keeping.value}
+            creation={creation}
             protection={protection}
             onReviewProtection={() => {
               const state = protection.state.value;

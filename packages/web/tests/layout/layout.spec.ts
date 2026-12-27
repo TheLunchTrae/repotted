@@ -36,6 +36,10 @@ async function moveProfilesToGitHub(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
 }
 
+async function openFormToCreateRepository(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Create a repository…', exact: true }).click();
+}
+
 async function newFolder(page: Page, name = 'Work'): Promise<void> {
   await page.getByRole('button', { name: 'New folder', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
@@ -447,6 +451,29 @@ const screens: Readonly<Record<string, Screen>> = {
         .getByRole('textbox', { name: 'Folder in the repository' }),
   },
   settings: { path: '/settings', visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Account' }) },
+  'settings with the form to create a repository': {
+    path: '/settings',
+    reachFromPath: openFormToCreateRepository,
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Create private repository' }),
+  },
+  'settings with the name of a new repository taken': {
+    path: '/settings',
+    reachFromPath: async (page) => {
+      await openFormToCreateRepository(page);
+      await page.getByRole('textbox', { name: /^Name/u }).fill('dotfiles');
+      await page.getByRole('button', { name: 'Create private repository' }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Use that repository…' }),
+  },
+  'settings with a repository created and not connected': {
+    path: '/settings',
+    reachFromPath: async (page) => {
+      await page.evaluate(() => window.dispatchEvent(new Event('refuse-config')));
+      await openFormToCreateRepository(page);
+      await page.getByRole('button', { name: 'Create private repository' }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Try again' }),
+  },
   'settings with the protection offer': {
     path: '/settings',
     reachFromPath: async (page) => {
@@ -1688,6 +1715,53 @@ test('the form for keeping profiles on GitHub opens without the problem of an ea
   await open.click();
   await expect(page.getByRole('button', { name: 'Use this repository', exact: true })).toBeVisible();
   await expect(problem).toHaveCount(0);
+});
+
+test('a repository created in Settings takes the profiles, private unless Public is picked', async ({ page }) => {
+  await page.goto('/settings');
+  await openFormToCreateRepository(page);
+  await expect(page.getByRole('radio', { name: /^Private/u })).toBeChecked();
+  await expect(page.getByText('It will be trae/repotted-config.', { exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: /^Public/u }).check();
+
+  await page.getByRole('button', { name: 'Create public repository', exact: true }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Config repository created.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Protect trae/repotted-config?' })).toBeVisible();
+});
+
+test('a repository that is created and not connected stays on offer until it is connected', async ({ page }) => {
+  await page.goto('/settings');
+  await page.evaluate(() => window.dispatchEvent(new Event('refuse-config')));
+  await openFormToCreateRepository(page);
+  await page.getByRole('button', { name: 'Create private repository', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Config unavailable' })).toHaveCount(1);
+  await openPage(page, 'Profiles');
+  await openPage(page, 'Settings');
+  await expect(page.getByText('trae/repotted-config is created and private.', { exact: true })).toBeVisible();
+
+  await page.evaluate(() => window.dispatchEvent(new Event('accept-config')));
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+
+  await expect(page.getByRole('button', { name: 'Change repository…', exact: true })).toBeVisible();
+});
+
+test('a taken name leads to the form for the repository that has it, which says when it is public', async ({
+  page,
+}) => {
+  await page.goto('/settings');
+  await openFormToCreateRepository(page);
+  await page.getByRole('textbox', { name: /^Name/u }).fill('claude-plugins');
+  await page.getByRole('button', { name: 'Create private repository', exact: true }).click();
+  await page.getByRole('button', { name: 'Use that repository…', exact: true }).click();
+
+  const repository = page.getByRole('combobox', { name: /^Repository Any repository/u });
+  await expect(repository).toHaveValue('trae/claude-plugins');
+  const isPublic = page.getByText(/^This repository is public/u);
+  await expect(isPublic).toBeVisible();
+  await repository.fill('trae/dotfiles');
+  await expect(isPublic).toHaveCount(0);
 });
 
 test('the pickers to compare with and apply a profile name it without its extension, in any case', async ({ page }) => {

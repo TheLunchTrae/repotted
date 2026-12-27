@@ -39,7 +39,9 @@ to manage. On an organization, an owner installs the App or approves your reques
 The App asks for these repository permissions:
 
 - **Administration**, read and write: to read repository settings and
-  rulesets, and to change them when you apply a plan.
+  rulesets, and to change them when you apply a plan. The web app also
+  [creates a repository for your profiles](web-app.md#create-a-repository-for-your-profiles)
+  with it, only when you ask.
 - **Actions**, read and write: to read deployment environments and the cache
   size limit, and to read and set the OpenID Connect subject claim.
 - **Variables**, read and write: to manage a repository's GitHub Actions

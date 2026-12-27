@@ -1566,15 +1566,17 @@ it before you delete it.
 
 Profiles are kept in your browser at first, where only that browser has
 them, and clearing the site's data deletes them. To have them follow you to
-any browser, keep them in a GitHub repository instead. In
-[Settings](#settings), click **Use a GitHub repository…**, name the
+any browser, keep them in a GitHub repository instead: a new one that
+[Repotted creates](#create-a-repository-for-your-profiles), or one you have. For
+one you have, click **Use a GitHub repository…** in [Settings](#settings), name the
 repository, and optionally a folder in it. An empty repository works: select
 the box that adds the profiles from this browser to start it with them. In a
 repository that already has profiles, one whose name is taken there is left out,
 and stays in this browser. The same goes for a reusable item, so a profile
 added this way that uses one of a taken name uses the repository's version of
 it from then on. The Repotted
-App must be installed on the repository with the Contents permission.
+App must be installed on the repository with the Contents permission. Under a
+public repository's name, the form reminds you that anyone can read what is in it.
 
 From then on, [**Sync**](#sync-and-refresh), at the top of every page, brings
 in changes made elsewhere and commits yours to the repository's default branch.
@@ -1591,6 +1593,41 @@ you come back. Profiles belong to the browser, so anyone who signs in to
 Repotted on it sees them; on a shared computer, use a private window or keep
 none there. **Use this browser** in Settings goes back to profiles kept in
 the browser alone; the repository keeps every profile it has.
+
+### Create a repository for your profiles
+
+In [Settings](#settings), click **Create a repository…**, give the repository
+a name, and choose who can see it:
+
+- **Private**, which is picked at first: only you and the people you invite
+  can read it. On GitHub's free plan, a private repository can't have the
+  rulesets of the [built-in protection](#protect-the-config-repository).
+- **Public**: anyone can read everything in it: your profiles, the values of
+  your variables, and the names of your secrets.
+
+Repotted never changes who can see a repository afterward; GitHub's settings for the
+repository do.
+
+The box that adds the profiles you have now starts selected. Nothing is
+created until you click **Create private repository** or **Create public
+repository**. Repotted then creates it, empty, in your own GitHub account, and
+keeps your profiles in its root. To use an organization's repository or a
+folder, create the repository on GitHub and click **Use a GitHub repository…**
+instead.
+
+Creating one needs no more than the permissions the Repotted App already has.
+The App has to be installed on your own account, and GitHub gives it access to
+each repository it creates, even when you installed it on selected
+repositories only. When something goes wrong:
+
+- **You already have a repository of that name:** nothing is created. Choose
+  another name, or click **Use that repository…**.
+- **The repository is created, but your profiles couldn't be put in it:**
+  Settings says why and keeps the new repository there until you
+  reload. **Try again** goes on with it and never creates a second one. After **Not
+  now** or a reload, connect it with **Use a GitHub repository…**.
+- **GitHub's answer didn't arrive:** the repository may be there. Try again
+  with the same name; if it is, Repotted says that you already have it.
 
 ### Find your config repository from a new browser
 
@@ -1633,8 +1670,8 @@ pushed, keeps the token that workflows get read-only, and stops workflows
 from approving pull requests. It never requires pull requests, so syncs
 still commit straight to the branch. Nothing is applied until you review it.
 
-Right after you pick a personal repository in **Use a GitHub repository…**,
-Settings offers it above the list, when the repository doesn't already have
+Right after you create a repository, or pick a personal one in **Use a GitHub
+repository…**, Settings offers it above the list, when the repository doesn't already have
 it all. Click **Review protection…** to see each change and apply it as you
 would a profile, or **Not now** to hide the offer.
 
@@ -1734,8 +1771,8 @@ and says so. If the changes are saved but a sync didn't finish, it asks once
 more before signing out. While the [queue](#queued-applies) is writing to
 GitHub, **Sign out** does nothing but say so; press it again once it has
 finished. **Profiles** shows where your profiles are kept and how the
-last sync went, with the buttons that move them to a GitHub repository or
-back to the browser. When they're kept in a GitHub repository, **Open on
+last sync went, with the buttons that move them to a GitHub repository, new or
+not, or back to the browser. When they're kept in a GitHub repository, **Open on
 GitHub** opens that repository in a new tab. While they are kept in a personal repository, it also says
 whether that repository has the
 [built-in protection](#protect-the-config-repository).

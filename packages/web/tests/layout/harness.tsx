@@ -14,7 +14,7 @@ import type { GitHub } from '@repotted/core';
 import { render } from 'preact';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { answered, type FakeAccount, FakeFleet, FakeGitHub } from '../../../core/tests/support/fake-github.js';
+import { answered, type FakeAccount, FakeFleet, FakeGitHub, record } from '../../../core/tests/support/fake-github.js';
 import { Account } from '../../src/app/account/account.js';
 import { Session } from '../../src/app/account/session.js';
 import { Router } from '../../src/app/navigation/router.js';
@@ -177,6 +177,14 @@ window.addEventListener('write-profile-file', (event) => {
   const file = `/profiles/browser/${path}`;
   run(mkdir(dirname(file), { recursive: true }).then(() => writeFile(file, text)));
 });
+function createRepository(body: unknown): unknown {
+  const { name, private: isPrivate } = record(body);
+  const fullName = `trae/${String(name)}`;
+  if (names.includes(fullName)) {
+    throw answered(422, 'Repository creation failed.: name already exists on this account');
+  }
+  return { full_name: fullName, private: isPrivate };
+}
 const github: GitHub = signedOut
   ? { request: () => Promise.reject(answered(401, 'Bad credentials')) }
   : {
@@ -193,6 +201,9 @@ const github: GitHub = signedOut
         }
         if (path !== '/user') {
           await pendingRead.value;
+        }
+        if (method === 'POST' && path === '/user/repos') {
+          return createRepository(body);
         }
         return (path.startsWith(`/repos/${configName}`) ? config : fleet).request(method, path, body);
       },
