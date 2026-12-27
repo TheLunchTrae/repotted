@@ -260,6 +260,27 @@ test('a save behind an open profile that brings nothing in keeps what is selecte
   expect(loading.mock.calls.length).toBe(loadsBeforeTheSync);
 });
 
+test('a save behind an open profile keeps what is selected in it while another file is held back for its secrets', async () => {
+  const { profiles } = await opened();
+  await profiles.create({ name: 'mine', folder: '', start: { kind: 'empty' }, ownerType: undefined });
+  await saved(profiles);
+  await files.writeFile(`${profiles.folder.value}/held.yaml`, 'secrets: [{ name: KEY, value: made-up-value-0123 }]\n');
+  await importAs(profiles, 'service');
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value?.problem).toBeDefined();
+  });
+  const loading = vi.spyOn(profiles.editor.value!, 'load');
+
+  await importAs(profiles, 'site');
+  const loadsBeforeTheSync = loading.mock.calls.length;
+  await vi.waitFor(() => {
+    expect(profiles.savesToGitHub.value?.changes).toEqual([{ file: 'held.yaml', kind: 'create' }]);
+  });
+  expect(await profiles.saveAll()).toBe('unsynced');
+
+  expect(loading.mock.calls.length).toBe(loadsBeforeTheSync);
+});
+
 const production = 'kind: environment\nenvironments: [{ name: production, wait_timer: 15 }]\n';
 const usesProduction = [
   'references: { environments: [../definitions/environment/production.yaml] }',

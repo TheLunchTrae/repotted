@@ -80,10 +80,10 @@ export function profileFields(
       return Object.fromEntries(
         Object.entries(value).flatMap(([key, item]) => {
           const at = [...path, key];
-          if (isLeftToSchema(at, item)) {
+          const child: unknown = field.shape[key];
+          if (isLeftToSchema(at, item) && (key !== 'references' || child instanceof z.ZodType)) {
             return [[key, item]];
           }
-          const child: unknown = field.shape[key];
           if (child instanceof z.ZodType) {
             return [[key, read(child, item, at)]];
           }

@@ -77,3 +77,10 @@ test('tidying sets bypass actor IDs GitHub ignores even when no field is unknown
   expect(tidiedProfileText(text)).toBe(text.replace('actor_id: 7', 'actor_id: 1'));
   expect(tidiedProfileText('repository: { has_wiki: true }\n')).toBe('repository: { has_wiki: true }\n');
 });
+
+test('cleanup removes references from an environment a profile deletes, which takes none', () => {
+  const cleaned = tidiedProfileText(
+    'environments:\n  - { name: old, absent: true, references: { rulesets: [x.yaml] } }\n',
+  );
+  expect(parse(cleaned)).toEqual({ environments: [{ name: 'old', absent: true }] });
+});
