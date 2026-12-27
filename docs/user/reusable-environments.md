@@ -69,7 +69,9 @@ environments:
 
 Every repository that uses the environment gets both. A variable listed here
 wins over a shared one of the same name, and changing the shared file changes
-it for every environment that references it.
+it for every environment that references it. In the web app, use the
+**Variables** part of the environment's form; see
+[Share variables](web-app.md#share-variables).
 
 ## Apply and maintain the definition
 

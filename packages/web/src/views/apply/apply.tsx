@@ -10,6 +10,7 @@ import type { Apply } from '../../app/apply/apply.js';
 import { type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
 import { repositoryAddress } from '../../app/navigation/addressed-repository.js';
 import type { Router } from '../../app/navigation/router.js';
+import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { BarActions } from '../layout/action-bar.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
@@ -26,6 +27,7 @@ import { ReviewNotes, SkippedDrafts, SkippedSetting } from './review-notes.js';
 interface ApplyProps {
   readonly apply: Apply;
   readonly repositories: Repositories;
+  readonly profiles: Profiles;
   readonly router: Router;
   /** How many queued applies are written before this page's. */
   readonly earlierApplies: number;
@@ -35,7 +37,7 @@ export function waitingForEarlier(earlier: number): string {
   return `Waiting for ${earlier === 1 ? '1 earlier apply' : `${earlier} earlier applies`} to finish. Then this one is written.`;
 }
 
-export function ApplyPage({ apply, repositories, router, earlierApplies }: ApplyProps): JSX.Element {
+export function ApplyPage({ apply, repositories, profiles, router, earlierApplies }: ApplyProps): JSX.Element {
   const [reviewingAgain, reviewAgain] = usePendingAction();
   const [savingProfile, saveProfile] = usePendingAction();
   const [reviewing, review] = usePendingAction();
@@ -167,6 +169,7 @@ export function ApplyPage({ apply, repositories, router, earlierApplies }: Apply
               key={editor.file}
               name={state.profileNames.join(', ')}
               editor={editor}
+              sharedDefinitions={{ profiles, router }}
               landOn={landOn}
               onLanded={() => {
                 setEditing(undefined);

@@ -2,8 +2,11 @@ import {
   type BundledChoice,
   type BundledDefinition,
   declaredReferences,
+  getIn,
   isDeepEqual,
+  isRecord,
   type ProfileImport,
+  type Variable,
   withBundledInside,
   withRewrittenReferences,
 } from '@repotted/core';
@@ -193,6 +196,38 @@ export async function stageProfileImport(options: {
     await writeFileMakingFolder(stagedDefinition, stagedText(definition.bundled.text, stagedDefinition));
   }
   return { folder, staging, importedInto, file: stagedFile, definitions };
+}
+
+type Holder = Readonly<Record<string, unknown>>;
+
+function recordsAt(holder: unknown, key: string): readonly Holder[] {
+  const listed = getIn(holder, [key]);
+  return (Array.isArray(listed) ? listed : []).filter(isRecord);
+}
+
+/** Those of its environments included. */
+function variablesSetIn(file: unknown): readonly Variable[] {
+  return [file, ...recordsAt(file, 'environments')]
+    .flatMap((holder) => recordsAt(holder, 'variables'))
+    .flatMap(({ name, value }) => (typeof name === 'string' && typeof value === 'string' ? [{ name, value }] : []));
+}
+
+function entriesBehindDrafts(file: unknown, list: 'variables' | 'environments'): readonly Holder[] {
+  const nameOf = (entry: Holder): string => String(entry['name']).toLowerCase();
+  const entries = recordsAt(file, list);
+  const drafted = new Set(entries.filter((entry) => entry['draft'] === true).map(nameOf));
+  return entries.filter((entry) => entry['draft'] !== true && drafted.has(nameOf(entry)));
+}
+
+/** What saving the import writes and its editor shows no field for: the definitions it adds, and entries under a draft. */
+export async function variablesBesideEditor({ file, definitions }: StagedImport): Promise<readonly Variable[]> {
+  const imported: unknown = parse(await readFile(file, 'utf8'));
+  const behindDrafts = {
+    variables: entriesBehindDrafts(imported, 'variables'),
+    environments: entriesBehindDrafts(imported, 'environments'),
+  };
+  const added = definitions.filter(({ state }) => state === 'new').map(({ bundled }): unknown => parse(bundled.text));
+  return [behindDrafts, ...added].flatMap(variablesSetIn);
 }
 
 /**

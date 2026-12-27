@@ -182,6 +182,7 @@ await mkdir('/profiles/browser/teams', { recursive: true });
 await mkdir('/profiles/browser/definitions/ruleset', { recursive: true });
 await mkdir('/profiles/browser/definitions/environment', { recursive: true });
 await mkdir('/profiles/browser/definitions/actions-policy', { recursive: true });
+await mkdir('/profiles/browser/definitions/variable', { recursive: true });
 await writeFile(
   '/profiles/browser/definitions/ruleset/Main.yaml',
   'kind: ruleset\nrulesets: [{ name: Main, target: branch, enforcement: active, rules: [{ type: pull_request, parameters: { required_approving_review_count: 1 } }] }]\n',
@@ -193,6 +194,29 @@ await writeFile(
 await writeFile(
   '/profiles/browser/definitions/actions-policy/Approved.yaml',
   'kind: actions-policy\nactions_policies: [{ name: Approved, enforcement: active, rules: [{ type: restrict_action_events, parameters: { allowed_events: [push] } }] }]\n',
+);
+// A name and a value as long as people give them, neither with a place to wrap.
+await writeFile(
+  '/profiles/browser/definitions/variable/APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID.yaml',
+  'kind: variable\nvariables: [{ name: APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID, value: 00000000-1111-2222-3333-444444444444-and-a-tail-with-no-spaces }]\n',
+);
+await writeFile(
+  '/profiles/browser/definitions/variable/APPLE_TEAM_ID.yaml',
+  'kind: variable\nvariables: [{ name: APPLE_TEAM_ID, value: A1B2C3D4E5 }]\n',
+);
+await writeFile(
+  '/profiles/browser/definitions/environment/app-store.yaml',
+  [
+    'kind: environment',
+    'environments:',
+    '  - name: app-store',
+    '    references:',
+    '      variables: [../variable/APPLE_TEAM_ID.yaml, ../variable/APP_STORE_CONNECT_METADATA_API_KEY_ISSUER_ID.yaml]',
+    '    variables:',
+    '      - { name: APPLE_TEAM_ID, value: Z9Y8X7W6V5 }',
+    '      - { name: ASC_DEVELOPER_API_KEY_ID, value: K7EXAMPLE9 }',
+    '',
+  ].join('\n'),
 );
 for (const name of ['shared-api', 'shared-web']) {
   await writeFile(

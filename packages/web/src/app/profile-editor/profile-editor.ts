@@ -23,6 +23,8 @@ import {
   settingRules,
   settingsSections as draftSections,
   settingValueProblems,
+  type Variable,
+  variableReferencesOf,
 } from '@repotted/core';
 import { parse as parseYaml, stringify } from 'yaml';
 
@@ -47,6 +49,7 @@ import {
   entryLists,
   entryNouns,
   type EntryRow,
+  everyKindOfEntry,
   perEntryList,
   type SaveMode,
 } from './entry-edits.js';
@@ -62,6 +65,7 @@ import {
   settingSections,
 } from './setting-fields.js';
 import { matchesSearch, parentOf, searchWords } from './setting-search.js';
+import { isSameVariable, problemOfValueLikeSecret, type SecretCheck, withoutVariableReferenceAt } from './variables.js';
 
 /**
  * How an editor reads, previews, and writes its file. A profile's editor
@@ -88,6 +92,16 @@ export interface EditorStore {
     edits: readonly ProfileEdit[],
     definitions: readonly ReusableDefinition[],
   ) => Promise<ResolvedProfile>;
+  /** Which of its lists can take shared definitions; none when left out. One apply copies a variable's value instead of linking it. */
+  readonly sharedDefinitions?: 'link every kind' | 'link variables' | 'copy variables';
+  /** Set for a file Repotted is adding, whose values nobody has been asked about, with the variables it brings that have no row. */
+  readonly fileBeingAdded?: { readonly variablesBeside: readonly Variable[] };
+}
+
+/** A variable saved with the file being added that the editor can't change, and that looks like a secret. */
+export interface VariableBesideLikeSecret extends SecretCheck {
+  readonly name: string;
+  readonly value: string;
 }
 
 export const profileStore: EditorStore = {
@@ -321,9 +335,17 @@ type SettingDraft = { readonly value: unknown } | 'unset';
 const allowedPatternsPath = 'actions.selected_actions.patterns_allowed';
 const addedPatternsPath = 'actions.selected_actions.additional_patterns_allowed';
 
-/** The editor has no rows for autolinks or variables. */
+/** The editor has no rows for autolinks. */
 function isKeyOfShownEntry(key: string): boolean {
   return entryLists.some((list) => key.startsWith(`${list}/`));
+}
+
+/** The place of the reference among those of its environment, when the problem is in one. */
+export function brokenVariableLinkIn({ path }: ConfigurationProblem): number | undefined {
+  const [list, , references, section, index] = path;
+  return list === 'environments' && references === 'references' && section === 'variables' && typeof index === 'number'
+    ? index
+    : undefined;
 }
 
 function keyOf(path: readonly string[]): string {
@@ -461,7 +483,7 @@ export class ProfileEditor {
   readonly #pendingChoice = signal<PendingChoice | undefined>(undefined);
   readonly #typed = signal<ReadonlyMap<string, TypedText>>(new Map());
   readonly #batchUndo = signal<BatchUndo | undefined>(undefined);
-  readonly #entryEdits = new EntryEdits();
+  readonly #entryEdits: EntryEdits;
   readonly #reusable = signal<readonly ReusableChoice[]>([]);
   /**
    * Which entries are selected is only how the lists show, so selecting one
@@ -485,6 +507,7 @@ export class ProfileEditor {
   readonly placeInProse: string;
   /** The list of allowed action patterns that is checked against GitHub and that a found action goes into. */
   readonly patternsPath: string;
+  readonly sharedDefinitions: EditorStore['sharedDefinitions'];
   readonly #store: EditorStore;
 
   constructor(
@@ -498,6 +521,8 @@ export class ProfileEditor {
   ) {
     this.file = file;
     this.#store = store;
+    this.#entryEdits = new EntryEdits({ fileIsBeingAdded: store.fileBeingAdded !== undefined });
+    this.sharedDefinitions = store.sharedDefinitions;
     this.canHoldDrafts = store.canHoldDrafts;
     this.ownSettingsOf = store.ownSettingsOf;
     this.placeInProse =
@@ -563,6 +588,14 @@ export class ProfileEditor {
       profileReferences.parse(edit === undefined ? (this.#saved.value?.references ?? {}) : (edit.value ?? {})),
     );
   });
+
+  /** Every file its own references name, those of its environments and the unsaved ones included, as the references write them. */
+  readonly ownReferencePaths = computed(() => [
+    ...Object.values(this.references.value).flatMap((paths) => paths ?? []),
+    ...this.#entryEdits.rows.value.environments
+      .filter((row) => row.source === 'here' || row.source === undefined)
+      .flatMap((row) => variableReferencesOf(row.entry)),
+  ]);
 
   /** Which a change to a file it couldn't read may have solved. */
   readonly hasProblem = computed(
@@ -670,8 +703,8 @@ export class ProfileEditor {
 
   /**
    * How many changes this profile's own draft holds, of those the editor
-   * saves and discards: settings, Actions policies, rulesets, environments,
-   * and labels. A save that applies finishes them all.
+   * saves and discards: settings and every kind of entry it lists. A save
+   * that applies finishes them all.
    */
   readonly draftCount = computed(() => {
     const saved = this.#saved.value;
@@ -708,7 +741,7 @@ export class ProfileEditor {
   readonly preview = signal<SavePreview | undefined>(undefined);
   readonly unknownFields = computed(() => this.#saved.value?.unknownFields ?? []);
 
-  readonly savedDraftWarnings = computed(() => this.#saved.value?.warnings ?? []);
+  readonly savedWarnings = computed(() => this.#saved.value?.warnings ?? []);
 
   /**
    * Save would go through, even with nothing to save: what a file Repotted
@@ -723,6 +756,7 @@ export class ProfileEditor {
       this.configurationProblems.value.length === 0 &&
       this.unsavedChangesProblem.value === undefined &&
       this.reusableProblem.value === undefined &&
+      !this.#someVariableBesideMayBeSecret.value &&
       !this.saving.value,
   );
 
@@ -832,9 +866,21 @@ export class ProfileEditor {
       ];
     });
     const reusable = this.reusableProblem.value;
+    const variablesBeside = this.variablesBesideLikeSecrets.value
+      .filter(({ saidNotToBeSecret }) => !saidNotToBeSecret)
+      .map(({ name, problem }, index): SaveProblem => ({
+        key: `variable beside ${index}`,
+        name,
+        where: sectionTitles.variables,
+        tab: '',
+        message: problem,
+        canReset: false,
+        place: { kind: 'profile' },
+      }));
     return [
       ...settings,
       ...entries,
+      ...variablesBeside,
       ...configuration,
       ...profile,
       ...(reusable === undefined
@@ -877,8 +923,11 @@ export class ProfileEditor {
     if (this.#edits.value.has('references')) {
       return 'Shared definition references cannot be kept as drafts. Save the profile or reset the references.';
     }
+    if (this.#entryEdits.someValueMayBeSecret.value || this.#someVariableBesideMayBeSecret.value) {
+      return "A variable looks like a secret. Say it isn't one, or keep it as a secret on GitHub instead.";
+    }
     if (this.#entryEdits.someChangedEntryCannotBeDraft.value) {
-      return 'Give each new or renamed Actions policy, ruleset, environment, and label a name no other has, to keep them as a draft.';
+      return `Give each new or renamed ${everyKindOfEntry('one')} a name no other has, to keep them as a draft.`;
     }
     const empty = allFields.find((field) => {
       const edit = this.#edits.value.get(keyOf(field.path));
@@ -1009,6 +1058,48 @@ export class ProfileEditor {
     );
   });
 
+  /** What it lacks to change the variables of an environment, beyond what turns the environments off. */
+  readonly environmentVariablesMissingPermissions = computed((): readonly string[] => {
+    const installation = this.#installation.value;
+    return installation === undefined
+      ? []
+      : without(
+          permissionsMissingForProfilePart(installation, 'environments', 'variables'),
+          this.entryListMissingPermissions.value.environments,
+        );
+  });
+
+  secretCheckOf(row: EntryRow, value: unknown): SecretCheck | undefined {
+    return this.#entryEdits.secretCheckOf(row, value);
+  }
+
+  readonly variablesBesideLikeSecrets = computed((): readonly VariableBesideLikeSecret[] =>
+    (this.#store.fileBeingAdded?.variablesBeside ?? []).flatMap(({ name, value }) => {
+      const problem = problemOfValueLikeSecret(value);
+      return problem === undefined
+        ? []
+        : [{ name, value, problem, saidNotToBeSecret: this.#entryEdits.isSaidNotToBeSecret(value) }];
+    }),
+  );
+
+  readonly #someVariableBesideMayBeSecret = computed(() =>
+    this.variablesBesideLikeSecrets.value.some(({ saidNotToBeSecret }) => !saidNotToBeSecret),
+  );
+
+  /** Lasts for that value as long as the editor is open, and is never stored. */
+  async sayWhetherSecret(value: string, isSecret: boolean): Promise<void> {
+    this.#entryEdits.sayWhetherSecret(value, isSecret);
+    await this.#entriesChanged();
+  }
+
+  /** What an apply of the edits as they stand has to wait for, a secret in a file they came from included. */
+  readonly cannotGoOnToReview = computed(
+    () =>
+      (this.dirty.value && !this.canSave.value) ||
+      this.#entryEdits.someValueMayBeSecret.value ||
+      this.#someVariableBesideMayBeSecret.value,
+  );
+
   useInstallation(installation: AppAccess): void {
     this.#installation.value = installation;
   }
@@ -1045,10 +1136,10 @@ export class ProfileEditor {
     }
     const entries = Object.values(this.entries.value).flat();
     if (filters.has('unsaved') && entries.some((row) => row.unsaved)) {
-      return 'No settings match these filters. Unsaved changes to Actions policies, rulesets, environments, and labels are on their own tabs.';
+      return `No settings match these filters. Unsaved changes to ${everyKindOfEntry('many')} are on their own tabs.`;
     }
     if (filters.has('drafts') && entries.some((row) => row.inDraft !== undefined)) {
-      return 'No settings match these filters. Drafts of Actions policies, rulesets, environments, and labels are on their own tabs.';
+      return `No settings match these filters. Drafts of ${everyKindOfEntry('many')} are on their own tabs.`;
     }
     return 'No settings match these filters.';
   });
@@ -1420,6 +1511,21 @@ export class ProfileEditor {
     return key;
   }
 
+  /** For an apply's edits, which hold a value for one apply rather than a link that follows later changes. */
+  async copySharedVariable({ name, value }: Variable): Promise<void> {
+    const sameName = this.#entryEdits.rows.value.variables.find((row) =>
+      isSameVariable(row.entry?.['name'] ?? row.savedName, name),
+    );
+    // It is saved in the library as it is, so nobody is asked about it again here.
+    this.#entryEdits.sayWhetherSecret(value, false);
+    if (sameName === undefined) {
+      this.#entryEdits.add('variables', { name, value });
+    } else {
+      this.#entryEdits.change(sameName, { name: sameName.entry?.['name'] ?? name, value });
+    }
+    await this.#entriesChanged();
+  }
+
   /** The row of the entry that had `key` when its form opened, whatever a save named it since. */
   entryOpenedAs(list: EntryList, key: string): EntryRow | undefined {
     return this.#entryEdits.rowOpenedAs(list, key);
@@ -1536,7 +1642,12 @@ export class ProfileEditor {
     const at = typeof problem.path[1] === 'number' ? problem.path[1] : undefined;
     const place = this.placeOfConfigurationProblem(problem);
     if (place.kind === 'entry') {
-      this.#entryEdits.takeOut(place.row);
+      const link = brokenVariableLinkIn(problem);
+      if (link !== undefined && place.row.entry !== undefined) {
+        this.#entryEdits.change(place.row, withoutVariableReferenceAt(place.row.entry, link));
+      } else {
+        this.#entryEdits.takeOut(place.row);
+      }
       await this.#previewChanges();
       return;
     }
@@ -1773,7 +1884,7 @@ export class ProfileEditor {
     await this.#write(write, this.#edits.value, async (writing) => {
       if (this.#entryEdits.writesOverChange()) {
         throw new Error(
-          'An Actions policy, ruleset, environment, or label changed elsewhere since you changed it. Open it to keep yours or reset it.',
+          `An ${everyKindOfEntry('one', 'disjunction')} changed elsewhere since you changed it. Open it to keep yours or reset it.`,
         );
       }
       if (
@@ -1782,7 +1893,7 @@ export class ProfileEditor {
           : this.#entryEdits.someChangedEntryCannotBeDraft.value
       ) {
         throw new Error(
-          "An Actions policy, ruleset, environment, or label can't be saved as it stands. Open it to see why.",
+          `An ${everyKindOfEntry('one', 'disjunction')} can't be saved as it stands. Open it to see why.`,
         );
       }
       const entries = this.#entryEdits.saving(mode);
@@ -1855,7 +1966,7 @@ export class ProfileEditor {
       resolved.find((base) => typeof base?.owner_source === 'string')?.owner_source ?? undefined;
   }
 
-  /** Keeps what the editor doesn't show, such as a draft autolink or variable. */
+  /** Keeps what the editor doesn't show, such as a draft autolink. */
   async discardDraft(write: (work: () => Promise<void>) => Promise<void>): Promise<void> {
     if (!this.canDiscardDraft.value) {
       return;
@@ -2060,7 +2171,7 @@ export class ProfileEditor {
         }
       }
     }
-    // A key no row stands for: an autolink's or a variable's stays either way, and a custom property's until the draft is finished.
+    // A key no row stands for: an autolink's stays either way, and a custom property's until the draft is finished.
     const others = this.#ownUnsets.value.filter((key) => !isKeyOfShownEntry(key) && !rows.has(key));
     if (mode === 'applies') {
       for (const draft of this.#otherDrafts()) {

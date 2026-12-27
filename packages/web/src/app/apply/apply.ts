@@ -84,6 +84,7 @@ interface Target {
 /** An apply's one-off edits are read, previewed, and written as its staged apply, which holds no drafts. */
 export const stagedStore: EditorStore = {
   canHoldDrafts: false,
+  sharedDefinitions: 'copy variables',
   resolve: resolveStagedApply,
   preview: previewStagedApply,
   edit: editStagedApply,
@@ -111,6 +112,15 @@ export type ApplyState =
     } & Target)
   | ({ readonly kind: 'reviewed' } & Target & Reviewed)
   | ({ readonly kind: 'applied'; readonly changes: number } & Target);
+
+/** What an imported file holds was never asked about; once the apply went on from its edits, it was. */
+export function editorOfOneOffEdits(file: string, justImported: boolean): ProfileEditor {
+  return new ProfileEditor(
+    file,
+    undefined,
+    justImported ? { ...stagedStore, fileBeingAdded: { variablesBeside: [] } } : stagedStore,
+  );
+}
 
 /** A message with its profiles by their paths among the profiles, not by where the browser keeps them. */
 export function withoutProfileFolders(message: string): string {
@@ -140,11 +150,11 @@ export function holdsOneOffEdits(kind: ApplyState['kind'], editor: ProfileEditor
 
 /** Saves one-off edits that aren't saved to their apply, and says whether nothing is left unsaved. */
 export async function saveOneOffEdits(editor: ProfileEditor | undefined): Promise<boolean> {
+  if (editor?.cannotGoOnToReview.value === true) {
+    return false;
+  }
   if (editor?.dirty.value !== true) {
     return true;
-  }
-  if (!editor.canSave.value) {
-    return false;
   }
   await editor.save((work) => work());
   // Read afresh: the save has changed them since they were looked at above.
@@ -162,9 +172,7 @@ export class Apply {
   readonly editor = signal<ProfileEditor | undefined>(undefined);
   readonly holdsOneOffEdits = computed(() => holdsOneOffEdits(this.state.value.kind, this.editor.value));
   /** Until they are put right, nothing else about the apply can be changed, since that saves its edits first. */
-  readonly holdsInvalidEdits = computed(
-    () => this.editor.value?.dirty.value === true && !this.editor.value.canSave.value,
-  );
+  readonly holdsInvalidEdits = computed(() => this.editor.value?.cannotGoOnToReview.value === true);
   readonly editError = signal<string | undefined>(undefined);
   /** For an apply of a profile the repository doesn't use: whether applying adds it to the repository's profiles. */
   readonly addToRepositoryProfiles = signal(true);
@@ -321,7 +329,9 @@ export class Apply {
         await rm(dirname(file), { recursive: true, force: true });
         throw error;
       }
-      return review ? this.#review(repository, file, notice) : this.#edit(repository, file, current);
+      return review
+        ? this.#review(repository, file, notice)
+        : this.#edit(repository, file, current, imported !== undefined);
     });
   }
 
@@ -401,9 +411,9 @@ export class Apply {
     }
   }
 
-  async #edit(repository: string, file: string, current: () => boolean): Promise<ApplyState> {
+  async #edit(repository: string, file: string, current: () => boolean, justImported = false): Promise<ApplyState> {
     const staged = await resolveStagedApply(file);
-    const editor = new ProfileEditor(file, undefined, stagedStore);
+    const editor = editorOfOneOffEdits(file, justImported);
     await editor.load();
     if (!current()) {
       return { kind: 'idle' };

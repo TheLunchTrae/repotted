@@ -18,6 +18,7 @@ test('a part lacks what reading or writing it needs that the installation was no
   expect(permissionsMissingForProfilePart(app, 'actions', 'access_level')).toEqual([]);
   expect(permissionsMissingForProfilePart(app, 'security', 'code_scanning_ai_scan')).toEqual(['Code scanning alerts']);
   expect(permissionsMissingForProfilePart(app, 'environments')).toEqual(['Actions']);
+  expect(permissionsMissingForProfilePart(app, 'environments', 'variables')).toEqual([]);
   expect(permissionsMissingForProfilePart(app, 'variables')).toEqual([]);
   expect(permissionsMissingForProfilePart(app, 'labels')).toEqual(['Issues']);
   expect(permissionsMissingForProfilePart(app, 'repository', 'has_wiki')).toEqual([]);
@@ -26,6 +27,9 @@ test('a part lacks what reading or writing it needs that the installation was no
 test('a part lacks nothing when the installation is all there, or not known', () => {
   expect(permissionsMissingForProfilePart(installedWith(everyPermission), 'pages')).toEqual([]);
   expect(permissionsMissingForProfilePart(installedWith({ actions: 'write' }), 'variables')).toEqual(['Variables']);
+  expect(permissionsMissingForProfilePart(installedWith({ actions: 'write' }), 'environments', 'variables')).toEqual([
+    'Environments',
+  ]);
   expect(permissionsMissingForProfilePart({ status: 'unknown' }, 'pages')).toEqual([]);
   expect(permissionsMissingForProfilePart({ status: 'not_installed' }, 'labels')).toEqual([]);
 });

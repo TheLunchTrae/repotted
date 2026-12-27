@@ -213,6 +213,12 @@ export class Repositories {
   }
 
   /** Without its owner, unless another listed repository has the same name or the list isn't read yet. */
+  /** Its full name, when the list has it and GitHub shows it to everyone. */
+  publicRepositoryNamed(fullName: string): string | undefined {
+    return this.list.value?.repositories.find((listed) => sameName(listed.full_name, fullName) && !listed.private)
+      ?.full_name;
+  }
+
   shortNameOf(fullName: string): string {
     const { repositories: listed } = this.list.value ?? {};
     const name = nameWithoutOwner(fullName);

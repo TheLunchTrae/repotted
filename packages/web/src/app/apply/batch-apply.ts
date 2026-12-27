@@ -26,7 +26,7 @@ import { mkdir, rm } from '../../engine/files.js';
 import { dirname } from '../../engine/path.js';
 import { counted } from '../counted.js';
 import { failureMessage, messageOf } from '../failure.js';
-import { ProfileEditor } from '../profile-editor/profile-editor.js';
+import type { ProfileEditor } from '../profile-editor/profile-editor.js';
 import {
   assignedProfilesAround,
   assignmentKey,
@@ -50,7 +50,7 @@ import {
   type ImportedEdits,
   type ImportStart,
   saveOneOffEdits,
-  stagedStore,
+  editorOfOneOffEdits,
   withoutProfileFolders,
 } from './apply.js';
 import { type ComparedProfile, exclusionLabel, type PlanReview, reviewOfPlan } from './comparison.js';
@@ -356,7 +356,7 @@ export class BatchApply {
       await mkdir(dirname(edits), { recursive: true });
       // Only the edits are read from it: it is never planned, so the repository it names is any of the batch's.
       await createStagedApply(edits, first, [], [], editsToStart);
-      const editor = new ProfileEditor(edits, undefined, stagedStore);
+      const editor = editorOfOneOffEdits(edits, imported !== undefined);
       await editor.load();
       if (!current()) {
         return { kind: 'idle' };

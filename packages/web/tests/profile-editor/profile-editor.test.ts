@@ -1085,8 +1085,10 @@ test('what the installation was not given is turned off, and said once where it 
     actions_policies: [],
     rulesets: [],
     environments: ['Actions'],
+    variables: ['Variables'],
     labels: ['Issues'],
   });
+  expect(editor.environmentVariablesMissingPermissions.value).toEqual(['Environments']);
   expect(editor.installationSettingsUrl.value).toBe('https://github.com/settings/installations/1');
 
   editor.search('OIDC');

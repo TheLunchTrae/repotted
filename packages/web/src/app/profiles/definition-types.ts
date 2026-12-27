@@ -22,7 +22,15 @@ export const definitionTypes: readonly {
     title: 'Environments',
     path: '/environments',
   },
+  { kind: 'variable', section: 'variables', label: 'Variable', title: 'Variables', path: '/variables' },
 ];
+
+/** How a sentence names one that several profiles can use, as `reusable ruleset`. */
+export function reusableNoun({ kind, label }: (typeof definitionTypes)[number]): string {
+  return kind === 'actions-policy'
+    ? `reusable ${label}`
+    : `${kind === 'variable' ? 'shared' : 'reusable'} ${label.toLowerCase()}`;
+}
 
 /** Where a kind of definition is kept, from the profiles folder; '' for profiles. */
 export function libraryFolder(kind: DefinitionKind | undefined): string {

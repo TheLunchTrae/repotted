@@ -47,10 +47,8 @@ async function captureNamedDefinition(
     if (!live.available) {
       throw new Error(`Cannot capture variable ${targetName}: ${live.reason}`);
     }
-    const captured = profile.parse({
-      ...(owner === undefined ? {} : { owner_type: owner }),
-      variables: [live.variable],
-    });
+    // A variable is the same on every account, so one from an organization also suits a personal repository.
+    const captured = profile.parse({ variables: [live.variable] });
     return {
       profile: { kind, ...captured },
       warnings: variablesLikeSecrets(captured).map(({ name, message }) => ({

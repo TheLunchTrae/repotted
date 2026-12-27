@@ -9,6 +9,7 @@ import type { BatchApply, BatchMemberView, BatchProgress } from '../../app/apply
 import { exclusionLabel, type LinkedReviewNote, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
 import { counted } from '../../app/counted.js';
 import type { Router } from '../../app/navigation/router.js';
+import type { Profiles } from '../../app/profiles/profiles.js';
 import { BarActions } from '../layout/action-bar.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
@@ -172,12 +173,13 @@ function progressText({ writes, finished, total, checksTheRest }: BatchProgress)
 
 interface BatchProps {
   readonly batch: BatchApply;
+  readonly profiles: Profiles;
   readonly router: Router;
   /** How many queued applies are written before this page's. */
   readonly earlierApplies: number;
 }
 
-export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.Element {
+export function BatchPage({ batch, profiles, router, earlierApplies }: BatchProps): JSX.Element {
   const [reviewingAgain, reviewAgain] = usePendingAction();
   const [reviewing, review] = usePendingAction();
   const state = batch.state.value;
@@ -293,6 +295,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
             key={editor.file}
             name=""
             editor={editor}
+            sharedDefinitions={{ profiles, router }}
             landOn={landOn}
             onLanded={() => {
               setEditing(undefined);
@@ -308,7 +311,7 @@ export function BatchPage({ batch, router, earlierApplies }: BatchProps): JSX.El
                   pending={reviewing}
                   class="button button-primary"
                   type="button"
-                  disabled={reviewing || editor.saving.value || (editor.dirty.value && !editor.canSave.value)}
+                  disabled={reviewing || editor.saving.value || editor.cannotGoOnToReview.value}
                   onClick={() => {
                     run(review(() => batch.review()));
                   }}

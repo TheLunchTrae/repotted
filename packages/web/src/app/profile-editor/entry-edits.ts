@@ -7,6 +7,7 @@ import {
 } from '@repotted/core';
 
 import { basename } from '../../engine/path.js';
+import { withMembers } from '../with-members.js';
 import { bypassListProblem } from './bypass-actors.js';
 import {
   branchPolicyProblem,
@@ -20,8 +21,9 @@ import {
   statusChecksProblem,
 } from './entry-forms.js';
 import { ownUnsets, type ResolvedProfile } from './own-drafts.js';
+import { problemOfValueLikeSecret, type SecretCheck, variablesOf } from './variables.js';
 
-export const entryLists = ['actions_policies', 'rulesets', 'environments', 'labels'] as const;
+export const entryLists = ['actions_policies', 'rulesets', 'environments', 'variables', 'labels'] as const;
 export type EntryList = (typeof entryLists)[number];
 
 /** One value for each list, made in the order the editor shows the lists. */
@@ -30,6 +32,7 @@ export function perEntryList<Value>(valueOf: (list: EntryList) => Value): Readon
     actions_policies: valueOf('actions_policies'),
     rulesets: valueOf('rulesets'),
     environments: valueOf('environments'),
+    variables: valueOf('variables'),
     labels: valueOf('labels'),
   };
 }
@@ -41,14 +44,20 @@ export const entryNouns: Readonly<
   actions_policies: { article: 'an', one: 'Actions policy', many: 'Actions policies', title: 'Actions policy' },
   rulesets: { article: 'a', one: 'ruleset', many: 'rulesets', title: 'Ruleset' },
   environments: { article: 'an', one: 'environment', many: 'environments', title: 'Environment' },
+  variables: { article: 'a', one: 'variable', many: 'variables', title: 'Variable' },
   labels: { article: 'a', one: 'label', many: 'labels', title: 'Label' },
 };
+
+/** Every kind of entry in a sentence, as `Actions policies, rulesets, environments, variables, and labels`. */
+export function everyKindOfEntry(number: 'one' | 'many', type: 'conjunction' | 'disjunction' = 'conjunction'): string {
+  return new Intl.ListFormat('en', { type }).format(entryLists.map((list) => entryNouns[list][number]));
+}
 
 export type SaveMode = 'applies' | 'draft';
 
 /**
- * The field of the entry's form a problem shows under. An actor's goes by its
- * place in the list, and `entry` is the entry as a whole, shown above its fields.
+ * The field of the entry's form a problem shows under. An actor's, or that of
+ * an environment's variable, goes by its place in the list, and `entry` is the entry as a whole, shown above its fields.
  */
 export type EntryField =
   | 'name'
@@ -65,6 +74,8 @@ export type EntryField =
   | 'status-checks'
   | 'branch-patterns'
   | 'tag-patterns'
+  | `variable-${number}-${'name' | 'value'}`
+  | 'value'
   | 'color'
   | 'renamed-from'
   | 'entry';
@@ -108,7 +119,7 @@ export interface EntryRow {
   readonly applyProblem: string | undefined;
   /** Undefined while there is no `applyProblem`. */
   readonly applyProblemField: EntryField | undefined;
-  /** A draft may be unfinished, so this is only what is wrong with its name. */
+  /** A draft may be unfinished, so this is only what is wrong with its name, or a value that looks like a secret. */
   readonly draftProblem: string | undefined;
 }
 
@@ -183,7 +194,7 @@ function withTrimmedNameFirst(entry: Entry): Entry {
   return { name: nameOf(entry), ...rest };
 }
 
-/** What GitHub knows an entry by: a ruleset by its name as written, an environment or a label by its name in any case. */
+/** What GitHub knows an entry by: a ruleset by its name as written, an environment, a variable or a label by its name in any case. */
 function identity(list: EntryList, name: string): string {
   return list === 'rulesets' || list === 'actions_policies' ? name : name.toLowerCase();
 }
@@ -217,7 +228,15 @@ function invalidValue(list: EntryList, entry: Entry, invalid: InvalidValue): Ent
   if (list === 'actions_policies') {
     return invalidPolicyValue(invalid);
   }
-  const [key] = invalid.path;
+  const [key, index, part] = invalid.path;
+  if (
+    list === 'environments' &&
+    key === 'variables' &&
+    typeof index === 'number' &&
+    (part === 'name' || part === 'value')
+  ) {
+    return { field: `variable-${index}-${part}`, message: invalid.message };
+  }
   if (key === 'prevent_self_review' && entry[key] === true) {
     return {
       field: 'entry',
@@ -225,7 +244,28 @@ function invalidValue(list: EntryList, entry: Entry, invalid: InvalidValue): Ent
         'Prevent self-review needs at least one required reviewer. Turn it off, or leave Required reviewers to GitHub.',
     };
   }
-  return { field: key === 'name' || key === 'color' ? key : 'entry', message: invalid.message };
+  return {
+    field: key === 'name' || key === 'color' || key === 'value' ? key : 'entry',
+    message: invalid.message,
+  };
+}
+
+const valueMissing = 'Give it a value.';
+
+function hasNoValue(variable: Entry): boolean {
+  return variable['absent'] !== true && variable['value'] === undefined;
+}
+
+function unfinishedVariableProblem(environment: Entry): EntryProblem | undefined {
+  for (const [index, variable] of variablesOf(environment).entries()) {
+    if (nameOf(variable) === '') {
+      return { field: `variable-${index}-name`, message: 'Give it a name.' };
+    }
+    if (hasNoValue(variable)) {
+      return { field: `variable-${index}-value`, message: valueMissing };
+    }
+  }
+  return undefined;
 }
 
 /** What GitHub would refuse in one of the entry's own fields, past its name. `otherNames` are the list's other names, as GitHub knows them. */
@@ -248,8 +288,12 @@ function fieldProblem(list: EntryList, entry: Entry, otherNames: readonly string
   if (list === 'environments') {
     return (
       problemIn('branch-patterns', branchPolicyProblem(entry, 'branch')) ??
-      problemIn('tag-patterns', branchPolicyProblem(entry, 'tag'))
+      problemIn('tag-patterns', branchPolicyProblem(entry, 'tag')) ??
+      unfinishedVariableProblem(entry)
     );
+  }
+  if (list === 'variables') {
+    return problemIn('value', hasNoValue(entry) ? valueMissing : undefined);
   }
   return (
     problemIn('color', entry['color'] !== undefined && hexColor(entry) === undefined ? colorProblem : undefined) ??
@@ -317,9 +361,23 @@ function writesFor(
   };
 }
 
+interface ValueInRow {
+  readonly value: unknown;
+  readonly field: EntryField;
+}
+
+function variableValuesIn(list: EntryList, entry: Entry | undefined): readonly ValueInRow[] {
+  if (list === 'variables') {
+    return [{ value: entry?.['value'], field: 'value' }];
+  }
+  return list === 'environments'
+    ? variablesOf(entry).map(({ value }, index) => ({ value, field: `variable-${index}-value` }))
+    : [];
+}
+
 /**
- * The changes to a profile's Actions policies, rulesets, environments, and
- * labels that aren't saved, over the profile as saved: what applies and this
+ * The changes to a profile's Actions policies, rulesets, environments,
+ * variables, and labels that aren't saved, over the profile as saved: what applies and this
  * profile's own draft, which each row starts from. A change holds its entry
  * whole, since the engine writes an entry whole, with the saved entry it was
  * made on, so a change is never written over an entry that has since changed
@@ -332,6 +390,14 @@ export class EntryEdits {
   #lastNewEntryNumber = 0;
   /** The key each entry goes by since a save added or renamed it, by every key it had before. */
   readonly #keysSinceSaves = new Map<string, string>();
+  /** By value, so it holds wherever the value is typed, for as long as the editor lasts. */
+  readonly #valuesSaidNotToBeSecrets = signal<ReadonlySet<string>>(new Set());
+  readonly #fileIsBeingAdded: boolean;
+
+  /** What a file that is being added has counts as new, though it is in the file already. */
+  constructor({ fileIsBeingAdded = false }: { readonly fileIsBeingAdded?: boolean } = {}) {
+    this.#fileIsBeingAdded = fileIsBeingAdded;
+  }
 
   readonly #slots = computed(() => perEntryList((list): readonly Slot[] => this.#slotsOf(list)));
 
@@ -351,6 +417,41 @@ export class EntryEdits {
   readonly someEntryCannotBeSavedToApply = computed(() => this.#some((row) => row.applyProblem !== undefined));
 
   readonly someChangedEntryCannotBeDraft = computed(() => this.#some((row) => row.draftProblem !== undefined));
+
+  readonly someValueMayBeSecret = computed(() =>
+    this.#some((row) => this.#firstValueThatMayBeSecret(row) !== undefined),
+  );
+
+  /** Undefined for a value that looks like no secret, or that is saved in the entry already. */
+  secretCheckOf(row: Pick<EntryRow, 'list' | 'saved' | 'applied' | 'source'>, value: unknown): SecretCheck | undefined {
+    const problem = problemOfValueLikeSecret(value);
+    if (typeof value !== 'string' || problem === undefined) {
+      return undefined;
+    }
+    const savedValues =
+      this.#fileIsBeingAdded && row.source === 'here'
+        ? []
+        : [row.saved, row.applied].flatMap((entry) => variableValuesIn(row.list, entry).map((item) => item.value));
+    return savedValues.includes(value) ? undefined : { problem, saidNotToBeSecret: this.isSaidNotToBeSecret(value) };
+  }
+
+  isSaidNotToBeSecret(value: string): boolean {
+    return this.#valuesSaidNotToBeSecrets.value.has(value);
+  }
+
+  sayWhetherSecret(value: string, isSecret: boolean): void {
+    this.#valuesSaidNotToBeSecrets.value = withMembers(this.#valuesSaidNotToBeSecrets.value, [value], !isSecret);
+  }
+
+  #firstValueThatMayBeSecret(row: Row): EntryProblem | undefined {
+    for (const { value, field } of variableValuesIn(row.list, row.entry)) {
+      const check = this.secretCheckOf(row, value);
+      if (check?.saidNotToBeSecret === false) {
+        return { field, message: check.problem };
+      }
+    }
+    return undefined;
+  }
 
   setSaved(saved: ResolvedProfile | undefined): void {
     this.#saved.value = saved;
@@ -819,12 +920,12 @@ export class EntryEdits {
         ...row,
         applyProblem: applyProblem?.message,
         applyProblemField: applyProblem?.field,
-        draftProblem: row.unsaved ? this.#problem(row, all, false)?.message : undefined,
+        draftProblem: (row.unsaved ? this.#problem(row, all, false) : this.#firstValueThatMayBeSecret(row))?.message,
       };
     });
   }
 
-  /** Why a row can't be saved: for one that applies, anything; for a draft, which may be unfinished, only its name. */
+  /** Why a row can't be saved: for one that applies, anything; for a draft, which may be unfinished, only its name or a secret. */
   #problem(row: Row, all: readonly Row[], applies: boolean): EntryProblem | undefined {
     const { list, entry } = row;
     const name = nameOf(entry);
@@ -872,8 +973,9 @@ export class EntryEdits {
         message: `${name} is the saved name of one you renamed or took out. Save that first, or choose another name.`,
       };
     }
-    if (!applies) {
-      return undefined;
+    const secret = this.#firstValueThatMayBeSecret(row);
+    if (secret !== undefined || !applies) {
+      return secret;
     }
     const problem =
       row.unsaved || row.inDraft !== undefined

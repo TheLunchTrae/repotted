@@ -254,11 +254,11 @@ test('a plan warns of each value that looks like a secret, once and without the 
 });
 
 describe('capture', () => {
-  test('of one variable gives a definition of it, by its name in any case', async () => {
+  test('of one variable gives a definition of it for any owner, by its name in any case', async () => {
     const github = new FakeGitHub({ variables: [{ name: 'TEAM', value: 'A1' }] });
 
     expect(await captureDefinition(github, repo, 'variable', 'team')).toEqual({
-      profile: { kind: 'variable', owner_type: 'organization', variables: [{ name: 'TEAM', value: 'A1' }] },
+      profile: { kind: 'variable', variables: [{ name: 'TEAM', value: 'A1' }] },
       warnings: [],
     });
     await expect(captureDefinition(github, repo, 'variable', 'OTHER')).rejects.toThrow(

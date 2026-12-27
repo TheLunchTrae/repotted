@@ -318,24 +318,26 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
       <div class="page-heading">
         <div>
           <h1 id="profile-heading">{listing.name}</h1>
-          <p class="muted">
-            {listing.owner_type === null ? 'For any owner' : ownerTypes[listing.owner_type]}
-            {editor?.loaded.value === true && (
-              <>
-                {' '}
-                <button
-                  class="link link-in-text"
-                  type="button"
-                  aria-label="Change who the profile is for"
-                  onClick={() => {
-                    setChangingOwner(true);
-                  }}
-                >
-                  Change
-                </button>
-              </>
-            )}
-          </p>
+          {(listing.kind !== 'variable' || listing.owner_type !== null) && (
+            <p class="muted">
+              {listing.owner_type === null ? 'For any owner' : ownerTypes[listing.owner_type]}
+              {editor?.loaded.value === true && (
+                <>
+                  {' '}
+                  <button
+                    class="link link-in-text"
+                    type="button"
+                    aria-label="Change who the profile is for"
+                    onClick={() => {
+                      setChangingOwner(true);
+                    }}
+                  >
+                    Change
+                  </button>
+                </>
+              )}
+            </p>
+          )}
           <p class="mono small muted">{profiles.pathOf(listing)}</p>
         </div>
         <div class="page-actions">
@@ -466,7 +468,7 @@ export function Profile({ listing, profiles, applyAfterSave, router, onLeave }: 
             discardDraft: () => profiles.discardDraft(),
             onGitHub: profiles.source.value.kind === 'repository',
           }}
-          sharedDefinitions={listing.kind === undefined ? { profiles, router } : undefined}
+          sharedDefinitions={{ profiles, router }}
           listsConfigurationProblems={listing.problem !== null}
         />
       )}

@@ -2,7 +2,7 @@ import type { JSX } from 'preact';
 import { useId } from 'preact/hooks';
 
 import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
-import { definitionTypes } from '../../app/profiles/definition-types.js';
+import { definitionTypes, reusableNoun } from '../../app/profiles/definition-types.js';
 import type { ReusableSection } from '../../app/profiles/save-reusable-definitions.js';
 import { Check } from '../layout/check.js';
 
@@ -27,14 +27,13 @@ export function ReusableDefinitionOption({
   if (library === undefined) {
     return null;
   }
-  const noun = section === 'actions_policies' ? library.label : library.label.toLowerCase();
   const key = entryKey;
   const name = editor.reusableName(key);
   const problem = editor.reusableProblem.value;
   return (
     <fieldset class="reusable-definition-option" disabled={editor.saving.value}>
       <Check
-        label={`Also save as a reusable ${noun}`}
+        label={`Also save as a ${reusableNoun(library)}`}
         checked={name !== undefined}
         onCheck={(checked) => {
           editor.setReusable(section, key, checked ? defaultName : undefined);

@@ -286,7 +286,8 @@ environments:
 **Don't put a secret in a variable.** GitHub shows variables in workflow logs,
 anyone who can read your profiles can read the value, and Git keeps it after
 you change it. Plans warn when a value looks like a well-known secret, such as
-a GitHub token or a private key, but they don't stop you. Use a GitHub Actions
+a GitHub token or a private key, but they don't stop you. The web app
+[asks before it saves one](web-app.md#share-variables). Use a GitHub Actions
 secret instead.
 
 `capture` leaves a repository's variables out, those of its environments
@@ -296,6 +297,9 @@ variable from one a repository has, capture it by its name:
 ```sh
 repotted capture octo-org/app --kind variable --name APPLE_TEAM_ID --output APPLE_TEAM_ID.yaml
 ```
+
+The file has no owner type, so profiles for organizations and for personal
+accounts can both use it.
 
 ### Share a variable
 
@@ -323,6 +327,9 @@ environments:
     references:
       variables: [ASC_API_ISSUER_ID.yaml]
 ```
+
+The web app keeps shared variables in
+[a library of their own](web-app.md#share-variables).
 
 You can also apply the file directly or assign it to a repository, as a
 profile. [How references resolve](#how-references-resolve) says which value
@@ -658,7 +665,7 @@ references, those of environments included, and deletion refuses definitions
 that a profile or another definition still references.
 Update the profiles that use a shared definition before deleting it.
 
-The web app keeps policies, rulesets, and environments in libraries of their own; see
+The web app keeps policies, rulesets, environments, and variables in libraries of their own; see
 [Shared definitions](web-app.md#shared-definitions).
 
 ## Full section ownership

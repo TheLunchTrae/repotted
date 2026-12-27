@@ -508,11 +508,12 @@ function SignedIn({
         ) : path === ownSettingsPage ? (
           <OwnSettingsPage repositories={repositories} profiles={profiles} assignments={assignments} router={router} />
         ) : path === '/batch' ? (
-          <BatchPage batch={batch} router={router} earlierApplies={queue.earlierThan(batch)} />
+          <BatchPage batch={batch} profiles={profiles} router={router} earlierApplies={queue.earlierThan(batch)} />
         ) : path === '/apply' ? (
           <ApplyPage
             apply={apply}
             repositories={repositories}
+            profiles={profiles}
             router={router}
             earlierApplies={queue.earlierThan(apply)}
           />

@@ -93,6 +93,21 @@ test('shortens a repository to its name unless another owner has one of that nam
   expect(repositories.shortNameOf('trae/web')).toBe('trae/web');
 });
 
+test('names a repository everyone can see, and none that is private or not in the list', async () => {
+  const repositories = await opened(
+    new FakeGitHub({
+      account: detailed([
+        { full_name: 'Trae/configs', private: false },
+        { full_name: 'trae/dotfiles', private: true },
+      ]),
+    }),
+  );
+
+  expect(repositories.publicRepositoryNamed('trae/Configs')).toBe('Trae/configs');
+  expect(repositories.publicRepositoryNamed('trae/dotfiles')).toBeUndefined();
+  expect(repositories.publicRepositoryNamed('trae/gone')).toBeUndefined();
+});
+
 test('a search or a hidden owner that takes the opened repository out of view closes it', async () => {
   const repositories = await opened(new FakeGitHub({ account: account(everyone) }));
   const web = repositories.groups.value[1]?.repositories[1];

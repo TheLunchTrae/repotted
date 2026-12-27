@@ -5,25 +5,23 @@ import { PendingButton, usePendingAction } from '../layout/pending-button.js';
 
 import { sectionTitles } from '../../app/apply/comparison.js';
 import { counted } from '../../app/counted.js';
-import type { Router } from '../../app/navigation/router.js';
 import { entryLists, type SaveMode } from '../../app/profile-editor/entry-edits.js';
-import type {
-  ChoiceToConfirm,
-  EditorPlace,
-  ProfileEditor,
-  SettingFilter,
-  SettingRow,
+import {
+  brokenVariableLinkIn,
+  type ChoiceToConfirm,
+  type EditorPlace,
+  type ProfileEditor,
+  type SettingFilter,
+  type SettingRow,
 } from '../../app/profile-editor/profile-editor.js';
 import type { SettingField } from '../../app/profile-editor/setting-fields.js';
-import type { Profiles } from '../../app/profiles/profiles.js';
-import { dirname } from '../../engine/path.js';
 import { BarActions } from '../layout/action-bar.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
 import { TextList } from '../layout/text-list.js';
-import { SharedDefinition } from '../profiles/shared-definitions.js';
+import { SharedDefinition, type SharedDefinitions } from '../profiles/shared-definitions.js';
 import { ActionSearchBox } from './action-search.js';
 import {
   BatchActions,
@@ -39,6 +37,7 @@ import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { PatternChecks } from './pattern-checks.js';
 import { SavePreviewDialog } from './save-preview.js';
 import { SaveProblems } from './save-problems.js';
+import { NotASecretCheck } from './variables.js';
 
 function Control({ row, editor }: { readonly row: SettingRow; readonly editor: ProfileEditor }): JSX.Element {
   const { field, value, typedTextProblem: invalid, textBeingTyped: text } = row;
@@ -368,9 +367,13 @@ function DiscardDraft({ saving, onClose }: Pick<DraftProps, 'saving'> & { readon
 function DraftBanner({ editor, saving }: DraftProps): JSX.Element | null {
   const [discarding, setDiscarding] = useState(false);
   const count = editor.draftCount.value;
-  const warnings = editor.savedDraftWarnings.value;
+  const warnings = editor.savedWarnings.value;
   if (count === 0) {
-    return null;
+    return warnings.length === 0 ? null : (
+      <div class="notice notice-drift">
+        <TextList items={warnings} />
+      </div>
+    );
   }
   return (
     <div class="notice notice-drift">
@@ -410,6 +413,28 @@ function DraftBanner({ editor, saving }: DraftProps): JSX.Element | null {
   );
 }
 
+/** Asks about the variables that the file being added brings and the editor has no field for. */
+function VariablesBeside({ editor }: Pick<DraftProps, 'editor'>): JSX.Element | null {
+  const variables = editor.variablesBesideLikeSecrets.value;
+  return variables.length === 0 ? null : (
+    <div class="notice notice-drift">
+      {variables.map((variable, index) => (
+        <div key={index} role="group" aria-label={variable.name}>
+          <p>
+            <strong class="mono">{variable.name}</strong> {variable.problem}
+          </p>
+          <NotASecretCheck
+            check={variable}
+            onSay={(isNotSecret) => {
+              run(editor.sayWhetherSecret(variable.value, !isNotSecret));
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function configurationNoticeId(editor: ProfileEditor, problem: ConfigurationProblem): string {
   return `configuration-${String(editor.configurationProblems.value.indexOf(problem))}`;
 }
@@ -426,7 +451,7 @@ interface ProfileSettingsProps {
   readonly saving: EditorSaving;
   /** Whether what makes the profile invalid is also listed over the settings, with links to each place. */
   readonly listsConfigurationProblems?: boolean;
-  readonly sharedDefinitions?: { readonly profiles: Profiles; readonly router: Router } | undefined;
+  readonly sharedDefinitions: SharedDefinitions;
   /** A place to go to, as when a link outside the editor names one; each new object is gone to. */
   readonly landOn?: EditorPlace | undefined;
   /** Once the editor has gone to `landOn`, so the owner lets go of it and a later editor doesn't go there again. */
@@ -475,18 +500,7 @@ export function ProfileSettings({
     })),
   ];
   const current = list ?? shown?.section.section ?? '';
-  const sharedDefinition =
-    sharedDefinitions === undefined ? null : (
-      <SharedDefinition
-        section={current}
-        profiles={sharedDefinitions.profiles}
-        router={sharedDefinitions.router}
-        folder={dirname(editor.file)}
-        references={editor.references.value}
-        disabled={editor.saving.value}
-        onChange={(references) => run(editor.setReferences(references))}
-      />
-    );
+  const sharedDefinition = <SharedDefinition section={current} editor={editor} {...sharedDefinitions} />;
   const [entryGoTo, setEntryGoTo] = useState<EntryGoTo | undefined>(undefined);
   const [placeToLand, setPlaceToLand] = useState<
     { readonly id: string; readonly marks: string; readonly orElseTab?: string } | undefined
@@ -601,6 +615,7 @@ export function ProfileSettings({
         <InvalidProfile editor={editor} onGoTo={goTo} />
       )}
       <DraftBanner editor={editor} saving={saving} />
+      <VariablesBeside editor={editor} />
       {editor.problemsBlockingSave.value.map((problem) => {
         const place = problem.place;
         if (place.kind !== 'configuration') {
@@ -625,7 +640,9 @@ export function ProfileSettings({
                   run(editor.removeInvalidConfiguration(place.problem));
                 }}
               >
-                Remove invalid configuration
+                {brokenVariableLinkIn(place.problem) === undefined
+                  ? 'Remove invalid configuration'
+                  : 'Take out this link'}
               </button>
             ) : (
               <p class="muted small">Open {problem.where} to correct this configuration.</p>
@@ -850,6 +867,7 @@ export function ProfileSettings({
                 list={list}
                 goTo={entryGoTo?.list === list ? entryGoTo : undefined}
                 single={editor.definitionSection.value === list}
+                shared={sharedDefinitions}
               />
             </div>
           )}

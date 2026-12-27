@@ -499,6 +499,7 @@ export function ImportPage({
               discardDraft: () => editor.discardDraft((write) => write()),
               onGitHub: profiles.source.value.kind === 'repository',
             }}
+            sharedDefinitions={{ profiles, router }}
             listsConfigurationProblems
           />
         )}
