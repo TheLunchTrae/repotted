@@ -555,6 +555,22 @@ test('a repository whose filler GitHub refused isn’t selected once someone has
   expect(batch.secrets.toSet.value).toEqual([]);
 });
 
+test('a repository that was deselected stays so through a review with filler chosen', async () => {
+  const { open } = await world(onlyToken, { secrets: [{ name: 'NPM_TOKEN', updated_at }] });
+  const { batch, assignments } = await open();
+  await assignments.fillers.record(app, { name: 'NPM_TOKEN', setAt: updated_at }).saved;
+  await reviewBatchOn(batch, [app, api], onlyToken);
+  expect(selectedFor(batch, 'NPM_TOKEN')).toEqual([app, api]);
+  batch.secrets.select(secretOf(batch, 'NPM_TOKEN'), [app], false);
+  batch.secrets.values.useFillerFor(repositorySecret, true);
+
+  await batch.reviewAgain();
+  batch.secrets.values.useFillerFor(repositorySecret, false);
+  batch.secrets.values.type(repositorySecret, 'made-up');
+
+  expect(selectedFor(batch, 'NPM_TOKEN')).toEqual([api]);
+});
+
 test('without filler, what was selected to be replaced is selected again', async () => {
   const { open } = await world(onlyToken, { secrets: [{ name: 'NPM_TOKEN', updated_at }] });
   const { batch } = await open();

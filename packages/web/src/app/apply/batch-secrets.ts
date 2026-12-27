@@ -157,7 +157,7 @@ export class BatchSecrets {
     );
   }
 
-  /** While the one value for all is filler, which never replaces another. What was selected is again without it. */
+  /** While the one value for all is filler, which never replaces another. */
   keepsItsValue(batchSecret: BatchSecret, item: SecretOfRepository): boolean {
     const { name, environment } = batchSecret;
     return (
@@ -259,14 +259,15 @@ export class BatchSecrets {
     this.#startsOpen.value = this.#secrets.peek().some((secret) => this.isAskedFor(secret));
   }
 
-  /** They were selected for lacking the secret, and not to have a value replaced. */
+  /** Filler was to go to what lacks the secret, so a value set by now is replaced only once it is selected again. */
   #deselectThoseSetBeforeFiller(): void {
     for (const secret of this.#secrets.peek()) {
+      const { selected } = this.#choicesFor(secret);
       const setSince = secret.repositories
         .filter((item) => !lacksSecret(item) && this.values.usesFillerFor(this.valuePlaceOf(secret, item.repository)))
-        .map(({ repository }) => repository.toLowerCase());
-      const { selected } = this.#choicesFor(secret);
-      if (setSince.some((repository) => selected.has(repository))) {
+        .map(({ repository }) => repository.toLowerCase())
+        .filter((repository) => selected.get(repository) === true);
+      if (setSince.length > 0) {
         this.#choose(secret, { selected: new Map([...selected].filter(([name]) => !setSince.includes(name))) });
       }
     }
