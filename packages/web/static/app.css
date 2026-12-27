@@ -303,6 +303,14 @@ body:has(dialog[open]) .toasts {
   gap: 6px;
 }
 
+.menu-item .pending-label > span {
+  justify-self: start;
+}
+
+.menu-item .pending-label-busy {
+  flex-direction: row-reverse;
+}
+
 .pending-label > span[aria-hidden='true'] {
   visibility: hidden;
 }
