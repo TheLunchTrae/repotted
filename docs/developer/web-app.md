@@ -49,8 +49,9 @@ browser.
   check. `worker.test.ts` tests the Worker.
 - `aliases.ts`: the engine's Node modules and what stands in for each in the
   page. `build.ts` and the root `vitest.config.ts` both read it.
-- `static/`: the HTML, the CSS, the fonts, and `_headers`, the headers
-  Cloudflare adds to every static file.
+- `static/`: the HTML, the CSS, the fonts, the tab icon, and `_headers`, the
+  headers Cloudflare adds to every static file. `favicon.ico` is `favicon.svg`
+  drawn at 16, 32, and 48 pixels, for browsers that don't take an SVG icon.
 - `build.ts`: copies `static/` into `dist/` and bundles the page into
   `dist/app.js`. Wrangler runs it before every deploy and dev session.
 - `wrangler.jsonc`: the Worker's config. `assets.run_worker_first` sends only
