@@ -247,6 +247,7 @@ export class BatchSecrets {
     const listedKeys = new Set(places.map(secretPlaceKey));
     this.#choices.value = new Map([...this.#choices.peek()].filter(([key]) => listedKeys.has(key)));
     this.#secrets.value = batchSecretsOf(repositories);
+    this.#deselectThoseSetBeforeFiller();
     this.values.forgetFillersOf(
       this.#secrets
         .peek()
@@ -258,10 +259,22 @@ export class BatchSecrets {
     this.#startsOpen.value = this.#secrets.peek().some((secret) => this.isAskedFor(secret));
   }
 
+  /** They were selected for lacking the secret, and not to have a value replaced. */
+  #deselectThoseSetBeforeFiller(): void {
+    for (const secret of this.#secrets.peek()) {
+      const setSince = secret.repositories
+        .filter((item) => !lacksSecret(item) && this.values.usesFillerFor(this.valuePlaceOf(secret, item.repository)))
+        .map(({ repository }) => repository.toLowerCase());
+      const { selected } = this.#choicesFor(secret);
+      if (setSince.some((repository) => selected.has(repository))) {
+        this.#choose(secret, { selected: new Map([...selected].filter(([name]) => !setSince.includes(name))) });
+      }
+    }
+  }
+
   /**
    * Whoever typed a value saw which repositories get it, so a review that finds one set or missing by then changes none.
-   * One that couldn't be selected was nobody's choice, so it starts afresh once it can be. So does one that was to get
-   * filler, which was selected for lacking the secret and not to have a value replaced.
+   * One that couldn't be selected was nobody's choice, so it starts afresh once it can be.
    */
   #keepSelectionsOfTypedValues(): void {
     for (const secret of this.#secrets.peek().filter((each) => this.#holdsTypedValue(each))) {
@@ -270,9 +283,7 @@ export class BatchSecrets {
         selected: new Map([
           ...this.#choicesFor(secret).selected,
           ...secret.repositories
-            .filter(
-              (item) => canBeSelected(item) && !this.values.usesFillerFor(this.valuePlaceOf(secret, item.repository)),
-            )
+            .filter(canBeSelected)
             .map((item) => [item.repository.toLowerCase(), this.#isChosen(secret, item)] as const),
         ]),
       });

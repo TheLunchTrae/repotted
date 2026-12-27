@@ -389,18 +389,6 @@ test('a secret that holds filler asks for its real value, like a missing one, an
   expect(status()).toContain('1 secret to set. ');
 });
 
-test('a record of filler that arrives while the review is shown changes what the page says', async () => {
-  const github = new FakeGitHub({ secrets: [{ name: 'NPM_TOKEN', updated_at }] });
-  const { body, fillers, status } = await reviewPage(github, { text: 'secrets: [{ name: NPM_TOKEN }]\n' });
-  expect(body.text).toContain('Repository secrets 1 set');
-
-  fillers.record('lunch/app', { name: 'NPM_TOKEN', setAt: updated_at });
-  await pageDrawn();
-
-  expect(body.text).toContain('Repository secrets 1 filler value');
-  expect(status()).toContain('but 1 secret holds a filler value.');
-});
-
 test('the question before an apply names the secrets that get filler apart', () => {
   const missing = { state: 'missing', lockReason: undefined, holdsFiller: false } as const;
   const token = { ...repositorySecret, ...missing, getsFiller: true };

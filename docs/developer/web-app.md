@@ -1159,8 +1159,9 @@ GitHub never says what a secret holds. So the queue reads the secret's
 `updated_at` back after the write, and `filler-secrets.ts` records it by
 repository, environment and name under the shared key `filler-secrets`. A secret
 holds filler while its `updated_at` is the recorded one, which `fillers.holds`
-answers for the reviews, a comparison and the default settings' row, each time
-they are drawn, since a sync can bring a record later. The repository's panel
+answers for the reviews as they are made, so that a record that a sync brings
+selects nothing by itself, and for a comparison and the default settings' row
+each time they are drawn. The repository's panel
 reads nothing from GitHub, so it doesn't say. The times are to the second, so a
 real value that the app writes drops the record by itself, rather than by its
 time. Someone else who sets the same secret in the moment between the last look

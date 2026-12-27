@@ -538,6 +538,23 @@ test('a batch writes filler where the secret is missing, never over a value, and
   expect(Object.keys(record(saved()[fillerSecretsKey]))).toEqual([api, web]);
 });
 
+test('a repository whose filler GitHub refused isn’t selected once someone has set the secret there', async () => {
+  const { open, fakes } = await world(onlyToken);
+  const { batch } = await open();
+  await reviewBatchOn(batch, [app, api], onlyToken);
+  batch.secrets.values.useFillerFor(repositorySecret, true);
+  fakes[0].fail(`PUT /repos/${app}/actions/secrets/NPM_TOKEN`, answered(422, 'Not now'), 1);
+  await batch.apply();
+  fakes[0].state.secrets = [{ name: 'NPM_TOKEN', updated_at }];
+
+  await batch.reviewAgain();
+  batch.secrets.values.useFillerFor(repositorySecret, false);
+  batch.secrets.values.type(repositorySecret, 'made-up');
+
+  expect(selectedFor(batch, 'NPM_TOKEN')).toEqual([]);
+  expect(batch.secrets.toSet.value).toEqual([]);
+});
+
 test('without filler, what was selected to be replaced is selected again', async () => {
   const { open } = await world(onlyToken, { secrets: [{ name: 'NPM_TOKEN', updated_at }] });
   const { batch } = await open();
@@ -594,7 +611,7 @@ test('an apply reviewed before the filler was written leaves the record of it', 
   expect(saved()).toHaveProperty(fillerSecretsKey);
 });
 
-test('a record that a sync brings once the review is shown marks the secret in it', async () => {
+test('a record that a sync brings once the review is shown selects nothing, and marks the secret in the next one', async () => {
   const { open } = await world(onlyToken, { secrets: [{ name: 'NPM_TOKEN', updated_at }] });
   const [tab, elsewhere] = [await open(), await open()];
   await tab.review();
@@ -604,9 +621,12 @@ test('a record that a sync brings once the review is shown marks the secret in i
 
   await elsewhere.assignments.fillers.record(app, { name: 'NPM_TOKEN', setAt: updated_at }).saved;
   await tab.preferences.reload();
+  expect(selectedFor(tab.batch, 'NPM_TOKEN')).toEqual([api]);
 
+  await tab.review();
+  await reviewBatchOn(tab.batch, [app, api], onlyToken);
   expect(reviewed(tab)).toMatchObject([{ holdsFiller: true }]);
-  expect(selectedFor(tab.batch, 'NPM_TOKEN')).toEqual([api, app]);
+  expect(selectedFor(tab.batch, 'NPM_TOKEN')).toEqual([app, api]);
 });
 
 test('a comparison says that a secret holds filler, which is no difference and no match', async () => {

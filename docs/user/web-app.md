@@ -581,9 +581,8 @@ choice: the secret stays **Missing**, and later reviews ask for it again.
 
 Filler never replaces a value. It is offered only for a missing secret, and if
 someone sets the secret before the apply gets to it, that value stays and the
-page says so. If someone sets it at the very moment that the filler is written,
-the page says that the secret may need its value again. To replace filler,
-enter the real value in a later review.
+page says so. Repotted can't notice someone setting it at the very moment that
+the filler is written. To replace filler, enter the real value in a later review.
 
 GitHub doesn't say what a secret holds, so Repotted records which ones it gave
 filler, with the time that GitHub gives for the write. The record is kept
