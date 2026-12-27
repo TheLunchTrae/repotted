@@ -151,7 +151,7 @@ test('a name the account already has creates nothing and names the repository', 
   expect(creation.problem.value).toEqual({
     kind: 'name taken',
     repository: 'trae/repotted-config',
-    byLastTry: false,
+    maybeByLastTry: false,
   });
   expect(creation.unfinished.value).toBe(true);
   expect(account.created).toEqual([]);
@@ -176,7 +176,7 @@ test('when the answer is lost, it says the repository may be there, and the same
   expect(creation.problem.value).toEqual({
     kind: 'name taken',
     repository: 'trae/repotted-config',
-    byLastTry: true,
+    maybeByLastTry: true,
   });
   expect(account.created).toHaveLength(1);
   expect(heard.created).toBe(1);

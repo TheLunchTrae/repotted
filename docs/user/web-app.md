@@ -1626,7 +1626,8 @@ repositories only. When something goes wrong:
   reload. **Try again** goes on with it and never creates a second one. After **Not
   now** or a reload, connect it with **Use a GitHub repository…**.
 - **GitHub didn't confirm it:** the repository may be there. Try again with
-  the same name; if it is, Repotted says so and offers to use it.
+  the same name; if it is, Repotted says so, creates nothing, and offers to
+  use it.
 
 ### Find your config repository from a new browser
 

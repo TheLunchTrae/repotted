@@ -43,10 +43,10 @@ function ProblemOfCreating({
     return (
       <div class="notice notice-problem" role="alert">
         <p>
-          {problem.byLastTry ? (
+          {problem.maybeByLastTry ? (
             <>
-              <span class="mono">{problem.repository}</span> is there now, so your last try most likely created it. Keep
-              your profiles in that one.
+              <span class="mono">{problem.repository}</span> is there. Your last try may have created it: if so, keep
+              your profiles in it. If you already had it, you can choose another name.
             </>
           ) : (
             <>

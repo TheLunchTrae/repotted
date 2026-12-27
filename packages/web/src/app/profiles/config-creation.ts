@@ -22,8 +22,8 @@ interface CreatedRepository {
 
 export type CreationProblem =
   | { readonly kind: 'failed'; readonly message: string }
-  /** `byLastTry` when GitHub never confirmed a try with the same name, which then most likely created it. */
-  | { readonly kind: 'name taken'; readonly repository: string; readonly byLastTry: boolean }
+  /** `maybeByLastTry` when GitHub never confirmed a try with the same name, which then may have created it. */
+  | { readonly kind: 'name taken'; readonly repository: string; readonly maybeByLastTry: boolean }
   | { readonly kind: 'not allowed'; readonly message: string };
 
 const suggested: NewConfigRepository = { name: 'repotted-config', visibility: 'private', addProfiles: true };
@@ -88,6 +88,7 @@ export class ConfigCreation {
       if (created === undefined) {
         return undefined;
       }
+      this.#unconfirmed = undefined;
       this.created.value = created;
       const connected = await this.#connect(created.repository);
       this.#onCreated();
@@ -148,11 +149,11 @@ export class ConfigCreation {
       };
     }
     if (error instanceof GitHubError && error.status === 422 && /already exists/iu.test(message)) {
-      const byLastTry = this.#unconfirmed !== undefined && sameName(this.#unconfirmed, repository);
-      if (byLastTry) {
+      const maybeByLastTry = this.#unconfirmed !== undefined && sameName(this.#unconfirmed, repository);
+      if (maybeByLastTry) {
         this.#onCreated();
       }
-      return { kind: 'name taken', repository, byLastTry };
+      return { kind: 'name taken', repository, maybeByLastTry };
     }
     if (error instanceof GitHubError && ((error.status === 403 && !error.rateLimited) || error.status === 404)) {
       return { kind: 'not allowed', message };
