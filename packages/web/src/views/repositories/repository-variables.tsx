@@ -164,21 +164,21 @@ function OnlyOnGitHub(props: OnGitHubProps): JSX.Element {
   );
 }
 
-/** For a repository that shows none, which is only so once every profile it uses is read. */
-function NoVariables({
-  repository,
+export function areProfilesReadFor({ full_name: fullName }: Repository, assignments: RepositoryProfiles): boolean {
+  return assignments.areProfilesListed.value && assignments.status(fullName).kind !== 'checking';
+}
+
+/** For a repository that shows none of what its profiles hold, while that can still change. */
+export function ProfilesNotRead({
   profiles,
   assignments,
-}: Pick<OnGitHubProps, 'repository' | 'profiles' | 'assignments'>): JSX.Element {
-  if (!assignments.areProfilesListed.value && profiles.listingError.value !== undefined) {
-    return <p class="muted small">Your profiles couldn't be read.</p>;
-  }
-  return !assignments.areProfilesListed.value || assignments.status(repository.full_name).kind === 'checking' ? (
+}: Pick<OnGitHubProps, 'profiles' | 'assignments'>): JSX.Element {
+  return !assignments.areProfilesListed.value && profiles.listingError.value !== undefined ? (
+    <p class="muted small">Your profiles couldn't be read.</p>
+  ) : (
     <Loading>
       <span class="small">Reading your profiles…</span>
     </Loading>
-  ) : (
-    <p class="muted small">None yet.</p>
   );
 }
 
@@ -206,7 +206,11 @@ export function PanelVariables({
         </button>
       </div>
       {variables.length === 0 ? (
-        <NoVariables repository={repository} profiles={profiles} assignments={assignments} />
+        areProfilesReadFor(repository, assignments) ? (
+          <p class="muted small">None yet.</p>
+        ) : (
+          <ProfilesNotRead profiles={profiles} assignments={assignments} />
+        )
       ) : (
         <ul class="rows assigned-variables" aria-labelledby="repository-variables-heading">
           {variables.map((variable) => (

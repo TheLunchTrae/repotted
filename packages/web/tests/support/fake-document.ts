@@ -83,15 +83,25 @@ export class FakeNode {
   }
 
   focus(): void {
-    return undefined;
+    Reflect.set(document, 'activeElement', this);
+  }
+
+  get nextElementSibling(): FakeNode | null {
+    const sibling = this.nextSibling;
+    return sibling === null || sibling.nodeType === 1 ? sibling : sibling.nextElementSibling;
+  }
+
+  closest(name: string): FakeNode | null {
+    return this.localName === name ? this : (this.parentNode?.closest(name) ?? null);
   }
 
   removeEventListener(): undefined {
     return undefined;
   }
 
-  querySelector(): null {
-    return null;
+  /** Finds by an element's name alone, and nothing for any other selector. */
+  querySelector(name: string): FakeNode | null {
+    return this.all((element) => element.localName === name)[0] ?? null;
   }
 
   /** Every element in it for which `matches` holds, in the page's order. */

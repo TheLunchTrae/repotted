@@ -583,8 +583,14 @@ problems work as for any other. An entry is only a name, so
 profile and inside an environment's form. `readTypedSecretNames` in
 `app/profile-editor/secret-names.ts` reads what is typed or pasted. That text
 is held only by the field itself, never by `ProfileEditor` or a draft, until it
-is accepted as names. What looks like a secret's value is taken out of the field as
-it is refused, and a pasted one never gets there; a problem doesn't repeat it.
+is accepted as names. While there is any, the field hands the editor its problem
+and a way to add it (`holdTypedSecretNames`), so a save or a preview adds it
+first, or waits while it can't be added. What looks like a secret's value is
+taken out of the field as it is refused, and a pasted one never gets there. A
+problem doesn't repeat it, and says which of several names it is about by its
+place. A name is checked with core's `holdsSecretInName`, which finds a token
+in any case and with any text around it; a variable's value is checked with the
+stricter `looksLikeSecret`.
 The own settings page gives `SecretNamesNotice` the note on who can see the
 names, since it is the one editor that knows which repository they are for.
 
@@ -674,8 +680,9 @@ such as a whole number, then by `settingValueProblems`. An entry's problem
 names the field of its form it is in (`EntryField`), so the form shows it
 under that box. `ProfileEditor.problemsBlockingSave` lists everything that
 holds Save back, in tab order: typed text that can't be a value, a setting
-GitHub hides included; an entry that can't be saved to apply; and the engine's
-refusal of the changes together. `views/profile-editor/save-problems.tsx`
+GitHub hides included; an entry that can't be saved to apply; typed secret
+names that can't be added; and the engine's refusal of the changes together.
+`views/profile-editor/save-problems.tsx`
 draws it as the save bar's count and list, and `resetEverythingBlockingSave`
 resets each setting and unsaved entry in it. A saved draft entry offers
 navigation but no reset until it has an unsaved change. Ordinary tab

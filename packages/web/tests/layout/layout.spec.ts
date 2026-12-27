@@ -2222,7 +2222,9 @@ test('several secret names are added as they are pasted, and the button that tak
   await expect(field).toHaveValue('NPM_TOKEN');
 
   await page.getByRole('button', { name: 'Remove KEY_ONE', exact: true }).click();
-  await expect(field).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Remove KEY_TWO', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Add secret name', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Remove NPM_TOKEN', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Put back NPM_TOKEN', exact: true })).toBeFocused();

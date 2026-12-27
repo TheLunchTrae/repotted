@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 
+import { messageOfInvalidValue } from '../../app/profile-editor/entry-edits.js';
 import { type EditorPlace, nameOfPlace, type ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 
 interface InvalidProfileProps {
@@ -25,7 +26,7 @@ export function InvalidProfile({ editor, onGoTo }: InvalidProfileProps): JSX.Ele
               >
                 {nameOfPlace(place)}
               </button>
-              : {problem.message}
+              : {messageOfInvalidValue(problem.path, problem.message)}
             </li>
           );
         })}

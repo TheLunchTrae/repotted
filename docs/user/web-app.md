@@ -1179,14 +1179,16 @@ repository's own settings, or of one-off edits. An environment's form has
 **Secrets** too, for jobs that use it.
 
 Type a name and click **Add**, or press Enter. To add several, paste them, one a
-line or with commas or spaces between: they go on the list at once. Names are
+line or with commas or spaces between: they go on the list at once. A name you
+typed and didn't add goes on the list when you save. Names are
 put in uppercase as GitHub does. **Remove** takes a name off the list, and in a
 tab **Put back** undoes that until you save. The [actions for the whole
 list](#edit-a-profile) are **Reset all**, **Remove all**, and **Put all back**.
 
 **A profile holds names, never values.** What looks like a well-known secret,
-such as a GitHub token, is refused and cleared from the field, and Repotted
-doesn't keep it. It can't tell every value from a name, so check what you add.
+such as a GitHub token, is refused and cleared from the field with any text
+around it, and Repotted doesn't keep it. When one of several names can't be
+used, the message says which by its place, and none are added. It can't tell every value from a name, so check what you add.
 
 Nothing here deletes a secret from GitHub. A name you remove, and a secret you
 never listed, stay there as they are. To delete one, use GitHub.

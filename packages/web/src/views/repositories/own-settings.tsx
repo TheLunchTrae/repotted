@@ -135,7 +135,7 @@ export function OwnSettingsPage({
     }
     notifications?.show({
       message: `Own settings of ${repository} saved.`,
-      detail: 'Review an apply to change the repository.',
+      detail: 'Nothing changes on GitHub until you review an apply.',
     });
     // Unless the file still needs putting right, or another page was opened while the save ran.
     if (repair === undefined && router.path.peek() === ownSettingsPage) {

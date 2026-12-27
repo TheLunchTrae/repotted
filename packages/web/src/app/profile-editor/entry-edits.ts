@@ -7,6 +7,7 @@ import {
 } from '@repotted/core';
 
 import { basename } from '../../engine/path.js';
+import { ordinal } from '../counted.js';
 import { withMembers } from '../with-members.js';
 import { bypassListProblem } from './bypass-actors.js';
 import {
@@ -211,6 +212,14 @@ function identity(list: EntryList, name: string): string {
   return list === 'rulesets' || list === 'actions_policies' ? name : name.toLowerCase();
 }
 
+/** With the place of the secret it is about when that is in an environment, since its name could be a value and isn't repeated. */
+export function messageOfInvalidValue(path: readonly PropertyKey[], message: string): string {
+  const [list, , part, index] = path;
+  return list === 'environments' && part === 'secrets' && typeof index === 'number'
+    ? `The ${ordinal(index + 1)} secret can't be used. ${message}`
+    : message;
+}
+
 const colorProblem = 'The color is six hex digits, such as a2eeef, with or without #.';
 
 type InvalidValue = ReturnType<typeof entryValueProblems>[number];
@@ -258,7 +267,7 @@ function invalidValue(list: EntryList, entry: Entry, invalid: InvalidValue): Ent
   }
   return {
     field: key === 'name' || key === 'color' || key === 'value' ? key : 'entry',
-    message: invalid.message,
+    message: messageOfInvalidValue([list, 0, ...invalid.path], invalid.message),
   };
 }
 
@@ -526,11 +535,13 @@ export class EntryEdits {
     return key;
   }
 
-  /** A name that was taken off the list comes back as it was. */
+  /** A name that was taken off the list comes back as it was, also one that is new and that a save is writing. */
   addSecretNames(names: readonly string[]): void {
     for (const name of names) {
       const takenOut = this.rows.value.secrets.find(
-        (row) => canBePutBack(row) && isSameSecretName(row.savedName ?? '', name),
+        (row) =>
+          canBePutBack(row) &&
+          isSameSecretName(row.savedName ?? nameOf(this.#changesSaveIsWriting.get(row.key)?.entry), name),
       );
       if (takenOut === undefined) {
         this.add('secrets', { name });
@@ -574,10 +585,14 @@ export class EntryEdits {
   /**
    * Puts back an entry that is out of the profile: one an unsaved change
    * took out goes back as it is saved, and one the draft takes out goes back
-   * as it applies, which is a change to the draft.
+   * as it applies, which is a change to the draft. A new one that a save is
+   * writing goes back as the save writes it.
    */
   putBack(row: EntryRow): void {
-    if (row.unsaved) {
+    const writing = this.#changesSaveIsWriting.get(row.key);
+    if (row.savedName === undefined && writing !== undefined) {
+      this.#set(row.key, writing);
+    } else if (row.unsaved) {
       this.reset(row);
     } else if (row.applied !== undefined) {
       this.#put(row, { entry: row.applied });

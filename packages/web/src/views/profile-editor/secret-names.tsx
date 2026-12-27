@@ -1,13 +1,16 @@
 import { createContext, type JSX, type RefObject } from 'preact';
-import { useContext, useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { canBePutBack, canBeTakenOut, type EntryRow } from '../../app/profile-editor/entry-edits.js';
 import type { Entry } from '../../app/profile-editor/entry-forms.js';
-import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
+import type { ProfileEditor, TypedSecretNamesInField } from '../../app/profile-editor/profile-editor.js';
 import {
-  isReadAsPasted,
+  problemOfTypedSecretNames,
+  readAsRefusedValue,
+  readPastedSecretNames,
   readTypedSecretNames,
   secretNamesIn,
+  type TypedSecretNames,
   withSecretNames,
 } from '../../app/profile-editor/secret-names.js';
 import { land } from '../layout/land.js';
@@ -37,31 +40,66 @@ function WhatStaysOnGitHub({
   );
 }
 
+/** For a button that goes as it is pressed: the last row's hands the keyboard to Add. */
+function focusFirstButtonIn(row: Element | null | undefined): void {
+  row?.querySelector('button')?.focus();
+}
+
 function AddSecretNames({
+  editor,
+  tab,
   listed,
   disabled = false,
   field,
   onAdd,
 }: {
+  readonly editor: ProfileEditor;
+  readonly tab: TypedSecretNamesInField['tab'];
   readonly listed: readonly string[];
   readonly disabled?: boolean;
   readonly field: RefObject<HTMLInputElement | null>;
-  readonly onAdd: (names: readonly string[]) => void;
+  readonly onAdd: (names: readonly string[]) => Promise<void>;
 }): JSX.Element {
   const id = useId();
   const [typed, setTyped] = useState('');
-  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [problemOnceRead, setProblemOnceRead] = useState<string | undefined>(undefined);
   const [added, setAdded] = useState<readonly string[]>([]);
-  const add = (names: string): void => {
-    const read = readTypedSecretNames(names, listed);
-    setTyped(read.leftInField);
-    setProblem(read.problem);
-    setAdded(read.names);
-    if (read.names.length > 0) {
-      onAdd(read.names);
+  const show = (text: string, problem: string | undefined, names: readonly string[]): void => {
+    setTyped(text);
+    setProblemOnceRead(problem);
+    setAdded(names);
+  };
+  const take = async ({ names, problem, leftInField }: TypedSecretNames): Promise<void> => {
+    show(leftInField, problem, names);
+    if (names.length > 0) {
+      await onAdd(names);
     }
   };
-  const isWaiting = typed.trim() !== '' && problem === undefined;
+  const add = async (): Promise<void> => {
+    if (typed.trim() !== '') {
+      await take(readTypedSecretNames(typed, listed));
+    }
+  };
+  const addAsShown = useRef(add);
+  addAsShown.current = add;
+  const problemWhileTyped = problemOfTypedSecretNames(typed);
+  const problem = problemWhileTyped ?? problemOnceRead;
+  const isWaiting = readTypedSecretNames(typed, listed).names.length > 0;
+  // Before the page is drawn, so a press of Save never comes between.
+  useLayoutEffect(
+    () =>
+      disabled || !(isWaiting || problemWhileTyped !== undefined)
+        ? undefined
+        : editor.holdTypedSecretNames({
+            tab,
+            problem: problemWhileTyped,
+            add: () => addAsShown.current(),
+            clear: () => {
+              show('', undefined, []);
+            },
+          }),
+    [editor, tab, typed, disabled, isWaiting, problemWhileTyped],
+  );
   return (
     <li class="add-secret-names">
       <input
@@ -77,22 +115,33 @@ function AddSecretNames({
         disabled={disabled}
         value={typed}
         onInput={(event) => {
-          setTyped(event.currentTarget.value);
-          setProblem(undefined);
-          setAdded([]);
+          const refused = readAsRefusedValue(event.currentTarget.value);
+          if (refused === undefined) {
+            show(event.currentTarget.value, undefined, []);
+          } else {
+            event.currentTarget.value = '';
+            run(take(refused));
+          }
         }}
         onPaste={(event) => {
           const { value, selectionStart, selectionEnd } = event.currentTarget;
-          const pasted = `${value.slice(0, selectionStart ?? value.length)}${event.clipboardData?.getData('text') ?? ''}${value.slice(selectionEnd ?? value.length)}`;
-          if (isReadAsPasted(pasted)) {
+          const read = readPastedSecretNames(
+            event.clipboardData?.getData('text') ?? '',
+            {
+              before: value.slice(0, selectionStart ?? value.length),
+              after: value.slice(selectionEnd ?? value.length),
+            },
+            listed,
+          );
+          if (read !== undefined) {
             event.preventDefault();
-            add(pasted);
+            run(take(read));
           }
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault();
-            add(typed);
+            run(add());
           }
         }}
       />
@@ -102,7 +151,7 @@ function AddSecretNames({
         aria-label="Add secret name"
         disabled={disabled}
         onClick={() => {
-          add(typed);
+          run(add());
           field.current?.focus();
         }}
       >
@@ -113,7 +162,7 @@ function AddSecretNames({
         class={problem === undefined ? 'muted small' : 'problem small'}
         role={problem === undefined ? undefined : 'alert'}
       >
-        {problem ?? (isWaiting ? 'Not on the list yet. Add it before you save.' : '')}
+        {problem ?? (isWaiting ? 'Not on the list yet. Saving adds what you typed.' : '')}
       </p>
       <p class="visually-hidden" role="status">
         {added.length > 0 && `Added ${new Intl.ListFormat('en').format(added)}.`}
@@ -126,19 +175,22 @@ interface SecretNameRowProps {
   readonly editor: ProfileEditor;
   readonly row: EntryRow;
   readonly disabled: boolean;
-  readonly onGone: () => void;
 }
 
-function SecretNameRow({ editor, row, disabled, onGone }: SecretNameRowProps): JSX.Element {
+function SecretNameRow({ editor, row, disabled }: SecretNameRowProps): JSX.Element {
   const isOffTheList = row.entry === undefined;
   const name = isOffTheList ? (row.savedName ?? '') : text(row.entry['name']);
-  const action = row.outOfDate
-    ? { label: 'Reset', act: () => editor.resetEntry(row) }
+  const isGoneElsewhere = row.saved === undefined && row.applied === undefined;
+  const actions = row.outOfDate
+    ? [
+        { label: 'Keep mine', takesRow: isGoneElsewhere, act: () => editor.keepEntry(row) },
+        { label: 'Reset', takesRow: isGoneElsewhere, act: () => editor.resetEntry(row) },
+      ]
     : canBePutBack(row)
-      ? { label: 'Put back', act: () => editor.putBack(row) }
+      ? [{ label: 'Put back', takesRow: false, act: () => editor.putBack(row) }]
       : canBeTakenOut(row)
-        ? { label: 'Remove', act: () => editor.takeOut(row) }
-        : undefined;
+        ? [{ label: 'Remove', takesRow: row.savedName === undefined, act: () => editor.takeOut(row) }]
+        : [];
   return (
     <li class="selectable-row entry-row secret-name-row" data-entry-row={row.key}>
       <input
@@ -157,22 +209,22 @@ function SecretNameRow({ editor, row, disabled, onGone }: SecretNameRowProps): J
         <EntryRowState row={row} />
         {row.applyProblem !== undefined && <p class="problem small">{row.applyProblem}</p>}
       </div>
-      {action !== undefined && (
+      {actions.map(({ label, takesRow, act }, index) => (
         <button
+          key={index}
           class="button button-quiet button-small"
           type="button"
-          aria-label={`${action.label} ${name}`}
+          aria-label={`${label} ${name}`}
           disabled={disabled}
-          onClick={() => {
-            if (action.label === 'Remove' && row.savedName === undefined) {
-              onGone();
-            }
-            run(action.act());
+          onClick={(event) => {
+            const own = event.currentTarget.closest('li');
+            focusFirstButtonIn(takesRow ? own?.nextElementSibling : own);
+            run(act());
           }}
         >
-          {action.label}
+          {label}
         </button>
-      )}
+      ))}
     </li>
   );
 }
@@ -214,23 +266,15 @@ export function SecretNames({
       {!previewingReferences && <EntrySelectionBar editor={editor} list="secrets" />}
       <ul class="rows" ref={list}>
         {rows.map((row) => (
-          <SecretNameRow
-            key={row.key}
-            editor={editor}
-            row={row}
-            disabled={previewingReferences}
-            onGone={() => {
-              field.current?.focus();
-            }}
-          />
+          <SecretNameRow key={row.key} editor={editor} row={row} disabled={previewingReferences} />
         ))}
         <AddSecretNames
+          editor={editor}
+          tab="secrets"
           listed={secretNamesIn({ secrets: rows.map((row) => row.entry) })}
           field={field}
           disabled={previewingReferences || missingPermissions.length > 0}
-          onAdd={(names) => {
-            run(editor.addSecretNames(names));
-          }}
+          onAdd={(names) => editor.addSecretNames(names)}
         />
       </ul>
       <WhatStaysOnGitHub place={editor.ownSettingsOf === undefined ? undefined : 'this repository'} />
@@ -240,12 +284,12 @@ export function SecretNames({
 
 export function EnvironmentSecrets({
   editor,
+  row,
   entry,
-  change,
 }: {
   readonly editor: ProfileEditor;
+  readonly row: EntryRow;
   readonly entry: Entry;
-  readonly change: (entry: Entry) => void;
 }): JSX.Element {
   const field = useRef<HTMLInputElement>(null);
   const notice = useContext(SecretNamesNotice);
@@ -273,14 +317,10 @@ export function EnvironmentSecrets({
                 class="button button-quiet button-small"
                 type="button"
                 aria-label={`Remove ${name}`}
-                onClick={() => {
-                  change(
-                    withSecretNames(
-                      entry,
-                      names.filter((other) => other !== name),
-                    ),
-                  );
-                  field.current?.focus();
+                onClick={(event) => {
+                  focusFirstButtonIn(event.currentTarget.closest('li')?.nextElementSibling);
+                  const others = names.filter((other) => other !== name);
+                  run(editor.changeEntry(row, withSecretNames(entry, others)));
                 }}
               >
                 Remove
@@ -288,11 +328,12 @@ export function EnvironmentSecrets({
             </li>
           ))}
           <AddSecretNames
+            editor={editor}
+            tab="environments"
             listed={names}
             field={field}
-            onAdd={(added) => {
-              change(withSecretNames(entry, [...names, ...added]));
-            }}
+            disabled={missingPermissions.length > 0}
+            onAdd={(added) => editor.changeEntry(row, withSecretNames(entry, [...names, ...added]))}
           />
         </ul>
       </fieldset>

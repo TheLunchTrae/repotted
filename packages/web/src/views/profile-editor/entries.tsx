@@ -704,7 +704,7 @@ function EnvironmentForm({
         problemIn={problemIn}
         shared={shared}
       />
-      <EnvironmentSecrets editor={editor} entry={entry} change={change} />
+      <EnvironmentSecrets editor={editor} row={row} entry={entry} />
     </>
   );
 }

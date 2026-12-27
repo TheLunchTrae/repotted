@@ -1,7 +1,7 @@
 import { applyPlan, createPlan, parseRepo } from '@repotted/core';
 import { expect, test } from 'vitest';
 
-import { answered, FakeGitHub, liveRuleset } from '../../../core/tests/support/fake-github.js';
+import { answered, FakeGitHub, liveEnvironment, liveRuleset } from '../../../core/tests/support/fake-github.js';
 import { Apply } from '../../src/app/apply/apply.js';
 import { reviewOfPlan } from '../../src/app/apply/comparison.js';
 import {
@@ -431,4 +431,27 @@ test('a batch search adds up what it finds, and counts the repositories with a d
   expect(found?.amounts).toEqual({ ...nothingFound, differences: 1, leftOut: 1 });
   expect(found?.repositoriesWithDifferences).toBe(1);
   expect([...(found?.leaveOutKeys ?? [])]).toEqual(['repository.has_wiki']);
+});
+
+test('a search finds the secrets a repository needs by name, set or missing, and never by what their rows say', async () => {
+  const reviewed = await reviewOf(
+    {
+      secrets: [{ name: 'NPM_TOKEN' }, { name: 'DEPLOY_KEY' }],
+      environments: [{ name: 'qa', secrets: [{ name: 'ASC_KEY' }] }],
+    },
+    new FakeGitHub({
+      secrets: [{ name: 'DEPLOY_KEY', updated_at: '2026-10-04T12:00:00Z' }],
+      environments: [liveEnvironment('qa')],
+    }),
+  );
+  const found = (search: string): unknown =>
+    searchReview(reviewed, search)
+      ?.sections.filter(({ section }) => section === 'secrets')
+      .flatMap(({ unchanged }) => unchanged.map((row) => [row.label, row.key, row.secret]));
+
+  expect(found('npm_token')).toEqual([['NPM_TOKEN', 'secret', 'missing']]);
+  expect(found('deploy key')).toEqual([['DEPLOY_KEY', 'secret', 'set']]);
+  expect(found('asc_key')).toEqual([['ASC_KEY', 'secret in qa', 'missing']]);
+  expect(found('secrets')).toHaveLength(3);
+  expect(found('github')).toEqual([]);
 });

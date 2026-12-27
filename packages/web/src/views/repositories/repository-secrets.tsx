@@ -5,7 +5,7 @@ import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories, Repository } from '../../app/repositories/repositories.js';
 import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import { PublicSecretNamesNotice } from '../profiles/public-variables.js';
-import { originInWords } from './repository-variables.js';
+import { areProfilesReadFor, originInWords, ProfilesNotRead } from './repository-variables.js';
 
 /** The names of the secrets the repository needs. All of them come from the profiles, so opening it reads nothing. */
 export function PanelSecrets({
@@ -24,10 +24,9 @@ export function PanelSecrets({
   const id = useId();
   const { full_name: fullName } = repository;
   const lists = assignments.secretsOf(fullName);
-  const disabled = !assignments.areProfilesListed.value;
-  if (lists.length === 0) {
+  if (lists.length === 0 && areProfilesReadFor(repository, assignments)) {
     return (
-      <button class="button button-quiet button-small" type="button" disabled={disabled} onClick={onEditOwnSettings}>
+      <button class="button button-quiet button-small" type="button" onClick={onEditOwnSettings}>
         List the secrets it needs
       </button>
     );
@@ -40,22 +39,22 @@ export function PanelSecrets({
           class="button button-quiet button-small"
           type="button"
           aria-label={`Edit the secrets of ${fullName}`}
-          disabled={disabled}
+          disabled={!assignments.areProfilesListed.value}
           onClick={onEditOwnSettings}
         >
           Edit
         </button>
       </div>
-      {lists.map(({ environment, secrets }) => (
+      {lists.map(({ environment, secrets }, index) => (
         <div key={environment} class="panel-secrets">
           {environment !== undefined && (
-            <p id={`${id}-${environment}`} class="muted small">
+            <p id={`${id}-${index}`} class="muted small">
               In environment <span class="mono">{environment}</span>
             </p>
           )}
           <ul
             class="rows"
-            aria-labelledby={environment === undefined ? 'repository-secrets-heading' : `${id}-${environment}`}
+            aria-labelledby={environment === undefined ? 'repository-secrets-heading' : `${id}-${index}`}
           >
             {secrets.map(({ name, from }) => (
               <li key={name} class="assigned-variable">
@@ -66,7 +65,11 @@ export function PanelSecrets({
           </ul>
         </div>
       ))}
-      <PublicSecretNamesNotice repository={repository} profiles={profiles} repositories={repositories} />
+      {lists.length === 0 ? (
+        <ProfilesNotRead profiles={profiles} assignments={assignments} />
+      ) : (
+        <PublicSecretNamesNotice repository={repository} profiles={profiles} repositories={repositories} />
+      )}
     </section>
   );
 }

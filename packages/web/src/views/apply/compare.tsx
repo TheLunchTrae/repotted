@@ -16,7 +16,7 @@ import { TextList } from '../layout/text-list.js';
 import { ChangeRow } from './change-row.js';
 import { CollapseAll, CollapsibleSection, useCollapsedSections } from './collapsible-section.js';
 import { SkippedDrafts } from './review-notes.js';
-import { Count, SectionCounts } from './section-counts.js';
+import { SectionCounts, UnchangedCounts } from './section-counts.js';
 import { UnchangedRow } from './unchanged-row.js';
 
 interface CompareProps {
@@ -203,7 +203,7 @@ export function ComparePage({ comparison, router }: CompareProps): JSX.Element {
                   summary={
                     <>
                       <SectionCounts rows={section.rows} />
-                      <Count amount={section.matches.length} one="with no change" many="with no change" />
+                      <UnchangedCounts rows={section.matches} />
                     </>
                   }
                   open={searching || collapsed.isOpen(section.section)}

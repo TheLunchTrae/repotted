@@ -52,6 +52,7 @@ import {
   entryNouns,
   type EntryRow,
   everyKindOfEntry,
+  messageOfInvalidValue,
   perEntryList,
   type SaveMode,
 } from './entry-edits.js';
@@ -258,6 +259,8 @@ export type SaveProblemPlace =
     }
   | { readonly kind: 'entry'; readonly row: EntryRow; readonly field: EntryField }
   | { readonly kind: 'configuration'; readonly problem: ConfigurationProblem }
+  /** In the problem's tab, in a field that no entry has. */
+  | { readonly kind: 'tab' }
   /** The engine refused the changes together, so no one setting or entry can be reset for it. */
   | { readonly kind: 'profile' };
 
@@ -279,9 +282,20 @@ export function placeOfProblem(problem: SaveProblem): EditorPlace | undefined {
       return { kind: 'entry', tab: place.row.list, row: place.row, field: place.field };
     case 'configuration':
       return { kind: 'configuration', problem: place.problem };
+    case 'tab':
+      return { kind: 'tab', tab: problem.tab };
     case 'profile':
       return undefined;
   }
+}
+
+/** Secret names that are typed and not on the list yet. The text stays in its field, so the editor never keeps it. */
+export interface TypedSecretNamesInField {
+  readonly tab: 'secrets' | 'environments';
+  /** Why they can't be added, which holds a save back. */
+  readonly problem: string | undefined;
+  readonly add: () => Promise<void>;
+  readonly clear: () => void;
 }
 
 export interface SaveProblem {
@@ -478,6 +492,7 @@ export class ProfileEditor {
 
   readonly #saved = signal<ResolvedProfile | undefined>(undefined);
   readonly configurationProblems = signal<readonly ConfigurationProblem[]>([]);
+  readonly #typedSecretNames = signal<TypedSecretNamesInField | undefined>(undefined);
   /** Undefined unless there are unsaved changes the engine accepts. */
   readonly #profileAsSaveWouldLeaveIt = signal<ResolvedProfile | undefined>(undefined);
   readonly #edits = signal<ReadonlyMap<string, SettingEdit>>(new Map());
@@ -698,6 +713,7 @@ export class ProfileEditor {
       this.#edits.value.size > 0 ||
       this.#entryEdits.count.value > 0 ||
       this.reusableDefinitions.value.length > 0 ||
+      this.#typedSecretNames.value !== undefined ||
       this.#someTypedTextCannotBeAValue.value ||
       this.repair.value?.dirty.value === true,
   );
@@ -753,6 +769,7 @@ export class ProfileEditor {
       this.repair.value === undefined &&
       this.loaded.value &&
       !this.#someTypedTextCannotBeAValue.value &&
+      this.#typedSecretNames.value?.problem === undefined &&
       !this.#entryEdits.someEntryCannotBeSavedToApply.value &&
       this.configurationProblems.value.length === 0 &&
       this.unsavedChangesProblem.value === undefined &&
@@ -860,7 +877,7 @@ export class ProfileEditor {
           name: nameOfPathInFile(problem.path),
           where: basename(problem.file),
           tab,
-          message: problem.message,
+          message: messageOfInvalidValue(problem.path, problem.message),
           canReset: false,
           place: { kind: 'configuration', problem },
         },
@@ -878,9 +895,23 @@ export class ProfileEditor {
         canReset: false,
         place: { kind: 'profile' },
       }));
+    const typedNames = this.#typedSecretNames.value;
     return [
       ...settings,
       ...entries,
+      ...(typedNames?.problem === undefined
+        ? []
+        : [
+            {
+              key: 'typed secret names',
+              name: 'A secret name not added yet',
+              where: sectionTitles[typedNames.tab],
+              tab: typedNames.tab,
+              message: typedNames.problem,
+              canReset: false,
+              place: { kind: 'tab' as const },
+            },
+          ]),
       ...variablesBeside,
       ...configuration,
       ...profile,
@@ -946,6 +977,7 @@ export class ProfileEditor {
       this.loaded.value &&
       (this.#saved.value?.problems?.length ?? 0) === 0 &&
       !this.#someTypedTextCannotBeAValue.value &&
+      this.#typedSecretNames.value?.problem === undefined &&
       this.draftProblem.value === undefined &&
       !this.saving.value,
   );
@@ -1201,7 +1233,11 @@ export class ProfileEditor {
   });
 
   readonly #changed = computed(
-    () => this.#edits.value.size > 0 || this.#entryEdits.count.value > 0 || this.reusableDefinitions.value.length > 0,
+    () =>
+      this.#edits.value.size > 0 ||
+      this.#entryEdits.count.value > 0 ||
+      this.reusableDefinitions.value.length > 0 ||
+      this.#typedSecretNames.value !== undefined,
   );
 
   readonly #ownUnsets = computed(() => (this.#saved.value === undefined ? [] : ownUnsets(this.#saved.value)));
@@ -1369,6 +1405,9 @@ export class ProfileEditor {
     if (!this.canSave.value) {
       return;
     }
+    if (this.#typedSecretNames.value !== undefined) {
+      await this.#addTypedSecretNames(this.#typedSecretNames.value);
+    }
     const definitions = this.reusableDefinitions.value;
     const unsaved = this.#edits.value.size + this.#entryEdits.count.value + definitions.length;
     const drafted = this.draftCount.value;
@@ -1522,6 +1561,21 @@ export class ProfileEditor {
     await this.#entriesChanged();
   }
 
+  /** Until the answer is called, a save adds the names first, or waits while they can't be. */
+  holdTypedSecretNames(typed: TypedSecretNamesInField): () => void {
+    this.#typedSecretNames.value = typed;
+    return () => {
+      if (this.#typedSecretNames.peek() === typed) {
+        this.#typedSecretNames.value = undefined;
+      }
+    };
+  }
+
+  async #addTypedSecretNames(typed: TypedSecretNamesInField): Promise<void> {
+    this.#typedSecretNames.value = undefined;
+    await typed.add();
+  }
+
   /** For an apply's edits, which hold a value for one apply rather than a link that follows later changes. */
   async copySharedVariable({ name, value }: Variable): Promise<void> {
     const sameName = this.#entryEdits.rows.value.variables.find((row) =>
@@ -1628,6 +1682,8 @@ export class ProfileEditor {
     this.#edits.value = edits;
     this.#entryEdits.resetAll();
     this.#reusable.value = [];
+    this.#typedSecretNames.value?.clear();
+    this.#typedSecretNames.value = undefined;
     this.#typed.value = new Map();
     this.saveError.value = undefined;
     if (this.repair.value !== undefined) {
@@ -1892,7 +1948,11 @@ export class ProfileEditor {
       }
       return;
     }
-    if (!(mode === 'applies' ? this.canSave.value : this.canSaveAsDraft.value)) {
+    const canSave = mode === 'applies' ? this.canSave : this.canSaveAsDraft;
+    if (canSave.value && this.#typedSecretNames.value !== undefined) {
+      await this.#addTypedSecretNames(this.#typedSecretNames.value);
+    }
+    if (!canSave.value) {
       return;
     }
     const definitions = this.reusableDefinitions.value;

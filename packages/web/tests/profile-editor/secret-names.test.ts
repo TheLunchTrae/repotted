@@ -2,11 +2,16 @@ import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 
 import type { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
-import { isReadAsPasted, readTypedSecretNames, withSecretNames } from '../../src/app/profile-editor/secret-names.js';
+import {
+  readPastedSecretNames,
+  readTypedSecretNames,
+  withSecretNames,
+} from '../../src/app/profile-editor/secret-names.js';
 import { readFile, writeFile } from '../../src/engine/files.js';
-import { entry, opened, write } from '../support/profile-editor.js';
+import { entry, heldSave, opened, write } from '../support/profile-editor.js';
 
 const token = `ghp_${'a1B2'.repeat(9)}`;
+const emptyField = { before: '', after: '' };
 
 async function saved(editor: ProfileEditor): Promise<unknown> {
   return parse(await readFile(editor.file, 'utf8'));
@@ -22,8 +27,12 @@ test('names are read one a line or with commas or spaces between, each once and 
     problem: undefined,
     leftInField: '',
   });
-  expect(isReadAsPasted('NPM_TOKEN\nKEY')).toBe(true);
-  expect(isReadAsPasted(' NPM_TOKEN,\n')).toBe(false);
+  expect(readPastedSecretNames('NPM_TOKEN\nKEY', emptyField, [])?.names).toEqual(['NPM_TOKEN', 'KEY']);
+  expect(readPastedSecretNames(' NPM_TOKEN,\n', emptyField, [])).toBeUndefined();
+  expect(readPastedSecretNames('_TOKEN KEY', { before: 'NPM', after: '_2' }, [])?.names).toEqual([
+    'NPM_TOKEN',
+    'KEY_2',
+  ]);
   expect(readTypedSecretNames(' , ', [])).toEqual({ names: [], problem: undefined, leftInField: '' });
 });
 
@@ -38,7 +47,11 @@ test('names on the list already stay in the field, and the others are added', ()
 test.each([
   ['MY-KEY', 'A secret name is letters, digits and underscores, and cannot start with a digit.', 'MY-KEY'],
   ['github_key', 'A secret name cannot start with GITHUB_, which GitHub keeps for itself.', 'github_key'],
-  ['KEY\nMY-KEY', 'None of these were added. A secret name is letters', 'KEY MY-KEY'],
+  [
+    'KEY\nTWO, THREE MY-KEY',
+    "The 4th name can't be used, so none are added. A secret name is letters",
+    'KEY TWO THREE MY-KEY',
+  ],
 ])('the refused name %j stays in the field to correct', (typed, problem, leftInField) => {
   const read = readTypedSecretNames(typed, []);
 
@@ -47,16 +60,32 @@ test.each([
 });
 
 test.each([
-  ['a GitHub token', token],
-  ['a GitHub token', `NPM_TOKEN, ${token}`],
-  ['a private key', '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----'],
-])('what looks like %s is neither added, repeated nor left in the field', (format, typed) => {
-  expect(isReadAsPasted(typed)).toBe(true);
-  expect(readTypedSecretNames(typed, [])).toEqual({
+  ["That looked like a GitHub token, so it wasn't kept.", token],
+  ["That looked like a GitHub token, so it wasn't kept.", `API_KEY_${token}`],
+  ["That looked like a GitHub token, so it wasn't kept.", `API_KEY${token.toUpperCase()}`],
+  ['The 2nd name looked like a GitHub token, so none were kept.', `NPM_TOKEN, ${token}`],
+  [
+    "That looked like a private key, so it wasn't kept.",
+    '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----',
+  ],
+])('a value is neither added, repeated nor left in the field: %s', (refusal, typed) => {
+  const refused = {
     names: [],
-    problem: `That looked like ${format}, so it wasn't kept. List the secret's name here, never its value.`,
+    problem: `${refusal} List the secret's name here, never its value.`,
     leftInField: '',
-  });
+  };
+  expect(readPastedSecretNames(typed, emptyField, [])).toEqual(refused);
+  expect(readTypedSecretNames(typed, [])).toEqual(refused);
+});
+
+test('a value is refused by the pasted text alone, and by what it makes with the text around it', () => {
+  const id = ['AKIA', 'QWERTYUIOPASDFGH'].join('');
+  for (const [pasted, before, after] of [
+    [id, 'KEY', 'OLD'],
+    [token.slice(4), 'MY_ghp_', ''],
+  ] as const) {
+    expect(readPastedSecretNames(pasted, { before, after }, [])).toMatchObject({ names: [], leftInField: '' });
+  }
 });
 
 test('names are added and taken off the list until a save, which keeps those it does not touch', async () => {
@@ -170,4 +199,47 @@ test("a secret with a value is a problem that doesn't repeat it, and taking it o
   await editor.save(write);
 
   expect(parse(await readFile(editor.file, 'utf8'))).toEqual({ secrets: [{ name: 'NPM_TOKEN' }, { name: 'OTHER' }] });
+});
+
+test('a new name taken off and added again while a save writes it stays on the list', async () => {
+  const editor = await opened({ 'web.yaml': 'secrets: [{ name: NPM_TOKEN }]\n' });
+  await editor.addSecretNames(['KEY']);
+  const finish = heldSave(editor);
+  const written = editor.entries.value.secrets.find((row) => row.entry?.['name'] === 'KEY');
+  if (written === undefined) {
+    throw new Error('KEY was not added');
+  }
+  await editor.takeOut(written);
+  await editor.addSecretNames(['key']);
+  await finish();
+
+  expect(editor.saveError.value).toBeUndefined();
+  expect(listed(editor)).toEqual(['NPM_TOKEN', 'KEY']);
+  expect(editor.dirty.value).toBe(false);
+  expect(await saved(editor)).toEqual({ secrets: [{ name: 'NPM_TOKEN' }, { name: 'KEY' }] });
+});
+
+test('a name added again while a save takes it off is a change left to save', async () => {
+  const editor = await opened({ 'web.yaml': 'secrets: [{ name: NPM_TOKEN }, { name: KEY }]\n' });
+  await editor.takeOut(entry(editor, 'secrets', 'KEY'));
+  const finish = heldSave(editor);
+  await editor.addSecretNames(['KEY']);
+  await finish();
+
+  expect(await saved(editor)).toEqual({ secrets: [{ name: 'NPM_TOKEN' }] });
+  expect(listed(editor)).toEqual(['NPM_TOKEN', 'KEY']);
+  await editor.save(write);
+
+  expect(await saved(editor)).toEqual({ secrets: [{ name: 'NPM_TOKEN' }, { name: 'KEY' }] });
+});
+
+test('a bad secret in an environment edited by hand is named by its place, never repeated', async () => {
+  const pasted = 'made-up-value-0123';
+  const editor = await opened({
+    'web.yaml': `environments: [{ name: qa, secrets: [{ name: KEY }, { name: ${pasted} }] }]\n`,
+  });
+  const messages = editor.problemsBlockingSave.value.map(({ message }) => message);
+
+  expect(messages.join('\n')).toContain("The 2nd secret can't be used. A secret name is letters");
+  expect(messages.join('\n')).not.toContain(pasted);
 });

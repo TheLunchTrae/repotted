@@ -4,7 +4,7 @@ import { repoPattern } from '../github/client.js';
 import { ownerConflicts, ownerTypes } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
 import { activeSettings } from './setting-dependencies.js';
-import { looksLikeSecret, variableValueProblem } from './variable-values.js';
+import { holdsSecretInName, variableValueProblem } from './variable-values.js';
 
 /** Refuses a string the check has a problem with, in the check's own words. */
 function checkedWith(check: (text: string) => string | undefined): (text: string, context: z.RefinementCtx) => void {
@@ -544,7 +544,7 @@ function refusingUnknownSecretFields(issue: z.core.$ZodRawIssue): string | undef
 }
 
 const refusingTokenAsName = checkedWith((name) => {
-  const format = looksLikeSecret(name);
+  const format = holdsSecretInName(name);
   return format === undefined ? undefined : `${nameNeverValue}, and this name looks like ${format}`;
 });
 

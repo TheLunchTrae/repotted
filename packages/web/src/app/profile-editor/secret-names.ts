@@ -1,5 +1,6 @@
-import { entryValueProblems, looksLikeSecret, variableOrSecretKey } from '@repotted/core';
+import { entryValueProblems, holdsSecretInName, variableOrSecretKey } from '@repotted/core';
 
+import { ordinal } from '../counted.js';
 import { type Entry, withKey } from './entry-forms.js';
 import { entriesAt } from './variables.js';
 
@@ -19,11 +20,6 @@ function separateNames(typed: string): readonly string[] {
   return typed.split(/[\s,]+/u).filter((name) => name !== '');
 }
 
-/** A single name waits for Add. Several names, or a value to refuse, don't, so a value never gets to the field. */
-export function isReadAsPasted(pasted: string): boolean {
-  return separateNames(pasted).length > 1 || looksLikeSecret(pasted) !== undefined;
-}
-
 /** A field with one line drops the line breaks of what is put in it, which would join the names. */
 function onOneLine(names: readonly string[]): string {
   return names.join(' ');
@@ -37,24 +33,43 @@ export interface TypedSecretNames {
   readonly leftInField: string;
 }
 
-/** Never repeats text that could be a secret's value in a problem. */
+/** Undefined for text without a secret's value in it. */
+export function readAsRefusedValue(text: string): TypedSecretNames | undefined {
+  const format = holdsSecretInName(text);
+  if (format === undefined) {
+    return undefined;
+  }
+  const separate = separateNames(text);
+  const at = separate.findIndex((name) => holdsSecretInName(name) !== undefined);
+  const refusal =
+    separate.length === 1 || at === -1
+      ? `That looked like ${format}, so it wasn't kept.`
+      : `The ${ordinal(at + 1)} name looked like ${format}, so none were kept.`;
+  return { names: [], problem: `${refusal} List the secret's name here, never its value.`, leftInField: '' };
+}
+
+/** Why what is typed can't be added, whatever is on the list already. Names a bad one by its place, since its text could be a value. */
+export function problemOfTypedSecretNames(typed: string): string | undefined {
+  const separate = separateNames(typed);
+  const problems = separate.map((name) => entryValueProblems('secrets', { name })[0]?.message);
+  const at = problems.findIndex((message) => message !== undefined);
+  if (at === -1) {
+    return undefined;
+  }
+  return separate.length === 1
+    ? `${problems[at] ?? ''}.`
+    : `The ${ordinal(at + 1)} name can't be used, so none are added. ${problems[at] ?? ''}.`;
+}
+
 export function readTypedSecretNames(typed: string, listed: readonly string[]): TypedSecretNames {
   const separate = separateNames(typed);
-  const format = looksLikeSecret(typed);
-  if (format !== undefined) {
-    return {
-      names: [],
-      problem: `That looked like ${format}, so it wasn't kept. List the secret's name here, never its value.`,
-      leftInField: '',
-    };
+  const refused = readAsRefusedValue(typed);
+  if (refused !== undefined) {
+    return refused;
   }
-  const invalid = separate.flatMap((name) => entryValueProblems('secrets', { name })).at(0);
+  const invalid = problemOfTypedSecretNames(typed);
   if (invalid !== undefined) {
-    return {
-      names: [],
-      problem: `${separate.length > 1 ? 'None of these were added. ' : ''}${invalid.message}.`,
-      leftInField: onOneLine(separate),
-    };
+    return { names: [], problem: invalid, leftInField: onOneLine(separate) };
   }
   const names = [...new Set(separate.map(variableOrSecretKey))];
   const already = names.filter((name) => listed.some((other) => isSameSecretName(other, name)));
@@ -66,4 +81,21 @@ export function readTypedSecretNames(typed: string, listed: readonly string[]): 
         : `${new Intl.ListFormat('en').format(already)} ${already.length === 1 ? 'is' : 'are'} already on the list.`,
     leftInField: onOneLine(already),
   };
+}
+
+/**
+ * Reads several names, or a value to refuse, as they are pasted, so a value never gets to the field. Undefined for a
+ * single name, which waits there for Add. `before` and `after` are the field's text around the place it is pasted in.
+ */
+export function readPastedSecretNames(
+  pasted: string,
+  { before, after }: { readonly before: string; readonly after: string },
+  listed: readonly string[],
+): TypedSecretNames | undefined {
+  const joined = `${before}${pasted}${after}`;
+  return (
+    readAsRefusedValue(pasted) ??
+    readAsRefusedValue(joined) ??
+    (separateNames(joined).length > 1 ? readTypedSecretNames(joined, listed) : undefined)
+  );
 }

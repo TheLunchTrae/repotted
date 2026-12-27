@@ -106,7 +106,7 @@ function textOfSettingsAt(review: SearchedReview, at: readonly string[]): string
 }
 
 function textOfRow(review: SearchedReview, { section, title }: ReviewSection, row: Row): string {
-  const values = 'now' in row ? [row.now, row.wanted] : [row.value ?? ''];
+  const values = 'now' in row ? [row.now, row.wanted] : 'secret' in row ? [] : [row.value ?? ''];
   // A variable can be given any text as its value, these words too.
   const newValueOfVariable =
     'now' in row && (section === 'variables' || isEnvironmentVariable(section, row)) ? row.wanted : undefined;
