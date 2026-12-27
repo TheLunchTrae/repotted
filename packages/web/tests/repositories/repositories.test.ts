@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import { type GitHub, GitHubError } from '@repotted/core';
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -7,6 +8,7 @@ import { hiddenOwnersKey } from '../../src/app/preferences/preference-changes.js
 import type { BrowserPreferences } from '../../src/app/preferences/preferences.js';
 import { preferencesFile, SharedPreferences } from '../../src/app/preferences/shared-preferences.js';
 import { refreshPause, Repositories, type Repository } from '../../src/app/repositories/repositories.js';
+import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { memory } from '../support/preferences.js';
 
 const user = { login: 'Trae', name: null };
@@ -622,15 +624,10 @@ test('a profile given to a folder goes before a variable, also one kept outside 
       { name: 'Work', repositories: [], profiles: ['web.yaml'] },
     ],
   });
-  const repositories = new Repositories(
-    github,
-    user,
-    inBrowser(github, browser),
-    browser,
-    () => undefined,
-    undefined,
-    (path) => path === region,
-  );
+  const repositories = new Repositories(github, user, inBrowser(github, browser), browser, () => undefined, undefined, {
+    isVariable: (path) => path === region,
+    wasSetUp: () => false,
+  });
 
   await repositories.addToFolder('Apps', () => ['ci.yaml']);
   expect(repositories.folder('Apps')?.profiles).toEqual(['base.yaml', 'ci.yaml', region]);
@@ -1202,7 +1199,7 @@ test('a chosen topic no repository has stays a choice, so it can be unchosen', a
   expect(shown(repositories)).toEqual([]);
   expect(repositories.topicChoices.value).toEqual([
     { topic: 'gone', count: 0, chosen: true },
-    { topic: 'npm', count: 3, chosen: false },
+    { topic: 'npm', count: 2, chosen: false },
     { topic: 'web', count: 2, chosen: false },
   ]);
 });
@@ -1228,6 +1225,123 @@ test('a filter that matches only hidden repositories counts the hidden ones it m
   repositories.setArchivedFilter('archived');
   expect(shown(repositories)).toEqual([]);
   expect(repositories.hiddenMatches.value).toBe(1);
+});
+
+test('an archived repository is hidden until it is shown, and saved as shown until it is hidden again', async () => {
+  const preferences = memory();
+  const repositories = await opened(new FakeGitHub({ account: varied }), preferences);
+  const old = listed(repositories, 'trae/old');
+
+  expect(names(repositories)).toEqual(['trae:', 'trae/app', 'trae/blog', 'trae/empty', 'acme:', 'acme/api']);
+  expect(repositories.hiddenCount.value).toBe(1);
+  expect(repositories.countLabel.value).toBe('4 of 5');
+  repositories.setArchivedFilter('archived');
+  expect(repositories.hiddenMatches.value).toBe(1);
+  repositories.clearFilters();
+  expect(preferences.kept).toEqual({});
+
+  repositories.unhide([old]);
+  expect(names(repositories)).toContain('trae/old');
+  expect(preferences.kept).toEqual({ 'shown-archived-repositories': ['trae/old'] });
+
+  repositories.hide([old]);
+  expect(names(repositories)).not.toContain('trae/old');
+  expect(repositories.justHidden.value).toEqual(['trae/old']);
+  expect(preferences.kept['shown-archived-repositories']).toBeUndefined();
+  repositories.undoHide();
+  expect(names(repositories)).toContain('trae/old');
+  expect(preferences.kept).toEqual({ 'shown-archived-repositories': ['trae/old'] });
+});
+
+test('an archived repository in a folder or given profiles is listed, unless it was hidden', async () => {
+  const github = new FakeGitHub({ account: varied });
+  const inFolder = { 'repository-folders': [{ name: 'Kept', repositories: ['Trae/Old'] }] };
+  expect(folders(await opened(github, memory(inFolder)))).toEqual(['Kept:', 'trae/old']);
+  expect(folders(await opened(github, memory({ ...inFolder, 'hidden-repositories': ['trae/old'] })))).toEqual([]);
+
+  const withProfiles = new Repositories(
+    github,
+    user,
+    inBrowser(github),
+    memory(),
+    () => undefined,
+    () => undefined,
+    { isVariable: () => false, wasSetUp: (name) => name === 'trae/old' },
+  );
+  await withProfiles.load();
+  expect(names(withProfiles)).toContain('trae/old');
+});
+
+test('an archived repository with only a shared variable is listed, and stays listed once that is taken off', async () => {
+  const variable = 'definitions/variable/TEAM.yaml';
+  const browser = memory({ 'repository-profiles': { 'trae/old': { profiles: [variable] } } });
+  const github = new FakeGitHub({ account: varied });
+  const preferences = inBrowser(github, browser);
+  const assignments = new RepositoryProfiles(preferences, {
+    listings: signal([]),
+    listed: signal(true),
+    folder: signal('/profiles'),
+  });
+  const repositories = new Repositories(github, user, preferences, browser, () => undefined, undefined, assignments);
+  await repositories.load();
+  expect(names(repositories)).toContain('trae/old');
+
+  expect(await repositories.withoutHidingArchived(() => assignments.setVariables('trae/old', []))).toBe(true);
+
+  expect(names(repositories)).toContain('trae/old');
+  expect(browser.kept).toEqual({ 'shown-archived-repositories': ['trae/old'] });
+});
+
+test('an archived repository taken out of its folder, or whose folder is deleted, stays listed', async () => {
+  const folder = { 'repository-folders': [{ name: 'Kept', repositories: ['trae/old', 'trae/app'] }] };
+  for (const leave of [
+    (repositories: Repositories) => repositories.moveToFolder(repositories.list.value?.repositories ?? [], undefined),
+    (repositories: Repositories) => repositories.deleteFolder('Kept'),
+  ]) {
+    const preferences = memory(folder);
+    const repositories = await opened(new FakeGitHub({ account: varied }), preferences);
+    leave(repositories);
+    expect(names(repositories)).toContain('trae/old');
+    expect(preferences.kept['shown-archived-repositories']).toEqual(['trae/old']);
+  }
+});
+
+test('the order of the folders is saved beside the archived repositories shown, and neither changes the other', async () => {
+  const config = new FakeGitRepository('trae/config');
+  const folders = [
+    { name: 'Apps', repositories: ['trae/app'] },
+    { name: 'Kept', repositories: ['trae/old'] },
+    { name: 'Work', repositories: ['acme/api'] },
+  ];
+  config.write({ [file]: JSON.stringify({ 'repository-folders': folders }) });
+  const github = new FakeGitHub({ account: varied });
+  const open = async (): Promise<Repositories> => {
+    const preferences = new SharedPreferences(config, memory(), () => undefined);
+    await preferences.use(source);
+    const repositories = new Repositories(github, user, preferences, memory(), () => undefined);
+    await repositories.load();
+    return repositories;
+  };
+  const repositories = await open();
+
+  await repositories.reorderFolders(['Work', 'Kept', 'Apps']);
+  repositories.deleteFolder('Kept');
+  await repositories.preferences.reload();
+
+  const again = await open();
+  expect(again.folderNames.value).toEqual(['Work', 'Apps']);
+  expect(names(again)).toContain('trae/old');
+  expect(again.preferences.read('shown-archived-repositories')).toEqual(['trae/old']);
+});
+
+test('an archived repository hidden by default is listed once it is moved into a folder', async () => {
+  const preferences = memory({ 'repository-folders': [{ name: 'Kept', repositories: [] }] });
+  const repositories = await opened(new FakeGitHub({ account: varied }), preferences);
+
+  repositories.moveToFolder([listed(repositories, 'trae/old')], 'Kept');
+
+  expect(folders(repositories)).toEqual(['Kept:', 'trae/old']);
+  expect(preferences.kept['shown-archived-repositories']).toBeUndefined();
 });
 
 test('the sort order and filters stay in this browser while the other choices are in the config repository', async () => {

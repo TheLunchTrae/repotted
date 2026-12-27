@@ -255,6 +255,7 @@ keeps them in `.repotted-preferences.json` beside the profiles and commits
 each change there through the contents API; otherwise it passes them to the
 browser's `Preferences`. The file is a JSON object keyed by preference key,
 such as `hidden-repositories`, `hidden-repository-owners`,
+`shown-archived-repositories`,
 `repository-folders`, `repository-profiles` and `profile-folders`, with keys in order so a commit changes only the values
 that did. It is a hidden file, so a profile sync and the profile list leave
 it alone. Another list setting that should follow the user takes its own key
@@ -271,6 +272,15 @@ read, or a value that is no list where one belongs, fails and says which
 to correct. So does every save while the whole file can't be read. The contents
 API sends no content for a file over 1 MB, so `readRepositoryFile` then reads
 its blob. A new shared key adds how its entries are read there.
+An archived repository is hidden without being in `hidden-repositories`:
+`Repositories.isHidden` works that out from the list, so reading the list
+commits nothing and puts no repository's name in a config repository that may
+be public. A folder, an assignment, own settings, or a name in
+`shown-archived-repositories` lists it, and `hidden-repositories` wins over
+all of them. A change that takes away the folder or assignment that kept one
+listed goes through `withoutHidingArchived`, which adds it to
+`shown-archived-repositories`, except a deleted profile's, which leaves an
+archived repository with nothing else hidden.
 Each commit's message comes from comparing the file as read with the file about
 to be written, in `src/app/preferences/preference-changes.ts`, which owns the
 shared keys and how their values are read, except `repository-profiles`, which

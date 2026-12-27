@@ -981,6 +981,11 @@ function RepositoryPanel({
           repository={repository}
           assignments={assignments}
           profiles={profiles}
+          onSave={(list, authoritative) => {
+            repositories.withoutHidingArchived(() => {
+              assignments.setProfiles(repository.full_name, list, authoritative);
+            });
+          }}
           onClose={() => {
             setEditing(undefined);
           }}
@@ -1198,6 +1203,7 @@ function SelectedPanel({
   onDeselectAll,
 }: SelectedProps): JSX.Element {
   const selected = repositories.selected.value;
+  const hidden = selected.filter((repository) => repositories.isHidden(repository));
   const target = repositories.moveTarget.value;
   return (
     <aside class="panel" aria-label="Selected repositories">
@@ -1302,15 +1308,28 @@ function SelectedPanel({
         <button class="button button-quiet" type="button" onClick={onDeselectAll}>
           Deselect all
         </button>
-        <button
-          class="button button-quiet"
-          type="button"
-          onClick={() => {
-            repositories.hide(selected);
-          }}
-        >
-          Hide from list
-        </button>
+        {hidden.length > 0 && (
+          <button
+            class="button button-quiet"
+            type="button"
+            onClick={() => {
+              repositories.unhide(hidden);
+            }}
+          >
+            Show in list
+          </button>
+        )}
+        {hidden.length < selected.length && (
+          <button
+            class="button button-quiet"
+            type="button"
+            onClick={() => {
+              repositories.hide(selected);
+            }}
+          >
+            Hide from list
+          </button>
+        )}
       </div>
     </aside>
   );

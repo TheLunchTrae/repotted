@@ -6,8 +6,10 @@ import {
   hiddenRepositoriesKey,
   preferenceChanges,
   repositoryFoldersKey,
+  shownArchivedRepositoriesKey,
 } from '../../src/app/preferences/preference-changes.js';
 import { profileFoldersKey } from '../../src/app/profiles/profile-folders.js';
+import { repositoryProfilesKey } from '../../src/app/repositories/saved-assignments.js';
 
 function message(before: Record<string, unknown>, after: Record<string, unknown>): string {
   return configCommitMessage(preferenceChanges(before, after));
@@ -20,6 +22,24 @@ test('names the repositories hidden and shown again', () => {
       { [hiddenRepositoriesKey]: ['octo/kept', 'octo/new', 'octo/other'] },
     ),
   ).toBe('Hide repositories: octo/new, octo/other; show repository: octo/old');
+});
+
+test('names an archived repository shown or hidden once, whichever lists say so', () => {
+  const hidden = { [hiddenRepositoriesKey]: ['octo/old'] };
+  const shown = { [shownArchivedRepositoriesKey]: ['octo/old'] };
+  expect(message({}, shown)).toBe('Show repository: octo/old');
+  expect(message(hidden, shown)).toBe('Show repository: octo/old');
+  expect(message(shown, hidden)).toBe('Hide repository: octo/old');
+});
+
+test('an archived repository taken out of its folder or off its profiles is kept listed, not shown', () => {
+  const shown = { [shownArchivedRepositoriesKey]: ['octo/old'] };
+  expect(message({ [repositoryFoldersKey]: [{ name: 'Kept', repositories: ['Octo/Old'] }] }, shown)).toBe(
+    'Delete folder: Kept; keep repository listed: octo/old',
+  );
+  expect(message({ [repositoryProfilesKey]: { 'octo/old': { profiles: ['base.yaml'] } } }, shown)).toBe(
+    'Remove profile base from repository: octo/old; keep 1 repository listed\n\n- Remove profile base from repository: octo/old\n- Keep repository listed: octo/old',
+  );
 });
 
 test('names the owners hidden and shown again, without regard to case', () => {

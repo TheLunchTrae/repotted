@@ -384,7 +384,8 @@ export function EditVariablesDialog({
             save(async () => {
               setProblem(undefined);
               const { preferences } = repositories;
-              if (await preferences.wasKept(repositoryProfilesKey, assignments.setVariables(fullName, list))) {
+              const savingList = repositories.withoutHidingArchived(() => assignments.setVariables(fullName, list));
+              if (await preferences.wasKept(repositoryProfilesKey, savingList)) {
                 notifications?.show({
                   message: 'Variables saved.',
                   detail: 'Nothing changes on GitHub until you review an apply.',

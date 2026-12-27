@@ -159,6 +159,16 @@ test('keeps a list of profiles for each repository, by any case of its name, and
   expect(preferences.kept[repositoryProfilesKey]).toBeUndefined();
 });
 
+test('tells a repository given profiles from one that never was', () => {
+  const assignments = assignmentsWith(store());
+  assignments.setProfiles('Lunch/App', ['base.yaml']);
+
+  expect(assignments.wasSetUp('lunch/app')).toBe(true);
+  expect(assignments.wasSetUp('lunch/docs')).toBe(false);
+  assignments.setProfiles('lunch/app', []);
+  expect(assignments.wasSetUp('lunch/app')).toBe(false);
+});
+
 test('reads a hand-edited list that is not one as no profiles', () => {
   const preferences = store({ [repositoryProfilesKey]: { 'lunch/app': { profiles: 'base.yaml' } } });
   const assignments = assignmentsWith(preferences);

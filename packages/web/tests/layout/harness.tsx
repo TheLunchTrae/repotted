@@ -8,6 +8,7 @@
 // `?assigned-variables` gives lunch/mobile and its folder shared variables, and
 // lets the App read the ones that are only on GitHub. lunch/infra has another
 // value for one of them there, and lunch/app uses it in environments too.
+// `?archived-hidden` leaves its archived repository out of the list, as it is until someone shows it.
 
 import type { GitHub } from '@repotted/core';
 import { render } from 'preact';
@@ -324,6 +325,9 @@ if (assignsVariables) {
       'lunch/api': { profiles: [`${library}/CLOUDFLARE_ACCOUNT_ID.yaml`], applied: [] },
     }),
   );
+}
+if (!new URLSearchParams(location.search).has('archived-hidden')) {
+  localStorage.setItem('repotted:shown-archived-repositories', JSON.stringify(['trae/claude-plugins']));
 }
 
 if (new URLSearchParams(location.search).has('queued-applies')) {

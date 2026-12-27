@@ -288,6 +288,11 @@ export class RepositoryProfiles implements ProfileAssignments {
     ]),
   ]);
 
+  /** Whether it was given profiles or settings of its own here, even if it has none of them now but what was applied. */
+  wasSetUp(repository: string): boolean {
+    return this.assignment(repository) !== undefined || this.ownSettingsOf(repository).length > 0;
+  }
+
   assignment(repository: string): Assignment | undefined {
     return this.#assignments.value[keyOf(repository)];
   }
