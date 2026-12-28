@@ -1,8 +1,8 @@
 # Repotted
 
 Repotted is configuration management for GitHub repositories. You define
-settings, rulesets, environments, and Actions policies in YAML profiles, review
-the diff, and apply it.
+settings, rulesets, environments, and Actions policies in reusable profiles,
+review the diff, and apply it.
 
 It can also capture a repository's configuration as a profile: its settings,
 merge methods, Actions and security settings, Pages site, custom properties,

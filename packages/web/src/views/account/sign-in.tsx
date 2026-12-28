@@ -44,8 +44,8 @@ export function SignIn({ account }: { readonly account: Account }): JSX.Element 
         <p class="wordmark">Repotted</p>
         <h1>Configuration management for GitHub repositories</h1>
         <p class="muted">
-          Define settings, rulesets, environments, variables, and labels in a profile. Compare any repository with it,
-          review the diff, and apply the changes.
+          Define settings, rulesets, environments, variables, and labels in reusable profiles. Compare any repository
+          with them, review the diff, and apply the changes.
         </p>
         {state.status === 'checking' && (
           <Loading>

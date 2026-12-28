@@ -5,7 +5,7 @@ export const introduction: GuidePage = {
   slug: '',
   title: 'What Repotted is for',
   summary:
-    'Repotted is configuration management for GitHub repositories. You define settings, rulesets, environments, and Actions policies in YAML profiles, review the diff, and apply it.',
+    'Repotted is configuration management for GitHub repositories. You define settings, rulesets, environments, and Actions policies in reusable profiles, review the diff, and apply it.',
   sections: [
     {
       id: 'the-problem',
@@ -43,8 +43,8 @@ export const introduction: GuidePage = {
       body: (
         <>
           <p>
-            You define the configuration once, in a declarative YAML file called a <strong>profile</strong>. Repotted
-            compares repositories with it, shows the diff, and applies the changes you confirm.
+            You define the configuration once, in a <strong>profile</strong> that any number of repositories can use.
+            Repotted compares repositories with it, shows the diff, and applies the changes you confirm.
           </p>
           <figure class="guide-example">
             <div class="guide-example-part">
