@@ -149,10 +149,9 @@ export const repositories: GuidePage = {
           <p>
             You can also{' '}
             <GuideLink to="assigning" part="folders">
-              {' '}
-              assign profiles to a folder{' '}
+              assign profiles to a folder
             </GuideLink>
-            , which every repository in it then uses .
+            , which every repository in it then uses.
           </p>
         </>
       ),
