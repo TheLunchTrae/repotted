@@ -30,41 +30,46 @@ export const applying: GuidePage = {
       id: 'start',
       title: 'Start an apply',
       body: (
-        <Table headings={['To apply', 'Do this']}>
-          <tr>
-            <td>All of a repository's profiles, in order</td>
-            <td>
-              Open the repository and click <Ui>Review apply</Ui>.
-            </td>
-          </tr>
-          <tr>
-            <td>One profile</td>
-            <td>
-              Open the repository, pick the profile, and click <Ui>Apply</Ui>.
-            </td>
-          </tr>
-          <tr>
-            <td>One profile to several repositories</td>
-            <td>
-              Select them, pick the profile in the panel, and click <Ui>Review apply</Ui>.
-            </td>
-          </tr>
-          <tr>
-            <td>All the profiles of every repository in a folder</td>
-            <td>
-              Choose <Ui>Profiles and variables</Ui> in the folder's <Ui>Edit</Ui> menu, and click <Ui>Apply</Ui>, or{' '}
-              <Ui>Save and apply</Ui> if you changed something there.
-            </td>
-          </tr>
-          <tr>
-            <td>Changed profiles to every repository that uses them</td>
-            <td>
-              Click <Ui>Review apply to N repositories</Ui> above the list. It covers every repository whose profiles
-              changed, whatever you search or filter for, except those of owners you don't show, those marked{' '}
-              <Ui>Not applied</Ui>, and hidden ones unless <Ui>Show hidden</Ui> is on.
-            </td>
-          </tr>
-        </Table>
+        <>
+          <p>
+            None of these writes anything yet, not even <Ui>Apply</Ui>. Each leads to a review first.
+          </p>
+          <Table headings={['To apply', 'Do this']}>
+            <tr>
+              <td>All of a repository's profiles, in order</td>
+              <td>
+                Open the repository and click <Ui>Review apply</Ui>.
+              </td>
+            </tr>
+            <tr>
+              <td>One profile</td>
+              <td>
+                Open the repository, pick the profile, and click <Ui>Apply</Ui>.
+              </td>
+            </tr>
+            <tr>
+              <td>One profile to several repositories</td>
+              <td>
+                Select them, pick the profile in the panel, and click <Ui>Review apply</Ui>.
+              </td>
+            </tr>
+            <tr>
+              <td>All the profiles of every repository in a folder</td>
+              <td>
+                Choose <Ui>Profiles and variables</Ui> in the folder's <Ui>Edit</Ui> menu, and click <Ui>Apply</Ui>, or{' '}
+                <Ui>Save and apply</Ui> if you changed something there.
+              </td>
+            </tr>
+            <tr>
+              <td>Changed profiles to every repository that uses them</td>
+              <td>
+                Click <Ui>Review apply to N repositories</Ui> above the list. It covers every repository whose profiles
+                changed, whatever you search or filter for, except those of owners you don't show, those marked{' '}
+                <Ui>Not applied</Ui>, and hidden ones unless <Ui>Show hidden</Ui> is on.
+              </td>
+            </tr>
+          </Table>
+        </>
       ),
     },
     {
@@ -80,7 +85,8 @@ export const applying: GuidePage = {
           </p>
           <p>
             If the repository doesn't use the profile yet, a box at the top says that it will be added to the
-            repository's profiles. It starts out selected. Deselect it to use the profile just this once.
+            repository's profiles. It starts out selected, so that Repotted remembers that the repository uses the
+            profile, and tells you when the profile changes. Deselect it to use the profile just this once.
           </p>
           <p>The review lists each change by section, with the value now and the value after. You can:</p>
           <ul>
@@ -127,6 +133,11 @@ export const applying: GuidePage = {
           <p>
             If GitHub refuses a change partway, the changes before it stay, and the ones after it aren't written. The
             page says which change it was and why. Fix the cause, or leave the change out, and review again.
+          </p>
+          <p>
+            An apply has no undo. To go back, set the old value in the profile and apply again, or change it on GitHub.
+            Taking the setting out of the profile only stops Repotted from managing it, and the repository keeps the
+            value it has.
           </p>
           <Note>
             <p>

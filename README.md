@@ -31,8 +31,8 @@ own, and profiles kept in the browser on repotted.dev don't show up there.
 
 ## Documentation
 
-- [User guide](https://repotted.dev/guide): what Repotted is for, your first apply, and
-  each task in the web app.
+- [User guide](https://repotted.dev/guide): what Repotted is for, how it
+  works, and each feature of the web app.
 - [The command line](https://repotted.dev/guide/command-line): capture, plan, and
   apply profiles from a terminal, a script, or
   [an agent](https://repotted.dev/guide/agents).

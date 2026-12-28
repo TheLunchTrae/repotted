@@ -12,8 +12,9 @@ export const access: GuidePage = {
       body: (
         <>
           <p>
-            Click <Ui>Sign in with GitHub</Ui> and approve the Repotted App. The sign-in lasts in that browser until you
-            sign out, or until you haven't used Repotted for six months. Each browser signs in on its own.
+            Click <Ui>Sign in with GitHub</Ui> and approve the Repotted App. That tells Repotted who you are, and gives
+            it no repositories yet. The sign-in lasts in that browser until you sign out, or until you haven't used
+            Repotted for six months. Each browser signs in on its own.
           </p>
           <p>
             To sign out, open the account menu at the top right and click <Ui>Sign out</Ui>. If a profile has unsaved

@@ -842,8 +842,8 @@ test('every page of the guide fits, and its menu goes to the other pages', async
   if (await menu.isVisible()) {
     await menu.locator('summary').click();
   }
-  await page.getByRole('link', { name: 'Your first apply', exact: true }).first().click();
-  await expect(page).toHaveURL('/guide/first-apply');
+  await page.getByRole('link', { name: 'How Repotted works', exact: true }).first().click();
+  await expect(page).toHaveURL('/guide/how-it-works');
 });
 
 function buttonGroupsWithEmptySpace(): string[] {
