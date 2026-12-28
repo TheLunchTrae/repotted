@@ -407,7 +407,7 @@ engine's in-memory files, in one of three folders:
   a config repository, with the engine's sync record in it. `syncFolder`
   brings it and the repository in line through GitHub's API, as it does a
   folder on disk for the CLI, so first syncs follow
-  [the CLI's rules](../user/cli.md#sync-profiles-with-a-github-repository).
+  [the CLI's rules](https://repotted.dev/guide/command-line#sync).
 
 Changes to the folder take turns in one queue (`#folderTurns`), so nothing
 reads it while it is being changed. Syncs run one at a time in a second queue
@@ -1234,11 +1234,13 @@ other path. The pages take `app.css` for the colors, fonts, and buttons,
 and `static/guide.css` for their own layout, where the text is a step larger
 than the app's, since it's there to be read.
 
-`tests/guide/` checks that each link within the guide leads somewhere and that
-the pages hold nothing the Content Security Policy refuses, and the layout check
-opens every page at each width. Nothing checks what the text says against the
-app, so a change to what the app does or says changes the guide in the same
-pull request. In the app, `views/layout/guide-link.tsx` links to a page.
+`tests/guide/` checks that each link within the guide leads somewhere, that the
+pages hold nothing the Content Security Policy refuses, and that the page on the
+profile file names every key a profile can hold. `scripts/check-docs.mjs` checks
+the links from the repository to the guide and back, and the layout check opens
+every page at each width. Nothing checks what the rest of the text says, so a
+change to what Repotted does or says changes the guide in the same pull request.
+In the app, `views/layout/guide-link.tsx` links to a page.
 
 ## Headers
 

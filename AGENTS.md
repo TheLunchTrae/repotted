@@ -16,6 +16,17 @@ release, or package:
 - Letting a package run install scripts through `allowBuilds` in
   `pnpm-workspace.yaml`, or exempting one from its `minimumReleaseAge` hold.
 
+## Documentation
+
+A change updates its documentation in the same pull request:
+
+- User documentation is the guide at repotted.dev/guide. Its pages are TSX in
+  `packages/web/src/guide/pages`, and they cover the web app, the CLI, the MCP
+  server, and the profile file. Don't add user documentation in Markdown.
+- Developer documentation is Markdown in `docs/developer`.
+  [The guide](docs/developer/web-app.md#the-guide) there says how the user
+  guide is built.
+
 ## Checks
 
 `mise run standards:check` is the CI gate; run it before handoff.

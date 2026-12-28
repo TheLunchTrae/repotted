@@ -31,11 +31,13 @@ own, and profiles kept in the browser on repotted.dev don't show up there.
 
 ## Documentation
 
-- [The web app](docs/user/web-app.md): sign in, find repositories, make and
-  edit profiles, and compare and apply them.
-- [The command line](docs/user/cli.md): capture, plan, and apply profiles
-  from a terminal, a script, or an agent over MCP.
-- [Profiles](docs/user/profiles.md): what a profile can hold.
+- [User guide](https://repotted.dev/guide): what Repotted is for, your first apply, and
+  each task in the web app.
+- [The command line](https://repotted.dev/guide/command-line): capture, plan, and
+  apply profiles from a terminal, a script, or
+  [an agent](https://repotted.dev/guide/agents).
+- [The profile file](https://repotted.dev/guide/profile-file): what a profile can
+  hold.
 - [Developer guide](docs/developer/README.md): how Repotted works and why, and
   how to build, test, and release it.
 

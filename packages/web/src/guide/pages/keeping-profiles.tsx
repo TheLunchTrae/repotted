@@ -192,7 +192,8 @@ export const keepingProfiles: GuidePage = {
           </Table>
           <p>
             Each change is a commit with a message that says what you did, such as{' '}
-            <code>Hide repository: octo-org/app</code>. You can edit the files yourself too.
+            <code>Hide repository: octo-org/app</code>. You can edit the files yourself too:{' '}
+            <GuideLink to="profile-file">The profile file</GuideLink> says what they can hold.
           </p>
         </>
       ),

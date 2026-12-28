@@ -25,6 +25,7 @@ const properNames = new Set([
   'Enterprise',
   'Git',
   'GitHub',
+  'Linux',
   'Pages',
   'Repotted',
   'Windows',
@@ -37,10 +38,15 @@ const properPhrases = [
   'AI Scan',
   'Code Security',
   'Copilot Autofix',
+  'Credential Manager',
   'Enterprise Cloud',
   'GitHub Apps',
+  'GNOME Keyring',
   'OpenID Connect',
+  'Red Hat',
   'Secret Protection',
+  'Secret Service',
+  'Visual Studio Code',
 ].map((phrase) => phrase.split(' '));
 const determiners = /^(?:an?|each|every|its|our|that|the|their|these|this|those|your)$/iu;
 const controlNouns =

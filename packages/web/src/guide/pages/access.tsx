@@ -1,5 +1,5 @@
 import type { GuidePage } from '../page.js';
-import { Steps, Table, Ui } from '../parts.js';
+import { GuideLink, Steps, Table, Ui } from '../parts.js';
 
 export const access: GuidePage = {
   slug: 'access',
@@ -164,7 +164,11 @@ export const access: GuidePage = {
       body: (
         <p>
           Repotted's server hands your browser a cookie that the page itself can't read, and keeps no copy. The app gets
-          a short-lived token from it and uses that to talk to GitHub straight from your browser.
+          a short-lived token from it and uses that to talk to GitHub straight from your browser. The command line has{' '}
+          <GuideLink to="command-line" part="sign-in">
+            a sign-in of its own
+          </GuideLink>
+          .
         </p>
       ),
     },

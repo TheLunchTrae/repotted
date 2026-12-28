@@ -161,6 +161,12 @@
   overflow-wrap: anywhere;
 }
 
+@media (width > 370px) {
+  .guide-content td:first-child > code {
+    overflow-wrap: break-word;
+  }
+}
+
 .guide-content kbd {
   padding: 1px 6px;
   border: 1px solid var(--border);
@@ -217,6 +223,21 @@
 .guide-table td {
   border-top: 1px solid var(--border);
   line-height: 1.45;
+}
+
+.guide-terms {
+  display: grid;
+  gap: 14px;
+}
+
+.guide-terms > div {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 4px 14px;
+}
+
+.guide-terms dd {
+  margin: 0;
 }
 
 .guide-flow {
@@ -421,7 +442,8 @@
     hyphens: auto;
   }
 
-  .guide-flow {
+  .guide-flow,
+  .guide-terms > div {
     grid-template-columns: 1fr;
   }
 

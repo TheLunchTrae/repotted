@@ -1,7 +1,8 @@
 # Repotted developer guide
 
 These pages explain how Repotted works and why, for anyone changing it. To
-use Repotted, see the [user guide](../user/README.md).
+use Repotted, see the [user guide](https://repotted.dev/guide), which is
+part of the site. [The guide](web-app.md#the-guide) says how to change it.
 [CONTEXT.md](../../CONTEXT.md) defines the domain vocabulary these pages use.
 
 - [Architecture](architecture.md): the packages, how a profile becomes a

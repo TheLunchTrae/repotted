@@ -1,3 +1,4 @@
+import { profileFileJsonSchema } from '@repotted/core';
 import { expect, test } from 'vitest';
 
 import { guideFiles } from '../../src/guide/render.js';
@@ -28,6 +29,26 @@ test('no two parts of a page have the same address', () => {
     const ids = attributes(html, 'id');
     expect(new Set(ids).size, address).toBe(ids.length);
   }
+});
+
+interface JsonSchema {
+  readonly properties?: Readonly<Record<string, JsonSchema>>;
+  readonly items?: JsonSchema;
+  readonly oneOf?: readonly JsonSchema[];
+  readonly anyOf?: readonly JsonSchema[];
+}
+
+function keysOf({ properties = {}, items, oneOf = [], anyOf = [] }: JsonSchema): string[] {
+  return [...Object.keys(properties), ...[...(items === undefined ? [] : [items]), ...oneOf, ...anyOf].flatMap(keysOf)];
+}
+
+test('the page on the profile file names every key that a profile can hold', () => {
+  const page = pages.get('/guide/profile-file') ?? '';
+  const { properties = {} } = profileFileJsonSchema() as JsonSchema;
+  const keys = Object.entries(properties).flatMap(([section, schema]) => [section, ...keysOf(schema)]);
+
+  expect(keys).toContain('delete_branch_on_merge');
+  expect(keys.filter((key) => !new RegExp(`\\b${key}\\b`, 'u').test(page))).toEqual([]);
 });
 
 test('the pages hold nothing that the Content Security Policy refuses', () => {
