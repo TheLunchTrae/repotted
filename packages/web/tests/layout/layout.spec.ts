@@ -4236,7 +4236,7 @@ test('import waits for its file, then opens it unsaved on its page until Save', 
   await expect(page.getByRole('tab', { name: 'Actions policies', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Repository', exact: true })).toHaveCount(0);
   await expect(page.getByText('Not saved yet.', { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'All actions policies', exact: true }).click();
+  await page.getByRole('link', { name: 'All Actions policies', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Discard this import?', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stay', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();

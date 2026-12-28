@@ -163,6 +163,9 @@ test('capturing stored empty workflow targets produces an applicable all-workflo
     policies: [{ ...policy(1, 'Release'), conditions: { workflow_path: { include: [], exclude: [] } } }],
   });
   const expected = { workflow_path: { include: ['~ALL'], exclude: [] } };
+  await expect(captureDefinition(github, repo, 'actions-policy', ' ')).rejects.toThrow(
+    'Give the name of the Actions policy to capture.',
+  );
   const captured = await captureDefinition(github, repo, 'actions-policy', 'Release');
   expect(captured.profile.actions_policies?.[0]).toMatchObject({ conditions: expected });
   const { profile } = await captureProfile(github, repo);

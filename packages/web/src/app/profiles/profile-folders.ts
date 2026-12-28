@@ -236,6 +236,11 @@ export function nounsOf(kind: DefinitionKind | undefined): { readonly noun: stri
   return kindNouns[kind ?? 'profile'];
 }
 
+export function nounWithArticle(kind: DefinitionKind | undefined): string {
+  const { noun } = nounsOf(kind);
+  return `${/^[aeiou]/iu.test(noun) ? 'an' : 'a'} ${noun}`;
+}
+
 export function folderChange(
   action: 'Create' | 'Rename' | 'Delete' | 'Reorder',
   folder: string,

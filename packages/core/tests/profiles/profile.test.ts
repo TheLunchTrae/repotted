@@ -707,6 +707,10 @@ describe('editProfile', () => {
     await expect(editProfile(file, [{ list: 'rulesets', name: 'Main', entry: { name: 'Other' } }])).rejects.toThrow(
       'already has a ruleset named Other',
     );
+    const policies = await write('policies-taken.yaml', 'actions_policies: [{ name: Release }, { name: Quality }]\n');
+    await expect(
+      editProfile(policies, [{ list: 'actions_policies', name: 'Release', entry: { name: 'Quality' } }]),
+    ).rejects.toThrow('already has an Actions policy named Quality');
     await expect(editProfile(shared, [{ list: 'rulesets', name: 'A', entry: { name: 'A' } }])).rejects.toThrow(
       'anchors and aliases',
     );

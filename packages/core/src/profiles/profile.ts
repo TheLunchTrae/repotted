@@ -1759,7 +1759,8 @@ function editEntry(document: Document, edit: EntryEdit, seen: Set<string>): void
         : to
           ? `make ${edit.name} a draft`
           : `finish the draft ${edit.name}`;
-    throw new ProfileError(`Cannot ${action}: the file already has a ${noun(to)} named ${name}`);
+    const article = /^[aeiou]/iu.test(noun(to)) ? 'an' : 'a';
+    throw new ProfileError(`Cannot ${action}: the file already has ${article} ${noun(to)} named ${name}`);
   }
   const item: unknown = list?.items[index];
   if (list === undefined) {

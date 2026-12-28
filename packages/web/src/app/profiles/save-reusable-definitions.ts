@@ -12,7 +12,7 @@ import {
 
 import { rm } from '../../engine/files.js';
 import { dirname, join, relative } from '../../engine/path.js';
-import { definitionTypes, libraryFolder } from './definition-types.js';
+import { definitionTypes, libraryFolder, reusableNoun } from './definition-types.js';
 import { writeFileMakingFolder } from './profile-files.js';
 import { definitionsNamed } from './profile-import.js';
 
@@ -54,7 +54,7 @@ export async function saveReusableDefinitions(
       definition.section === 'environments' ? environmentsAsWritten(after) : (after.profile[definition.section] ?? []);
     const value = entries.filter(isRecord).find((entry) => entry['name'] === definition.targetName);
     if (value === undefined || Object.keys(value).length === 0) {
-      throw new Error(`Choose settings for the reusable ${library.label.toLowerCase()} before saving.`);
+      throw new Error(`Choose settings for the ${reusableNoun(library)} before saving.`);
     }
     const text = stringifyProfile({
       kind: library.kind,
