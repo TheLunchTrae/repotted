@@ -21,6 +21,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.0",
     "fake-indexeddb": "^6.2.8",
+    "preact-render-to-string": "^6.8.4",
     "wrangler": "^4.171.0"
   }
 }

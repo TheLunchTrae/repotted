@@ -1,9 +1,10 @@
-import { cp, rm } from 'node:fs/promises';
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import { build } from 'esbuild';
 
 import { pageEsbuildOptions } from './aliases.ts';
+import { renderGuide } from './render-guide.ts';
 
 const dist = new URL('dist/', import.meta.url);
 await rm(dist, { recursive: true, force: true });
@@ -14,3 +15,8 @@ await build({
   ...pageEsbuildOptions,
   minify: true,
 });
+
+await mkdir(new URL('guide/', dist));
+for (const { path, html } of await renderGuide()) {
+  await writeFile(new URL(path, dist), html);
+}

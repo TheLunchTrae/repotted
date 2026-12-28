@@ -10,6 +10,7 @@ import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import type { Keeping } from '../../app/storage/kept-files.js';
+import { GuideLink } from '../layout/guide-link.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
@@ -461,6 +462,15 @@ export function SettingsPage({
         <section class="settings-group" aria-labelledby="settings-about">
           <h2 id="settings-about">About Repotted</h2>
           <div class="settings">
+            <div class="setting-row">
+              <div class="setting-text">
+                <strong>Guide</strong>
+                <span class="muted small">What Repotted is for, how it works, and how to do things with it.</span>
+              </div>
+              <GuideLink class="button button-quiet" page="">
+                Open the guide
+              </GuideLink>
+            </div>
             <div class="setting-row">
               <div class="setting-text">
                 <strong>Repotted on GitHub</strong>

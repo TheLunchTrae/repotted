@@ -32,6 +32,7 @@ import { FolderHeading, type FolderOrderDrag, FolderSection, useFolderOrderDrag 
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { type FolderedDrag, FolderedRow, useFolderedDrag } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
+import { GuideLink } from '../layout/guide-link.js';
 import { loadingTexts } from '../layout/loading-lines.js';
 import { Loading, LoadingLine, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
@@ -1544,6 +1545,13 @@ export function RepositoriesPage({
                 Add repositories
               </a>
             )}
+            <p>
+              New to Repotted?{' '}
+              <GuideLink class="link link-in-text" page="first-apply">
+                Follow your first apply
+              </GuideLink>
+              , step by step.
+            </p>
           </div>
         )}
 

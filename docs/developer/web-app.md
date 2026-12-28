@@ -44,6 +44,8 @@ browser.
   and POSIX paths, the user's local folder through the File System Access API,
   and its GitHub client for the session. It also holds the opener of the
   page's IndexedDB stores, which the local folder and the kept files share.
+- `src/guide/`: the user guide at <https://repotted.dev/guide>, which
+  [The guide](#the-guide) describes.
 - `tests/`: the same folders as `src/app/`, with `engine/` for the engine's
   stand-ins, `support/` for the fake browser, and `layout/` for the layout
   check. `worker.test.ts` tests the Worker.
@@ -52,8 +54,8 @@ browser.
 - `static/`: the HTML, the CSS, the fonts, the tab icon, and `_headers`, the
   headers Cloudflare adds to every static file. `favicon.ico` is `favicon.svg`
   drawn at 16, 32, and 48 pixels, for browsers that don't take an SVG icon.
-- `build.ts`: copies `static/` into `dist/` and bundles the page into
-  `dist/app.js`. Wrangler runs it before every deploy and dev session.
+- `build.ts`: copies `static/` into `dist/`, bundles the page into
+  `dist/app.js`, and writes the guide's pages, which `render-guide.ts` renders. Wrangler runs it before every deploy and dev session.
 - `wrangler.jsonc`: the Worker's config. `assets.run_worker_first` sends only
   `/api/*` to the Worker; Cloudflare serves every other path from `dist/`, and a
   path with no file gets `index.html`, for the app's own routes. The Worker's
@@ -1199,6 +1201,42 @@ answer that libsodium made. It is part of `app.js`, of which it is about 18 KB
 of 400 KB compressed. Loaded only when a value is written, it could fail to load
 once the changes are on GitHub, and a browser may remember a failed `import()`
 until the page is reloaded, which would lose the values.
+
+## The guide
+
+The user guide is part of the site, at `/guide`, and has no other copy. Its
+pages are plain HTML files that the build renders from TSX, with no script.
+They aren't routes of the app, for three reasons:
+
+- The app works in one tab at a time, and asks before it leaves unsaved work.
+  A page of its own can be read beside it, so the app's links to the guide open
+  a new tab.
+- Someone who decides whether to sign in can read it first, and a search engine
+  can too.
+- The app's bundle doesn't grow with the text.
+
+`src/guide/` holds it:
+
+- `pages/`: one file for each page: its address, title, summary, and sections.
+  Each section has an `id`, which is its address on the page. Links use it, so
+  it stays when the title changes.
+- `contents.ts`: the pages in reading order, in the groups that the menu shows.
+  A new page goes there, and its address in `GuideSlug` in `page.ts`.
+- `parts.tsx`: what the text is made of. `Ui` holds the words on a control,
+  written as the app shows them. `GuideLink` links to another page or a part of
+  one.
+- `document.tsx` and `render.tsx`: the frame around a page, and the HTML files.
+
+Cloudflare serves `guide.html` at `/guide` and `guide/applying.html` at
+`/guide/applying`. The pages take `app.css` for the colors, fonts, and buttons,
+and `static/guide.css` for their own layout, where the text is a step larger
+than the app's, since it's there to be read.
+
+`tests/guide/` checks that each link within the guide leads somewhere and that
+the pages hold nothing the Content Security Policy refuses, and the layout check
+opens every page at each width. Nothing checks what the text says against the
+app, so a change to what the app does or says changes the guide in the same
+pull request. In the app, `views/layout/guide-link.tsx` links to a page.
 
 ## Headers
 
