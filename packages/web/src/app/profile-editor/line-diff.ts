@@ -8,12 +8,19 @@ export interface DiffFold {
   readonly lines: readonly string[];
 }
 
-/**
- * A longest-common-subsequence diff, with each removed line ahead of the
- * added lines that replace it. It compares every line with every line, which
- * suits texts the size of a profile.
- */
-export function diffLines(before: readonly string[], after: readonly string[]): DiffLine[] {
+const mostLinePairsCompared = 4_000_000;
+
+function linesOf(kind: DiffLine['kind'], texts: readonly string[]): DiffLine[] {
+  return texts.map((text) => ({ kind, text }));
+}
+
+function sharedStartLength(before: readonly string[], after: readonly string[]): number {
+  const firstDifference = before.findIndex((line, index) => line !== after[index]);
+  return firstDifference === -1 ? before.length : firstDifference;
+}
+
+/** A longest-common-subsequence diff. */
+function diffByComparingEveryLine(before: readonly string[], after: readonly string[]): DiffLine[] {
   // common[i][j] is how many lines the texts share from line i of before and line j of after on.
   const common = Array.from({ length: before.length + 1 }, () => new Array<number>(after.length + 1).fill(0));
   for (let i = before.length - 1; i >= 0; i -= 1) {
@@ -44,6 +51,28 @@ export function diffLines(before: readonly string[], after: readonly string[]): 
     }
   }
   return lines;
+}
+
+/**
+ * Each removed line is ahead of the added lines that replace it. In texts with too many lines to compare every one
+ * with every other, what lies between the first and the last change is one block when it is still too long.
+ */
+export function diffLines(before: readonly string[], after: readonly string[]): DiffLine[] {
+  if (before.length * after.length <= mostLinePairsCompared) {
+    return diffByComparingEveryLine(before, after);
+  }
+  const start = sharedStartLength(before, after);
+  const [restBefore, restAfter] = [before.slice(start), after.slice(start)];
+  const end = sharedStartLength(restBefore.toReversed(), restAfter.toReversed());
+  const removed = restBefore.slice(0, restBefore.length - end);
+  const added = restAfter.slice(0, restAfter.length - end);
+  return [
+    ...linesOf('same', before.slice(0, start)),
+    ...(removed.length * added.length <= mostLinePairsCompared
+      ? diffByComparingEveryLine(removed, added)
+      : [...linesOf('removed', removed), ...linesOf('added', added)]),
+    ...linesOf('same', restBefore.slice(removed.length)),
+  ];
 }
 
 export function foldUnchanged(lines: readonly DiffLine[], contextLinesBesideChange = 3): (DiffLine | DiffFold)[] {

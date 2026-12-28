@@ -48,6 +48,13 @@ async function profileTextsByPath(directory: string): Promise<Record<string, str
 
 const base = 'repository:\n  has_wiki: false\n';
 const app = 'merge:\n  allow_squash_merge: true\n';
+const overOneMegabyte = `${base}#${'x'.repeat(1024 * 1024)}\n`;
+
+/** As a sync from before files had a largest size left it. */
+async function holdOnBothSides(github: FakeGitRepository, local: string, file: string, content: string): Promise<void> {
+  github.write({ [file]: content });
+  await writeFile(path.join(local, file), content);
+}
 
 describe('syncFolder', () => {
   test('pulls only the profiles, from the folder it names, into a folder that lists them', async () => {
@@ -168,6 +175,90 @@ describe('syncFolder', () => {
       expect(await syncFolder(github, local)).toMatchObject({ refused: [{ file: 'base.yaml' }] });
       expect(await text(path.join(local, 'base.yaml'))).toBe(value);
     }
+  });
+
+  test('leaves a file over 1 MB on GitHub alone on both sides, says why, and syncs the others', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base, 'app.yaml': app });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    github.write({ 'base.yaml': overOneMegabyte, 'new.yaml': overOneMegabyte, 'app.yaml': `${app}# edited\n` });
+    const onGitHub = github.files();
+
+    for (const pulled of [['app.yaml'], []]) {
+      expect(await syncFolder(github, local)).toMatchObject({
+        pulled,
+        pushed: [],
+        conflicts: [],
+        refused: ['base.yaml', 'new.yaml'].map((file) => ({
+          file,
+          reason: `${file} wasn't brought from GitHub because it is larger than 1 MB, the most a profile file can hold`,
+        })),
+      });
+      expect(await profileTextsByPath(local)).toEqual({ 'base.yaml': base, 'app.yaml': `${app}# edited\n` });
+      expect(github.files()).toEqual(onGitHub);
+    }
+
+    github.write({ 'base.yaml': `${base}# short again\n`, 'new.yaml': null });
+    expect(await syncFolder(github, local)).toMatchObject({ pulled: ['base.yaml'], refused: [] });
+  });
+
+  test('a change here to a file that grew over 1 MB on GitHub is a conflict, joined with nothing', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    github.write({ 'base.yaml': overOneMegabyte });
+    await writeFile(path.join(local, 'base.yaml'), `${base}${app}`);
+
+    expect(await syncFolder(github, local, { joinsChanges: true })).toMatchObject({ conflicts: ['base.yaml'] });
+    expect(await syncFolder(github, local, { prefer: 'remote' })).toMatchObject({
+      pulled: [],
+      refused: [{ file: 'base.yaml' }],
+    });
+    expect(await text(path.join(local, 'base.yaml'))).toBe(`${base}${app}`);
+    expect(github.files()).toEqual({ 'base.yaml': overOneMegabyte });
+  });
+
+  test('keeps a file over 1 MB from GitHub and leaves the version there', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    await writeFile(path.join(local, 'base.yaml'), overOneMegabyte);
+    await writeFile(path.join(local, 'app.yaml'), app);
+
+    expect(await syncFolder(github, local)).toMatchObject({
+      pushed: ['app.yaml'],
+      refused: [
+        {
+          file: 'base.yaml',
+          reason: "base.yaml wasn't sent to GitHub because it is larger than 1 MB, the most a profile file can hold",
+        },
+      ],
+    });
+    expect(github.files()).toEqual({ 'base.yaml': base, 'app.yaml': app });
+    expect(await text(path.join(local, 'base.yaml'))).toBe(overOneMegabyte);
+    await expect(
+      commitProfileChanges(github, local, { files: new Map([['new.yaml', overOneMegabyte]]) }),
+    ).rejects.toThrow('the most a profile file can hold. Nothing was committed.');
+  });
+
+  test('a file over 1 MB that both sides hold already stays there when it is renamed', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'base.yaml': base, 'large.yaml': app });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    await holdOnBothSides(github, local, 'large.yaml', overOneMegabyte);
+
+    expect(await syncFolder(github, local)).toMatchObject({ pulled: [], pushed: [], refused: [] });
+    await rename(path.join(local, 'large.yaml'), path.join(local, 'renamed.yaml'));
+    expect(await syncFolder(github, local)).toMatchObject({ pushed: ['large.yaml', 'renamed.yaml'], refused: [] });
+    expect(github.files()).toEqual({ 'base.yaml': base, 'renamed.yaml': overOneMegabyte });
+
+    github.write({ 'renamed.yaml': null, 'again.yaml': overOneMegabyte });
+    expect(await syncFolder(github, local)).toMatchObject({ pulled: ['again.yaml', 'renamed.yaml'], refused: [] });
+    expect(await text(path.join(local, 'again.yaml'))).toBe(overOneMegabyte);
   });
 
   test('leaves a file changed on both sides alone until a side is preferred', async () => {
@@ -965,7 +1056,7 @@ describe('a sync that pulls many profiles', () => {
       'bom.yaml': `\uFEFF${base}`,
       'binary.yaml': 'a: "\0"\n',
       'cut-short.yaml': `${base}# ${'x'.repeat(600_000)}\n`,
-      'too-large-to-ask-for.yaml': `${base}# ${'x'.repeat(2_000_000)}\n`,
+      'too-large-to-ask-for.yaml': `${base}# ${'x'.repeat(1_020_000)}\n`,
     });
     const directory = await folder();
     const { requests, request } = counting(github);

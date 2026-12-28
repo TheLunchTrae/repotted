@@ -770,8 +770,8 @@ fi
             <Named name="pulled, pushed">The files it took from GitHub, and those it sent, deletes included.</Named>
             <Named name="conflicts">The files that changed on both sides.</Named>
             <Named name="refused">
-              The files it kept from GitHub because their <code>secrets</code> hold more than names, each with{' '}
-              <code>file</code> and <code>reason</code>.
+              The files it left as they are on both sides, each with <code>file</code> and <code>reason</code>: those
+              over 1 MB, and those kept from GitHub because their <code>secrets</code> hold more than names.
             </Named>
           </Members>
           <p>Files go by their path in the folder.</p>

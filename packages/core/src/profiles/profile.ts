@@ -1,5 +1,5 @@
 import type { Dirent } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -34,6 +34,7 @@ import {
   removeTopLevelKey,
   tidyProfileDocument,
 } from './profile-fields.js';
+import { assertProfileTextSize, readProfileFile } from './profile-size.js';
 import {
   actionsSettings,
   type ActionPolicyEntry,
@@ -385,7 +386,10 @@ interface ParsedLayer<Read extends LayerRead> {
 const parsedTexts = new RecentResults<{ readonly data: unknown }>();
 
 function parsedText(text: string, source?: string): unknown {
-  return parsedTexts.get(text, () => ({ data: parseYaml(text, source) })).data;
+  return parsedTexts.get(text, () => {
+    assertProfileTextSize(source ?? 'The file', text);
+    return { data: parseYaml(text, source) };
+  }).data;
 }
 
 function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, kind: Layer<Read>): ParsedLayer<Read> {
@@ -855,16 +859,21 @@ interface Chain<Read extends LayerRead> {
   readonly listedProfiles: readonly string[];
 }
 
-async function readText(file: string, noun: string, textWhenMissing?: string): Promise<{ file: string; text: string }> {
+async function readText(
+  file: string,
+  noun: string,
+  textWhenMissing?: string,
+  replacementText?: string,
+): Promise<{ file: string; text: string }> {
   try {
     const resolved = await realpath(file);
-    if (!(await stat(resolved)).isFile()) {
-      throw new Error(`${resolved} is not a regular file`);
-    }
-    return { file: resolved, text: await readFile(resolved, 'utf8') };
+    return { file: resolved, text: replacementText ?? (await readProfileFile(resolved)) };
   } catch (error) {
     if (textWhenMissing !== undefined && errorCode(error) === 'ENOENT') {
-      return { file, text: textWhenMissing };
+      return { file, text: replacementText ?? textWhenMissing };
+    }
+    if (error instanceof ProfileError) {
+      throw error;
     }
     throw new ProfileError(`Cannot read ${noun} ${visibleText(file)}`, { cause: error });
   }
@@ -1013,9 +1022,8 @@ async function readChain<Read extends LayerRead>(
   kind: Layer<Read>,
   replacementText?: string,
 ): Promise<Chain<Read>> {
-  const first = await readText(path.resolve(file), kind.noun, kind.textWhenMissing);
-  const text = replacementText ?? first.text;
-  const head = parseLayer(text, first.file, kind);
+  const first = await readText(path.resolve(file), kind.noun, kind.textWhenMissing, replacementText);
+  const head = parseLayer(first.text, first.file, kind);
   const { appliedFirst, listedProfiles } = await readListed(
     head.listedProfiles,
     path.dirname(first.file),
@@ -1034,7 +1042,7 @@ async function readChain<Read extends LayerRead>(
   const own = await linkTo(first.file, head);
   return {
     head: head.read,
-    text,
+    text: first.text,
     links: [own, ...(await referencedLinks(own)).toReversed(), ...appliedFirst.toReversed()],
     listedProfiles,
   };
@@ -1504,7 +1512,7 @@ async function listFolder(
     let target: RulesetTarget | undefined;
     let shownVariable: Variable | undefined;
     try {
-      const text = await readFile(file, 'utf8');
+      const text = await readProfileFile(file);
       const raw = parsedText(text, file);
       references = declaredReferences(text).map((reference) => path.resolve(path.dirname(file), reference));
       kind = isRecord(raw) ? profileFileKind.safeParse(raw['kind']).data : undefined;

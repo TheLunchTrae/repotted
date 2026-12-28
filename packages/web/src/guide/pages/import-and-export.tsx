@@ -39,7 +39,7 @@ export const importAndExport: GuidePage = {
           </Steps>
           <p>
             An import never replaces a file you have. The <Ui>Rulesets</Ui> page also takes the JSON file that GitHub's
-            own <strong>Export ruleset</strong> downloads.
+            own <strong>Export ruleset</strong> downloads. A file can be at most 1 MB.
           </p>
         </>
       ),

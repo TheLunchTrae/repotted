@@ -138,7 +138,12 @@ sign-in's cookie is `SameSite=Lax`, since the browser returns from GitHub on a
 cross-site navigation, which carries only Lax cookies.
 
 The two `POST` endpoints refuse a request whose `Origin` isn't the site's own,
-so another site's page can't fetch a token or sign the user out. Every API
+so another site's page can't fetch a token or sign the user out. The Worker
+answers a request it can't use by itself, without asking GitHub: it takes a code,
+state, or token only in characters that a bearer token can have, up to 4,096 of
+them, and assumes nothing else about GitHub's formats. A request for a token
+without either token's cookie is signed out, and one whose body is over 8 KB gets
+a 413. Every API
 response is `Cache-Control: no-store`. The Worker waits 10 seconds for GitHub's
 token endpoint and the page 20 seconds for the Worker. The Worker's timeout
 reads as GitHub being out of reach, and the page's as Repotted's sign-in

@@ -135,6 +135,8 @@ describe('callback', () => {
     ['a state that differs from the started one', 'code=the-code&state=other', true],
     ['no started sign-in', 'code=the-code&state=STATE', false],
     ['no code', 'state=STATE', true],
+    ['a code with a space', 'code=the%20code&state=STATE', true],
+    ['a code over 4096 characters', `code=${'c'.repeat(4097)}&state=STATE`, true],
   ])('refuses a callback with %s without calling GitHub', async (_name, query, withCookie) => {
     const { state, cookie } = await startedSignIn();
     const response = await call(`/api/auth/callback?${query.replace('STATE', state)}`, {
@@ -480,6 +482,58 @@ describe('token', () => {
     await askFor(fromSite);
 
     expect(new Headers(github.mock.calls[0]?.[1]?.headers).get('User-Agent')).toBe('repotted');
+  });
+
+  test('refuses a body over 8 KB, whether or not the request gives its length', async () => {
+    const long = JSON.stringify({ replace: 'x'.repeat(8 * 1024) });
+    const chunk = new TextEncoder().encode('x'.repeat(1024));
+    let chunksRead = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksRead += 1;
+        controller.enqueue(chunk);
+      },
+    });
+
+    const withLength = await askFor({ ...withAccess(now + hour), 'Content-Length': String(long.length) }, long);
+    // Node takes a stream for a body only with `duplex`, which the types here leave out.
+    const streamed = { method: 'POST', headers: withAccess(now + hour), body: endless, duplex: 'half' };
+    const withoutLength = await call('/api/auth/token', streamed);
+
+    for (const response of [withLength, withoutLength]) {
+      expect(response.status).toBe(413);
+      expect(await response.json()).toEqual({ error: 'too_large' });
+    }
+    expect(chunksRead).toBeLessThan(20);
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  test('reads no body when neither cookie holds a token', async () => {
+    const response = await askFor({ Origin: origin }, 'not JSON');
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'signed_out' });
+  });
+
+  test.each([
+    ['a space', 'ghr old'],
+    ['a quote', 'ghr"old'],
+    ['more than 4096 characters', 'g'.repeat(4097)],
+  ])('answers signed out for a refresh token with %s, without asking GitHub', async (_name, refreshToken) => {
+    const response = await askFor({ Origin: origin, Cookie: `__Host-repotted-refresh=${refreshToken}` });
+
+    expect(response.status).toBe(401);
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  test('takes a refresh token in a form that GitHub has not used yet', async () => {
+    github.mockResolvedValue(Response.json(tokens));
+    const refreshToken = `new-format.${'aB3_~+/'.repeat(100)}==`;
+
+    const response = await askFor({ Origin: origin, Cookie: `__Host-repotted-refresh=${refreshToken}` });
+
+    expect(response.status).toBe(200);
+    expect(sentGrant().get('refresh_token')).toBe(refreshToken);
   });
 
   test('answers signed out without a refresh cookie', async () => {

@@ -1,4 +1,12 @@
-import { type BundledChoice, type DefinitionKind, exportProfile, getIn, isRecord, parseYaml } from '@repotted/core';
+import {
+  type BundledChoice,
+  type DefinitionKind,
+  exportProfile,
+  getIn,
+  isRecord,
+  parseYaml,
+  profileSizeProblem,
+} from '@repotted/core';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -282,7 +290,8 @@ export function ImportFileButton({
           setProblem(undefined);
           run(
             read(async () => {
-              setProblem(await onImport(file.name, await file.text()));
+              const tooLarge = profileSizeProblem(file.name, file.size);
+              setProblem(tooLarge === undefined ? await onImport(file.name, await file.text()) : `${tooLarge}.`);
             }),
           );
         }}

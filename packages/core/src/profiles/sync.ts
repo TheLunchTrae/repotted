@@ -17,6 +17,7 @@ import {
 } from './commit-messages.js';
 import { joinProfileChanges } from './join-changes.js';
 import { repositoryOfOwnSettingsPath } from './own-settings-path.js';
+import { isTooLarge, profileSizeProblem } from './profile-size.js';
 import { withRewrittenReferences } from './profile.js';
 import { secretNamesProblem } from './secret-names.js';
 
@@ -76,7 +77,10 @@ export interface SyncResult {
   readonly pulled: readonly string[];
   readonly pushed: readonly string[];
   readonly conflicts: readonly string[];
-  /** Files kept from GitHub, where anyone who can read the repository could read a secret's value in one. */
+  /**
+   * Files that stay as they are on both sides: ones too large, and ones kept from GitHub, where anyone who can read
+   * the repository could read a secret's value in one.
+   */
   readonly refused: readonly RefusedFile[];
 }
 
@@ -94,11 +98,20 @@ export class SyncError extends Error {
   }
 }
 
-function refusalOf(file: string, content: Uint8Array): RefusedFile | undefined {
+function sizeRefusal(file: string, bytes: number, direction: 'brought from' | 'sent to'): RefusedFile | undefined {
+  const problem = profileSizeProblem('it', bytes);
+  return problem === undefined ? undefined : { file, reason: `${file} wasn't ${direction} GitHub because ${problem}` };
+}
+
+function secretsRefusal(file: string, content: Uint8Array): RefusedFile | undefined {
   const problem = secretNamesProblem(new TextDecoder().decode(content));
   return problem === undefined
     ? undefined
     : { file, reason: `${file} wasn't sent to GitHub because of its secrets: ${problem}` };
+}
+
+function pushRefusal(file: string, content: Uint8Array): RefusedFile | undefined {
+  return sizeRefusal(file, content.byteLength, 'sent to') ?? secretsRefusal(file, content);
 }
 
 function explainSyncRefusal(error: unknown, repository: string, branch: string): unknown {
@@ -489,7 +502,8 @@ async function joinedContent(
     { before: text(before), ours: text(ours), theirs: text(theirs) },
     prefer === undefined ? undefined : prefer === 'local' ? 'ours' : 'theirs',
   );
-  return joined === undefined ? undefined : new TextEncoder().encode(joined);
+  const content = joined === undefined ? undefined : new TextEncoder().encode(joined);
+  return content === undefined || isTooLarge(content.byteLength) ? undefined : content;
 }
 
 /**
@@ -732,6 +746,9 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
       const toJoin: { file: string; remoteId: string; content: Uint8Array }[] = [];
       const conflicts: string[] = [];
       const refused: RefusedFile[] = [];
+      const notPulled: RefusedFile[] = [];
+      const idsOnGitHub = new Set([...remote.files.values()].map(({ id }) => id));
+      const idsHere = new Set(localIds.values());
       const next = new Map<string, string>();
       const leaveForNextSync = (file: string): void => {
         const kept = base.get(file);
@@ -744,11 +761,24 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         leaveForNextSync(file);
       };
       const push = (file: string, content: Uint8Array | undefined): void => {
-        const refusal = content === undefined ? undefined : refusalOf(file, content);
+        // Refusing the new name of a file that the other side holds would leave that side only the delete, here and in pull.
+        const refusalFor = idsOnGitHub.has(localIds.get(file) ?? '') ? secretsRefusal : pushRefusal;
+        const refusal = content === undefined ? undefined : refusalFor(file, content);
         if (refusal === undefined) {
           toPush.push(file);
         } else {
           refused.push(refusal);
+          leaveForNextSync(file);
+        }
+      };
+      const pull = (file: string, remoteId: string | undefined): void => {
+        const refusal = idsHere.has(remoteId ?? '')
+          ? undefined
+          : sizeRefusal(file, remote.files.get(file)?.size ?? 0, 'brought from');
+        if (refusal === undefined) {
+          toPull.push({ file, remoteId });
+        } else {
+          notPulled.push(refusal);
           leaveForNextSync(file);
         }
       };
@@ -764,6 +794,8 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
           options.joinsChanges === true &&
           ours !== undefined &&
           remoteId !== undefined &&
+          !isTooLarge(ours.byteLength) &&
+          !isTooLarge(remote.files.get(file)?.size ?? 0) &&
           // Two files of one name are otherwise two profiles, but a repository has its own settings once.
           (baseId !== undefined ||
             (saved?.files[file] === undefined && repositoryOfOwnSettingsPath(file) !== undefined)) &&
@@ -787,7 +819,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         } else if (action === 'pull' && remoteId === undefined && Object.hasOwn(needed, file)) {
           push(file, ours);
         } else if (action === 'pull') {
-          toPull.push({ file, remoteId });
+          pull(file, remoteId);
         } else if (action === 'push') {
           push(file, ours);
         } else {
@@ -965,7 +997,7 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
         pulled: [...pulled].sort(),
         pushed: [...pushed].sort(),
         conflicts: conflicts.sort(),
-        refused,
+        refused: [...refused, ...notPulled],
       };
     }
   } catch (error) {
@@ -1054,7 +1086,7 @@ export async function commitProfileChanges(
     throw new SyncError(`${folder} has not synced with a repository yet.`);
   }
   for (const [file, content] of files) {
-    const refusal = content === null ? undefined : refusalOf(file, new TextEncoder().encode(content));
+    const refusal = content === null ? undefined : pushRefusal(file, new TextEncoder().encode(content));
     if (refusal !== undefined) {
       throw new SyncError(`${refusal.reason}. Nothing was committed.`);
     }

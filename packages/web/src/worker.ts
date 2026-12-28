@@ -30,15 +30,20 @@ const gitHubTokenEndpointTimeoutMs = 10_000;
 // GitHub asks every client to name itself.
 const gitHubUserAgent = 'repotted';
 
+// The body holds one token at most, and a browser keeps no cookie over 4 KB.
+const maxTokenRequestBytes = 8 * 1024;
+// Every character a bearer token can have (RFC 6750), and no prefix or exact length, since GitHub has changed both.
+const plausibleCredential = /^[\w.~+/=-]{1,4096}$/u;
+
 type SignInFailure = 'denied' | 'expired' | 'failed';
 
 // A token without an expiry comes without a refresh token: the App's "Expire
 // user authorization tokens" setting is off, and the web app can't keep a
 // sign-in, so such an answer doesn't match.
 const tokenResponse = z.object({
-  access_token: z.string().check(z.minLength(1)),
+  access_token: z.string().check(z.regex(plausibleCredential)),
   expires_in: z.number(),
-  refresh_token: z.string().check(z.minLength(1)),
+  refresh_token: z.string().check(z.regex(plausibleCredential)),
   refresh_token_expires_in: z.number(),
 });
 
@@ -160,7 +165,14 @@ function readAccessToken(request: Request): AccessToken | undefined {
   const separator = value.indexOf('.');
   const expiresAt = Number(value.slice(0, separator));
   const token = value.slice(separator + 1);
-  return separator > 0 && Number.isSafeInteger(expiresAt) && token !== '' ? { token, expiresAt } : undefined;
+  return separator > 0 && Number.isSafeInteger(expiresAt) && plausibleCredential.test(token)
+    ? { token, expiresAt }
+    : undefined;
+}
+
+function readRefreshToken(request: Request): string | undefined {
+  const token = readCookie(request, refreshCookie) ?? '';
+  return plausibleCredential.test(token) ? token : undefined;
 }
 
 /**
@@ -364,7 +376,7 @@ async function callback(request: Request, env: Env): Promise<Response> {
   const code = params.get('code') ?? '';
   // A missing or different state is a sign-in that expired, that another tab
   // replaced, or that this browser never started.
-  if (state === '' || verifier === '' || code === '' || params.get('state') !== state) {
+  if (params.get('state') !== state || ![state, verifier, code].every((part) => plausibleCredential.test(part))) {
     return failed('expired');
   }
 
@@ -381,12 +393,28 @@ async function callback(request: Request, env: Env): Promise<Response> {
   return redirect('/', [clearedSignInCookie, ...tokenCookies(result.tokens, issuedAccessToken(result.tokens))]);
 }
 
-async function readJson(request: Request): Promise<unknown> {
+async function readTokenRequest(
+  request: Request,
+): Promise<z.infer<typeof tokenRequest> | 'request too large' | 'unreadable request'> {
+  if (Number(request.headers.get('Content-Length')) > maxTokenRequestBytes) {
+    return 'request too large';
+  }
   try {
-    const text = await request.text();
-    return text === '' ? {} : JSON.parse(text);
+    const decoder = new TextDecoder();
+    let text = '';
+    let bytes = 0;
+    // A request can leave its length out, so the body is counted too. Leaving the loop cancels the rest of it.
+    for await (const chunk of request.body ?? []) {
+      bytes += chunk.byteLength;
+      if (bytes > maxTokenRequestBytes) {
+        return 'request too large';
+      }
+      text += decoder.decode(chunk, { stream: true });
+    }
+    text += decoder.decode();
+    return tokenRequest.parse(text === '' ? {} : JSON.parse(text));
   } catch {
-    return undefined;
+    return 'unreadable request';
   }
 }
 
@@ -403,17 +431,21 @@ async function token(request: Request, env: Env): Promise<Response> {
     logAuthOutcome('token', 'refused another origin', { failure: true });
     return json(403, { error: 'forbidden' });
   }
-  const asked = tokenRequest.safeParse(await readJson(request));
-  if (!asked.success) {
-    logAuthOutcome('token', 'unreadable request', { failure: true });
-    return json(400, { error: 'bad_request' });
-  }
   const access = readAccessToken(request);
-  if (access !== undefined && access.token !== asked.data.replace && access.expiresAt - Date.now() > refreshMarginMs) {
+  const refreshToken = readRefreshToken(request);
+  if (access === undefined && refreshToken === undefined) {
+    logAuthOutcome('token', 'signed out, no token');
+    return json(401, { error: 'signed_out' });
+  }
+  const asked = await readTokenRequest(request);
+  if (typeof asked === 'string') {
+    logAuthOutcome('token', asked, { failure: true });
+    return asked === 'request too large' ? json(413, { error: 'too_large' }) : json(400, { error: 'bad_request' });
+  }
+  if (access !== undefined && access.token !== asked.replace && access.expiresAt - Date.now() > refreshMarginMs) {
     logAuthOutcome('token', 'kept access token');
     return accessAnswer(access);
   }
-  const refreshToken = readCookie(request, refreshCookie);
   if (refreshToken === undefined) {
     logAuthOutcome('token', 'signed out, no refresh token');
     return json(401, { error: 'signed_out' });

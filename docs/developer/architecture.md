@@ -226,6 +226,26 @@ state that apply writes, and a draft is never sent.
 Sync moves profile files as they are, drafts included, so a draft follows its
 profile to every computer that syncs it.
 
+A profile file can hold 1 MB. `profile-size.ts` has that limit, and what lists,
+resolves, edits, imports or exports a profile checks it before the YAML library
+reads the text, so a larger file lists with a problem beside the others. A sync goes by the size in GitHub's tree
+and leaves a larger file as it is on both sides. It reports the file in `refused`
+and keeps what the sync record had for it, so the version here isn't taken for a
+change or a delete. A sync still follows a rename of a larger file that both
+sides hold. A move in the web app commits through `commitProfileChanges`, which
+refuses one.
+
+What a file holds also decides how long it takes to check, so `yaml-text.ts`
+bounds what makes the YAML library slow. It looks for repeated keys itself,
+since the library compares each key of a map with all others. It refuses a file
+with more than 50 levels, more than 1,000 anchors, aliases, and keys that are a
+list or a map, one such key inside another, or aliases that repeat more than
+about 1 MB. It also refuses tags such as `!!omap` and `!!binary`, and the merge
+key of YAML 1.1, which no profile needs. Read a document's value with its
+`yamlValue`, since the library's own limit on aliases can look through the whole
+file for each one. Keep the patterns in `variable-values.ts` in proportion to
+the text too: bound a repeat that many places in the text could start.
+
 Every commit Repotted makes to a config repository gets its message from
 `configCommitMessage` in `packages/core/src/profiles/commit-messages.ts`, such
 as `Create profile: web/base`: a sync, which describes its files with

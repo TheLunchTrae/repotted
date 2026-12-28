@@ -55,6 +55,18 @@ test.each([invalid, 'repository: [\n'])('an invalid profile offers a validated w
   expect(editor.dirty.value).toBe(false);
 });
 
+test('a file over the largest size opens for repair, and saves once it is shorter', async () => {
+  const editor = await opened(`${corrected}#${'x'.repeat(1024 * 1024)}\r\n`);
+  const repair = repairOf(editor);
+  expect(repair.problem.value).toBe('web.yaml is larger than 1 MB, the most a profile file can hold');
+
+  await repair.type(corrected);
+  await editor.save(write);
+
+  expect(await readFile(file, 'utf8')).toBe(corrected);
+  expect(editor.loaded.value).toBe(true);
+});
+
 test.each([invalid, 'repository:\n  description: Changed elsewhere\n'])(
   'refresh keeps corrections and their original version when the file changes to %s',
   async (elsewhere) => {
