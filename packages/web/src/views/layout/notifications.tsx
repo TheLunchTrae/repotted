@@ -1,4 +1,4 @@
-import { createContext, type JSX } from 'preact';
+import { type ComponentChildren, createContext, type JSX } from 'preact';
 import { useContext, useEffect, useId, useLayoutEffect, useRef } from 'preact/hooks';
 
 import type { Confirmation, Notifications, Shown, UndoableConfirmation } from '../../app/notifications.js';
@@ -126,7 +126,13 @@ function UndoToast({ confirmation, notifications }: UndoToastProps): JSX.Element
   );
 }
 
-export function Toasts({ notifications }: { readonly notifications: Notifications }): JSX.Element {
+interface ToastsProps {
+  readonly notifications: Notifications;
+  /** What else is in the window's corner, over the confirmations. */
+  readonly children?: ComponentChildren;
+}
+
+export function Toasts({ notifications, children }: ToastsProps): JSX.Element {
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const place = (): void => {
@@ -134,12 +140,12 @@ export function Toasts({ notifications }: { readonly notifications: Notification
       if (element === null) {
         return;
       }
-      const stored = Number.parseFloat(element.style.getPropertyValue('--toast-clearance'));
+      const stored = Number.parseFloat(element.style.getPropertyValue('--corner-clearance'));
       const previous = Number.isFinite(stored) ? stored : 0;
       const edge = Number.parseFloat(getComputedStyle(element).bottom) - previous;
       const height = element.getBoundingClientRect().height;
       // Before the bars are measured, since it can move them.
-      document.body.style.setProperty('--toast-room', `${height === 0 ? 0 : height + 16}px`);
+      document.body.style.setProperty('--corner-room', `${height === 0 ? 0 : height + 16}px`);
       const bottom = window.innerHeight - edge;
       const top = bottom - height;
       const clearance = Math.max(
@@ -150,7 +156,7 @@ export function Toasts({ notifications }: { readonly notifications: Notification
         }),
       );
       element.style.setProperty(
-        '--toast-clearance',
+        '--corner-clearance',
         `${Math.min(clearance, Math.max(0, top - 16 - stickyHeaderBottom()))}px`,
       );
     };
@@ -190,7 +196,7 @@ export function Toasts({ notifications }: { readonly notifications: Notification
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
       document.removeEventListener('visibilitychange', visibility);
-      document.body.style.removeProperty('--toast-room');
+      document.body.style.removeProperty('--corner-room');
       notifications.dispose();
     };
   }, [notifications]);
@@ -202,44 +208,46 @@ export function Toasts({ notifications }: { readonly notifications: Notification
       <p class="visually-hidden" role="status">
         {announced.map((undoable) => undoable.message).join(' ')}
       </p>
-      <div
-        class="toasts"
-        ref={region}
-        onPointerEnter={(event) => {
-          if (event.pointerType === 'mouse') {
-            notifications.pause('hover');
-          }
-        }}
-        onPointerLeave={() => notifications.resume('hover')}
-        onFocusIn={(event) => {
-          // A press that moved the focus here isn't someone reading, so the countdown goes on.
-          if (event.target instanceof Element && event.target.matches(':focus-visible')) {
-            notifications.pause('focus');
-          }
-        }}
-        onFocusOut={(event) => {
-          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
-            notifications.resume('focus');
-          }
-        }}
-      >
-        {notifications.undoable.value.map((undoable) => (
-          <UndoToast key={undoable.id} confirmation={undoable} notifications={notifications} />
-        ))}
-        <div class={confirmation === undefined ? undefined : 'toast'}>
-          <div role="status" aria-atomic="true">
-            {confirmation !== undefined && <ConfirmationCopy key={confirmation.id} confirmation={confirmation} />}
+      <div class="window-corner" ref={region}>
+        {children}
+        <div
+          class="toasts"
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'mouse') {
+              notifications.pause('hover');
+            }
+          }}
+          onPointerLeave={() => notifications.resume('hover')}
+          onFocusIn={(event) => {
+            // A press that moved the focus here isn't someone reading, so the countdown goes on.
+            if (event.target instanceof Element && event.target.matches(':focus-visible')) {
+              notifications.pause('focus');
+            }
+          }}
+          onFocusOut={(event) => {
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+              notifications.resume('focus');
+            }
+          }}
+        >
+          {notifications.undoable.value.map((undoable) => (
+            <UndoToast key={undoable.id} confirmation={undoable} notifications={notifications} />
+          ))}
+          <div class={confirmation === undefined ? undefined : 'toast'}>
+            <div role="status" aria-atomic="true">
+              {confirmation !== undefined && <ConfirmationCopy key={confirmation.id} confirmation={confirmation} />}
+            </div>
+            {confirmation !== undefined && (
+              <button
+                class="button button-quiet button-small"
+                type="button"
+                aria-label="Dismiss confirmation"
+                onClick={() => notifications.dismiss()}
+              >
+                Dismiss
+              </button>
+            )}
           </div>
-          {confirmation !== undefined && (
-            <button
-              class="button button-quiet button-small"
-              type="button"
-              aria-label="Dismiss confirmation"
-              onClick={() => notifications.dismiss()}
-            >
-              Dismiss
-            </button>
-          )}
         </div>
       </div>
     </>

@@ -46,6 +46,7 @@ import { QueueStatus } from './apply/queue-status.js';
 import { LeaveQuestionDialog } from './layout/leave-question.js';
 import { Link } from './layout/link.js';
 import { NotificationContext, Toasts } from './layout/notifications.js';
+import { ReturnToTop } from './layout/return-to-top.js';
 import { run } from './layout/run.js';
 import { Shell } from './layout/shell.js';
 import { SyncButton } from './layout/sync-button.js';
@@ -698,7 +699,9 @@ function SignedIn({
       </Shell>
       <ApplyAfterSaveDialog applyAfterSave={applyAfterSave} onReview={reviewSaved} />
       <VariableUpdateDialog update={variableUpdate} onReview={reviewSaved} />
-      <Toasts notifications={notifications} />
+      <Toasts notifications={notifications}>
+        <ReturnToTop />
+      </Toasts>
     </NotificationContext.Provider>
   );
 }

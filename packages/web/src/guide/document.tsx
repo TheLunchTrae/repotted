@@ -1,11 +1,13 @@
 import type { JSX } from 'preact';
 
+import { returnToTopClass, returnToTopLabel, UpArrow } from '../views/layout/return-to-top.js';
 import { stickyHeaderClass } from '../views/layout/sticky-header.js';
 import type { GuideGroup } from './contents.js';
 import { guideAddress, type GuidePage } from './page.js';
 
 const site = 'https://repotted.dev';
 const menuId = 'all-pages';
+const topId = 'top';
 
 function PageList({ groups, current }: { readonly groups: readonly GuideGroup[]; readonly current: GuidePage }) {
   return (
@@ -74,7 +76,7 @@ export function GuideDocument({
         <link rel="stylesheet" href="/app.css" />
         <link rel="stylesheet" href="/guide.css" />
       </head>
-      <body class="guide">
+      <body class="guide" id={topId}>
         <a class="guide-skip" href="#content">
           Skip to the page
         </a>
@@ -130,6 +132,11 @@ export function GuideDocument({
               <OnThisPage page={page} />
             </nav>
           )}
+        </div>
+        <div class="guide-return">
+          <a class={returnToTopClass} href={`#${topId}`} aria-label={returnToTopLabel} title={returnToTopLabel}>
+            <UpArrow />
+          </a>
         </div>
       </body>
     </html>
