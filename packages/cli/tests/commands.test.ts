@@ -696,12 +696,15 @@ describe('action commands', () => {
       '!octo-org/old-deploy@*',
       'space-org*/*',
       'octo org/tools',
-      'octo-org/limited',
     ];
 
     const checked = await cli(github, 'check-actions', ...patterns, '--json');
     expect(checked).toMatchObject({ code: 1, err: '' });
     await fixture('check-actions', checked);
+
+    const atTheLimit = await cli(github, 'check-actions', 'octo-org/limited', '--json');
+    expect(atTheLimit).toMatchObject({ code: 1, err: '' });
+    await fixture('check-actions-limited', atTheLimit);
 
     const lines = await cli(github, 'check-actions', 'actions/*', '!octo-org/old-deploy@*', '*');
     expect(lines).toEqual({

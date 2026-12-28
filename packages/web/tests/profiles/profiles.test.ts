@@ -975,6 +975,65 @@ test('unsaved changes hold back a move to another repository, and a save waits i
   expect(editor.dirty.value).toBe(false);
 });
 
+const allowingOneAction =
+  'actions:\n  allowed_actions: selected\n  selected_actions:\n    patterns_allowed:\n      - octo-org/deploy\n';
+
+test('a profile closed while it loads checks its action patterns only once it is opened again', async () => {
+  const github = new FakeGitRepository();
+  const request = vi.spyOn(github, 'request');
+  const profiles = await openedInBrowser({ 'web.yaml': allowingOneAction }, github);
+  const profile = listed(profiles, 'web');
+
+  const opening = profiles.select(profile);
+  await profiles.select(undefined);
+  await opening;
+  expect(request).not.toHaveBeenCalled();
+
+  await profiles.select(profile);
+  expect(request.mock.calls).toEqual([['GET', '/repos/octo-org/deploy']]);
+});
+
+test('a pattern typed just before its profile is closed is checked only once the profile is opened again', async () => {
+  const github = new FakeGitRepository();
+  const request = vi.spyOn(github, 'request');
+  const profiles = await openedInBrowser({ 'web.yaml': allowingOneAction }, github);
+  const profile = listed(profiles, 'web');
+  await profiles.select(profile);
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  request.mockClear();
+
+  await profiles.editor.value?.type(
+    field('actions.selected_actions.patterns_allowed'),
+    'octo-org/deploy\nocto-org/typed',
+  );
+  await profiles.select(undefined);
+  vi.advanceTimersByTime(600);
+  expect(request).not.toHaveBeenCalled();
+
+  await profiles.select(profile);
+  expect(request.mock.calls).toEqual([['GET', '/repos/octo-org/typed']]);
+});
+
+test('own settings that others take the place of while they load check no action patterns', async () => {
+  const ownSettings = (action: string): string =>
+    `kind: repository\napply_to: lunch/app\nactions:\n  selected_actions:\n    additional_patterns_allowed: [${action}]\n`;
+  const github = new FakeGitRepository();
+  const request = vi.spyOn(github, 'request');
+  const profiles = await openedInBrowser(
+    { 'before.yaml': ownSettings('octo-org/before'), 'after.yaml': ownSettings('octo-org/after') },
+    github,
+  );
+
+  const opening = profiles.openOwnSettings('lunch/app', '/profiles/browser/before.yaml', () => []);
+  await profiles.openOwnSettings('lunch/app', '/profiles/browser/after.yaml', () => []);
+  await opening;
+
+  expect(request.mock.calls).toEqual([['GET', '/repos/octo-org/after']]);
+});
+
 test("a sign-in refused while a profile's action patterns are checked is reported as signed out", async () => {
   await writeFiles({
     'ci.yaml':

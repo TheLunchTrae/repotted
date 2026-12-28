@@ -254,19 +254,15 @@ async function lookUp(get: Get, parsed: ParsedPattern): Promise<ActionLookup> {
 }
 
 interface CheckRun {
-  /** Every lookup after a rate limit would get the same answer. */
-  rateLimitMessage?: string;
+  /** Every request after it would get the same answer. */
+  rateLimit?: GitHubError;
   rejectedSignIn?: GitHubError;
 }
 
-async function check(get: Get, checkRun: CheckRun, pattern: string): Promise<ActionPatternCheck> {
+async function check(get: Get, pattern: string): Promise<ActionPatternCheck> {
   const parsed = parsePattern(pattern);
   if ('reason' in parsed) {
     return { pattern, status: 'invalid', ...parsed };
-  }
-  const needsGitHub = !parsed.everything && !wild(parsed.owner);
-  if (checkRun.rateLimitMessage !== undefined && needsGitHub) {
-    return { pattern, blocks: parsed.blocks, status: 'error', message: checkRun.rateLimitMessage, rate_limited: true };
   }
   try {
     return { pattern, blocks: parsed.blocks, ...(await lookUp(get, parsed)) };
@@ -276,9 +272,6 @@ async function check(get: Get, checkRun: CheckRun, pattern: string): Promise<Act
       throw error;
     }
     const limited = error instanceof GitHubError && error.rateLimited;
-    if (limited) {
-      checkRun.rateLimitMessage ??= error.message;
-    }
     return { pattern, blocks: parsed.blocks, status: 'error', message: error.message, rate_limited: limited };
   }
 }
@@ -287,9 +280,9 @@ const lookupsAtOnce = 16;
 
 /**
  * Patterns that are the same, or that name the same repository, share their
- * lookups. Once GitHub limits a lookup, the patterns not yet looked up get that
- * error without being asked about, and once it rejects the sign-in, nothing
- * more is asked.
+ * lookups. Once GitHub limits a lookup, the patterns not yet looked up, and
+ * those that would need another request, get that error without being asked
+ * about. Once it rejects the sign-in, nothing more is asked.
  */
 export async function checkActionPatterns(github: GitHub, patterns: readonly string[]): Promise<ActionPatternCheck[]> {
   const answers = new Map<string, Promise<unknown>>();
@@ -302,23 +295,24 @@ export async function checkActionPatterns(github: GitHub, patterns: readonly str
     if (known !== undefined) {
       return known;
     }
+    if (checkRun.rateLimit !== undefined) {
+      return Promise.reject(checkRun.rateLimit);
+    }
     const asked = github.request('GET', path);
     answers.set(path, asked);
     // Noted here, as the answer lands, so a lookup that lands with it asks nothing more.
     asked.catch((error: unknown) => {
       if (error instanceof GitHubError && error.status === 401) {
         checkRun.rejectedSignIn ??= error;
+      } else if (error instanceof GitHubError && error.rateLimited) {
+        checkRun.rateLimit ??= error;
       }
     });
     return asked;
   };
   const unique = [...new Set(patterns.map((pattern) => pattern.trim()))];
   const checks = new Map(
-    await mapConcurrently(
-      unique,
-      lookupsAtOnce,
-      async (pattern) => [pattern, await check(get, checkRun, pattern)] as const,
-    ),
+    await mapConcurrently(unique, lookupsAtOnce, async (pattern) => [pattern, await check(get, pattern)] as const),
   );
   return patterns.flatMap((pattern) => checks.get(pattern.trim()) ?? []);
 }

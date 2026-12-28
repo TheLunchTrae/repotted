@@ -51,13 +51,6 @@
       "status": "invalid",
       "reason": "space",
       "message": "a name can't have a space"
-    },
-    {
-      "pattern": "octo-org/limited",
-      "blocks": false,
-      "status": "error",
-      "message": "API rate limit exceeded",
-      "rate_limited": true
     }
   ]
 }

@@ -73,6 +73,7 @@ export function gitHubPageOf(state: PatternLine['state']): string | undefined {
 
 const patternsPerCheckRun = 100;
 const typingPauseMilliseconds = 600;
+const limitReached = "GitHub's limit is reached. Check again in a while.";
 
 function checkable(pattern: string): boolean {
   return pattern !== '' && !pattern.includes(',');
@@ -87,11 +88,18 @@ export class ActionPatternChecks {
   readonly #check: (patterns: readonly string[]) => Promise<ActionPatternCheck[]>;
   readonly #known = signal<ReadonlyMap<string, PatternCheckState>>(new Map());
   readonly #lines = signal<readonly string[] | undefined>(undefined);
+  #mayRun = (): boolean => true;
   #firstRunStarted = false;
+  #hasRunPutOff = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(check: (patterns: readonly string[]) => Promise<ActionPatternCheck[]>) {
     this.#check = check;
+  }
+
+  /** A run that would start while the editor is closed is put off until `startRunPutOff`. */
+  runOnlyWhile(isEditorOpen: () => boolean): void {
+    this.#mayRun = isEditorOpen;
   }
 
   readonly lines = computed((): PatternLine[] =>
@@ -182,6 +190,13 @@ export class ActionPatternChecks {
     }
   }
 
+  /** For an editor that opens again. */
+  startRunPutOff(): void {
+    if (this.#hasRunPutOff) {
+      this.#run();
+    }
+  }
+
   checkAgain(): void {
     if (!this.canCheckAgain.value) {
       return;
@@ -198,6 +213,10 @@ export class ActionPatternChecks {
   }
 
   #run(): void {
+    this.#hasRunPutOff = !this.#mayRun();
+    if (this.#hasRunPutOff) {
+      return;
+    }
     this.#firstRunStarted = true;
     const asking = this.#checkablePatterns().filter((pattern) => {
       const kind = this.#known.value.get(pattern)?.kind;
@@ -211,7 +230,8 @@ export class ActionPatternChecks {
   /**
    * One run after another, so a long list asks no more at once than a short
    * one. A run that fails as a whole, as with no network or a lost sign-in,
-   * fails the runs after it without asking.
+   * fails the runs after it without asking, and so does one that reaches
+   * GitHub's limit.
    */
   async #ask(asking: readonly string[]): Promise<void> {
     for (let start = 0; start < asking.length; start += patternsPerCheckRun) {
@@ -228,11 +248,15 @@ export class ActionPatternChecks {
             return check.status === 'error'
               ? {
                   kind: 'failed',
-                  message: check.rate_limited ? "GitHub's limit is reached. Check again in a while." : check.message,
+                  message: check.rate_limited ? limitReached : check.message,
                 }
               : { kind: 'checked', check };
           });
-          return false;
+          if (!checks.some((check) => check.status === 'error' && check.rate_limited)) {
+            return false;
+          }
+          this.#set(asking.slice(start + patternsPerCheckRun), () => ({ kind: 'failed', message: limitReached }));
+          return true;
         },
         (error: unknown) => {
           this.#set(asking.slice(start), () => ({ kind: 'failed', message: messageOf(error) }));
