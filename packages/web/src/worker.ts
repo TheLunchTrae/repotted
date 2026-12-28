@@ -5,7 +5,12 @@
 
 import * as z from 'zod/mini';
 
-import { postOverTls } from './post-over-tls.js';
+import { requestOverTls } from './request-over-tls.js';
+
+/** The part of the Workers runtime's context that this uses. */
+interface WorkerContext {
+  waitUntil(work: Promise<unknown>): void;
+}
 
 interface Env {
   REPOTTED_APP_CLIENT_ID: string;
@@ -26,7 +31,7 @@ const signInStateLifetimeSeconds = 10 * 60;
 // same margin the page refreshes at.
 const refreshMarginMs = 5 * 60 * 1000;
 // Shorter than the page's wait on the Worker in session.ts.
-const gitHubTokenEndpointTimeoutMs = 10_000;
+const gitHubTimeoutMs = 10_000;
 // GitHub asks every client to name itself.
 const gitHubUserAgent = 'repotted';
 
@@ -71,9 +76,9 @@ const gitHubOAuthError = z.object({ error: oauthErrorCode });
 type AuthRoute = 'sign-in' | 'callback' | 'token' | 'sign-out';
 
 /**
- * One structured line per auth request for Workers Logs, naming what happened
- * and, where GitHub's token endpoint was asked, what it sent. It never holds a
- * token, code, verifier, cookie or the client secret.
+ * A structured line for Workers Logs, naming what an auth request did and, where
+ * GitHub was asked, what it sent. It never holds a token, code, verifier, cookie
+ * or the client secret.
  */
 function logAuthOutcome(
   route: AuthRoute,
@@ -219,7 +224,7 @@ function noAnswer(error: unknown): GitHubAnswer {
   return {
     status: undefined,
     oauthError: undefined,
-    description: isTimeout(error) ? `no answer within ${gitHubTokenEndpointTimeoutMs / 1000} seconds` : 'no answer',
+    description: isTimeout(error) ? `no answer within ${gitHubTimeoutMs / 1000} seconds` : 'no answer',
   };
 }
 
@@ -266,7 +271,8 @@ function refusal(response: Response, body: unknown): GitHubAnswer {
 async function requestTokens(env: Env, grant: Record<string, string>): Promise<TokenResult> {
   let response: Response;
   try {
-    response = await postOverTls(tokenUrl, {
+    response = await requestOverTls(tokenUrl, {
+      method: 'POST',
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -276,8 +282,8 @@ async function requestTokens(env: Env, grant: Record<string, string>): Promise<T
         client_id: env.REPOTTED_APP_CLIENT_ID,
         client_secret: env.REPOTTED_APP_CLIENT_SECRET,
         ...grant,
-      }),
-      signal: AbortSignal.timeout(gitHubTokenEndpointTimeoutMs),
+      }).toString(),
+      signal: AbortSignal.timeout(gitHubTimeoutMs),
     });
   } catch (error) {
     return { kind: 'unavailable', gitHubAnswer: noAnswer(error) };
@@ -294,7 +300,7 @@ async function requestTokens(env: Env, grant: Record<string, string>): Promise<T
       gitHubAnswer: answerWithStatus(
         response,
         isTimeout(error)
-          ? `the rest of the answer took over ${gitHubTokenEndpointTimeoutMs / 1000} seconds`
+          ? `the rest of the answer took over ${gitHubTimeoutMs / 1000} seconds`
           : 'the answer broke off',
       ),
     };
@@ -476,19 +482,53 @@ async function token(request: Request, env: Env): Promise<Response> {
   }
 }
 
-function signOut(request: Request): Promise<Response> {
+/** Best effort: the token stops working by itself when it expires. */
+async function revoke(env: Env, { token }: AccessToken): Promise<void> {
+  let gitHubAnswer: GitHubAnswer;
+  try {
+    // Its sibling, /grant, would end the user's sign-in in every browser.
+    const url = `https://api.github.com/applications/${env.REPOTTED_APP_CLIENT_ID}/token`;
+    const response = await requestOverTls(url, {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Basic ${btoa(`${env.REPOTTED_APP_CLIENT_ID}:${env.REPOTTED_APP_CLIENT_SECRET}`)}`,
+        'Content-Type': 'application/json',
+        'User-Agent': gitHubUserAgent,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      body: JSON.stringify({ access_token: token }),
+      signal: AbortSignal.timeout(gitHubTimeoutMs),
+    });
+    gitHubAnswer = answerWithStatus(response);
+  } catch (error) {
+    gitHubAnswer = noAnswer(error);
+  }
+  if (gitHubAnswer.status === 204) {
+    logAuthOutcome('sign-out', 'revoked the access token');
+  } else {
+    logAuthOutcome('sign-out', "couldn't revoke the access token", { failure: true, gitHubAnswer });
+  }
+}
+
+/** Answers without waiting for GitHub, so the sign-out goes through whatever becomes of the token there. */
+function signOut(request: Request, env: Env, context: WorkerContext): Promise<Response> {
   if (!fromThisSite(request)) {
     logAuthOutcome('sign-out', 'refused another origin', { failure: true });
     return Promise.resolve(json(403, { error: 'forbidden' }));
   }
   logAuthOutcome('sign-out', 'signed out');
+  const access = readAccessToken(request);
+  if (access !== undefined && access.expiresAt > Date.now()) {
+    context.waitUntil(revoke(env, access));
+  }
   const headers = apiHeaders();
   headers.append('Set-Cookie', cookie(refreshCookie, '', 0, 'Strict'));
   headers.append('Set-Cookie', cookie(accessCookie, '', 0, 'Strict'));
   return Promise.resolve(new Response(null, { status: 204, headers }));
 }
 
-type Handler = (request: Request, env: Env) => Promise<Response>;
+type Handler = (request: Request, env: Env, context: WorkerContext) => Promise<Response>;
 
 const routes: Record<string, { method: string; handle: Handler }> = {
   '/api/auth/sign-in': { method: 'GET', handle: signIn },
@@ -499,7 +539,7 @@ const routes: Record<string, { method: string; handle: Handler }> = {
 
 // eslint-disable-next-line import/no-default-export -- the Workers runtime calls the module's default export
 export default {
-  fetch(request: Request, env: Env): Promise<Response> {
+  fetch(request: Request, env: Env, context: WorkerContext): Promise<Response> {
     const route = routes[new URL(request.url).pathname];
     if (route === undefined) {
       return Promise.resolve(json(404, { error: 'not_found' }));
@@ -507,6 +547,6 @@ export default {
     if (request.method !== route.method) {
       return Promise.resolve(json(405, { error: 'method_not_allowed' }, { Allow: route.method }));
     }
-    return route.handle(request, env);
+    return route.handle(request, env, context);
   },
 };

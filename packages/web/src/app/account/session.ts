@@ -114,8 +114,9 @@ export class Session {
   /**
    * Signs this browser out. It holds the lock, so a refresh that another tab
    * started can't store new tokens after the cookies are cleared, unless that
-   * tab closes first: its lock goes, but its request lives on. Other tabs keep
-   * the access token they hold until it expires.
+   * tab closes first: its lock goes, but its request lives on. The Worker has
+   * GitHub revoke the access token, so another tab reads as signed out at its
+   * next request.
    */
   async signOut(): Promise<void> {
     await navigator.locks.request(lockName, async () => {

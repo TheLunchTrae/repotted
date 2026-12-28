@@ -104,7 +104,7 @@ The web app signs in with the Repotted App's web flow, with PKCE. The
 | `GET /api/auth/sign-in`   | Makes a state and a PKCE verifier, keeps both in a 10-minute cookie, and sends the browser to GitHub with the state and the verifier's S256 challenge.                                                                                              |
 | `GET /api/auth/callback`  | Checks the state against the cookie, trades the code for tokens with the verifier and the client secret, keeps both tokens in cookies, and sends the browser to `/`. A failure goes to `/?sign-in=…`, with GitHub's error code or a failing status. |
 | `POST /api/auth/token`    | Returns the kept access token and its seconds left. When that token has 5 minutes or less left, or the request names it as one GitHub refused, it first trades the refresh token for new tokens and keeps both.                                     |
-| `POST /api/auth/sign-out` | Clears both tokens' cookies.                                                                                                                                                                                                                        |
+| `POST /api/auth/sign-out` | Clears both tokens' cookies, and has GitHub revoke the access token.                                                                                                                                                                                |
 
 The page calls GitHub's API directly with the access token; GitHub's API
 allows cross-origin requests. Each tab holds the token in memory and asks the
@@ -149,25 +149,25 @@ token endpoint and the page 20 seconds for the Worker. The Worker's timeout
 reads as GitHub being out of reach, and the page's as Repotted's sign-in
 service not answering.
 
-The Worker sends its requests to GitHub's token endpoint over a TLS socket it
-opens with the Workers runtime's `connect()`, not with `fetch`: a Worker on a
-custom domain gets Cloudflare's 525 from `fetch` to github.com
+The Worker sends its requests to GitHub over a TLS socket it opens with the
+Workers runtime's `connect()`, not with `fetch`: a Worker on a custom domain gets
+Cloudflare's 525 from `fetch` to github.com
 ([workerd issue 7042](https://github.com/cloudflare/workerd/issues/7042)).
-`src/post-over-tls.ts` writes one HTTP/1.1 `POST` that asks for an
-uncompressed answer and closes the connection, and reads the answer, whether it
-has a length, comes in chunks, or runs to the close, into a `Response`, as
-`fetch` would. Once Cloudflare fixes `fetch`, reverting the change that added
-the module takes the Worker back to it. An answer that isn't HTTP, or whose
-headers don't end within 64 KiB, counts as no answer. One whose body breaks
-off, is malformed, or runs past 64 KiB reads as an answer that broke off.
+Whether api.github.com, which a sign-out asks, is affected too isn't known, so
+both go the same way. `src/request-over-tls.ts` writes one HTTP/1.1 request that
+asks for an uncompressed answer and closes the connection, and reads the answer,
+whether it has a length, comes in chunks, or runs to the close, into a
+`Response`, as `fetch` would. Once Cloudflare fixes `fetch`, it can take the
+module's place. An answer that isn't HTTP, or whose headers don't end within
+64 KiB, counts as no answer. One whose body breaks off, is malformed, or runs
+past 64 KiB reads as an answer that broke off.
 
 The Worker names itself to GitHub with a `User-Agent` header. Neither a
 Worker's `fetch` nor its socket adds one, and GitHub may turn away a request
 without one.
 
-Every auth request logs one structured line, with its `route`, its `outcome`,
-and, when GitHub's token endpoint was asked and failed, `gitHubStatus`,
-`gitHubOAuthError` and `gitHubAnswer`: what GitHub sent, in a few words such as
+Every auth request logs a structured line, with its `route`, its `outcome`, and,
+when GitHub was asked and failed, `gitHubStatus`, `gitHubOAuthError` and `gitHubAnswer`: what GitHub sent, in a few words such as
 `status 200, bad_refresh_token` or `status 403, text/html, not JSON`. Failures
 log as warnings. No line holds a token, code, verifier, cookie or the client
 secret; GitHub's error code is kept only when it is a plain code, and its
@@ -191,10 +191,25 @@ show in the Worker's logs in the dashboard. `redact_query_string` leaves query
 strings out of logs and traces, since the callback's holds the sign-in code.
 
 A refused refresh leaves the cookies alone, since clearing them could replace
-newer tokens that another tab stored meanwhile. Sign-out ends the sign-in in
-this browser; other open tabs keep the access token they hold until it
-expires, and the authorization stays on the user's GitHub account until they
-revoke it there.
+newer tokens that another tab stored meanwhile.
+
+Sign-out ends the sign-in in this browser. The Worker clears both cookies and
+answers at once. After that, for a cookie that held an unexpired access token, it
+asks GitHub to revoke it with `DELETE /applications/{client_id}/token`, which
+revokes that one token. Other browsers have tokens of their own and stay signed
+in. The similar `DELETE /applications/{client_id}/grant` would sign the user out
+everywhere, so the Worker never calls it. Revoking is best effort: a failure is
+only logged, as a second line for the request, and the token then lasts until it
+expires, eight hours at most. GitHub's docs don't say what becomes of the refresh
+token that came with a revoked access token. The browser no longer has it either
+way, and the authorization stays on the user's GitHub account until they revoke
+it there.
+
+Another open tab of the same browser holds the same access token, so GitHub
+refuses its next request. The Worker has no cookie left to renew it with and
+answers 401, and the tab goes to the sign-in page as for any refused sign-in. An
+apply queue running there stops the same way, and keeps what is left for the next
+sign-in.
 
 ## The app
 
