@@ -27,6 +27,7 @@ import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
+import { BarActionHelp } from '../layout/tooltip.js';
 import { ProfileSettings } from '../profile-editor/profile-editor.js';
 import { AppliedProfiles } from './applied-profiles.js';
 import { ChangeRow } from './change-row.js';
@@ -266,17 +267,23 @@ export function ApplyPage({
                   <>
                     {discard}
                     {state.hasProfileToSaveTo && !state.builtIn && (
-                      <PendingButton
-                        pending={savingProfile}
-                        class="button"
-                        type="button"
-                        disabled={savingProfile || reviewing || editor.saving.value || apply.holdsInvalidEdits.value}
-                        onClick={() => {
-                          run(saveProfile(() => apply.saveToProfile()));
-                        }}
-                      >
-                        Save edits to profile
-                      </PendingButton>
+                      <span class="bar-action">
+                        <PendingButton
+                          pending={savingProfile}
+                          class="button"
+                          type="button"
+                          disabled={savingProfile || reviewing || editor.saving.value || apply.holdsInvalidEdits.value}
+                          onClick={() => {
+                            run(saveProfile(() => apply.saveToProfile()));
+                          }}
+                        >
+                          Save edits to profile
+                        </PendingButton>
+                        <BarActionHelp
+                          about="Save edits to profile"
+                          text="Writes these edits into the profile itself, so they reach every repository that uses it at its next apply. To change only this repository, click Review changes."
+                        />
+                      </span>
                     )}
                   </>
                 ),

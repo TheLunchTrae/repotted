@@ -21,6 +21,7 @@ import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import { useModal } from '../layout/shell.js';
 import { TextList } from '../layout/text-list.js';
+import { BarActionHelp, Tooltip } from '../layout/tooltip.js';
 import { SharedDefinition, type SharedDefinitions } from '../profiles/shared-definitions.js';
 import { ActionSearchBox } from './action-search.js';
 import { BatchActions, stopManagingLabels, useBatchUndoConfirmation } from './batch-actions.js';
@@ -178,6 +179,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
         <div class="setting-text">
           <span>
             <strong id={`${id}-label`}>{field.label}</strong>
+            {field.tooltip !== undefined && <Tooltip about={field.label} text={field.tooltip} />}
             {row.valueShownIsFromDraft && <span class="pill pill-draft">Draft</span>}
             {row.ownerTag !== undefined && <span class="pill pill-owner">{row.ownerTag} only</span>}
           </span>
@@ -895,19 +897,25 @@ export function ProfileSettings({
                 </button>
               )}
               {editor.canHoldDrafts && (
-                <PendingButton
-                  pending={savingDraft}
-                  class="button"
-                  type="button"
-                  disabled={
-                    !(saving.newFile === true ? editor.canSaveNewFileAsDraft.value : editor.canSaveAsDraft.value)
-                  }
-                  onClick={() => {
-                    run(saveWithFeedback('draft'));
-                  }}
-                >
-                  Save as draft
-                </PendingButton>
+                <span class="bar-action">
+                  <PendingButton
+                    pending={savingDraft}
+                    class="button"
+                    type="button"
+                    disabled={
+                      !(saving.newFile === true ? editor.canSaveNewFileAsDraft.value : editor.canSaveAsDraft.value)
+                    }
+                    onClick={() => {
+                      run(saveWithFeedback('draft'));
+                    }}
+                  >
+                    Save as draft
+                  </PendingButton>
+                  <BarActionHelp
+                    about="Save as draft"
+                    text="Keeps your changes in the profile without applying them. They start to apply once you click Save."
+                  />
+                </span>
               )}
               {saving.primaryActionInsteadOfSave !== undefined && save}
               {saving.extraBarActions}

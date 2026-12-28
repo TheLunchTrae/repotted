@@ -51,6 +51,7 @@ import { asVariableName } from '../../app/profile-editor/variables.js';
 import { Check } from '../layout/check.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
+import { Tooltip } from '../layout/tooltip.js';
 import { RulesetTypePill } from '../profiles/ruleset-type.js';
 import type { SharedDefinitions } from '../profiles/shared-definitions.js';
 import { VariableSummary } from '../profiles/variable-summary.js';
@@ -110,15 +111,19 @@ interface ChoiceProps<Value> {
   readonly value: Value | undefined;
   readonly onChoose: (value: Value | undefined) => void;
   readonly note?: string | undefined;
+  readonly tooltip?: string | undefined;
 }
 
-function Choice<Value>({ label, options, value, onChoose, note }: ChoiceProps<Value>): JSX.Element {
+function Choice<Value>({ label, options, value, onChoose, note, tooltip }: ChoiceProps<Value>): JSX.Element {
   const id = useId();
   return (
     <div class="setting">
       <div class="setting-head">
         <div class="setting-text">
-          <strong id={id}>{label}</strong>
+          <span>
+            <strong id={id}>{label}</strong>
+            {tooltip !== undefined && <Tooltip about={label} text={tooltip} />}
+          </span>
           {value === undefined && <span class="muted small">Not set here, so each repository keeps its own.</span>}
         </div>
         <div
@@ -193,12 +198,12 @@ function LinesBox({ lines, onLines, ...box }: LinesProps): JSX.Element {
 }
 
 interface KeyChoiceProps
-  extends Pick<FormProps, 'entry' | 'change'>, Pick<ChoiceProps<unknown>, 'label' | 'options' | 'note'> {
+  extends Pick<FormProps, 'entry' | 'change'>, Pick<ChoiceProps<unknown>, 'label' | 'options' | 'note' | 'tooltip'> {
   readonly name: string;
 }
 
 /** A choice that sets one key of the entry, or leaves the key out so each repository keeps its own. */
-function KeyChoice({ entry, change, name, label, options, note }: KeyChoiceProps): JSX.Element {
+function KeyChoice({ entry, change, name, label, options, note, tooltip }: KeyChoiceProps): JSX.Element {
   return (
     <Choice
       label={label}
@@ -208,6 +213,7 @@ function KeyChoice({ entry, change, name, label, options, note }: KeyChoiceProps
         change(withKey(entry, name, value));
       }}
       note={note}
+      tooltip={tooltip}
     />
   );
 }
@@ -568,6 +574,7 @@ function RulesetForm({
               <div class="setting-nested rule-options">
                 <TextBox
                   label={entryFieldNames.required_approving_review_count}
+                  tooltip="With 0, a change still needs a pull request, but nobody has to approve it."
                   value={text(pullParameters['required_approving_review_count'])}
                   placeholder="Each repository's own"
                   onText={(typed) => {
@@ -609,6 +616,7 @@ function RulesetForm({
                   mono
                   lines={statusChecks(entry)}
                   note="One check a line, by the name it reports."
+                  tooltip="For a GitHub Actions check, type the job's name, not the workflow's. A check that never reports keeps pull requests from merging."
                   onLines={(contexts) => change(withStatusChecks(entry, contexts, saved))}
                 />
               </div>
@@ -702,6 +710,7 @@ function EnvironmentForm({
           name="can_admins_bypass"
           label={entryFieldNames.can_admins_bypass}
           options={onOrOff}
+          tooltip="On by default on GitHub. Administrators can then deploy without waiting for the timer or the reviewers."
         />
       </Group>
       <Group title="Deployment branches and tags">

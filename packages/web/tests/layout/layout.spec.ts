@@ -4633,3 +4633,69 @@ test('an environment says what Protected branches goes by, only once that is cho
   await chooseOption(page, 'Deployment branches', 'Any branch');
   await expect(branches).toHaveAccessibleDescription('');
 });
+
+async function openActionsOfBase(page: Page): Promise<void> {
+  await page.goto('/profiles');
+  await page.getByText('base', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Actions', exact: true }).click();
+}
+
+test('a tooltip opens by tap under its setting, one at a time, and closes by a tap elsewhere', async ({ page }) => {
+  await openActionsOfBase(page);
+  const about = page.getByRole('button', { name: 'About Allowed actions', exact: true });
+  const tip = page.getByText('blocks every action from outside your account');
+  await expect(about).toHaveAccessibleDescription(/blocks every action from outside your account/u);
+  await expect(tip).toBeHidden();
+  await expectTapsAcross44px(page, about);
+
+  await about.tap();
+  await expect(tip).toBeVisible();
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+  await expect(page.getByRole('radiogroup', { name: 'Allowed actions', exact: true })).toBeInViewport({ ratio: 1 });
+
+  await page.getByRole('button', { name: 'About Default permissions', exact: true }).tap();
+  await expect(tip).toBeHidden();
+  const next = page.getByText('the token workflows get can only read');
+  await expect(next).toBeVisible();
+  await page.getByRole('heading', { name: 'Policy', exact: true }).tap();
+  await expect(next).toBeHidden();
+});
+
+test('a tooltip opens and closes from the keyboard, which stays on its button', async ({ page }) => {
+  await openActionsOfBase(page);
+  const about = page.getByRole('button', { name: 'About Allowed actions', exact: true });
+  const tip = page.getByText('blocks every action from outside your account');
+  await about.press('Enter');
+  await expect(tip).toBeVisible();
+  await expect(about).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+  await expect(about).toBeFocused();
+  await about.press('Space');
+  await expect(tip).toBeVisible();
+  await about.press('Space');
+  await expect(tip).toBeHidden();
+});
+
+test('a tooltip opens under a mouse, stays while the mouse is on its text, and a click keeps it open', async ({
+  page,
+}) => {
+  await openActionsOfBase(page);
+  const about = page.getByRole('button', { name: 'About Allowed actions', exact: true });
+  const tip = page.getByText('blocks every action from outside your account');
+  const elsewhere = page.getByRole('heading', { name: 'Workflow permissions', exact: true });
+  await about.hover();
+  await expect(tip).toBeVisible();
+  await tip.hover();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  await expect(tip).toBeVisible();
+  await elsewhere.hover();
+  await expect(tip).toBeHidden();
+
+  await about.hover();
+  await expect(tip).toBeVisible();
+  await about.click();
+  await elsewhere.hover();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  await expect(tip).toBeVisible();
+});

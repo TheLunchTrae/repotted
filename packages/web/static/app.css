@@ -673,6 +673,79 @@ summary::-webkit-details-marker {
   }
 }
 
+/* Its margins keep the line it is in from getting taller. It is positioned, so
+   it covers the lines next to it, which would otherwise take taps on its edges. */
+.tooltip-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -6px 0 -6px 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.tooltip-button:hover,
+.tooltip:has(> :popover-open) .tooltip-button {
+  background: var(--tint);
+  color: var(--link);
+}
+
+.tooltip-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.tooltip-button .tooltip-dot {
+  stroke-width: 1.9;
+}
+
+@media (pointer: coarse) {
+  .tooltip-button {
+    width: 44px;
+    height: 44px;
+    margin-block: -14px;
+    margin-inline-start: -4px;
+  }
+}
+
+.tooltip-text {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(22rem, calc(100vw - 32px));
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(20 40 26 / 0.14);
+  color: var(--fg);
+  font-size: var(--text-detail);
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: start;
+  white-space: normal;
+}
+
+.with-tooltip,
+.bar-action {
+  display: flex;
+  align-items: center;
+}
+
 /* On a phone. These rules come before the rules they change, so a selector
    adds an element where a later rule sets the same property. */
 @media (max-width: 760px) {
@@ -3350,6 +3423,16 @@ select.field {
 
 .bar-more .menu-panel .button:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--tint);
+}
+
+.bar-more .bar-action {
+  display: grid;
+  max-width: 280px;
+}
+
+.bar-action-help {
+  padding: 0 14px 10px;
+  font-size: var(--text-detail);
 }
 
 .save-bar .problem {

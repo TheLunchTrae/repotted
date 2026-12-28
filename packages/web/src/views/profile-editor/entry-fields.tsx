@@ -2,6 +2,7 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useId, useState } from 'preact/hooks';
 
 import type { EntryField } from '../../app/profile-editor/entry-edits.js';
+import { Tooltip } from '../layout/tooltip.js';
 
 export function text(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -24,6 +25,7 @@ export interface TextProps {
   readonly uppercase?: boolean;
   readonly placeholder?: string;
   readonly note?: ComponentChildren;
+  readonly tooltip?: string;
   readonly problem?: string | undefined;
   readonly disabled?: boolean;
   /** The field of the entry it edits, so going to a problem in it can find it. */
@@ -46,6 +48,7 @@ export function TextBox({
   uppercase,
   placeholder,
   note,
+  tooltip,
   problem,
   disabled,
   field,
@@ -85,9 +88,12 @@ export function TextBox({
     <div class={nested === true ? 'setting setting-nested' : 'setting'}>
       <div class="setting-head">
         <div class="setting-text">
-          <label class="field-label" for={id}>
-            <strong>{label}</strong>
-          </label>
+          <span>
+            <label class="field-label" for={id}>
+              <strong>{label}</strong>
+            </label>
+            {tooltip !== undefined && <Tooltip about={label} text={tooltip} />}
+          </span>
           {note !== undefined && <span class="muted small">{note}</span>}
         </div>
         {multiline === true ? (
