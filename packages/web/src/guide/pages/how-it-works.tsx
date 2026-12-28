@@ -116,8 +116,8 @@ export const howItWorks: GuidePage = {
           </Table>
           <p>
             After you save a change that affects repositories, Repotted asks whether to review an apply to them. If you
-            choose <Ui>Not now</Ui>, their rows show <Ui>Profile changed</Ui> until you apply the profiles or mark them
-            as applied.
+            choose <Ui>Not now</Ui>, their rows show <Ui>Profile changed</Ui> until you apply the profiles. If a review
+            finds nothing to change, click <Ui>Mark as applied</Ui> instead.
           </p>
           <p>
             Shared variables have a shorter path. When you save a new value for one, Repotted asks where to update it,

@@ -151,7 +151,7 @@ export const repositories: GuidePage = {
             <GuideLink to="assigning" part="folders">
               assign profiles to a folder
             </GuideLink>
-            , which every repository in it then uses.
+            . Every repository in it then uses them.
           </p>
         </>
       ),
