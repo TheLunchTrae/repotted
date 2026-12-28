@@ -148,7 +148,8 @@ export const profiles: GuidePage = {
             <li>
               <Ui>Save as draft</Ui> keeps changes that aren't ready. Drafts are saved and synced, but no apply uses
               them. Open the profile again and click <Ui>Save</Ui> to finish the draft, or <Ui>Discard draft</Ui> to
-              drop it.
+              drop it. <Ui>Save</Ui> always finishes the whole draft along with your other changes. To keep it waiting,
+              use <Ui>Save as draft</Ui> again.
             </li>
             <li>
               <Ui>Reset</Ui> goes back to the profile as you saved it.
@@ -196,7 +197,8 @@ export const profiles: GuidePage = {
           <p>
             What you leave alone stays as each repository has it. Three parts are taken whole once you set them: the
             branches it covers, the rules, and the bypass list. Applying then removes any other rule or bypass that the
-            ruleset has.
+            ruleset has, and all of them if your list is empty. <Ui>Leave its rules to GitHub</Ui> and{' '}
+            <Ui>Leave it to GitHub</Ui> stop managing them instead.
           </p>
           <p>
             Repotted finds a ruleset by its name. If a repository has one with the same name, applying updates it. If

@@ -121,6 +121,9 @@ export const keepingProfiles: GuidePage = {
             <Ui>Try again</Ui>. Your profiles are safe in this browser meanwhile. Changes to folders, hidden
             repositories, and assigned profiles last only as long as the tab, so keep it open until they're saved.
           </p>
+          <p>
+            If a profile you have open was deleted elsewhere, a sync closes it, and drops changes you haven't saved.
+          </p>
         </>
       ),
     },
@@ -137,7 +140,8 @@ export const keepingProfiles: GuidePage = {
           <p>
             If the browser already holds profiles, or several repositories have the topic, Repotted asks which to use
             instead. A browser in which you've already chosen a place never switches by itself. If you aren't an
-            administrator of the repository, choose it in Settings yourself.
+            administrator of the repository, or Settings says that it couldn't be marked, choose it in Settings
+            yourself.
           </p>
           <p>
             If you apply a profile that sets topics to your config repository, list <code>repotted-config</code> in it
@@ -225,12 +229,23 @@ export const keepingProfiles: GuidePage = {
               <strong>Discussions</strong> can't be reached. GitHub doesn't say whether they come back.
             </li>
             <li>
-              <strong>Actions</strong> stop running. The workflow files stay.
+              <strong>Actions</strong> stop running. The workflow files stay. If a ruleset requires a check from a
+              workflow, pull requests can't be merged.
             </li>
             <li>
               <strong>Pages</strong> goes offline, and its settings are deleted. The files stay.
             </li>
           </ul>
+          <Note>
+            <p>
+              Don't turn on{' '}
+              <GuideLink to="assigning" part="ownership">
+                full section ownership
+              </GuideLink>{' '}
+              of this repository's rulesets. An apply from the <Ui>Repositories</Ui> page doesn't include the defaults,
+              so it would delete the ruleset that protects the main branch.
+            </p>
+          </Note>
           <p>There are no defaults for a repository that an organization owns, or that you don't administer.</p>
         </>
       ),

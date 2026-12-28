@@ -50,6 +50,7 @@ export const sharedDefinitions: GuidePage = {
             You can also make one while you edit a profile. When you add a new ruleset there, select{' '}
             <Ui>Also save as a reusable ruleset</Ui>. The profile then links to it.
           </p>
+          <p>Capturing an environment leaves out its variables and the names of its secrets. Add those yourself.</p>
         </>
       ),
     },

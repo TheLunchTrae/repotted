@@ -74,11 +74,13 @@ export const variablesAndSecrets: GuidePage = {
           <p>
             Open the shared variable, change its value, and save. Repotted looks up each repository and environment that
             gets it, and shows the value there now beside the new one. Select where to write it, and click{' '}
-            <Ui>Update N repositories</Ui>. Only that variable is written. Hidden repositories aren't included.
+            <Ui>Update N repositories</Ui>. Only that variable is written. Hidden repositories, and those of owners you
+            don't show, aren't included.
           </p>
           <p>
             A place where someone set another value on GitHub starts deselected, so you don't overwrite it by accident.
-            So does a place that doesn't have the variable yet: select it to add it there.
+            So does a place that doesn't have the variable yet: select it to add it there. A row you can't select says
+            why.
           </p>
         </>
       ),
@@ -150,7 +152,8 @@ export const variablesAndSecrets: GuidePage = {
           <p>
             Each listed secret has a line in the review: at the end for one repository, and under <Ui>Secrets</Ui> near
             the top for several. A missing one, marked <Ui>Missing</Ui>, has an open field. For one that's set, you see
-            when, and <Ui>Change</Ui> replaces it. You can leave any field empty, and the rest still applies.
+            when, and <Ui>Change</Ui> replaces it. GitHub can't bring back a value you replaced. You can leave any field
+            empty, and the rest still applies.
           </p>
           <p>
             The value stays in this tab until it's written. Your browser encrypts it for GitHub, and Repotted saves it

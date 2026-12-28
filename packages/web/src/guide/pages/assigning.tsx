@@ -104,6 +104,14 @@ export const assigning: GuidePage = {
             For allowed actions, patterns under <Ui>Added action patterns</Ui> join the ones from the profiles instead
             of replacing them, or the ones on GitHub if no profile lists any.
           </p>
+          <p>
+            Repotted knows a repository by its name. If you rename or move one on GitHub, put it in its folder and give
+            it its profiles again. If it has own settings, change <code>apply_to</code> in{' '}
+            <GuideLink to="keeping-profiles" part="what-is-in-it">
+              their file
+            </GuideLink>{' '}
+            to the new name, and rename the file to match.
+          </p>
         </>
       ),
     },
@@ -113,9 +121,10 @@ export const assigning: GuidePage = {
       body: (
         <>
           <p>
-            When you save a profile, Repotted lists the repositories, except hidden ones, that would get something new
-            from it, and asks whether to review an apply. You can do it later: their rows say <Ui>Profile changed</Ui>,
-            and a line above the list offers <Ui>Review apply to N repositories</Ui> for all of them together.
+            When you save a profile, Repotted lists the repositories that would get something new from it, except hidden
+            ones and those of owners you don't show, and asks whether to review an apply. You can do it later: their
+            rows say <Ui>Profile changed</Ui>, and a line above the list offers <Ui>Review apply to N repositories</Ui>{' '}
+            for all of them together.
           </p>
           <p>
             If a review finds nothing to change, click <Ui>Record as applied</Ui>, or <Ui>Mark as applied</Ui> for
@@ -148,6 +157,10 @@ export const assigning: GuidePage = {
             <li>Deleting an environment deletes its secrets and variables.</li>
             <li>Deleting a label takes it off issues and pull requests.</li>
             <li>If the profiles list nothing for a section you own, everything in that section goes.</li>
+            <li>
+              If you turn it on under <Ui>Change settings once</Ui>, only your one-off edits count as the list. The
+              apply can then delete what the repository's own profiles hold.
+            </li>
           </ul>
           <p>
             The review lists each deletion, and <Ui>Leave out</Ui> keeps an entry. It never deletes a secret of the

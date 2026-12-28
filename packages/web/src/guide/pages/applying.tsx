@@ -60,7 +60,8 @@ export const applying: GuidePage = {
             <td>Changed profiles to every repository that uses them</td>
             <td>
               Click <Ui>Review apply to N repositories</Ui> above the list. It covers every repository whose profiles
-              changed, whatever you search or filter for, except hidden ones and those marked <Ui>Not applied</Ui>.
+              changed, whatever you search or filter for, except hidden ones, those of owners you don't show, and those
+              marked <Ui>Not applied</Ui>.
             </td>
           </tr>
         </Table>
@@ -94,6 +95,10 @@ export const applying: GuidePage = {
               click <Ui>Review again</Ui> to read GitHub and your profiles once more
             </li>
           </ul>
+          <p>
+            Until you click <Ui>Apply now</Ui>, the review exists only on this page. If you leave it, your one-off
+            edits, what you left out, and the values you entered for secrets are gone.
+          </p>
           <p>
             A setting that's greyed out isn't applied. The review says why: another setting turns it off, or another
             profile wins.
