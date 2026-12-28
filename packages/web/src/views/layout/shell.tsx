@@ -9,6 +9,7 @@ import { definitionTypes } from '../../app/profiles/definition-types.js';
 import { GuideLink } from './guide-link.js';
 import { Link } from './link.js';
 import { usePhone } from './phone.js';
+import { stickyHeaderClass } from './sticky-header.js';
 
 const pages = [{ path: '/', title: 'Repositories' }, { path: '/profiles', title: 'Profiles' }, ...definitionTypes];
 const settingsPage = { path: '/settings', title: 'Settings' };
@@ -180,7 +181,7 @@ export function Shell({ status, account, user, router, onSignOut, children }: Sh
   const onPhone = usePhone('(max-width: 1200px)');
   return (
     <div class="shell">
-      <header class="shell-bar">
+      <header class={`shell-bar ${stickyHeaderClass}`}>
         <Link class="wordmark" router={router} to="/" opensPage>
           Repotted
         </Link>

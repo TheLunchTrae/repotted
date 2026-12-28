@@ -1,3 +1,5 @@
+import { stickyHeaderBottom } from './sticky-header.js';
+
 export interface PointerSpot {
   readonly clientX: number;
   readonly clientY: number;
@@ -43,10 +45,13 @@ function visibleArea(): { readonly top: number; readonly bottom: number; readonl
 
 /** In pixels a second, faster the nearer the pointer is to the edge. */
 function scrollSpeed(scroller: Element, pointerY: number, pressedY: number): number {
-  const edges = scroller === document.scrollingElement ? undefined : scroller.getBoundingClientRect();
+  const edges =
+    scroller === document.scrollingElement
+      ? { top: stickyHeaderBottom(), bottom: innerHeight }
+      : scroller.getBoundingClientRect();
   const visible = visibleArea();
-  const top = Math.max(edges?.top ?? visible.top, visible.top);
-  const bottom = Math.min(edges?.bottom ?? visible.bottom, visible.bottom);
+  const top = Math.max(edges.top, visible.top);
+  const bottom = Math.min(edges.bottom, visible.bottom);
   const speedAt = (distanceFromEdge: number): number =>
     distanceFromEdge >= scrollZoneInPixels
       ? 0

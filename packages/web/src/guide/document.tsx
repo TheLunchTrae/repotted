@@ -1,9 +1,11 @@
 import type { JSX } from 'preact';
 
+import { stickyHeaderClass } from '../views/layout/sticky-header.js';
 import type { GuideGroup } from './contents.js';
 import { guideAddress, type GuidePage } from './page.js';
 
 const site = 'https://repotted.dev';
+const menuId = 'all-pages';
 
 function PageList({ groups, current }: { readonly groups: readonly GuideGroup[]; readonly current: GuidePage }) {
   return (
@@ -76,23 +78,25 @@ export function GuideDocument({
         <a class="guide-skip" href="#content">
           Skip to the page
         </a>
-        <header class="guide-bar">
+        <header class={`guide-bar ${stickyHeaderClass}`}>
           <p class="guide-name">
             <a class="wordmark" href="/">
               Repotted
             </a>
             <a href={guideAddress('')}>Guide</a>
           </p>
-          <a class="button" href="/">
+          <a class="button guide-open-app" href="/">
             Open Repotted
           </a>
-        </header>
-        <details class="guide-menu">
-          <summary>All pages</summary>
-          <nav aria-label="Guide">
+          <button class="button guide-menu-button" type="button" popovertarget={menuId} aria-label="All pages">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+          <nav class="guide-menu" id={menuId} popover="auto" aria-label="Guide">
             <PageList groups={groups} current={page} />
           </nav>
-        </details>
+        </header>
         <div class="guide-columns">
           <nav class="guide-pages" aria-label="Guide">
             <PageList groups={groups} current={page} />

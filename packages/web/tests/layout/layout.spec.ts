@@ -838,12 +838,60 @@ test('every page of the guide fits, and its menu goes to the other pages', async
   await page.goto('/?signed-out');
   await page.getByRole('link', { name: 'Read the guide', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'What Repotted is for' })).toBeVisible();
-  const menu = page.locator('.guide-menu');
+  const menu = page.getByRole('button', { name: 'All pages', exact: true });
   if (await menu.isVisible()) {
-    await menu.locator('summary').click();
+    await menu.click();
   }
   await page.getByRole('link', { name: 'How Repotted works', exact: true }).first().click();
   await expect(page).toHaveURL('/guide/how-it-works');
+});
+
+async function expectHeaderInViewOnceScrolled(page: Page): Promise<void> {
+  const header = page.getByRole('banner');
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 480 });
+  await page.evaluate(() => {
+    scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(header).toBeInViewport({ ratio: 1 });
+}
+
+test("the app's header and its menu stay in view on a scrolled page", async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Repositories', exact: true })).toBeVisible();
+  await expectHeaderInViewOnceScrolled(page);
+
+  await page.locator('.account-menu > summary').click();
+  await expect(page.locator('.account-menu > .menu-panel')).toBeInViewport({ ratio: 1 });
+  const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+  await signOut.scrollIntoViewIfNeeded();
+  await expect(signOut).toBeInViewport({ ratio: 1 });
+});
+
+test("a save bar's menu can be pressed on a phone on its side, where it reaches the header", async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 331 });
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  await chooseOption(page, 'Wiki', 'Off');
+  await page.evaluate(() => {
+    scrollTo(0, 300);
+  });
+  await page.locator('.bar-more > summary').click();
+  await page.locator('.save-bar').getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('1 unsaved change was discarded.');
+});
+
+test("the guide's header stays in view, and a link to a section leaves its heading under it", async ({ page }) => {
+  await page.goto('/guide/applying');
+  await expectHeaderInViewOnceScrolled(page);
+
+  await page.goto('/guide/applying#review');
+  const heading = page.locator('#review');
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const headerBottom = await page.getByRole('banner').evaluate((header) => header.getBoundingClientRect().bottom);
+  await expect
+    .poll(() => heading.evaluate((element) => element.getBoundingClientRect().top))
+    .toBeGreaterThanOrEqual(headerBottom);
 });
 
 function buttonGroupsWithEmptySpace(): string[] {

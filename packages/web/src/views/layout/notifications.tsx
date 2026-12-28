@@ -3,6 +3,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef } from 'preact/ho
 
 import type { Confirmation, Notifications, Shown, UndoableConfirmation } from '../../app/notifications.js';
 import type { Profiles } from '../../app/profiles/profiles.js';
+import { stickyHeaderBottom } from './sticky-header.js';
 
 export const NotificationContext = createContext<Notifications | undefined>(undefined);
 
@@ -148,7 +149,10 @@ export function Toasts({ notifications }: { readonly notifications: Notification
           return box.bottom > top && box.top < bottom ? bottom - box.top + 16 : 0;
         }),
       );
-      element.style.setProperty('--toast-clearance', `${Math.min(clearance, Math.max(0, top - 16))}px`);
+      element.style.setProperty(
+        '--toast-clearance',
+        `${Math.min(clearance, Math.max(0, top - 16 - stickyHeaderBottom()))}px`,
+      );
     };
     const resized = new ResizeObserver(place);
     let bars: readonly Element[] = [];
