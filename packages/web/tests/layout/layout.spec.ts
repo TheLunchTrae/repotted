@@ -822,6 +822,7 @@ test('every page of the guide fits beside its menu and its list of sections on a
     await page.setViewportSize({ width, height: 900 });
     for (const address of guide.keys()) {
       await page.goto(address);
+      await page.evaluate(() => document.fonts.ready);
       expect(await page.evaluate(elementsPastViewportEdges), `${address} fits at ${width}px`).toEqual([]);
     }
   }
@@ -830,6 +831,7 @@ test('every page of the guide fits beside its menu and its list of sections on a
 test('every page of the guide fits, and its menu goes to the other pages', async ({ page, guide }) => {
   for (const address of guide.keys()) {
     await page.goto(address);
+    await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(elementsPastViewportEdges), `${address} fits`).toEqual([]);
   }
 
