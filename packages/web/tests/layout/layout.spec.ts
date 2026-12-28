@@ -937,14 +937,18 @@ test('the button to the top covers nothing that follows a save bar', async ({ pa
   const yaml = page.getByRole('region', { name: 'invalid as YAML', exact: true });
   await expect(yaml).toBeVisible();
   const toTop = page.getByRole('button', { name: 'Return to top', exact: true });
+  await page.evaluate(() => {
+    scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect(toTop).toBeVisible();
   await expect
     .poll(async () => {
       await page.evaluate(() => {
         scrollTo(0, document.documentElement.scrollHeight);
       });
-      return (await toTop.count()) === 0 || (await boxOf(toTop)).top >= (await boxOf(yaml)).bottom;
+      return (await boxOf(toTop)).top - (await boxOf(yaml)).bottom;
     })
-    .toBe(true);
+    .toBeGreaterThanOrEqual(0);
 });
 
 test('the button to the top stays over the save bar and a confirmation', async ({ page }) => {

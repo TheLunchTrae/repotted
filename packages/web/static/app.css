@@ -3449,6 +3449,10 @@ select.field {
   body:has(.return-to-top) .save-bar {
     margin-top: 60px;
   }
+
+  body:has(.return-to-top) .shell-main:has(.save-bar:not(:last-child), .groups:not(:last-child) > .save-bar) {
+    padding-bottom: 28px;
+  }
 }
 
 :root:has(.return-to-top):has(.save-bar) {
