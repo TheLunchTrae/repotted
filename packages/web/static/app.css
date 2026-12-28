@@ -3235,6 +3235,31 @@ select.field {
   list-style: none;
 }
 
+.new-entry-fields {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.new-entry-fields > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+.new-entry-fields > li > * {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.new-entry-fields > li > .compare-wanted {
+  flex: 2 1 16rem;
+}
+
 .compare-now {
   color: var(--remove);
   text-decoration: line-through;

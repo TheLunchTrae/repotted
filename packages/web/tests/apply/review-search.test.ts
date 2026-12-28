@@ -102,8 +102,11 @@ test('a created entry is found by what it holds, by the names GitHub and the edi
     rulesets: [main],
     environments: [{ name: 'production', wait_timer: 15 }],
     labels: [{ name: 'bug', color: 'd73a4a', description: 'Broken' }],
+    autolinks: [{ key_prefix: 'JIRA-', url_template: 'https://jira.example/<num>' }],
   });
 
+  expect(keys(searchReview(reviewed, 'jira.example'))).toEqual(['adds new autolink']);
+  expect(keys(searchReview(reviewed, 'is_alphanumeric'))).toEqual(['adds new autolink']);
   for (const search of ['non_fast_forward', 'block force pushes', 'default branch', 'restrict deletions']) {
     expect(keys(searchReview(reviewed, search)), search).toEqual(['adds new ruleset']);
   }

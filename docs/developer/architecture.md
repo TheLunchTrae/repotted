@@ -296,14 +296,17 @@ environment named `Prod: branch main` and the `main` branch policy of `Prod`.
 A change to an environment's variable names it the same way, in `variable`.
 GitHub can't edit an autolink, so the autolinks adapter remakes one that
 differs as a delete and a create of the same entry, and the create's fields
-say what differs. Each request stays one change, which apply makes and
-reports on its own.
+say what differs. Any other create's fields say what the new entry or site
+holds, so every place that prints a plan can show it. Each request stays one
+change, which apply makes and reports on its own.
 
 Apply compares a saved plan's changes whole with a new plan's, and
 `savedChange` in `saved-plan.ts` reads them with a schema that drops any member it
 doesn't name. A new member of a change goes into `savedChange` in the same
 change, or every saved plan reads as stale; a test applies a saved plan with a
-change to each list to hold that.
+change to each list to hold that. A plan saved before new autolinks, labels, and
+Pages sites listed their fields gets them from its requests as `parsePlan` reads
+it, so it still shows and applies.
 
 `Plan.secrets` stands beside `changes` and lists each secret the profile names as
 `set` or `missing`. `plan/sections/secrets.ts` reads the lists,

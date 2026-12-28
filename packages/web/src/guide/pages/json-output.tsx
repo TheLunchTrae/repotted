@@ -229,7 +229,8 @@ fi
             </Named>
             <Named name="fields">
               What it changes, each with <code>field</code>, <code>from</code>, and <code>to</code>. A side with no
-              value is left out. The list is empty for a delete, and for a new autolink, label, or Pages site.
+              value is left out. A <code>create</code> lists what the new entry or site holds. The list is empty for a
+              delete, and for a new label with only a name.
             </Named>
             <Named name="request">
               The write to GitHub: <code>method</code>, <code>path</code>, and, when it sends one, <code>body</code>.

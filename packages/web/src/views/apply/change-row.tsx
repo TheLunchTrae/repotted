@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 
 import type { CompareRow } from '../../app/apply/comparison.js';
+import { NewEntryFields } from './new-entry-fields.js';
 
 const kinds: Readonly<Record<CompareRow['kind'], string>> = { changes: 'Changes', adds: 'Adds', removes: 'Removes' };
 
@@ -46,6 +47,7 @@ export function ChangeRow({ row, wantedIntro, onLeaveOut, leaveOutDisabled, forW
           Leave out
         </button>
       )}
+      <NewEntryFields fields={row.fields} />
     </li>
   );
 }

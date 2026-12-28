@@ -11,6 +11,7 @@ import type { Router } from '../../app/navigation/router.js';
 import { diffLines, foldUnchanged } from '../../app/profile-editor/line-diff.js';
 import type { BranchPreview, PreviewedProfile, PreviewRow, PreviewStatus } from '../../app/profiles/branch-preview.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
+import { NewEntryFields } from '../apply/new-entry-fields.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 import { CancelButton, useModal } from '../layout/shell.js';
@@ -142,6 +143,7 @@ function Row({ row, base }: { readonly row: PreviewRow; readonly base: string })
         <span class="visually-hidden">; on the branch, </span>
         <span class={row.kind === 'removes' ? 'compare-removed' : 'compare-wanted'}>{row.after}</span>
       </span>
+      <NewEntryFields fields={row.fields} />
     </li>
   );
 }

@@ -5,7 +5,7 @@ import type { PagesEntry } from '../../profiles/schema.js';
 import { pickDefined } from '../../shared/records.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { activeSettingsForPlan, readResource, type Unavailable, warningForUnavailable } from '../endpoints.js';
-import { fieldChanges } from '../match.js';
+import { bodyChanges, fieldChanges } from '../match.js';
 
 function orMissing<Schema extends z.ZodType>(schema: Schema) {
   return schema.nullish().transform((value) => value ?? undefined);
@@ -66,7 +66,7 @@ export function planPages(input: PagesEntry, live: LivePages, repo: RepoRef): Se
       section: 'pages',
       action: 'create',
       target,
-      fields: [],
+      fields: bodyChanges(created, undefined),
       request: { method: 'POST', path, body: created },
     });
     const later = pickDefined(desired, ['cname', 'https_enforced', 'public']);

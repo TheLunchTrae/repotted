@@ -24,6 +24,8 @@ import { settingSections } from '../profile-editor/setting-fields.js';
 import { hasWords, searchWords } from '../profile-editor/setting-search.js';
 import { type FillerRecords, noFillerRecords } from '../repositories/filler-secrets.js';
 import { profileName, profileNameBeside } from '../repositories/repository-profiles.js';
+import { bypassActorInWords, type NewEntryField, newEntryFields } from './new-entry-fields.js';
+import { valueInFewWords } from './value-in-few-words.js';
 
 type Change = Plan['changes'][number];
 type Warning = Plan['warnings'][number];
@@ -37,6 +39,8 @@ export interface CompareRow {
   readonly key: string;
   readonly now: string;
   readonly wanted: string;
+  /** What a new entry or site holds, on the one row that stands for it. */
+  readonly fields?: readonly NewEntryField[];
   readonly lockReason: string | undefined;
   /** In an apply, what leaves the row's change out of it, such as `repository.has_wiki` or `rulesets/Main`. */
   readonly leaveOut?: string | undefined;
@@ -172,24 +176,6 @@ export const addedPatternsPath = 'actions.selected_actions.additional_patterns_a
 
 /** A plan has no row of its own for added patterns, only for the list they join. */
 const fieldsWithRows = fields.filter((field) => field.path.join('.') !== addedPatternsPath);
-
-export function valueInFewWords(value: unknown, missing: string): string {
-  if (value === undefined) {
-    return missing;
-  }
-  if (typeof value === 'boolean') {
-    return value ? 'On' : 'Off';
-  }
-  if (value === null || value === '') {
-    return 'Empty';
-  }
-  if (Array.isArray(value)) {
-    return value.length === 0
-      ? 'None'
-      : value.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join(', ');
-  }
-  return typeof value === 'string' ? value : typeof value === 'number' ? String(value) : JSON.stringify(value);
-}
 
 export function kindOf(from: unknown, to: unknown): CompareRow['kind'] {
   return from === undefined ? 'adds' : to === undefined ? 'removes' : 'changes';
@@ -401,6 +387,29 @@ export function narrowed(path: string, from: unknown, to: unknown): { path: stri
   return [{ path, from, to }];
 }
 
+/** A group is opened where the editor shows its parts as settings of their own. */
+function settingValuesByPath(path: string, values: Readonly<Record<string, unknown>>): [string, unknown][] {
+  return Object.entries(values).flatMap(([key, value]): [string, unknown][] => {
+    const at = `${path}.${key}`;
+    const opens =
+      isRecord(value) &&
+      !fields.some((field) => field.path.join('.') === at) &&
+      fields.some((field) => field.path.join('.').startsWith(`${at}.`));
+    return opens ? settingValuesByPath(at, value) : [[at, value]];
+  });
+}
+
+/**
+ * What GitHub makes with the change, less what is left at nothing. A ruleset
+ * that names no branches or tags covers none, so that is said. A push ruleset
+ * has none to name.
+ */
+function fieldsOfCreate({ section, fields: made }: Change): readonly NewEntryField[] {
+  const values = Object.fromEntries(made.map(({ field, to }) => [field, to]));
+  const coversNamedRefs = section === 'rulesets' && values['target'] !== 'push';
+  return newEntryFields(coversNamedRefs ? { ...values, conditions: values['conditions'] ?? {} } : values);
+}
+
 function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
   if (change.entry !== undefined) {
     const { branch_policy: policy, variable } = change.entry;
@@ -417,7 +426,17 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
         noun === 'variable'
           ? valueInFewWords(change.fields.find(({ field }) => field === 'value')?.to, 'Created')
           : 'Created';
-      return [{ kind: 'adds', label: name, key: `new ${noun}`, now: 'Not on GitHub', wanted, lockReason: lock }];
+      return [
+        {
+          kind: 'adds',
+          label: name,
+          key: `new ${noun}`,
+          now: 'Not on GitHub',
+          wanted,
+          fields: partOfEntry === undefined && noun !== 'variable' ? fieldsOfCreate(change) : [],
+          lockReason: lock,
+        },
+      ];
     }
     if (change.action === 'delete') {
       return [
@@ -435,36 +454,39 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
         lockReason: lock,
       }));
   }
-  // A settings section GitHub makes or deletes whole, as it does a Pages site, says so before its settings.
-  const whole: CompareRow[] =
-    change.action === 'update'
-      ? []
-      : [
-          {
-            kind: change.action === 'create' ? 'adds' : 'removes',
-            label: change.section === 'pages' ? 'GitHub Pages site' : change.target,
-            key: change.section,
-            now: change.action === 'create' ? 'Not on GitHub' : 'On GitHub',
-            wanted: change.action === 'create' ? 'Created' : 'Deleted',
-            lockReason: lock,
-          },
-        ];
-  return [
-    ...whole,
-    ...change.fields.flatMap((field) => {
-      const path = `${change.section}.${field.field}`;
-      // A group of settings, such as the selected actions, is a row for each setting in it that differs.
-      const grouped = fields.some((item) => item.path.join('.').startsWith(`${path}.`));
-      if (grouped && (isRecord(field.to) || isRecord(field.from))) {
-        const from = isRecord(field.from) ? field.from : {};
-        const to = isRecord(field.to) ? field.to : {};
-        return Object.keys(to)
-          .filter((key) => JSON.stringify(from[key]) !== JSON.stringify(to[key]))
-          .map((key) => settingRow(`${path}.${key}`, from[key], to[key], lock));
-      }
-      return [settingRow(path, field.from, field.to, lock)];
-    }),
-  ];
+  // A settings section GitHub makes or deletes whole, as it does a Pages site, is one row.
+  if (change.action !== 'update') {
+    const makes = change.action === 'create';
+    return [
+      {
+        kind: makes ? 'adds' : 'removes',
+        label: change.section === 'pages' ? 'GitHub Pages site' : change.target,
+        key: change.section,
+        now: makes ? 'Not on GitHub' : 'On GitHub',
+        wanted: makes ? 'Created' : 'Deleted',
+        fields: change.fields.flatMap(({ field, to }) =>
+          settingValuesByPath(change.section, { [field]: to }).map(([path, value]) => ({
+            key: path,
+            value: settingNames(path).named(value),
+          })),
+        ),
+        lockReason: lock,
+      },
+    ];
+  }
+  return change.fields.flatMap((field) => {
+    const path = `${change.section}.${field.field}`;
+    // A group of settings, such as the selected actions, is a row for each setting in it that differs.
+    const grouped = fields.some((item) => item.path.join('.').startsWith(`${path}.`));
+    if (grouped && (isRecord(field.to) || isRecord(field.from))) {
+      const from = isRecord(field.from) ? field.from : {};
+      const to = isRecord(field.to) ? field.to : {};
+      return Object.keys(to)
+        .filter((key) => JSON.stringify(from[key]) !== JSON.stringify(to[key]))
+        .map((key) => settingRow(`${path}.${key}`, from[key], to[key], lock));
+    }
+    return [settingRow(path, field.from, field.to, lock)];
+  });
 }
 
 function isOwnSetting(change: Change, row: CompareRow, own: OwnSettingSources | undefined): boolean {
@@ -532,18 +554,6 @@ export function compareSections(
   return [...rowsBySection]
     .filter(([, rows]) => rows.length > 0)
     .map(([section, rows]) => ({ section, title: sectionTitles[section], rows }));
-}
-
-/** A group is opened where the editor shows its parts as settings of their own. */
-function settingValuesByPath(path: string, values: Readonly<Record<string, unknown>>): [string, unknown][] {
-  return Object.entries(values).flatMap(([key, value]): [string, unknown][] => {
-    const at = `${path}.${key}`;
-    const opens =
-      isRecord(value) &&
-      !fields.some((field) => field.path.join('.') === at) &&
-      fields.some((field) => field.path.join('.').startsWith(`${at}.`));
-    return opens ? settingValuesByPath(at, value) : [[at, value]];
-  });
 }
 
 /**
@@ -797,6 +807,30 @@ function matchSections(plan: Plan, holdsFiller: (secret: NamedSecret) => boolean
   });
 }
 
+const nounList = new Intl.ListFormat('en');
+
+/** What a new ruleset holds that leaves it without the effect its name promises. */
+function newRulesetNotes(plan: Plan): LinkedReviewNote[] {
+  return plan.changes.flatMap((change) => {
+    if (change.section !== 'rulesets' || change.action !== 'create') {
+      return [];
+    }
+    const { name } = change.entry;
+    const valueOf = (key: string): unknown => change.fields.find(({ field }) => field === key)?.to;
+    const enforcement = valueOf('enforcement');
+    const actors = valueOf('bypass_actors');
+    return [
+      ...(enforcement === 'disabled' ? [`New ruleset "${name}" is disabled, so it blocks nothing`] : []),
+      ...(enforcement === 'evaluate'
+        ? [`New ruleset "${name}" only evaluates, so it reports what it would block and blocks nothing`]
+        : []),
+      ...(Array.isArray(actors) && actors.length > 0
+        ? [`New ruleset "${name}" can be bypassed by ${nounList.format(actors.map(bypassActorInWords))}`]
+        : []),
+    ].map((text) => ({ text, about: { section: change.section, key: name } }));
+  });
+}
+
 export function reviewOfPlan(
   plan: Plan,
   locks: ReadonlyMap<number, string>,
@@ -811,7 +845,7 @@ export function reviewOfPlan(
     matching: matchSections(plan),
     desired: plan.desired,
     skippedDrafts: plan.skipped.map(draftNote),
-    warnings: notes,
+    warnings: [...newRulesetNotes(plan), ...notes],
     skippedSettings: [
       ...skipped,
       ...overridden.map((setting) => overriddenRow(setting, own?.files.includes(setting.overridden_by) === true)),
@@ -863,8 +897,8 @@ export class Comparison {
     const words = searchWords(this.search.value);
     const locked = this.showOnlyLockedDifferences.value;
     const shows = (row: MatchRow): boolean => !locked && (needsSecretValue(row) || !this.showOnlyDifferences.value);
-    const found = (title: string, row: { label: string; key: string }): boolean =>
-      hasWords([title, row.label, row.key], words);
+    const found = (title: string, row: { label: string; key: string; fields?: readonly NewEntryField[] }): boolean =>
+      hasWords([title, row.label, row.key, ...(row.fields ?? []).map(({ key }) => key)], words);
     return sectionsInShownOrder
       .map((section): ShownSection => {
         const title = sectionTitles[section];

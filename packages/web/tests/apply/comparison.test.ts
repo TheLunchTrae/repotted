@@ -15,6 +15,7 @@ import {
   draftNote,
   linkedReviewNote,
   reviewNote,
+  reviewOfPlan,
   reviewOfWarnings,
   reviewSections,
 } from '../../src/app/apply/comparison.js';
@@ -232,21 +233,159 @@ function compared(changes: Changes, locks: ReadonlyMap<number, string> = new Map
 
 const request = { method: 'PUT', path: '/repos/lunch/app/x' } as const;
 
-test('a Pages site made or deleted whole is a difference, with its settings after it', () => {
+test('a Pages site made or deleted whole is one difference', () => {
   expect(
     compared(
       [{ section: 'pages', action: 'delete', target: 'pages', fields: [], request }],
       new Map([[0, 'Needs Pages write']]),
     ),
   ).toEqual(['removes | GitHub Pages site | pages | On GitHub -> Deleted | Needs Pages write']);
+});
+
+const wholeRuleset = {
+  name: 'Main',
+  target: 'branch' as const,
+  enforcement: 'disabled' as const,
+  bypass_actors: [
+    { actor_type: 'Team', actor_id: 4, bypass_mode: 'pull_request' as const },
+    { actor_type: 'DeployKey', actor_id: null, bypass_mode: 'always' as const },
+  ],
+  conditions: { ref_name: { include: ['~DEFAULT_BRANCH', 'release/*'], exclude: [] } },
+  rules: [
+    { type: 'deletion' },
+    {
+      type: 'required_status_checks',
+      parameters: { required_status_checks: [{ context: 'test' }, { context: 'lint', integration_id: 15 }] },
+    },
+  ],
+};
+
+async function newEntryRows(desired: Parameters<typeof createPlan>[2]): Promise<Record<string, unknown>> {
+  const plan = await createPlan(new FakeGitHub({ settings: { '/pages': null } }), parseRepo('lunch/app'), desired);
+  return Object.fromEntries(
+    compareSections(plan, new Map()).flatMap((section) =>
+      section.rows.map((row) => [
+        `${row.label} | ${row.key} | ${row.wanted}`,
+        row.fields?.map(({ key, value }) => `${key}: ${value}`),
+      ]),
+    ),
+  );
+}
+
+test('a new ruleset is one row that says what it holds', async () => {
+  expect(await newEntryRows({ rulesets: [wholeRuleset, { name: 'Bare' }] })).toEqual({
+    'Main | new ruleset | Created': [
+      'target: branch',
+      'enforcement: disabled',
+      'bypass_actors: Team 4 (pull requests only), Deploy keys (always)',
+      'conditions.ref_name.include: ~DEFAULT_BRANCH, release/*',
+      'rules[deletion]: Restrict deletions',
+      'rules[required_status_checks]: Require status checks to pass',
+      'rules[required_status_checks].parameters.strict_required_status_checks_policy: Off',
+      'rules[required_status_checks].parameters.required_status_checks: test, lint (App 15)',
+    ],
+    'Bare | new ruleset | Created': ['target: branch', 'enforcement: active', 'rules: None', 'conditions: None'],
+  });
+});
+
+test('a new ruleset says when its conditions name nothing, and which actor of any type can bypass it', async () => {
+  const rules = [{ type: 'deletion' }];
   expect(
-    compared([
-      { section: 'pages', action: 'create', target: 'pages', fields: [{ field: 'https_enforced', to: true }], request },
-    ]),
+    await newEntryRows({
+      rulesets: [
+        { name: 'Unnamed', rules, conditions: { ref_name: {} } },
+        {
+          name: 'Push',
+          target: 'push',
+          rules,
+          bypass_actors: [{ actor_type: 'User', actor_id: 7, bypass_mode: 'always' }],
+        },
+      ],
+    }),
+  ).toEqual({
+    'Unnamed | new ruleset | Created': [
+      'target: branch',
+      'enforcement: active',
+      'conditions: None',
+      'rules[deletion]: Restrict deletions',
+    ],
+    'Push | new ruleset | Created': [
+      'target: push',
+      'enforcement: active',
+      'bypass_actors: User 7 (always)',
+      'rules[deletion]: Restrict deletions',
+    ],
+  });
+});
+
+test('a new environment, Actions policy, label, autolink and Pages site say what they hold', async () => {
+  expect(
+    await newEntryRows({
+      pages: { build_type: 'legacy', source: { branch: 'main', path: '/docs' } },
+      autolinks: [{ key_prefix: 'JIRA-', url_template: 'https://jira.example/<num>' }],
+      actions_policies: [
+        {
+          name: 'Approved',
+          rules: [{ type: 'restrict_action_events', parameters: { allowed_events: ['push', 'pull_request'] } }],
+        },
+      ],
+      environments: [
+        {
+          name: 'production',
+          wait_timer: 15,
+          reviewers: [
+            { type: 'User', id: 7 },
+            { type: 'Team', id: 4 },
+          ],
+          variables: [{ name: 'REGION', value: 'eu' }],
+        },
+      ],
+      labels: [{ name: 'bug', color: 'd73a4a', description: '' }],
+    }),
+  ).toEqual({
+    'GitHub Pages site | pages | Created': [
+      'pages.build_type: A branch',
+      'pages.source.branch: main',
+      'pages.source.path: /docs',
+    ],
+    'JIRA- | new autolink | Created': ['url_template: https://jira.example/<num>', 'is_alphanumeric: On'],
+    'Approved | new Actions policy | Created': [
+      'enforcement: active',
+      'rules[restrict_action_events]: On',
+      'rules[restrict_action_events].parameters.allowed_events: push, pull_request',
+    ],
+    'production | new environment | Created': [
+      'wait_timer: 15',
+      'prevent_self_review: Off',
+      'can_admins_bypass: On',
+      'reviewers: User 7, Team 4',
+    ],
+    'production: REGION | new variable | eu': [],
+    'bug | new label | Created': ['color: d73a4a'],
+  });
+});
+
+test('a review notes a new ruleset that is not active or can be bypassed, and no ruleset that is only changed', async () => {
+  const notesOf = async (github: FakeGitHub, rulesets: Parameters<typeof createPlan>[2]['rulesets']) =>
+    reviewOfPlan(await createPlan(github, parseRepo('lunch/app'), { rulesets }), new Map(), []).warnings;
+
+  expect(
+    await notesOf(new FakeGitHub(), [wholeRuleset, { name: 'Trial', enforcement: 'evaluate' }, { name: 'Plain' }]),
   ).toEqual([
-    'adds | GitHub Pages site | pages | Not on GitHub -> Created',
-    'adds | Enforce HTTPS | pages.https_enforced | Not set -> On',
+    {
+      text: 'New ruleset "Main" is disabled, so it blocks nothing',
+      about: { section: 'rulesets', key: 'Main' },
+    },
+    {
+      text: 'New ruleset "Main" can be bypassed by Team 4 (pull requests only) and Deploy keys (always)',
+      about: { section: 'rulesets', key: 'Main' },
+    },
+    {
+      text: 'New ruleset "Trial" only evaluates, so it reports what it would block and blocks nothing',
+      about: { section: 'rulesets', key: 'Trial' },
+    },
   ]);
+  expect(await notesOf(new FakeGitHub({ rulesets: [liveRuleset(1, 'Main')] }), [wholeRuleset])).toEqual([]);
 });
 
 test("an environment's branch policy is what is made or removed, not the environment", () => {

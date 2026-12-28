@@ -74,7 +74,9 @@ export function describeBypassActor(actor: Entry, appNames: ReadonlyMap<number, 
     case 'Team':
       return { name: `Team ${String(id)}`, kind: 'Team, by ID' };
     default:
-      return { name: String(actor['actor_type']), kind: id === undefined ? '' : `ID ${id}` };
+      return id === undefined
+        ? { name: String(actor['actor_type']), kind: '' }
+        : { name: `${String(actor['actor_type'])} ${id}`, kind: 'By ID' };
   }
 }
 

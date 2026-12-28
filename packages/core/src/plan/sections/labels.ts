@@ -4,7 +4,7 @@ import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '
 import { type Label, type LabelEntry, labelKey } from '../../profiles/schema.js';
 import { type Change, entryChange, type SectionPlan, type Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
-import type { FieldChange } from '../match.js';
+import { bodyChanges, type FieldChange } from '../match.js';
 
 const liveLabel = z.object({ name: z.string(), color: z.string(), description: z.string().nullish() });
 
@@ -108,12 +108,12 @@ export function planLabels(desired: readonly LabelEntry[], live: LiveLabels, rep
     }
     const source = current ?? old[0];
     if (source === undefined) {
-      const body = {
-        name: entry.name,
+      const settings = {
         ...(entry.color === undefined ? {} : { color: normalColor(entry.color) }),
         ...(entry.description === undefined ? {} : { description: entry.description }),
       };
-      creates.push(entryChange('labels', 'create', entry.name, [], { method: 'POST', path, body }));
+      const request = { method: 'POST', path, body: { name: entry.name, ...settings } } as const;
+      creates.push(entryChange('labels', 'create', entry.name, bodyChanges(settings, undefined), request));
       continue;
     }
     const fields = labelChanges(entry, source);

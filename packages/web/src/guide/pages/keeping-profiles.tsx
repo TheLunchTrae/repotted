@@ -262,9 +262,9 @@ export const keepingProfiles: GuidePage = {
             branch.
           </p>
           <p>
-            The preview lists each profile that would apply something different, with the value before and after.{' '}
-            <Ui>Compare with a repository</Ui> shows what the branch's version would change on a real one. A preview
-            only reads, and saves nothing.
+            The preview lists each profile that would apply something different, with the value before and after, and
+            what each new entry holds. <Ui>Compare with a repository</Ui> shows what the branch's version would change
+            on a real one. A preview only reads, and saves nothing.
           </p>
           <p>
             Its address holds the branch's name, so you can put a link to it in the pull request. It works for anyone
