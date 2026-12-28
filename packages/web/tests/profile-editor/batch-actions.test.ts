@@ -31,7 +31,7 @@ const codeScanning = `${applyOverBase}security:
     runner_type: standard
 `;
 
-test('Remove all stops naming what the group sets here, hidden settings included, and leaves base values', async () => {
+test('Stop managing all stops naming what the group sets here, hidden settings included, and leaves base values', async () => {
   const editor = await opened({ 'base.yaml': base, 'web.yaml': codeScanning });
   await editor.set(field('security.code_scanning_default_setup.state'), 'not-configured');
   expect(row(editor, 'security.code_scanning_default_setup.query_suite')).toBeUndefined();
@@ -291,7 +291,7 @@ function foundKeys(editor: ProfileEditor): string[] {
   return editor.found.value.flatMap((item) => item.rows.map((found) => found.field.path.join('.')));
 }
 
-test("Find a setting's Remove all and Reset all change only the settings found, and Undo takes them back", async () => {
+test("Find a setting's Stop managing all and Reset all change only the settings found, and Undo takes them back", async () => {
   const editor = await opened({ 'base.yaml': base, 'web.yaml': codeScanning });
   await editor.set(field('security.code_scanning_default_setup.runner_type'), 'labeled');
   editor.search('query suite');

@@ -336,21 +336,18 @@ function EmptyOrAskedForm({
         <fieldset class="choices" disabled={working || fixedOwner !== undefined}>
           <legend>For repositories owned by</legend>
           {fixedOwner === undefined ? (
-            <div class="segments">
-              {ownerChoices.map(({ type, label }) => (
-                <label key={type}>
-                  <input
-                    type="radio"
-                    name="owner"
-                    checked={owner === type}
-                    onChange={() => {
-                      setOwner(type);
-                    }}
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
+            ownerChoices.map(({ type, label, help }) => (
+              <RadioChoice
+                key={type}
+                name="owner"
+                title={label}
+                help={help}
+                checked={owner === type}
+                onPick={() => {
+                  setOwner(type);
+                }}
+              />
+            ))
           ) : (
             <p class="muted small">{fixedOwner}</p>
           )}

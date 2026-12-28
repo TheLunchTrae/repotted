@@ -1,20 +1,44 @@
 /** Each with its type on GitHub, its name in the editor, and what it does. */
 export const ruleKinds: readonly (readonly [string, string, string])[] = [
-  ['deletion', 'Restrict deletions', 'Only people who can bypass the ruleset can delete matching refs.'],
-  ['non_fast_forward', 'Block force pushes', 'Nobody can force push to matching refs.'],
-  ['creation', 'Restrict creations', 'Only people who can bypass the ruleset can create matching refs.'],
-  ['update', 'Restrict updates', 'Only people who can bypass the ruleset can push to matching refs.'],
-  ['required_linear_history', 'Require linear history', 'Merge commits cannot be pushed to matching refs.'],
-  ['required_signatures', 'Require signed commits', 'Commits pushed to matching refs must be signed.'],
+  [
+    'deletion',
+    'Restrict deletions',
+    'Only people who can bypass the ruleset can delete the branches or tags the ruleset covers.',
+  ],
+  [
+    'non_fast_forward',
+    'Block force pushes',
+    'Only people who can bypass the ruleset can force push to the branches or tags the ruleset covers.',
+  ],
+  [
+    'creation',
+    'Restrict creations',
+    'Only people who can bypass the ruleset can create the branches or tags the ruleset covers.',
+  ],
+  [
+    'update',
+    'Restrict updates',
+    'Only people who can bypass the ruleset can push to the branches or tags the ruleset covers.',
+  ],
+  [
+    'required_linear_history',
+    'Require linear history',
+    'Merge commits cannot be pushed to the branches or tags the ruleset covers.',
+  ],
+  [
+    'required_signatures',
+    'Require signed commits',
+    'Commits pushed to the branches or tags the ruleset covers must be signed.',
+  ],
   [
     'pull_request',
     'Require a pull request before merging',
-    'Changes reach matching branches only through a pull request.',
+    'Changes reach the branches the ruleset covers only through a pull request.',
   ],
   [
     'required_status_checks',
     'Require status checks to pass',
-    'The checks below must pass before a change reaches matching refs.',
+    'The checks below must pass before a change reaches the branches or tags the ruleset covers.',
   ],
 ];
 

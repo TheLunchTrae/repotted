@@ -20,7 +20,7 @@ export const ownerChoices: readonly { readonly type: OwnerChoice; readonly label
   {
     type: 'any',
     label: 'Any owner',
-    help: "For a profile that both kinds use. GitHub skips what a repository's owner doesn't have.",
+    help: "For a profile that both kinds use. GitHub refuses what a repository's owner doesn't have.",
   },
 ];
 

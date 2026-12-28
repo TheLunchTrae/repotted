@@ -63,8 +63,8 @@ export const profiles: GuidePage = {
           </p>
           <ul>
             <li>
-              Click <Ui>Remove</Ui> beside a setting, or <Ui>Remove all</Ui> beside a group, for what each repository
-              should decide for itself.
+              Click <Ui>Stop managing</Ui> beside a setting, or <Ui>Stop managing all</Ui> beside a group, for what each
+              repository should decide for itself.
             </li>
             <li>
               On the tabs with rulesets, environments, and labels, select what others shouldn't get and click{' '}
@@ -106,7 +106,7 @@ export const profiles: GuidePage = {
                 <Ui>Set in this profile.</Ui>
               </td>
               <td>
-                Repositories that use the profile get this value. <Ui>Remove</Ui> goes back to not managing it.
+                Repositories that use the profile get this value. <Ui>Stop managing</Ui> goes back to not managing it.
               </td>
             </tr>
             <tr>

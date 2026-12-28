@@ -119,8 +119,8 @@ export const assigning: GuidePage = {
             <Ui>Review apply to N repositories</Ui> for all of them together.
           </p>
           <p>
-            If a review finds nothing to change, click <Ui>Record as applied</Ui>, or <Ui>Mark as applied</Ui> for
-            several repositories. The row then stops saying that something changed.
+            If a review finds nothing to change, click <Ui>Mark as applied</Ui>. The row then stops saying that
+            something changed.
           </p>
           <Note>
             <p>

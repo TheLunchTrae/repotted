@@ -327,7 +327,14 @@ export function ApplyPage({
                 </p>
               </div>
             )}
-            {state.assignment.kind === 'own' && (
+            {apply.canRecordWithoutChanges.value && (
+              <p class="muted small">
+                {state.assignment.kind === 'add'
+                  ? `Mark as applied changes nothing in the repository. It adds ${state.assignment.profileName} to the repository's profiles and records it as applied.`
+                  : `Mark as applied changes nothing in the repository. It records this version of its ${assignedNouns}, so it no longer shows as changed or not applied.`}
+              </p>
+            )}
+            {state.assignment.kind === 'own' && !apply.canRecordWithoutChanges.value && (
               <p class="muted small">
                 {state.assignment.recordsVersions
                   ? `Applying records this version of the repository's ${assignedNouns} as applied.`
@@ -529,7 +536,7 @@ export function ApplyPage({
                       run(apply.apply());
                     }}
                   >
-                    Record as applied
+                    Mark as applied
                   </button>
                 ) : (
                   <PendingButton

@@ -3248,6 +3248,12 @@ select.field {
   text-align: end;
 }
 
+@media (min-width: 761px) {
+  .setting-actions {
+    min-width: 132px;
+  }
+}
+
 .field-number {
   width: 9rem;
 }
