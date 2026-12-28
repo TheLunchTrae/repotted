@@ -32,7 +32,7 @@ export const applying: GuidePage = {
       body: (
         <>
           <p>
-            None of these writes anything yet, not even <Ui>Apply</Ui>. Each leads to a review first.
+            None of these changes a repository yet, not even <Ui>Apply</Ui>. Each leads to a review first.
           </p>
           <Table headings={['To apply', 'Do this']}>
             <tr>
@@ -135,9 +135,9 @@ export const applying: GuidePage = {
             page says which change it was and why. Fix the cause, or leave the change out, and review again.
           </p>
           <p>
-            An apply has no undo. To go back, set the old value in the profile and apply again, or change it on GitHub.
-            Taking the setting out of the profile only stops Repotted from managing it, and the repository keeps the
-            value it has.
+            An apply has no undo. To go back, set the old value in the profile and apply again. If you change it on
+            GitHub instead, change the profile too, or the next apply sets it again. Taking the setting out of the
+            profile only stops Repotted from managing it, and the repository keeps the value it has.
           </p>
           <Note>
             <p>
