@@ -92,7 +92,7 @@ export const troubleshooting: GuidePage = {
       body: (
         <p>
           Another of the repository's profiles, or its own settings, sets it too and wins. The review shows the setting
-          greyed out, and says what decides it. Change it there, or change{' '}
+          grayed out, and says what decides it. Change it there, or change{' '}
           <GuideLink to="assigning" part="order">
             the order
           </GuideLink>

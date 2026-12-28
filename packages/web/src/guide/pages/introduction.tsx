@@ -1,5 +1,5 @@
 import type { GuidePage } from '../page.js';
-import { GuideLink, Steps } from '../parts.js';
+import { GuideLink } from '../parts.js';
 
 export const introduction: GuidePage = {
   slug: '',
@@ -151,20 +151,11 @@ export const introduction: GuidePage = {
       title: 'Where to go next',
       body: (
         <>
-          <Steps>
-            <li>
-              <GuideLink to="how-it-works">How Repotted works</GuideLink> explains the few ideas you need, in about five
-              minutes.
-            </li>
-            <li>
-              <GuideLink to="first-apply">Your first apply</GuideLink> takes you from signing in to a first change on a
-              repository.
-            </li>
-            <li>
-              After that, the pages under <strong>Use Repotted</strong> each cover one job. Read them when you need
-              them.
-            </li>
-          </Steps>
+          <p>
+            <GuideLink to="how-it-works">How Repotted works</GuideLink> explains the few ideas you need, in about five
+            minutes. The pages under <strong>Use Repotted</strong> each cover one feature, so read them when you need
+            them.
+          </p>
           <p>
             This guide is mostly about the web app. Repotted also has{' '}
             <GuideLink to="command-line">a command line</GuideLink>, for scripts and terminals, and works{' '}

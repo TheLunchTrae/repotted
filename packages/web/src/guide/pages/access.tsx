@@ -12,7 +12,8 @@ export const access: GuidePage = {
       body: (
         <>
           <p>
-            Click <Ui>Sign in with GitHub</Ui> and approve the Repotted App. The sign-in lasts in that browser until you
+            Click <Ui>Sign in with GitHub</Ui> and approve the Repotted App. That tells Repotted who you are. Which
+            repositories it reaches is a separate choice, described below. The sign-in lasts in that browser until you
             sign out, or until you haven't used Repotted for six months. Each browser signs in on its own.
           </p>
           <p>
@@ -47,7 +48,7 @@ export const access: GuidePage = {
             </li>
             <li>
               Back in Repotted, click the button beside your account, <Ui>Sync</Ui> or <Ui>Refresh</Ui>, to read the
-              list again.
+              list again. At some window sizes, it shows only its icon.
             </li>
           </Steps>
         </>

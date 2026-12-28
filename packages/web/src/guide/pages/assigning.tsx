@@ -80,7 +80,7 @@ export const assigning: GuidePage = {
           </p>
           <p>
             If you apply just one of a repository's profiles, what a later profile overrides is left alone. The review
-            shows it greyed out, and says which profile the repository gets it from. A profile that the repository
+            shows it grayed out, and says which profile the repository gets it from. A profile that the repository
             doesn't use yet applies whole, over its other profiles.
           </p>
         </>

@@ -1547,11 +1547,11 @@ export function RepositoriesPage({
               </a>
             )}
             <p>
-              New to Repotted?{' '}
-              <GuideLink class="link link-in-text" page="first-apply">
-                Follow your first apply
+              New to Repotted? See{' '}
+              <GuideLink class="link link-in-text" page="how-it-works">
+                how it works
               </GuideLink>
-              , step by step.
+              .
             </p>
           </div>
         )}
