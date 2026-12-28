@@ -92,6 +92,7 @@ import {
   libraryOf,
   moveChange,
   nounsOf,
+  nounWithArticle,
   parentFolder,
   type SavedFolder,
   shownFolder,
@@ -1138,10 +1139,9 @@ export class Profiles {
   }
 
   #createRefused({ name, folder, definitionKind, targetName, variable, start }: NewProfile): string | undefined {
-    const definition = definitionTypes.find((item) => item.kind === definitionKind);
     const target = (targetName ?? '').trim();
-    if (definition !== undefined && start.kind !== 'duplicate' && target === '') {
-      return `Give the ${definition.label.toLowerCase()} a ${definitionKind === 'variable' ? 'name' : 'target name'}.`;
+    if (definitionKind !== undefined && start.kind !== 'duplicate' && target === '') {
+      return `Give the ${nounsOf(definitionKind).noun} a ${definitionKind === 'variable' ? 'name' : 'target name'}.`;
     }
     const variableProblem =
       definitionKind === 'variable' && start.kind === 'empty' ? newVariableProblem(target, variable) : undefined;
@@ -2411,10 +2411,9 @@ export class Profiles {
       return messageOf(error);
     }
     if (imported.kind !== library) {
-      const wanted = definitionTypes.find((item) => item.kind === library);
-      return wanted === undefined
+      return library === undefined
         ? 'This is a reusable definition. Import it from its own page.'
-        : `Import a ${wanted.label.toLowerCase()} here.`;
+        : `Import ${nounWithArticle(library)} here.`;
     }
     this.importing.value = {
       file: basename(fileName),

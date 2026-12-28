@@ -2,6 +2,7 @@ import type { JSX } from 'preact';
 
 import type { Router } from '../../app/navigation/router.js';
 import type { definitionTypes } from '../../app/profiles/definition-types.js';
+import { nounsOf } from '../../app/profiles/profile-folders.js';
 import { Link } from '../layout/link.js';
 
 /** Marks what `focusBackToList` finds. */
@@ -17,7 +18,7 @@ export function BackToList({
 }): JSX.Element {
   return (
     <Link class={`link back-link ${backToListClass}`} router={router} to={library?.path ?? '/profiles'}>
-      All {library === undefined ? 'profiles' : library.title.toLowerCase()}
+      All {nounsOf(library?.kind).nouns}
     </Link>
   );
 }

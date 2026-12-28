@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
 import { Profiles } from '../../src/app/profiles/profiles.js';
+import { saveReusableDefinitions } from '../../src/app/profiles/save-reusable-definitions.js';
 import { readFile, writeFile } from '../../src/engine/files.js';
 import { memory } from '../support/preferences.js';
 import { field, heldSave, write } from '../support/profile-editor.js';
@@ -57,6 +58,30 @@ test('libraries separate definitions from the profile tree while new profiles pe
   const moved = kept.listings.value.find((item) => item.name === 'API')!;
   expect(await readFile(moved.file, 'utf8')).toContain('../../definitions/production.yaml');
   expect((await resolveProfile(moved.file)).profile.environments).toEqual([{ name: 'production' }]);
+});
+
+test('messages name an Actions policy as GitHub writes it', async () => {
+  const profiles = await setup();
+  expect(
+    await profiles.create({
+      name: 'approved',
+      definitionKind: 'actions-policy',
+      targetName: '',
+      folder: 'definitions/actions-policy',
+      start: { kind: 'empty' },
+      ownerType: undefined,
+    }),
+  ).toBe('Give the Actions policy a target name.');
+
+  await writeFiles({ 'base.yaml': 'repository:\n  has_wiki: false\n' });
+  await expect(
+    saveReusableDefinitions(
+      '/profiles/browser',
+      '/profiles/browser/base.yaml',
+      [],
+      [{ section: 'actions_policies', name: 'approved', targetName: 'Approved' }],
+    ),
+  ).rejects.toThrow('Choose settings for the reusable Actions policy before saving.');
 });
 
 test('a shared edit refreshes consumers without losing unrelated unsaved profile settings', async () => {

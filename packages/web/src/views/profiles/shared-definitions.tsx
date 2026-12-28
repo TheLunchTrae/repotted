@@ -6,6 +6,7 @@ import { entryOverLinkedOne } from '../../app/profile-editor/entry-edits.js';
 import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import { isSameVariable } from '../../app/profile-editor/variables.js';
 import { definitionTypes, reusableNoun } from '../../app/profiles/definition-types.js';
+import { nounsOf, nounWithArticle } from '../../app/profiles/profile-folders.js';
 import type { ProfileListing, Profiles } from '../../app/profiles/profiles.js';
 import { rulesetTypeLabel } from '../../app/profiles/ruleset-types.js';
 import { dirname, relative, resolve } from '../../engine/path.js';
@@ -78,9 +79,7 @@ export function SharedDefinitionPicker({
           }}
         >
           <option value="">
-            {library.kind === 'variable'
-              ? `Use a ${noun}…`
-              : `Select ${library.kind === 'ruleset' ? 'a' : 'an'} ${library.kind === 'actions-policy' ? library.label : library.label.toLowerCase()}…`}
+            {library.kind === 'variable' ? `Use a ${noun}…` : `Select ${nounWithArticle(library.kind)}…`}
           </option>
           {offered.map((definition) => (
             <option key={definition.file} value={relative(folder, definition.file)}>
@@ -95,7 +94,7 @@ export function SharedDefinitionPicker({
           No {noun} is available yet.{' '}
           {library.kind === 'variable'
             ? 'Create one on the Variables page.'
-            : `Use New ${library.label.toLowerCase()} and choose Also save as a ${noun}.`}
+            : `Use New ${nounsOf(library.kind).noun} and choose Also save as a ${noun}.`}
         </p>
       )}
     </>

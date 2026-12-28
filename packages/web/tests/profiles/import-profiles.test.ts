@@ -118,6 +118,8 @@ test('an import checks its action patterns, unless it is cancelled while its edi
 test('a library takes only its own kind of file', async () => {
   const profiles = await setup();
   expect(await profiles.startImport('service.yaml', exported, 'ruleset')).toBe('Import a ruleset here.');
+  expect(await profiles.startImport('service.yaml', exported, 'actions-policy')).toBe('Import an Actions policy here.');
+  expect(await profiles.startImport('service.yaml', exported, 'environment')).toBe('Import an environment here.');
   expect(await profiles.startImport('prod.yaml', 'kind: environment\nenvironments: [{ name: prod }]\n')).toBe(
     'This is a reusable definition. Import it from its own page.',
   );

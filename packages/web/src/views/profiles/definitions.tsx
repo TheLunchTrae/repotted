@@ -370,9 +370,7 @@ export function DefinitionsPage({
                 <LoadingLine {...definitionsLoadingText(nouns)} />
               </LoadingList>
             ) : (
-              <p class="muted">
-                No {library.title.toLowerCase()} yet. Create one, then add it when creating or editing a profile.
-              </p>
+              <p class="muted">No {nouns} yet. Create one, then add it when creating or editing a profile.</p>
             ))}
         </section>
       )}

@@ -8,7 +8,16 @@ import { repositoryOwnerType } from '../plan/sections/repository.js';
 import { readRulesets, unreportedBypassActorsWarning } from '../plan/sections/rulesets.js';
 import { readVariable } from '../plan/sections/variables.js';
 import { withoutOwnerConflicts } from './owner.js';
-import { actionPolicy, type DefinitionKind, environmentKey, profile, type Profile, ruleset } from './schema.js';
+import {
+  actionPolicy,
+  type DefinitionKind,
+  definitionSections,
+  environmentKey,
+  listSectionEntries,
+  profile,
+  type Profile,
+  ruleset,
+} from './schema.js';
 import { variablesLikeSecrets } from './variable-values.js';
 
 interface CapturedDefinition {
@@ -23,7 +32,7 @@ async function captureNamedDefinition(
   targetName: string | undefined,
 ): Promise<CapturedDefinition> {
   if (targetName === undefined || targetName.trim() === '') {
-    throw new Error(`Give the name of the ${kind} to capture.`);
+    throw new Error(`Give the name of the ${listSectionEntries[definitionSections[kind]].noun} to capture.`);
   }
   const owner = repositoryOwnerType(await github.request('GET', repoPath(repo)));
   if (kind === 'environment') {
