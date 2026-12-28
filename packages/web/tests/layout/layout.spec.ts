@@ -868,6 +868,19 @@ test("the app's header and its menu stay in view on a scrolled page", async ({ p
   await expect(signOut).toBeInViewport({ ratio: 1 });
 });
 
+test("a save bar's menu can be pressed on a phone on its side, where it reaches the header", async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 331 });
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  await chooseOption(page, 'Wiki', 'Off');
+  await page.evaluate(() => {
+    scrollTo(0, 300);
+  });
+  await page.locator('.bar-more > summary').click();
+  await page.locator('.save-bar').getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('1 unsaved change was discarded.');
+});
+
 test("the guide's header stays in view, and a link to a section leaves its heading under it", async ({ page }) => {
   await page.goto('/guide/applying');
   await expectHeaderInViewOnceScrolled(page);

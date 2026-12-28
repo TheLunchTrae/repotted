@@ -901,7 +901,7 @@ summary::-webkit-details-marker {
   min-height: 100dvh;
 }
 
-/* Over a toast, a save bar and the menus they open, which are at 21 at most. */
+/* Over a toast and a save bar, which are at 21 at most. */
 .sticky-header {
   position: sticky;
   top: 0;
@@ -3403,8 +3403,13 @@ select.field {
 }
 
 /* What opens upward from the bar would otherwise open under the toast that sits above it. */
-.save-bar:has(.menu[open], .bar-summary) {
+.save-bar:has(.bar-summary) {
   z-index: 21;
+}
+
+/* This one also over the header, which it reaches on a phone on its side. */
+.save-bar:has(.menu[open]) {
+  z-index: 23;
 }
 
 /* The menu's panel lines up with the whole group, not with More, so a wide main button can't push it off the screen. */
@@ -3483,7 +3488,7 @@ select.field {
   inset: auto var(--page-inline) calc(100% + 6px) auto;
   z-index: 20;
   width: min(480px, calc(100% - 2 * var(--page-inline)));
-  max-height: min(360px, 60vh);
+  max-height: min(360px, 60vh, calc(100dvh - var(--header-height) - 110px));
   overflow-y: auto;
   box-shadow: 0 8px 28px color-mix(in srgb, var(--fg) 18%, transparent);
 }
