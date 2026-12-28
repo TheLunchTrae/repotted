@@ -1,5 +1,6 @@
 /* The guide's pages, over app.css, whose colors, fonts and text styles they share. */
 .guide {
+  position: relative;
   --text-body: 16px;
   --text-detail: 14px;
   --text-heading: 21px;
@@ -41,6 +42,31 @@
   color: var(--muted);
   font-weight: 500;
   text-decoration: none;
+}
+
+/* With no script to show the link once the page is scrolled, it starts half a window below the first one, and then
+   stays at the bottom. A page that ends before that cuts it off, until the keyboard reaches it. */
+.guide-return {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 1;
+  padding-inline: 20px;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.guide-return > a {
+  position: sticky;
+  top: calc(100dvh - 60px - env(safe-area-inset-bottom));
+  margin-top: 150vh;
+  pointer-events: auto;
+}
+
+.guide-return > a:focus-visible {
+  position: fixed;
+  inset: auto 20px calc(16px + env(safe-area-inset-bottom)) auto;
+  margin-top: 0;
 }
 
 .guide-columns {
@@ -424,7 +450,7 @@
 
   .guide-columns {
     display: block;
-    padding: 20px 16px 48px;
+    padding: 20px 16px 76px;
   }
 
   .guide-pages {
@@ -535,7 +561,7 @@
 }
 
 @media print {
-  :is(.guide-bar, .guide-pages, .guide-on-this-page, .guide-on-this-page-menu, .guide-neighbors) {
+  :is(.guide-bar, .guide-return, .guide-pages, .guide-on-this-page, .guide-on-this-page-menu, .guide-neighbors) {
     display: none;
   }
 }

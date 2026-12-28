@@ -26,6 +26,7 @@
 :root {
   color-scheme: light dark;
   --header-height: 57px;
+  --side-panel-width: clamp(320px, 30vw, 640px);
   /* A control scrolled to, such as by the keyboard, clears the header and the editor's save bar. */
   scroll-padding-block: calc(var(--header-height) + 8px) 96px;
   --bg: light-dark(#f7fff8, #111a14);
@@ -142,14 +143,48 @@ a {
   white-space: nowrap;
 }
 
-.toasts {
+/* The button to the top, over the toasts. */
+.window-corner {
   position: fixed;
   inset-inline-end: max(20px, env(safe-area-inset-right));
-  bottom: calc(var(--toast-clearance, 0px) + 16px + env(safe-area-inset-bottom));
+  bottom: calc(var(--corner-clearance, 0px) + 16px + env(safe-area-inset-bottom));
   z-index: 20;
   display: grid;
   justify-items: end;
   max-width: min(420px, calc(100% - 40px));
+  pointer-events: none;
+}
+
+.window-corner > * {
+  pointer-events: auto;
+}
+
+.toasts {
+  display: grid;
+  justify-items: end;
+}
+
+.return-to-top {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  box-shadow: 0 6px 24px light-dark(#14281a24, #0007);
+}
+
+.return-to-top > svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+/* Beside a panel, over the end of the list, which has less to cover. */
+@media (min-width: 761px) {
+  body:has(.page-with-panel) .return-to-top {
+    position: relative;
+    inset-inline-end: var(--side-panel-width);
+  }
 }
 
 .toast {
@@ -187,7 +222,7 @@ a {
   margin-inline-start: auto;
 }
 
-body:has(dialog[open]) .toasts {
+body:has(dialog[open]) .window-corner {
   visibility: hidden;
 }
 
@@ -1291,7 +1326,7 @@ summary::-webkit-details-marker {
 }
 
 .page-with-panel {
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 30vw, 640px);
+  grid-template-columns: minmax(0, 1fr) var(--side-panel-width);
 }
 
 .page-body {
@@ -3383,15 +3418,30 @@ select.field {
   background: var(--surface);
 }
 
-/* A phone's toast is as wide as the page, so the page can scroll its last controls clear of it. */
+/* On a phone a toast is as wide as the page, so the page can scroll its last controls clear of the corner. */
 @media (max-width: 760px) {
   .shell-main:not(:has(.save-bar)) {
-    padding-bottom: calc(var(--toast-room, 0px) + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--corner-room, 0px) + env(safe-area-inset-bottom));
   }
 
   .save-bar {
-    margin-top: var(--toast-room, 0px);
+    margin-top: var(--corner-room, 0px);
   }
+}
+
+/* Elsewhere only the button to the top stays long enough to need room. */
+@media (min-width: 761px) {
+  body:has(.return-to-top) .shell-main:not(:has(.save-bar)) {
+    padding-bottom: 28px;
+  }
+
+  body:has(.return-to-top) .save-bar {
+    margin-top: 60px;
+  }
+}
+
+:root:has(.return-to-top):has(.save-bar) {
+  scroll-padding-bottom: 148px;
 }
 
 /* Only a bar that ends the page reaches into its bottom padding. One with more

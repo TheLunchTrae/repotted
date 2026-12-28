@@ -894,6 +894,87 @@ test("the guide's header stays in view, and a link to a section leaves its headi
     .toBeGreaterThanOrEqual(headerBottom);
 });
 
+async function boxOf(locator: Locator): Promise<{ readonly top: number; readonly bottom: number }> {
+  return locator.evaluate((element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { top, bottom };
+  });
+}
+
+test('a scrolled page has a button to its top, which covers nothing at its end', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 480 });
+  await page.goto('/');
+  const heading = page.getByRole('heading', { name: 'Repositories', exact: true });
+  await expect(heading).toBeVisible();
+  const toTop = page.getByRole('button', { name: 'Return to top', exact: true });
+  await expect(toTop).toHaveCount(0);
+
+  await page.evaluate(() => {
+    scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect(toTop).toBeInViewport({ ratio: 1 });
+  const lastRow = page.locator('button.row').last();
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => {
+        scrollTo(0, document.documentElement.scrollHeight);
+      });
+      return (await boxOf(toTop)).top - (await boxOf(lastRow)).bottom;
+    })
+    .toBeGreaterThanOrEqual(0);
+
+  await toTop.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await expect(toTop).toHaveCount(0);
+  await expect(heading).toBeFocused();
+});
+
+test('the button to the top stays over the save bar and a confirmation', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 480 });
+  await page.goto('/profiles');
+  await page.getByText('website', { exact: true }).click();
+  await page.locator('.save-bar').waitFor();
+  await page.evaluate(() => {
+    scrollTo(0, 600);
+  });
+  const toTop = page.getByRole('button', { name: 'Return to top', exact: true });
+  const saveBar = page.locator('.save-bar');
+  await expect.poll(async () => (await boxOf(saveBar)).top - (await boxOf(toTop)).bottom).toBeGreaterThanOrEqual(0);
+
+  await chooseOption(page, 'Wiki', 'Off');
+  if (await page.locator('.bar-more > summary').isVisible()) {
+    await page.locator('.bar-more > summary').click();
+  }
+  await saveBar.getByRole('button', { name: 'Reset', exact: true }).click();
+  const confirmation = page.locator('.toast');
+  await expect(confirmation).toBeVisible();
+  await page.evaluate(() => {
+    scrollTo(0, 600);
+  });
+  await expect
+    .poll(async () => (await boxOf(confirmation)).top - (await boxOf(toTop)).bottom)
+    .toBeGreaterThanOrEqual(0);
+  await expect
+    .poll(async () => (await boxOf(saveBar)).top - (await boxOf(confirmation)).bottom)
+    .toBeGreaterThanOrEqual(0);
+});
+
+test('a scrolled page of the guide has a link to its top, which covers nothing at its end', async ({ page }) => {
+  await page.goto('/guide/applying');
+  const toTop = page.getByRole('link', { name: 'Return to top', exact: true });
+  await expect(toTop).not.toBeInViewport();
+  await page.evaluate(() => {
+    scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect(toTop).toBeInViewport({ ratio: 1 });
+  const lastLinks = page.getByRole('navigation', { name: 'Previous and next', exact: true });
+  expect((await boxOf(toTop)).top).toBeGreaterThanOrEqual((await boxOf(lastLinks)).bottom);
+
+  await toTop.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await expect(toTop).not.toBeInViewport();
+});
+
 function buttonGroupsWithEmptySpace(): string[] {
   const found: string[] = [];
   for (const group of document.querySelectorAll('.segments')) {

@@ -354,8 +354,11 @@ that Undo needs, such as `Repositories.justHidden` or
 goes. `takesFocus` moves the focus to **Undo** where the pressed control
 goes away, and `focusAfterwards` names what takes the focus once the
 confirmation closes with it. `isOnlyWayBack` turns the countdown off, for work
-that nothing else can bring back. On a phone, `--toast-room` makes the page
-longer while a toast shows, so its last controls scroll clear.
+that nothing else can bring back.
+Toasts share the window's bottom corner with `ReturnToTop`
+(`views/layout/return-to-top.tsx`), which shows once a page is scrolled by half
+a window. `Toasts` keeps the corner over a save bar. On a phone, `--corner-room`
+makes the page longer while either shows, so its last controls scroll clear.
 
 A confirmation of something just done is a toast. A notice stays on the page
 when it reports a problem, asks for a choice, or holds a step still to do.
@@ -1242,7 +1245,8 @@ They aren't routes of the app, for three reasons:
   one.
 - `document.tsx` and `render.tsx`: the frame around a page, and the HTML files.
   On a phone the list of pages is a popover that a button in the header opens,
-  since that needs no script.
+  since that needs no script. Its link to the top needs none either: it is far
+  down the page, and `guide.css` sticks it to the bottom once it is scrolled to.
 
 Cloudflare serves `guide.html` at `/guide` and `guide/applying.html` at
 `/guide/applying`; an address under `/guide` with no page gets the app, like any
