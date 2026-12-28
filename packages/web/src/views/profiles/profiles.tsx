@@ -602,7 +602,12 @@ export function ProfilesPage({
       left === undefined ? null : document.querySelector<HTMLElement>(`button.row[data-profile="${CSS.escape(left)}"]`);
     const newProfile =
       left === '/profiles/new' ? document.querySelector<HTMLElement>('.page-actions a[href="/profiles/new"]') : null;
-    scrollTo(0, row === null ? 0 : listScroll.current);
+    const y = row === null ? 0 : listScroll.current;
+    scrollTo(0, y);
+    // Again once the button to the top has added its room to the end of the page.
+    requestAnimationFrame(() => {
+      scrollTo(0, y);
+    });
     (row ?? newProfile ?? heading.current)?.focus({
       preventScroll: row !== null,
     });

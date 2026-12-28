@@ -164,6 +164,12 @@ a {
   justify-items: end;
 }
 
+@media print {
+  .window-corner {
+    display: none;
+  }
+}
+
 .return-to-top {
   width: 44px;
   height: 44px;
@@ -3427,12 +3433,17 @@ select.field {
   .save-bar {
     margin-top: var(--corner-room, 0px);
   }
+
+  /* What follows a save bar needs the room too. */
+  .shell-main:has(.definition-layout, .save-bar:not(:last-child), .groups:not(:last-child) > .save-bar) {
+    padding-bottom: calc(var(--corner-room, 0px) + env(safe-area-inset-bottom));
+  }
 }
 
 /* Elsewhere only the button to the top stays long enough to need room. */
 @media (min-width: 761px) {
-  body:has(.return-to-top) .shell-main:not(:has(.save-bar)) {
-    padding-bottom: 28px;
+  body:has(.return-to-top) .shell-main:not(:has(.save-bar)) .page-body {
+    --page-end: 76px;
   }
 
   body:has(.return-to-top) .save-bar {
@@ -4201,8 +4212,8 @@ select.field {
   white-space: nowrap;
 }
 
-/* A drop goes to what is under a toast, not to the toast. */
-:root:has(.drag-label) .toasts {
+/* A drop goes to what is under the window's corner, not to a toast or the button in it. */
+:root:has(.drag-label) .window-corner > * {
   pointer-events: none;
 }
 

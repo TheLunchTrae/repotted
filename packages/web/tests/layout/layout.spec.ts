@@ -929,6 +929,24 @@ test('a scrolled page has a button to its top, which covers nothing at its end',
   await expect(heading).toBeFocused();
 });
 
+test('the button to the top covers nothing that follows a save bar', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 480 });
+  await page.goto('/profiles');
+  await page.getByText('invalid', { exact: true }).click();
+  await page.getByRole('button', { name: 'Show YAML', exact: true }).click();
+  const yaml = page.getByRole('region', { name: 'invalid as YAML', exact: true });
+  await expect(yaml).toBeVisible();
+  const toTop = page.getByRole('button', { name: 'Return to top', exact: true });
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => {
+        scrollTo(0, document.documentElement.scrollHeight);
+      });
+      return (await toTop.count()) === 0 || (await boxOf(toTop)).top >= (await boxOf(yaml)).bottom;
+    })
+    .toBe(true);
+});
+
 test('the button to the top stays over the save bar and a confirmation', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 480 });
   await page.goto('/profiles');
