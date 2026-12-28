@@ -197,7 +197,7 @@ export interface GroupRows {
   readonly missingPermissions: readonly string[];
 }
 
-/** What a group's Remove all and Reset all would change, counting the settings GitHub hides, which have no row. */
+/** What a group's Stop managing all and Reset all would change, counting the settings GitHub hides, which have no row. */
 export interface GroupBatch {
   readonly namedHere: number;
   readonly namedHereThatGitHubHides: number;
@@ -435,7 +435,7 @@ function parseKind(field: SettingField, text: string): Parsed {
     }
     return field.allowsEmpty
       ? { value: '' }
-      : { problem: `${field.label} can't be empty. Remove it to stop setting it.` };
+      : { problem: `${field.label} can't be empty. To leave it out, reset it and stop managing it.` };
   }
   return { value: trimmed };
 }
@@ -1185,7 +1185,7 @@ export class ProfileEditor {
 
   readonly foundCount = computed(() => this.#foundFields.value.length);
 
-  /** What Find a setting's Remove all and Reset all would change, counting only the settings found. */
+  /** What Find a setting's Stop managing all and Reset all would change, counting only the settings found. */
   readonly foundBatch = computed(() => this.#batchOfFields(this.#foundFields.value));
 
   readonly foundSummary = computed(() => {
@@ -1875,7 +1875,7 @@ export class ProfileEditor {
     await this.#resetAllAmong(this.#fieldsOwnerTypeHas(group), group);
   }
 
-  /** As a group's Remove all, for the settings Find a setting found. */
+  /** As a group's Stop managing all, for the settings Find a setting found. */
   async removeAllFound(): Promise<void> {
     await this.#removeAllAmong(this.#foundFields.value, 'found');
   }

@@ -327,7 +327,12 @@ export function ApplyPage({
                 </p>
               </div>
             )}
-            {state.assignment.kind === 'own' && (
+            {apply.canRecordWithoutChanges.value && (
+              <p class="muted small">
+                {`Mark as applied writes nothing to GitHub. It records this version of the repository's ${assignedNouns}, so the repository no longer shows as changed or not applied.`}
+              </p>
+            )}
+            {state.assignment.kind === 'own' && !apply.canRecordWithoutChanges.value && (
               <p class="muted small">
                 {state.assignment.recordsVersions
                   ? `Applying records this version of the repository's ${assignedNouns} as applied.`
@@ -529,7 +534,7 @@ export function ApplyPage({
                       run(apply.apply());
                     }}
                   >
-                    Record as applied
+                    Mark as applied
                   </button>
                 ) : (
                   <PendingButton

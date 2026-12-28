@@ -109,9 +109,10 @@ interface ChoiceProps<Value> {
   /** The value chosen, or undefined when each repository keeps its own. */
   readonly value: Value | undefined;
   readonly onChoose: (value: Value | undefined) => void;
+  readonly note?: string | undefined;
 }
 
-function Choice<Value>({ label, options, value, onChoose }: ChoiceProps<Value>): JSX.Element {
+function Choice<Value>({ label, options, value, onChoose, note }: ChoiceProps<Value>): JSX.Element {
   const id = useId();
   return (
     <div class="setting">
@@ -120,7 +121,12 @@ function Choice<Value>({ label, options, value, onChoose }: ChoiceProps<Value>):
           <strong id={id}>{label}</strong>
           {value === undefined && <span class="muted small">Not set here, so each repository keeps its own.</span>}
         </div>
-        <div class="segments" role="radiogroup" aria-labelledby={id}>
+        <div
+          class="segments"
+          role="radiogroup"
+          aria-labelledby={id}
+          aria-describedby={note === undefined ? undefined : `${id}-note`}
+        >
           {options.map(([name, option]) => (
             <label key={name}>
               <input
@@ -150,6 +156,11 @@ function Choice<Value>({ label, options, value, onChoose }: ChoiceProps<Value>):
           )}
         </div>
       </div>
+      {note !== undefined && (
+        <p id={`${id}-note`} class="muted small">
+          {note}
+        </p>
+      )}
     </div>
   );
 }
@@ -181,12 +192,13 @@ function LinesBox({ lines, onLines, ...box }: LinesProps): JSX.Element {
   );
 }
 
-interface KeyChoiceProps extends Pick<FormProps, 'entry' | 'change'>, Pick<ChoiceProps<unknown>, 'label' | 'options'> {
+interface KeyChoiceProps
+  extends Pick<FormProps, 'entry' | 'change'>, Pick<ChoiceProps<unknown>, 'label' | 'options' | 'note'> {
   readonly name: string;
 }
 
 /** A choice that sets one key of the entry, or leaves the key out so each repository keeps its own. */
-function KeyChoice({ entry, change, name, label, options }: KeyChoiceProps): JSX.Element {
+function KeyChoice({ entry, change, name, label, options, note }: KeyChoiceProps): JSX.Element {
   return (
     <Choice
       label={label}
@@ -195,6 +207,7 @@ function KeyChoice({ entry, change, name, label, options }: KeyChoiceProps): JSX
       onChoose={(value) => {
         change(withKey(entry, name, value));
       }}
+      note={note}
     />
   );
 }
@@ -500,7 +513,14 @@ function RulesetForm({
             ...(ownerTypeHasPushRulesets ? [['Pushes', 'push'] as const] : []),
           ]}
         />
-        <KeyChoice entry={entry} change={change} name="enforcement" label="Enforcement" options={enforcementOptions} />
+        <KeyChoice
+          entry={entry}
+          change={change}
+          name="enforcement"
+          label="Enforcement"
+          options={enforcementOptions}
+          note="Evaluate reports what the ruleset would block without blocking it, and requires GitHub Enterprise."
+        />
         <RefTargets entry={entry} saved={saved} change={change} side="include" />
         <RefTargets entry={entry} saved={saved} change={change} side="exclude" />
       </Group>
@@ -651,7 +671,6 @@ function EnvironmentForm({
             return undefined;
           }}
         />
-        {/* Reviewers are set by ID in the profile file, so the form only clears the saved list or takes it back. */}
         <KeyChoice
           entry={entry}
           change={change}
@@ -668,6 +687,7 @@ function EnvironmentForm({
                 ]
               : []),
           ]}
+          note="Reviewers are added in the profile file, by ID. Up to six people or teams, and one approval is enough."
         />
         <KeyChoice
           entry={entry}
@@ -692,6 +712,11 @@ function EnvironmentForm({
           onChoose={(value) => {
             change(withDeploymentBranches(entry, value, saved));
           }}
+          note={
+            branches === 'protected'
+              ? 'GitHub goes by branch protection rules here, not rulesets. In a repository with no branch protection rules, every branch can deploy. To be sure, use Chosen branches and tags.'
+              : undefined
+          }
         />
         {branches === 'chosen' && patterns('branch')}
         {branches === 'chosen' && patterns('tag')}

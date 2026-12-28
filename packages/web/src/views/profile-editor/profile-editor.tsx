@@ -23,7 +23,7 @@ import { useModal } from '../layout/shell.js';
 import { TextList } from '../layout/text-list.js';
 import { SharedDefinition, type SharedDefinitions } from '../profiles/shared-definitions.js';
 import { ActionSearchBox } from './action-search.js';
-import { BatchActions, useBatchUndoConfirmation } from './batch-actions.js';
+import { BatchActions, stopManagingLabels, useBatchUndoConfirmation } from './batch-actions.js';
 import { describeValue } from './describe-value.js';
 import { Entries, type EntryGoTo } from './entries.js';
 import { InvalidProfile } from './invalid-profile.js';
@@ -168,6 +168,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
   const id = `setting-${field.path.join('-')}`;
   const managed = row.value !== undefined;
   const here = editor.placeInProse;
+  const stopManaging = stopManagingLabels(editor);
   const listsPatterns = field.path.join('.') === editor.patternsPath;
   return (
     <div
@@ -223,12 +224,12 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
               <button
                 class="button button-quiet button-small"
                 type="button"
-                aria-label={`Remove ${field.label}`}
+                aria-label={`${stopManaging.one}: ${field.label}`}
                 onClick={() => {
                   run(editor.set(field, undefined));
                 }}
               >
-                Remove
+                {stopManaging.one}
               </button>
             )
           )}
@@ -691,7 +692,7 @@ export function ProfileSettings({
                 act: () => editor.resetAllFound(),
               },
               {
-                label: 'Remove all',
+                label: stopManagingLabels(editor).all,
                 count: editor.foundBatch.value.namedHere,
                 counted: editor.foundBatch.value.namedHere === 1 ? 'setting' : 'settings',
                 act: () => editor.removeAllFound(),
@@ -793,7 +794,7 @@ export function ProfileSettings({
                           act: () => editor.resetAllIn(group),
                         },
                         {
-                          label: 'Remove all',
+                          label: stopManagingLabels(editor).all,
                           count: batch.namedHere,
                           counted:
                             (batch.namedHere === 1 ? 'setting' : 'settings') +

@@ -667,7 +667,7 @@ const screens: Readonly<Record<string, Screen>> = {
   'profile editor with group actions': {
     path: '/profiles',
     reachFromPath: (page) => page.getByText('website', { exact: true }).click(),
-    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Remove all: 2 settings in About' }),
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Stop managing all: 2 settings in About' }),
   },
   'profile editor with save problems': {
     path: '/profiles',
@@ -682,7 +682,7 @@ const screens: Readonly<Record<string, Screen>> = {
     path: '/profiles',
     reachFromPath: async (page) => {
       await page.getByText('website', { exact: true }).click();
-      await page.getByRole('button', { name: 'Remove all: 1 setting in Features' }).click();
+      await page.getByRole('button', { name: 'Stop managing all: 1 setting in Features' }).click();
     },
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Undo' }),
   },
@@ -699,7 +699,7 @@ const screens: Readonly<Record<string, Screen>> = {
     path: '/profiles',
     reachFromPath: async (page) => {
       await page.getByText('website', { exact: true }).click();
-      await page.getByRole('button', { name: 'Remove all: 1 setting in Features' }).click();
+      await page.getByRole('button', { name: 'Stop managing all: 1 setting in Features' }).click();
       const more = page.locator('.save-bar summary', { hasText: 'More' });
       if (await more.isVisible()) {
         await more.click();
@@ -944,7 +944,7 @@ test("a batch action's Undo gives the keyboard back to the actions, and another 
 }) => {
   await page.goto('/profiles');
   await page.getByText('website', { exact: true }).click();
-  const remove = page.getByRole('button', { name: 'Remove all: 1 setting in Features' });
+  const remove = page.getByRole('button', { name: 'Stop managing all: 1 setting in Features' });
   await remove.press('Enter');
   const toast = page.locator('.toast-undoable');
   await expect(toast).toContainText('1 setting is no longer set in this profile.Nothing changes until you save.');
@@ -963,7 +963,7 @@ test("a batch action's Undo gives the keyboard back to the actions, and another 
 test("leaving a profile gives up a batch action's Undo", async ({ page }) => {
   await page.goto('/profiles');
   await page.getByText('website', { exact: true }).click();
-  await page.getByRole('button', { name: 'Remove all: 1 setting in Features' }).click();
+  await page.getByRole('button', { name: 'Stop managing all: 1 setting in Features' }).click();
   const toast = page.locator('.toast-undoable');
   await expect(toast).toBeVisible();
   await openPage(page, 'Profiles');
@@ -3554,7 +3554,7 @@ test('group actions sit beside the heading and above the description on phones',
     const group = page.getByRole('region', { name, exact: true });
     await group.scrollIntoViewIfNeeded();
     const heading = await group.getByRole('heading', { name, exact: true }).boundingBox();
-    const action = await group.getByRole('button', { name: /^Remove all:/u }).boundingBox();
+    const action = await group.getByRole('button', { name: /^Stop managing all:/u }).boundingBox();
     const description = await group.locator('p').first().boundingBox();
     if (heading === null || action === null || description === null) {
       throw new Error(`${name} needs a heading, action, and description`);
@@ -4619,4 +4619,17 @@ test("a batch says that a profile's draft is left out of each repository", async
     await expect(notice.getByRole('listitem')).toHaveText(['“Projects” in Repository']);
   }
   expect(await page.evaluate(elementsPastViewportEdges), 'the notices fit').toEqual([]);
+});
+
+test('an environment says what Protected branches goes by, only once that is chosen', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('base', { exact: true }).click();
+  await page.getByRole('tab', { name: /^Environments/u }).click();
+  await page.getByRole('button', { name: 'New environment', exact: true }).click();
+  const branches = page.getByRole('radiogroup', { name: 'Deployment branches', exact: true });
+  await expect(branches).toHaveAccessibleDescription('');
+  await chooseOption(page, 'Deployment branches', 'Protected branches');
+  await expect(branches).toHaveAccessibleDescription(/no branch protection rules, every branch can deploy/u);
+  await chooseOption(page, 'Deployment branches', 'Any branch');
+  await expect(branches).toHaveAccessibleDescription('');
 });

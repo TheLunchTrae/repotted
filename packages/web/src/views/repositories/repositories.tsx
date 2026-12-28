@@ -1061,6 +1061,7 @@ function RepositoryPanel({
                 Apply
               </button>
             </div>
+            <p class="muted small">Apply opens a review first. Nothing is written until you apply.</p>
             {profiles.unsaved.value.has(profile.file) && (
               <p class="muted small">It compares the profile as saved, without your unsaved changes.</p>
             )}

@@ -246,10 +246,13 @@ function whatIsReady(batch: BatchApply): string {
     ].join(' or ');
     return [
       `No repository has changes that can be written${needed === '' ? '' : `, but some ${needed}`}.`,
+      batch.canRecordWithoutChanges.value
+        ? "Mark as applied writes nothing to GitHub. It records this version of each repository's profiles, so those already in line no longer show as changed or not applied."
+        : '',
       unusedValuesInWords(batch.secrets.unusedValues.value),
     ]
-      .join(' ')
-      .trim();
+      .filter((sentence) => sentence !== '')
+      .join(' ');
   }
   const repositories = counted(ready.length, 'repository', 'repositories');
   return `${

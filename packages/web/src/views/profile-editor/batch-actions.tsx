@@ -45,6 +45,13 @@ export function describeBatchDone({ scope, action, count, hiddenByGitHub }: Batc
   return `${entriesCounted} ${action === 'put-back' ? 'back in' : 'out of'} ${placeInProse}.`;
 }
 
+/** Own settings and one-off edits lie over profiles, which may still manage a setting that these no longer set. */
+export function stopManagingLabels(editor: ProfileEditor): { readonly one: string; readonly all: string } {
+  return editor.canHoldDrafts
+    ? { one: 'Stop managing', all: 'Stop managing all' }
+    : { one: 'Stop setting here', all: 'Stop setting all here' };
+}
+
 function nameOf(scope: BatchScope): string {
   return typeof scope === 'object' ? scope.title : scope;
 }

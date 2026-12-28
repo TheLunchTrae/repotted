@@ -74,8 +74,7 @@ export const troubleshooting: GuidePage = {
         <>
           <p>
             An apply that left something out or had one-off edits doesn't count as complete. Review an apply again and
-            apply all of it. If there's nothing to change, click <Ui>Record as applied</Ui>, or <Ui>Mark as applied</Ui>{' '}
-            for several repositories.
+            apply all of it. If there's nothing to change, click <Ui>Mark as applied</Ui>.
           </p>
           <p>
             If you never want that change on this repository, give the repository{' '}
