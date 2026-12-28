@@ -23,6 +23,7 @@ const properNames = new Set([
   'Dependabot',
   'Edge',
   'Enterprise',
+  'Git',
   'GitHub',
   'Pages',
   'Repotted',
@@ -37,6 +38,7 @@ const properPhrases = [
   'Code Security',
   'Copilot Autofix',
   'Enterprise Cloud',
+  'GitHub Apps',
   'OpenID Connect',
   'Secret Protection',
 ].map((phrase) => phrase.split(' '));

@@ -6,6 +6,7 @@ import type { Account, User } from '../../app/account/account.js';
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { Router } from '../../app/navigation/router.js';
 import { definitionTypes } from '../../app/profiles/definition-types.js';
+import { GuideLink } from './guide-link.js';
 import { Link } from './link.js';
 import { usePhone } from './phone.js';
 
@@ -144,6 +145,11 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
             {settingsPage.title}
           </Link>
         )}
+        {holdsPageLinks && (
+          <GuideLink class="menu-item" page="">
+            Guide
+          </GuideLink>
+        )}
         <a class="menu-item" href={repottedAppInstallUrl} target="_blank" rel="noreferrer">
           Add repositories
         </a>
@@ -188,6 +194,11 @@ export function Shell({ status, account, user, router, onSignOut, children }: Sh
           </nav>
         )}
         <div class="shell-bar-end">
+          {!onPhone && (
+            <GuideLink class="nav-link" page="">
+              Guide
+            </GuideLink>
+          )}
           {status}
           <AccountMenu account={account} user={user} router={router} onSignOut={onSignOut} holdsPageLinks={onPhone} />
         </div>

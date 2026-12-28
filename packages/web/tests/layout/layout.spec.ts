@@ -10,6 +10,7 @@ import { expect, type Locator, type Page, test as base } from '@playwright/test'
 import { build } from 'esbuild';
 
 import { pageEsbuildOptions } from '../../aliases.ts';
+import { renderGuide } from '../../render-guide.ts';
 import { loadingTexts } from '../../src/views/layout/loading-lines.ts';
 
 interface Screen {
@@ -724,7 +725,7 @@ const screens: Readonly<Record<string, Screen>> = {
 const origin = 'https://repotted.test';
 const site = new URL('../../static/', import.meta.url);
 
-const test = base.extend<object, { bundle: string }>({
+const test = base.extend<object, { bundle: string; guide: ReadonlyMap<string, string> }>({
   bundle: [
     // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its first parameter, and this one has none
     async ({}, use) => {
@@ -737,15 +738,25 @@ const test = base.extend<object, { bundle: string }>({
     },
     { scope: 'worker' },
   ],
-  // Serves static/ and the bundle, with index.html for the app's own routes, as
+  guide: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its first parameter, and this one has none
+    async ({}, use) => {
+      const files = await renderGuide();
+      await use(new Map(files.map(({ path, html }) => [`/${path.replace('.html', '')}`, html])));
+    },
+    { scope: 'worker' },
+  ],
+  // Serves static/, the bundle, and the guide, with index.html for the app's own routes, as
   // the Worker's assets do. Any other address, such as an avatar on GitHub, is refused.
-  context: async ({ context, bundle }, use) => {
+  context: async ({ context, bundle, guide }, use) => {
     await context.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) {
         await route.abort();
       } else if (url.pathname === '/app.js') {
         await route.fulfill({ body: bundle, contentType: 'text/javascript' });
+      } else if (guide.has(url.pathname)) {
+        await route.fulfill({ body: guide.get(url.pathname) ?? '', contentType: 'text/html' });
       } else {
         const file = extname(url.pathname) === '' ? 'index.html' : url.pathname.slice(1);
         await route.fulfill({ path: fileURLToPath(new URL(file, site)) });
@@ -777,7 +788,7 @@ function elementsPastViewportEdges(): string[] {
     if (
       element.scrollWidth > element.clientWidth + 1 &&
       ['auto', 'scroll'].includes(getComputedStyle(element).overflowX) &&
-      !element.matches('.code, textarea') &&
+      !element.matches('.code, .guide-code, textarea') &&
       element.checkVisibility({ visibilityProperty: true })
     ) {
       report(element, `is ${element.clientWidth} wide, and what it holds ${element.scrollWidth}`);
@@ -805,6 +816,35 @@ function elementsPastViewportEdges(): string[] {
   }
   return found;
 }
+
+test('every page of the guide fits beside its menu and its list of sections on a desktop', async ({ page, guide }) => {
+  for (const width of [821, 1181]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const address of guide.keys()) {
+      await page.goto(address);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(elementsPastViewportEdges), `${address} fits at ${width}px`).toEqual([]);
+    }
+  }
+});
+
+test('every page of the guide fits, and its menu goes to the other pages', async ({ page, guide }) => {
+  for (const address of guide.keys()) {
+    await page.goto(address);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(elementsPastViewportEdges), `${address} fits`).toEqual([]);
+  }
+
+  await page.goto('/?signed-out');
+  await page.getByRole('link', { name: 'Read the guide', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'What Repotted is for' })).toBeVisible();
+  const menu = page.locator('.guide-menu');
+  if (await menu.isVisible()) {
+    await menu.locator('summary').click();
+  }
+  await page.getByRole('link', { name: 'Your first apply', exact: true }).first().click();
+  await expect(page).toHaveURL('/guide/first-apply');
+});
 
 function buttonGroupsWithEmptySpace(): string[] {
   const found: string[] = [];

@@ -266,7 +266,7 @@ importers:
         version: link:../core
       preact:
         specifier: ^11.2.0
-        version: 11.3.0
+        version: 11.3.0(preact-render-to-string@6.8.4)
       yaml:
         specifier: ~2.9.1
         version: 2.9.1
@@ -280,6 +280,9 @@ importers:
       fake-indexeddb:
         specifier: ^6.2.8
         version: 6.2.9
+      preact-render-to-string:
+        specifier: ^6.8.4
+        version: 6.8.4(preact@11.3.0)
       wrangler:
         specifier: ^4.171.0
         version: 4.176.0(@types/node@26.6.12)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -2374,6 +2377,11 @@ packages:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
     engines: {node: ^10 || ^12 || >=14}
 
+  preact-render-to-string@6.8.4:
+    resolution: {integrity: sha512-OsrJuD6MuGhgmrwdqjPU4iJaCLcgLLz9XUBVZmrjzqTgdLZ1dzlCOue+i2L4Tv9gSSw9rhTff5Zgu5lTfP4iZA==}
+    peerDependencies:
+      preact: '>=10 || >= 11.0.0-0'
+
   preact@11.3.0:
     resolution: {integrity: sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg==}
     peerDependencies:
@@ -3482,7 +3490,7 @@ snapshots:
   '@preact/signals@2.12.0(preact@11.3.0)':
     dependencies:
       '@preact/signals-core': 1.15.0
-      preact: 11.3.0
+      preact: 11.3.0(preact-render-to-string@6.8.4)
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     optional: true
@@ -4431,7 +4439,13 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.3.0
 
-  preact@11.3.0: {}
+  preact-render-to-string@6.8.4(preact@11.3.0):
+    dependencies:
+      preact: 11.3.0(preact-render-to-string@6.8.4)
+
+  preact@11.3.0(preact-render-to-string@6.8.4):
+    optionalDependencies:
+      preact-render-to-string: 6.8.4(preact@11.3.0)
 
   prelude-ls@1.2.1: {}
 

@@ -799,6 +799,12 @@ summary::-webkit-details-marker {
   letter-spacing: -0.8px;
 }
 
+.sign-in-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .sign-in-card .wordmark {
   padding: 2px 10px;
   border-radius: 6px;

@@ -14,6 +14,7 @@ import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
 import type { FolderedDrag } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
+import { GuideLink } from '../layout/guide-link.js';
 import { Link } from '../layout/link.js';
 import { loadingTexts } from '../layout/loading-lines.js';
 import { Loading, LoadingLine, LoadingList } from '../layout/loading.js';
@@ -786,6 +787,13 @@ export function ProfilesPage({
             <Link class="button button-primary" router={router} to="/profiles/new">
               New profile
             </Link>
+            <p>
+              New to profiles? The guide says{' '}
+              <GuideLink class="link link-in-text" page="how-it-works">
+                how Repotted works
+              </GuideLink>
+              .
+            </p>
           </div>
         ) : (
           <>
