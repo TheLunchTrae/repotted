@@ -202,6 +202,19 @@ describe('profileFileChanges', () => {
     ).toBe('Move profile: base to web/base');
   });
 
+  test('the same content pairs before the same text with its references resolved', () => {
+    expect(
+      configCommitMessage(
+        profileFileChanges([
+          { file: 'a.yaml', kind: 'delete', contentId: 'one', textWithResolvedReferences: 'text' },
+          { file: 'b.yaml', kind: 'delete', contentId: 'two', textWithResolvedReferences: 'text' },
+          { file: 'web/b.yaml', kind: 'create', contentId: 'two', textWithResolvedReferences: 'text' },
+          { file: 'web/a.yaml', kind: 'create', contentId: 'three', textWithResolvedReferences: 'text' },
+        ]),
+      ),
+    ).toBe('Move profiles: a to web/a, b to web/b');
+  });
+
   test('pairs each create with one delete at most', () => {
     expect(
       configCommitMessage(
