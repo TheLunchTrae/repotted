@@ -4694,7 +4694,7 @@ test('a tooltip opens under a mouse, stays while the mouse is on its text, and a
   await about.hover();
   await expect(tip).toBeVisible();
   await tip.hover();
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 800)));
   await expect(tip).toBeVisible();
   await elsewhere.hover();
   await expect(tip).toBeHidden();
@@ -4703,7 +4703,7 @@ test('a tooltip opens under a mouse, stays while the mouse is on its text, and a
   await expect(tip).toBeVisible();
   await about.click();
   await elsewhere.hover();
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 800)));
   await expect(tip).toBeVisible();
 });
 
@@ -4715,6 +4715,14 @@ test('the tooltip of a setting taller than the screen still opens on the screen'
   await page.getByRole('checkbox', { name: /^Require status checks to pass/u }).check();
   const manyChecks = Array.from({ length: 60 }, (_, index) => `check ${index}`);
   await page.getByRole('textbox', { name: 'Status checks', exact: true }).fill(manyChecks.join('\n'));
-  await page.getByRole('button', { name: 'About Status checks', exact: true }).tap();
+  const about = page.getByRole('button', { name: 'About Status checks', exact: true });
+  await about.evaluate((element) => {
+    element.closest('.setting-head')?.scrollIntoView({ block: 'start' });
+  });
+  const roomOverSetting = await about.evaluate(
+    (element) => element.closest('.setting-head')?.getBoundingClientRect().top,
+  );
+  expect(roomOverSetting, 'room over the setting').toBeLessThan(80);
+  await about.tap();
   await expect(page.getByText("type the job's name, not the workflow's")).toBeInViewport({ ratio: 1 });
 });
