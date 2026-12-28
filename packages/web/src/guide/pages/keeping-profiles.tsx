@@ -122,7 +122,8 @@ export const keepingProfiles: GuidePage = {
             repositories, and assigned profiles last only as long as the tab, so keep it open until they're saved.
           </p>
           <p>
-            If a profile you have open was deleted elsewhere, a sync closes it, and drops changes you haven't saved.
+            If a profile was deleted, renamed, or moved elsewhere, a sync drops changes to it that you haven't saved
+            here, and closes it if it's open.
           </p>
         </>
       ),
@@ -243,7 +244,7 @@ export const keepingProfiles: GuidePage = {
                 full section ownership
               </GuideLink>{' '}
               of this repository's rulesets. An apply from the <Ui>Repositories</Ui> page doesn't include the defaults,
-              so it would delete the ruleset that protects the main branch.
+              so it would delete the rulesets that protect the main branch.
             </p>
           </Note>
           <p>There are no defaults for a repository that an organization owns, or that you don't administer.</p>

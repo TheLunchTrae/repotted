@@ -210,5 +210,23 @@ export const repositories: GuidePage = {
         </p>
       ),
     },
+    {
+      id: 'renamed-on-github',
+      title: 'After you rename a repository on GitHub',
+      body: (
+        <>
+          <p>
+            Repotted knows a repository by its name. If you rename it on GitHub, or move it to another owner, put it in
+            its folder again, and give it its profiles, variables, and full section ownership again.
+          </p>
+          <p>
+            If it has own settings and you keep your profiles on GitHub or in a folder on your computer, change{' '}
+            <code>apply_to</code> in their file to the new name, and move the file to match, such as{' '}
+            <code>repositories/octo-org/new-name.yaml</code>. If you keep your profiles in this browser, add the own
+            settings again.
+          </p>
+        </>
+      ),
+    },
   ],
 };

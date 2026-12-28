@@ -60,8 +60,8 @@ export const applying: GuidePage = {
             <td>Changed profiles to every repository that uses them</td>
             <td>
               Click <Ui>Review apply to N repositories</Ui> above the list. It covers every repository whose profiles
-              changed, whatever you search or filter for, except hidden ones, those of owners you don't show, and those
-              marked <Ui>Not applied</Ui>.
+              changed, whatever you search or filter for, except those of owners you don't show, those marked{' '}
+              <Ui>Not applied</Ui>, and hidden ones unless <Ui>Show hidden</Ui> is on.
             </td>
           </tr>
         </Table>
@@ -97,7 +97,8 @@ export const applying: GuidePage = {
           </ul>
           <p>
             Until you click <Ui>Apply now</Ui>, the review exists only on this page. If you leave it, your one-off
-            edits, what you left out, and the values you entered for secrets are gone.
+            edits, what you left out, and the values you entered for secrets are gone. When you go to another page,
+            Repotted asks first about edits and values, but not about what you left out.
           </p>
           <p>
             A setting that's greyed out isn't applied. The review says why: another setting turns it off, or another

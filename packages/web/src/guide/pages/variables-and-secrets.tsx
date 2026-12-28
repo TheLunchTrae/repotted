@@ -74,8 +74,8 @@ export const variablesAndSecrets: GuidePage = {
           <p>
             Open the shared variable, change its value, and save. Repotted looks up each repository and environment that
             gets it, and shows the value there now beside the new one. Select where to write it, and click{' '}
-            <Ui>Update N repositories</Ui>. Only that variable is written. Hidden repositories, and those of owners you
-            don't show, aren't included.
+            <Ui>Update N repositories</Ui>. Only that variable is written. Repositories of owners you don't show aren't
+            included, nor are hidden ones unless <Ui>Show hidden</Ui> is on.
           </p>
           <p>
             A place where someone set another value on GitHub starts deselected, so you don't overwrite it by accident.
