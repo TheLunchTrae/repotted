@@ -817,6 +817,16 @@ function elementsPastViewportEdges(): string[] {
   return found;
 }
 
+test('every page of the guide fits beside its menu and its list of sections on a desktop', async ({ page, guide }) => {
+  for (const width of [821, 1181]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const address of guide.keys()) {
+      await page.goto(address);
+      expect(await page.evaluate(elementsPastViewportEdges), `${address} fits at ${width}px`).toEqual([]);
+    }
+  }
+});
+
 test('every page of the guide fits, and its menu goes to the other pages', async ({ page, guide }) => {
   for (const address of guide.keys()) {
     await page.goto(address);

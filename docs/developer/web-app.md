@@ -50,12 +50,13 @@ browser.
   stand-ins, `support/` for the fake browser, and `layout/` for the layout
   check. `worker.test.ts` tests the Worker.
 - `aliases.ts`: the engine's Node modules and what stands in for each in the
-  page. `build.ts` and the root `vitest.config.ts` both read it.
+  page. `build.ts`, `render-guide.ts`, and the root `vitest.config.ts` read it.
 - `static/`: the HTML, the CSS, the fonts, the tab icon, and `_headers`, the
   headers Cloudflare adds to every static file. `favicon.ico` is `favicon.svg`
   drawn at 16, 32, and 48 pixels, for browsers that don't take an SVG icon.
 - `build.ts`: copies `static/` into `dist/`, bundles the page into
-  `dist/app.js`, and writes the guide's pages, which `render-guide.ts` renders. Wrangler runs it before every deploy and dev session.
+  `dist/app.js`, and writes the guide's pages, which `render-guide.ts`
+  renders. Wrangler runs it before every deploy and dev session.
 - `wrangler.jsonc`: the Worker's config. `assets.run_worker_first` sends only
   `/api/*` to the Worker; Cloudflare serves every other path from `dist/`, and a
   path with no file gets `index.html`, for the app's own routes. The Worker's
@@ -1228,7 +1229,8 @@ They aren't routes of the app, for three reasons:
 - `document.tsx` and `render.tsx`: the frame around a page, and the HTML files.
 
 Cloudflare serves `guide.html` at `/guide` and `guide/applying.html` at
-`/guide/applying`. The pages take `app.css` for the colors, fonts, and buttons,
+`/guide/applying`; an address under `/guide` with no page gets the app, like any
+other path. The pages take `app.css` for the colors, fonts, and buttons,
 and `static/guide.css` for their own layout, where the text is a step larger
 than the app's, since it's there to be read.
 

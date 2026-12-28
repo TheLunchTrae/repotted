@@ -55,7 +55,7 @@ export const repositories: GuidePage = {
             </tr>
             <tr>
               <td>
-                <Ui>Missing profile</Ui>or <Ui>Missing variable</Ui>
+                <Ui>Missing profile</Ui> or <Ui>Missing variable</Ui>
               </td>
               <td>
                 It uses one that was deleted or can't be read. Take it off the repository, or off its folder if it comes
@@ -63,6 +63,11 @@ export const repositories: GuidePage = {
               </td>
             </tr>
           </Table>
+          <p>
+            On a phone, anything that changed says just <Ui>Changed</Ui>. On any screen, when a profile and a variable
+            are both the reason, the row says just <Ui>Changed</Ui> or <Ui>Missing</Ui>. Open the repository to see
+            which.
+          </p>
         </>
       ),
     },

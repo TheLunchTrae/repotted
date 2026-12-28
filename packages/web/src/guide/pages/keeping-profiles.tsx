@@ -211,7 +211,7 @@ export const keepingProfiles: GuidePage = {
           <p>
             To keep one of these features, or add to the defaults, click <Ui>Edit</Ui> beside them. Your changes are
             saved as that repository's own settings. <Ui>Reset…</Ui> goes back to the defaults, and removes everything
-            in that repository's own settings, also what you added elsewhere.
+            in that repository's own settings, including what you added elsewhere.
           </p>
           <p>If you use one of these features there, know what turning it off does:</p>
           <ul>

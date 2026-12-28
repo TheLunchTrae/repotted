@@ -174,7 +174,8 @@ export const troubleshooting: GuidePage = {
         <p>
           GitHub allows each account a number of requests an hour, and reading many repositories uses them up. Repotted
           says when you can go on, if GitHub tells it. Nothing is lost while you wait, but an apply that it stopped
-          doesn't go on by itself. Click <Ui>Try again</Ui> in the card at the top when the time is up.
+          doesn't go on by itself. When the time is up, click <Ui>Review again</Ui> on the apply's page, or, if you left
+          that page, <Ui>Try again</Ui> in the card at the top.
         </p>
       ),
     },

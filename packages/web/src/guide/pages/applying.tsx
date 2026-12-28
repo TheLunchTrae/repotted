@@ -59,8 +59,8 @@ export const applying: GuidePage = {
           <tr>
             <td>Changed profiles to every repository that uses them</td>
             <td>
-              Click <Ui>Review apply to N repositories</Ui> above the list. It covers the repositories the list shows,
-              except those marked <Ui>Not applied</Ui>.
+              Click <Ui>Review apply to N repositories</Ui> above the list. It covers every repository whose profiles
+              changed, whatever you search or filter for, except hidden ones and those marked <Ui>Not applied</Ui>.
             </td>
           </tr>
         </Table>
@@ -198,9 +198,11 @@ export const applying: GuidePage = {
             secrets are the exception. They're gone with the tab, and the card asks for them again.
           </p>
           <p>
-            A repository that couldn't be finished stays in the card with the reason. <Ui>Try again</Ui> writes what's
-            left, <Ui>Open repository</Ui> takes you to it, and <Ui>Dismiss</Ui> leaves it as it is. If the repository
-            changed since your review, there's no <Ui>Try again</Ui>: open it and review a new apply.
+            If an apply couldn't be finished while its page was open, the page says why, and <Ui>Review again</Ui>{' '}
+            starts over from what GitHub has now. If you had left the page, the repository stays in the card with the
+            reason: <Ui>Try again</Ui> writes what's left, <Ui>Open repository</Ui> takes you to it, and{' '}
+            <Ui>Dismiss</Ui> leaves it as it is. If the repository changed since your review, there's no{' '}
+            <Ui>Try again</Ui>: open it and review a new apply.
           </p>
           <p>You can't sign out while an apply runs. Signing out drops what's still waiting.</p>
         </>

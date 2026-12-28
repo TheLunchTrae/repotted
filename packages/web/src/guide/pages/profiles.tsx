@@ -23,7 +23,6 @@ export const profiles: GuidePage = {
               to be like it.
             </li>
             <li>
-              {' '}
               <Ui>Duplicate a profile or definition</Ui>, under <Ui>Or reuse a saved file</Ui>: a copy of one you've
               saved.
             </li>

@@ -113,9 +113,9 @@ export const assigning: GuidePage = {
       body: (
         <>
           <p>
-            When you save a profile, Repotted lists the repositories that would get something new from it, and asks
-            whether to review an apply. You can do it later: their rows say <Ui>Profile changed</Ui>, and a line above
-            the list offers <Ui>Review apply to N repositories</Ui> for all of them together.
+            When you save a profile, Repotted lists the repositories, except hidden ones, that would get something new
+            from it, and asks whether to review an apply. You can do it later: their rows say <Ui>Profile changed</Ui>,
+            and a line above the list offers <Ui>Review apply to N repositories</Ui> for all of them together.
           </p>
           <p>
             If a review finds nothing to change, click <Ui>Record as applied</Ui>, or <Ui>Mark as applied</Ui> for
@@ -124,7 +124,7 @@ export const assigning: GuidePage = {
           <Note>
             <p>
               Taking a setting out of a profile doesn't reset it on GitHub. The repositories keep the value they have,
-              and nobody manages it any more.
+              and nobody manages it anymore.
             </p>
           </Note>
         </>
