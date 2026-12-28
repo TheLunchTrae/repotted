@@ -17,6 +17,7 @@ import {
 import { OwnershipChoices } from '../apply/ownership.js';
 import { OrderedList } from '../layout/ordered-list.js';
 import { CancelButton, useModal } from '../layout/shell.js';
+import { Tooltip } from '../layout/tooltip.js';
 import { useRelocations } from '../profiles/relocations.js';
 
 function inProse(names: readonly string[]): string {
@@ -182,7 +183,15 @@ export function PanelProfiles({ repository, assignments, onEdit, onEditOwnSettin
   return (
     <section class="panel-profiles" aria-labelledby="repository-profiles-heading">
       <div class="panel-profiles-heading">
-        <h3 id="repository-profiles-heading">Profiles</h3>
+        <div class="with-tooltip">
+          <h3 id="repository-profiles-heading">Profiles</h3>
+          {profiles.length > 0 && (
+            <Tooltip
+              about="Profiles"
+              text="The mark that something changed compares these profiles with what Repotted last applied. It doesn't notice changes made on GitHub itself. Review an apply to check for those."
+            />
+          )}
+        </div>
         <button
           class="button button-quiet button-small"
           type="button"
@@ -233,15 +242,21 @@ export function PanelProfiles({ repository, assignments, onEdit, onEditOwnSettin
         </>
       )}
       {editableOwnSettings === undefined && (
-        <button
-          class="button button-small"
-          type="button"
-          aria-label={`Add own settings to ${repository.full_name}`}
-          disabled={!assignments.areProfilesListed.value}
-          onClick={onEditOwnSettings}
-        >
-          Add own settings
-        </button>
+        <div class="with-tooltip">
+          <button
+            class="button button-small"
+            type="button"
+            aria-label={`Add own settings to ${repository.full_name}`}
+            disabled={!assignments.areProfilesListed.value}
+            onClick={onEditOwnSettings}
+          >
+            Add own settings
+          </button>
+          <Tooltip
+            about="Add own settings"
+            text="Settings kept for this repository alone. They win over all of its profiles."
+          />
+        </div>
       )}
     </section>
   );

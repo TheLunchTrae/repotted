@@ -4633,3 +4633,96 @@ test('an environment says what Protected branches goes by, only once that is cho
   await chooseOption(page, 'Deployment branches', 'Any branch');
   await expect(branches).toHaveAccessibleDescription('');
 });
+
+/** Whether the open tooltip leaves the row of the setting it explains in view. */
+function isTooltipClearOfItsSetting(button: Element): boolean {
+  const setting = button.closest('.setting-head')?.getBoundingClientRect();
+  const tip = document.querySelector(':popover-open')?.getBoundingClientRect();
+  return setting !== undefined && tip !== undefined && (tip.top >= setting.bottom || tip.bottom <= setting.top);
+}
+
+async function openActionsOfBase(page: Page): Promise<void> {
+  await page.goto('/profiles');
+  await page.getByText('base', { exact: true }).click();
+  await page.getByRole('tab', { name: 'Actions', exact: true }).click();
+}
+
+test('a tooltip opens by tap under its setting, one at a time, and closes by a tap elsewhere', async ({ page }) => {
+  await openActionsOfBase(page);
+  const about = page.getByRole('button', { name: 'About Allowed actions', exact: true });
+  const tip = page.getByText('blocks every action from outside your account');
+  await expect(about).toHaveAccessibleDescription(/blocks every action from outside your account/u);
+  await expect(tip).toBeHidden();
+  await expectTapsAcross44px(page, about);
+
+  await about.tap();
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  expect(await about.evaluate(isTooltipClearOfItsSetting)).toBe(true);
+  expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
+
+  await page.getByRole('button', { name: 'About Default permissions', exact: true }).tap();
+  await expect(tip).toBeHidden();
+  const next = page.getByText('the token workflows get can only read');
+  await expect(next).toBeVisible();
+  await page.getByRole('heading', { name: 'Policy', exact: true }).tap();
+  await expect(next).toBeHidden();
+});
+
+test('a tooltip opens and closes from the keyboard, which stays on its button', async ({ page }) => {
+  await openActionsOfBase(page);
+  const about = page.getByRole('button', { name: 'About Allowed actions', exact: true });
+  const tip = page.getByText('blocks every action from outside your account');
+  await about.press('Enter');
+  await expect(tip).toBeVisible();
+  await expect(about).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tip).toBeHidden();
+  await expect(about).toBeFocused();
+  await about.press('Space');
+  await expect(tip).toBeVisible();
+  await about.press('Space');
+  await expect(tip).toBeHidden();
+});
+
+test('a tooltip opens under a mouse, stays while the mouse is on its text, and a click keeps it open', async ({
+  page,
+}) => {
+  await openActionsOfBase(page);
+  const about = page.getByRole('button', { name: 'About Allowed actions', exact: true });
+  const tip = page.getByText('blocks every action from outside your account');
+  const elsewhere = page.getByRole('heading', { name: 'Workflow permissions', exact: true });
+  await about.hover();
+  await expect(tip).toBeVisible();
+  await tip.hover();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 800)));
+  await expect(tip).toBeVisible();
+  await elsewhere.hover();
+  await expect(tip).toBeHidden();
+
+  await about.hover();
+  await expect(tip).toBeVisible();
+  await about.click();
+  await elsewhere.hover();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 800)));
+  await expect(tip).toBeVisible();
+});
+
+test('the tooltip of a setting taller than the screen still opens on the screen', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('base', { exact: true }).click();
+  await page.getByRole('tab', { name: /^Rulesets/u }).click();
+  await page.getByRole('button', { name: 'New ruleset', exact: true }).click();
+  await page.getByRole('checkbox', { name: /^Require status checks to pass/u }).check();
+  const manyChecks = Array.from({ length: 60 }, (_, index) => `check ${index}`);
+  await page.getByRole('textbox', { name: 'Status checks', exact: true }).fill(manyChecks.join('\n'));
+  const about = page.getByRole('button', { name: 'About Status checks', exact: true });
+  await about.evaluate((element) => {
+    element.closest('.setting-head')?.scrollIntoView({ block: 'start' });
+  });
+  const roomOverSetting = await about.evaluate(
+    (element) => element.closest('.setting-head')?.getBoundingClientRect().top,
+  );
+  expect(roomOverSetting, 'room over the setting').toBeLessThan(80);
+  await about.tap();
+  await expect(page.getByText("type the job's name, not the workflow's")).toBeInViewport({ ratio: 1 });
+});

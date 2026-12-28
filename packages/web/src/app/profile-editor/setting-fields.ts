@@ -13,6 +13,7 @@ interface FieldDetails {
   readonly options: readonly SettingOption[];
   readonly indentedUnderPreviousSetting: boolean;
   readonly note: string | undefined;
+  readonly tooltip: string | undefined;
   readonly allowsEmpty: boolean;
   readonly emptyIsNull: boolean;
   readonly dependsOn: SettingCondition | undefined;
@@ -23,6 +24,7 @@ export interface SettingField extends FieldDetails {
   readonly path: readonly string[];
   readonly under: () => SettingField;
   readonly noted: (note: string) => SettingField;
+  readonly explained: (tooltip: string) => SettingField;
   readonly standsAlone: () => SettingField;
 }
 
@@ -32,6 +34,7 @@ function settingField(details: FieldDetails): SettingField {
     path: [details.section, ...details.key.split('.')],
     under: () => settingField({ ...details, indentedUnderPreviousSetting: true }),
     noted: (note) => settingField({ ...details, note }),
+    explained: (tooltip) => settingField({ ...details, tooltip }),
     standsAlone: () => settingField({ ...details, excludesOtherSettingsInSection: true }),
   };
 }
@@ -64,6 +67,7 @@ function field(
     options,
     indentedUnderPreviousSetting: false,
     note: undefined,
+    tooltip: undefined,
     allowsEmpty: text.allowsEmpty ?? false,
     emptyIsNull: text.emptyIsNull ?? false,
     dependsOn: settingCondition(section, key),
@@ -175,7 +179,9 @@ export const settingSections: readonly SettingSection[] = [
       onOff('repository', 'web_commit_signoff_required', 'Require sign-off on web commits'),
     ]),
     group('Releases', "Whether a published release's tag and assets are locked.", [
-      onOff('repository', 'immutable_releases', 'Immutable releases'),
+      onOff('repository', 'immutable_releases', 'Immutable releases').explained(
+        "Once a release is published, its tag and files can't change, and its tag name can't be used again. Only future releases are affected.",
+      ),
     ]),
   ]),
   section('Merge', 'merge', [
@@ -229,7 +235,11 @@ export const settingSections: readonly SettingSection[] = [
         ['All', 'all'],
         ["This owner's", 'local_only'],
         ['Selected', 'selected'],
-      ).under(),
+      )
+        .under()
+        .explained(
+          "“This owner's” blocks every action from outside your account or organization, including GitHub's own, such as actions/checkout. “Selected” allows only the kinds and patterns you choose below.",
+        ),
       onOff('actions', 'selected_actions.github_owned_allowed', 'Actions by GitHub').under(),
       onOff('actions', 'selected_actions.verified_allowed', 'Actions by verified creators').under(),
       list('actions', 'selected_actions.patterns_allowed', 'Allowed action patterns')
@@ -240,7 +250,11 @@ export const settingSections: readonly SettingSection[] = [
         .noted(
           "One pattern a line. They join the allowed patterns of the repository's profiles, or GitHub's own when no profile sets any.",
         ),
-      onOff('actions', 'sha_pinning_required', 'Require pinning to a full commit SHA').under(),
+      onOff('actions', 'sha_pinning_required', 'Require pinning to a full commit SHA')
+        .under()
+        .explained(
+          "Every action has to be named by its full commit ID, GitHub's own included. A workflow that uses a tag such as actions/checkout@v4 fails, unless it has a GitHub workflow lockfile.",
+        ),
     ]),
     group('Workflow permissions', 'What the GITHUB_TOKEN may do.', [
       choice(
@@ -249,6 +263,8 @@ export const settingSections: readonly SettingSection[] = [
         'Default permissions',
         ['Read', 'read'],
         ['Read and write', 'write'],
+      ).explained(
+        "With “Read”, the token workflows get can only read the repository's contents and packages. A workflow can still ask for more in its own file.",
       ),
       onOff('actions', 'can_approve_pull_request_reviews', 'Allow creating and approving pull requests'),
     ]),
@@ -274,6 +290,8 @@ export const settingSections: readonly SettingSection[] = [
         ['New GitHub users', 'first_time_contributors_new_to_github'],
         ['First-time contributors', 'first_time_contributors'],
         ['All outside contributors', 'all_external_contributors'],
+      ).explained(
+        'For pull requests from forks of public repositories. With the first two choices, anyone who has had even one small change merged no longer needs approval.',
       ),
       onOff(
         'actions',
@@ -285,11 +303,11 @@ export const settingSections: readonly SettingSection[] = [
         'fork_pr_workflows_private_repos.send_write_tokens_to_workflows',
         'Send write tokens to workflows',
       ).under(),
-      onOff(
-        'actions',
-        'fork_pr_workflows_private_repos.send_secrets_and_variables',
-        'Send secrets and variables',
-      ).under(),
+      onOff('actions', 'fork_pr_workflows_private_repos.send_secrets_and_variables', 'Send secrets and variables')
+        .under()
+        .explained(
+          "Gives workflows started from a fork's pull request the repository's secrets. Anyone who can open one could then read them.",
+        ),
       onOff(
         'actions',
         'fork_pr_workflows_private_repos.require_approval_for_fork_pr_workflows',
@@ -305,14 +323,18 @@ export const settingSections: readonly SettingSection[] = [
       'OpenID Connect',
       'The subject claim in the tokens workflows get from GitHub. Claim keys are set in the profile file, not here.',
       [
-        onOff('actions', 'oidc_customization_sub.use_default', 'Use the default subject claim'),
+        onOff('actions', 'oidc_customization_sub.use_default', 'Use the default subject claim').explained(
+          'Cloud providers such as AWS check this text before they let a workflow sign in. If you change it, update what they expect too.',
+        ),
         onOff('actions', 'oidc_customization_sub.use_immutable_subject', 'Use immutable IDs in the subject'),
       ],
     ),
   ]),
   section('Security', 'security', [
     group('Advanced Security', 'GitHub shows and changes these for repository admins only.', [
-      feature('advanced_security', 'GitHub Advanced Security'),
+      feature('advanced_security', 'GitHub Advanced Security').explained(
+        'The older setting that covers GitHub Code Security and Secret Protection together. A repository uses either this or those two.',
+      ),
       feature('code_security', 'GitHub Code Security'),
       onOff('security', 'private_vulnerability_reporting', 'Private vulnerability reporting'),
     ]),
@@ -337,9 +359,13 @@ export const settingSections: readonly SettingSection[] = [
         'Default setup',
         ['Configured', 'configured'],
         ['Not configured', 'not-configured'],
-      ).noted(
-        'Copilot Autofix, Agentic Autofix, and preventing direct dismissals are set on GitHub or in a security configuration.',
-      ),
+      )
+        .explained(
+          'GitHub runs CodeQL for you, with no workflow file. Turning it on disables a CodeQL workflow the repository already has.',
+        )
+        .noted(
+          'Copilot Autofix, Agentic Autofix, and preventing direct dismissals are set on GitHub or in a security configuration.',
+        ),
       choice(
         'security',
         'code_scanning_default_setup.query_suite',
@@ -390,15 +416,22 @@ export const settingSections: readonly SettingSection[] = [
       feature('secret_scanning', 'Secret Protection'),
       feature('secret_scanning_push_protection', 'Push protection')
         .under()
+        .explained(
+          'Blocks a push that contains a secret GitHub recognizes. Anyone who can push can give a reason and go ahead, unless an organization turns on “Delegated bypass”.',
+        )
         .noted('Push protection for AI-detected secrets is set only in a security configuration.'),
       feature('secret_scanning_ai_detection', 'AI detection').under(),
       feature('secret_scanning_non_provider_patterns', 'Non-provider patterns').under(),
       feature('secret_scanning_validity_checks', 'Validity checks')
         .under()
+        .explained('GitHub sends a secret it finds to the service that issued it, to check whether it still works.')
         .noted('GitHub Enterprise Cloud only. Extended metadata is set only in a security configuration.'),
       feature('secret_scanning_delegated_alert_dismissal', 'Delegated alert dismissal').under(),
       feature('secret_scanning_delegated_bypass', 'Delegated bypass')
         .under()
+        .explained(
+          'People have to ask before they push a secret past the block, and the reviewers you choose approve or refuse.',
+        )
         .noted('Who can approve a bypass is set in the profile file, not here.'),
     ]),
   ]),
