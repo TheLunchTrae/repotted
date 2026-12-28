@@ -3,7 +3,9 @@ import { useEffect, useId, useRef } from 'preact/hooks';
 
 import { usePhone } from './phone.js';
 
-const hoverDelay = 200;
+const openDelay = 200;
+// Long enough to move the mouse past a tall setting to the text under it.
+const closeDelay = 500;
 const pageMargin = 16;
 const gap = 6;
 
@@ -13,15 +15,16 @@ interface TooltipProps {
   readonly text: string;
 }
 
-/** Under the whole setting, so its choices stay in view, or over it where there is no room under it. */
+/** Under the whole setting, so its choices stay in view, or over it. With room for neither, at the end of the screen. */
 function place(tip: HTMLElement, button: HTMLElement): void {
   const explained = (button.closest('.setting-head') ?? button).getBoundingClientRect();
   const { width, height } = tip.getBoundingClientRect();
   const { clientWidth, clientHeight } = document.documentElement;
   const under = explained.bottom + gap;
   const over = explained.top - gap - height;
-  const fitsUnder = under + height <= clientHeight - pageMargin;
-  tip.style.top = `${fitsUnder || over < pageMargin ? under : over}px`;
+  const lowest = clientHeight - pageMargin - height;
+  const top = under <= lowest ? under : over >= pageMargin ? over : lowest;
+  tip.style.top = `${top}px`;
   tip.style.left = `${Math.max(pageMargin, Math.min(explained.left, clientWidth - pageMargin - width))}px`;
 }
 
@@ -38,9 +41,9 @@ export function Tooltip({ about, text }: TooltipProps): JSX.Element {
       place(tip.current, button.current);
     }
   };
-  const afterHoverDelay = (act: () => void): void => {
+  const afterDelay = (delay: number, act: () => void): void => {
     clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(act, hoverDelay);
+    hoverTimer.current = setTimeout(act, delay);
   };
 
   useEffect(
@@ -58,7 +61,7 @@ export function Tooltip({ about, text }: TooltipProps): JSX.Element {
         if (event.pointerType !== 'mouse') {
           return;
         }
-        afterHoverDelay(() => {
+        afterDelay(openDelay, () => {
           if (tip.current?.matches(':popover-open') === false) {
             openedByHover.current = true;
             tip.current.showPopover();
@@ -70,7 +73,7 @@ export function Tooltip({ about, text }: TooltipProps): JSX.Element {
         if (event.pointerType !== 'mouse') {
           return;
         }
-        afterHoverDelay(() => {
+        afterDelay(closeDelay, () => {
           if (openedByHover.current) {
             tip.current?.hidePopover();
           }

@@ -185,10 +185,12 @@ export function PanelProfiles({ repository, assignments, onEdit, onEditOwnSettin
       <div class="panel-profiles-heading">
         <div class="with-tooltip">
           <h3 id="repository-profiles-heading">Profiles</h3>
-          <Tooltip
-            about="Profiles"
-            text="Marks such as “Profile changed” compare these profiles with what Repotted last applied. They don't notice changes made on GitHub itself. Click Review apply to check those."
-          />
+          {profiles.length > 0 && (
+            <Tooltip
+              about="Profiles"
+              text="The mark that something changed compares these profiles with what Repotted last applied. It doesn't notice changes made on GitHub itself. Review an apply to check for those."
+            />
+          )}
         </div>
         <button
           class="button button-quiet button-small"

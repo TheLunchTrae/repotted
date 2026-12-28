@@ -243,7 +243,7 @@ or when it is about something that can't be undone. What only some people need,
 such as a term of GitHub's, goes in a `Tooltip` (`views/layout/tooltip.tsx`),
 which a setting takes from `explained` in `setting-fields.ts`. It opens by a
 press, a tap, or the keyboard as well as under a mouse. A `title` attribute
-opens only under a mouse, so it never holds help.
+opens only under a mouse, so help doesn't go in one.
 
 Choices that belong to the browser, such as where profiles are kept, are in
 `localStorage` through `Preferences`, under keys that start with `repotted:`.

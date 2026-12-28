@@ -4634,6 +4634,13 @@ test('an environment says what Protected branches goes by, only once that is cho
   await expect(branches).toHaveAccessibleDescription('');
 });
 
+/** Whether the open tooltip leaves the row of the setting it explains in view. */
+function isTooltipClearOfItsSetting(button: Element): boolean {
+  const setting = button.closest('.setting-head')?.getBoundingClientRect();
+  const tip = document.querySelector(':popover-open')?.getBoundingClientRect();
+  return setting !== undefined && tip !== undefined && (tip.top >= setting.bottom || tip.bottom <= setting.top);
+}
+
 async function openActionsOfBase(page: Page): Promise<void> {
   await page.goto('/profiles');
   await page.getByText('base', { exact: true }).click();
@@ -4649,9 +4656,9 @@ test('a tooltip opens by tap under its setting, one at a time, and closes by a t
   await expectTapsAcross44px(page, about);
 
   await about.tap();
-  await expect(tip).toBeVisible();
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  expect(await about.evaluate(isTooltipClearOfItsSetting)).toBe(true);
   expect(await page.evaluate(elementsPastViewportEdges), 'elements past the edges').toEqual([]);
-  await expect(page.getByRole('radiogroup', { name: 'Allowed actions', exact: true })).toBeInViewport({ ratio: 1 });
 
   await page.getByRole('button', { name: 'About Default permissions', exact: true }).tap();
   await expect(tip).toBeHidden();
@@ -4698,4 +4705,16 @@ test('a tooltip opens under a mouse, stays while the mouse is on its text, and a
   await elsewhere.hover();
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
   await expect(tip).toBeVisible();
+});
+
+test('the tooltip of a setting taller than the screen still opens on the screen', async ({ page }) => {
+  await page.goto('/profiles');
+  await page.getByText('base', { exact: true }).click();
+  await page.getByRole('tab', { name: /^Rulesets/u }).click();
+  await page.getByRole('button', { name: 'New ruleset', exact: true }).click();
+  await page.getByRole('checkbox', { name: /^Require status checks to pass/u }).check();
+  const manyChecks = Array.from({ length: 60 }, (_, index) => `check ${index}`);
+  await page.getByRole('textbox', { name: 'Status checks', exact: true }).fill(manyChecks.join('\n'));
+  await page.getByRole('button', { name: 'About Status checks', exact: true }).tap();
+  await expect(page.getByText("type the job's name, not the workflow's")).toBeInViewport({ ratio: 1 });
 });
