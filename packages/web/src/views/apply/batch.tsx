@@ -247,7 +247,7 @@ function whatIsReady(batch: BatchApply): string {
     return [
       `No repository has changes that can be written${needed === '' ? '' : `, but some ${needed}`}.`,
       batch.canRecordWithoutChanges.value
-        ? 'Mark as applied changes nothing in the repositories. It records the profiles reviewed here as applied to those already in line.'
+        ? 'Mark as applied changes nothing in the repositories. It records the reviewed profiles as applied to those already in line, unless something was left out or skipped there.'
         : '',
       unusedValuesInWords(batch.secrets.unusedValues.value),
     ]
