@@ -372,7 +372,7 @@ const screens: Readonly<Record<string, Screen>> = {
   },
   'sign-in': {
     path: '/?signed-out',
-    visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Set up every repository the same way' }),
+    visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Configuration management for GitHub repositories' }),
   },
   repositories: {
     path: '/',

@@ -49,9 +49,9 @@ export const howItWorks: GuidePage = {
           </ul>
           <p>
             Profiles can be stored in a GitHub repository of your own, called your <strong>config repository</strong>.
-            That's optional. If you want one, set it up before you sort repositories into folders and assign profiles,
-            because those don't move with the profiles. See{' '}
-            <GuideLink to="keeping-profiles">Where your profiles are kept</GuideLink>.
+            That's optional. It makes your profiles available in any browser and records every change as a commit. If
+            you want one, set it up before you sort repositories into folders and assign profiles, because those don't
+            move with the profiles. See <GuideLink to="keeping-profiles">Where your profiles are kept</GuideLink>.
           </p>
         </>
       ),
@@ -71,9 +71,9 @@ export const howItWorks: GuidePage = {
             unchanged.
           </p>
           <p>
-            The same applies to rulesets, environments, and labels. If a profile defines one ruleset, the other rulesets
-            on a repository stay. Inside that ruleset, a list such as its rules is replaced as a whole. To treat the
-            profiles as the complete list and delete everything else, turn on{' '}
+            The same applies to rulesets, environments, Actions policies, variables, and labels. If a profile defines
+            one ruleset, the other rulesets on a repository stay. Inside that ruleset, a list such as its rules is
+            replaced as a whole. To treat the profiles as the complete list and delete everything else, turn on{' '}
             <GuideLink to="assigning" part="ownership">
               full section ownership
             </GuideLink>
@@ -116,11 +116,12 @@ export const howItWorks: GuidePage = {
           </Table>
           <p>
             After you save a change that affects repositories, Repotted asks whether to review an apply to them. If you
-            choose <Ui>Not now</Ui>, their rows show <Ui>Profile changed</Ui> until you apply it.
+            choose <Ui>Not now</Ui>, their rows show <Ui>Profile changed</Ui> until you apply the profiles or mark them
+            as applied.
           </p>
           <p>
-            The exception is a shared variable. When you change its value, Repotted asks where to update it, and writes
-            it there when you confirm.
+            Shared variables have a shorter path. When you save a new value for one, Repotted asks where to update it,
+            and writes it there when you confirm, without a separate apply.
           </p>
         </>
       ),
@@ -198,8 +199,8 @@ export const howItWorks: GuidePage = {
         <dl class="guide-words">
           <dt>Profile</dt>
           <dd>
-            A YAML file that defines the configuration of repositories. The app's editor writes it, so you don't have to
-            edit YAML.
+            A YAML file that defines the configuration of repositories. The app's editor writes it for you, except for a
+            few settings that you can change only in the file.
           </dd>
           <dt>Capture</dt>
           <dd>Read a repository's configuration from GitHub into a new profile.</dd>

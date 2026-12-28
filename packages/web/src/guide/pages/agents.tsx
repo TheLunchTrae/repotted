@@ -4,7 +4,7 @@ import { CodeBlock, GuideLink, Note, Steps, Table } from '../parts.js';
 export const agents: GuidePage = {
   slug: 'agents',
   title: 'Use Repotted with an AI agent',
-  summary: 'Give an AI agent tools to capture repositories, plan changes from a profile, and apply a plan you approve.',
+  summary: 'Give an AI agent tools to capture repositories, plan changes from a profile, and apply a plan.',
   sections: [
     {
       id: 'what-it-does',
@@ -12,8 +12,8 @@ export const agents: GuidePage = {
       body: (
         <>
           <p>
-            Repotted has an MCP server, which gives an AI agent tools to work with. It runs on your computer. You can
-            ask things like:
+            Repotted has an MCP server, which gives an AI agent tools to work with. It runs on your computer. Example
+            requests:
           </p>
           <ul>
             <li>"Which settings differ between octo-org/app and octo-org/web?"</li>

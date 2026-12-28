@@ -18,8 +18,8 @@ export const sharedDefinitions: GuidePage = {
           </p>
           <p>
             The pages <Ui>Actions policies</Ui>, <Ui>Rulesets</Ui>, <Ui>Environments</Ui>, and <Ui>Variables</Ui> hold
-            your reusable ones. Variables have more to them, so{' '}
-            <GuideLink to="variables-and-secrets">Variables and secrets</GuideLink> covers those.
+            your reusable ones. Variables are covered in{' '}
+            <GuideLink to="variables-and-secrets">Variables and secrets</GuideLink>.
           </p>
         </>
       ),

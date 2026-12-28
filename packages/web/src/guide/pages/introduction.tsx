@@ -13,9 +13,9 @@ export const introduction: GuidePage = {
       body: (
         <>
           <p>
-            GitHub configures each repository separately. Merge methods, rulesets for the main branch, workflow
-            permissions, labels, deployment approvals, and more are spread across about a dozen settings pages per
-            repository. Managing several repositories by hand has these problems:
+            On GitHub, each repository is configured separately. Merge methods, rulesets for the main branch, workflow
+            permissions, deployment approvals, and more are spread across about a dozen settings pages per repository,
+            and labels are on a page of their own. Managing several repositories by hand has these problems:
           </p>
           <ul>
             <li>
@@ -27,8 +27,8 @@ export const introduction: GuidePage = {
               times.
             </li>
             <li>
-              <strong>Configuration drift.</strong> Repositories that should match diverge, and nothing shows when or
-              why.
+              <strong>Configuration drift.</strong> Repositories that should match diverge, and nothing on their
+              settings pages points out the difference.
             </li>
             <li>
               <strong>No source of truth.</strong> The intended configuration of a repository isn't recorded anywhere.
@@ -109,8 +109,8 @@ export const introduction: GuidePage = {
             use it together, and apply.
           </li>
           <li>
-            <strong>Detect drift.</strong> Compare a repository with its profile to find settings that were changed by
-            hand.
+            <strong>Detect drift.</strong> Compare a repository with its profile to find settings that no longer match,
+            such as ones changed by hand.
           </li>
           <li>
             <strong>Keep configuration in version control.</strong> Store the profiles in a GitHub repository, and every
@@ -141,8 +141,8 @@ export const introduction: GuidePage = {
               and can remove it on GitHub.
             </li>
             <li>
-              <strong>Your own GitHub permissions apply.</strong> To change a repository, you have to be one of its
-              administrators.
+              <strong>Your own GitHub permissions apply.</strong> Repotted acts as you, so it can't do more than your
+              account can. To change a repository, you have to be one of its administrators.
             </li>
             <li>
               <strong>The app runs in your browser.</strong> It calls the GitHub API directly. Repotted's own server
@@ -150,9 +150,9 @@ export const introduction: GuidePage = {
             </li>
           </ul>
           <p>
-            Repotted doesn't monitor repositories or change them on its own. It runs when you open it and apply
-            something. It manages the settings of an organization's repositories, but not those of the organization
-            itself.
+            Repotted doesn't monitor repositories or change them on its own. It reads them while you use it, and changes
+            their settings only after you confirm. It manages the settings of an organization's repositories, but not
+            those of the organization itself.
           </p>
         </>
       ),

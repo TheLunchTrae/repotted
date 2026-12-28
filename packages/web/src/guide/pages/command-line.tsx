@@ -71,9 +71,10 @@ repotted --help
             <li>Authorize the Repotted App. The command notices by itself and finishes.</li>
             <li>
               Install the App on the repositories you want to manage, with the link that the command prints. Skip this
-              if you did it for the web app already. The guide lists{' '}
+              if you did it for the web app already. See{' '}
               <GuideLink to="access" part="permissions">
-                the permissions it asks for
+                {' '}
+                the permissions that the App asks for{' '}
               </GuideLink>
               .
             </li>
@@ -201,9 +202,9 @@ npx repotted repos
             <li>what the repository doesn't have, such as rulesets on a GitHub plan without them</li>
           </ul>
           <p>
-            Now open the file and delete what you don't want to manage. A profile changes only what it names, so a short
-            one is easier to trust. <GuideLink to="profile-file">The profile file</GuideLink> describes what can be in
-            it.
+            Now open the file and delete what you don't want to manage. A profile changes only what it defines, so a
+            short one is easier to review. <GuideLink to="profile-file">The profile file</GuideLink> describes what can
+            be in it.
           </p>
           <p>
             The profile also says whether it's for an organization or a personal account, after the repository it came

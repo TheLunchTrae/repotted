@@ -147,18 +147,19 @@ export const repositories: GuidePage = {
             stop getting its profiles, but keep what was already applied.
           </p>
           <p>
-            Folders are more than tidiness: a folder can{' '}
+            You can also{' '}
             <GuideLink to="assigning" part="folders">
-              give profiles to everything in it
+              {' '}
+              assign profiles to a folder{' '}
             </GuideLink>
-            .
+            , which every repository in it then uses .
           </p>
         </>
       ),
     },
     {
       id: 'order',
-      title: 'Put things in order',
+      title: 'Reorder folders and repositories',
       body: (
         <>
           <p>

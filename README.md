@@ -7,7 +7,7 @@ the diff, and apply it.
 It can also capture a repository's configuration as a profile: its settings,
 merge methods, Actions and security settings, Pages site, custom properties,
 autolinks, rulesets, deployment environments, and labels. A profile manages
-only what it names, so it can describe one repository or a standard that many
+only what it defines, so it can describe one repository or a standard that many
 share.
 
 ## Use it

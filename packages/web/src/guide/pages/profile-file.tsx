@@ -19,7 +19,8 @@ export const profileFile: GuidePage = {
       body: (
         <>
           <p>
-            A profile is a YAML file with a section for each part of a repository's setup. Every section is optional.
+            A profile is a YAML file with a section for each part of a repository's configuration. Every section is
+            optional.
           </p>
           <CodeBlock label="A profile with repository settings, merge methods, and a ruleset">{`
 repository:

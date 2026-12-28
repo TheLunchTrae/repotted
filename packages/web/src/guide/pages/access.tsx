@@ -5,7 +5,7 @@ export const access: GuidePage = {
   slug: 'access',
   title: 'Sign in and give access',
   summary:
-    'How sign-in works, which repositories Repotted can access, the permissions it uses, and how to revoke them.',
+    'How sign-in works, which repositories Repotted can access, the permissions it uses, and how to revoke access.',
   sections: [
     {
       id: 'sign-in',
