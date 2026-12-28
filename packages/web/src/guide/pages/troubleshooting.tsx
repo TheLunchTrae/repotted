@@ -3,8 +3,8 @@ import { GuideLink, Ui } from '../parts.js';
 
 export const troubleshooting: GuidePage = {
   slug: 'troubleshooting',
-  title: 'When something goes wrong',
-  summary: 'What the common messages mean, and what to do about them.',
+  title: 'Troubleshooting',
+  summary: 'Common problems and messages, what causes them, and how to fix them.',
   sections: [
     {
       id: 'repository-missing',
@@ -180,7 +180,7 @@ export const troubleshooting: GuidePage = {
     },
     {
       id: 'report',
-      title: 'None of these',
+      title: 'Report another problem',
       body: (
         <p>
           Look through the <a href="https://github.com/TheLunchTrae/repotted/issues">issues on GitHub</a>, or open a new

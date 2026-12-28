@@ -4,16 +4,16 @@ import { GuideLink, Steps, Ui } from '../parts.js';
 export const sharedDefinitions: GuidePage = {
   slug: 'shared-definitions',
   title: 'Reuse rulesets, environments, and policies',
-  summary: 'Keep a ruleset, environment, Actions policy, or variable in one place, and use it in many profiles.',
+  summary: 'Define a ruleset, environment, Actions policy, or variable once, and link to it from several profiles.',
   sections: [
     {
       id: 'when',
-      title: 'When you need this',
+      title: 'When to use one',
       body: (
         <>
           <p>
             A ruleset can live inside a profile, and that's the simplest way. If two profiles need the same ruleset,
-            though, you'd have two copies to keep alike. Make it reusable instead: it becomes a file of its own, and
+            though, you have two copies to keep in sync. Make it reusable instead: it becomes a file of its own, and
             both profiles link to it.
           </p>
           <p>

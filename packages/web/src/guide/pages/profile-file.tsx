@@ -4,7 +4,7 @@ import { CodeBlock, GuideLink, Note, Ui } from '../parts.js';
 export const profileFile: GuidePage = {
   slug: 'profile-file',
   title: 'The profile file',
-  summary: 'What a profile looks like as YAML, for when you edit it by hand or use the command line.',
+  summary: 'The YAML format of a profile, for editing it by hand or using the command line.',
   introduction: (
     <p>
       You don't need this page to use the web app, which writes these files for you. It helps when you edit one in your
@@ -40,8 +40,8 @@ rulesets:
             protect their default branch from being deleted or force pushed. Everything else on them stays as it is.
           </p>
           <p>
-            Repotted's own repository has a longer pair to learn from:{' '}
-            <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/base.yaml">a setup to share</a>, and{' '}
+            Repotted's own repository has a longer example, in two files:{' '}
+            <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/base.yaml">a shared profile</a>, and{' '}
             <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/repotted.yaml">
               what one repository adds to it
             </a>

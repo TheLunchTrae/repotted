@@ -104,8 +104,8 @@ fi
       body: (
         <>
           <p>
-            <code>capture</code> prints a repository's setup as a profile. With <code>--output</code>, it also writes
-            the YAML to that file.
+            <code>capture</code> prints a repository's configuration as a profile. With <code>--output</code>, it also
+            writes the YAML to that file.
           </p>
           <CodeBlock label="What capture prints">{`
 {

@@ -4,7 +4,8 @@ import { GuideLink, Steps, Table, Ui } from '../parts.js';
 export const access: GuidePage = {
   slug: 'access',
   title: 'Sign in and give access',
-  summary: 'How Repotted signs in, which repositories it can reach, what it may do there, and how to take that back.',
+  summary:
+    'How sign-in works, which repositories Repotted can access, the permissions it uses, and how to revoke them.',
   sections: [
     {
       id: 'sign-in',
@@ -56,7 +57,7 @@ export const access: GuidePage = {
     },
     {
       id: 'permissions',
-      title: 'What the App asks for, and why',
+      title: 'Permissions',
       body: (
         <>
           <Table headings={['Permission', 'What Repotted uses it for']}>
@@ -142,7 +143,7 @@ export const access: GuidePage = {
     },
     {
       id: 'take-access-away',
-      title: 'Take access away',
+      title: 'Revoke access',
       body: (
         <ul>
           <li>

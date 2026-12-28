@@ -4,7 +4,7 @@ import { CodeBlock, GuideLink, Steps, Ui } from '../parts.js';
 export const importAndExport: GuidePage = {
   slug: 'import-and-export',
   title: 'Import and export',
-  summary: 'Take a profile somewhere else as a file, bring one in, or apply a file once without keeping it.',
+  summary: 'Export a profile as a YAML file, import one, or apply a file once without saving it as a profile.',
   sections: [
     {
       id: 'export',
@@ -63,7 +63,7 @@ export const importAndExport: GuidePage = {
     },
     {
       id: 'choose-for-others',
-      title: 'Choose for whoever imports it',
+      title: 'Set the default for people who import it',
       body: (
         <>
           <p>

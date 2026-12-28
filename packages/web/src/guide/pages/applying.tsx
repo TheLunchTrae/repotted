@@ -4,11 +4,11 @@ import { GuideLink, Note, Steps, Table, Ui } from '../parts.js';
 export const applying: GuidePage = {
   slug: 'applying',
   title: 'Compare, review, and apply',
-  summary: 'See how a repository differs, decide what to change, and write it to GitHub, for one repository or many.',
+  summary: 'Compare a repository with a profile, review the diff, and apply it to one repository or several.',
   sections: [
     {
       id: 'compare',
-      title: 'Compare without changing anything',
+      title: 'Compare a repository with a profile',
       body: (
         <>
           <p>
