@@ -106,7 +106,7 @@ export const profiles: GuidePage = {
                 <Ui>Set in this profile.</Ui>
               </td>
               <td>
-                Repositories that use the profile get this value. <Ui>Remove</Ui> goes back to not managing it.
+                Repositories that use the profile get this value. <Ui>Stop managing</Ui> goes back to not managing it.
               </td>
             </tr>
             <tr>

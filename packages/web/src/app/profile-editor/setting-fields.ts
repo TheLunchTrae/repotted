@@ -406,7 +406,7 @@ export const settingSections: readonly SettingSection[] = [
     group('GitHub Pages', 'The site GitHub publishes from the repository.', [
       choice('pages', 'absent', 'Take the site down', ['Yes', true])
         .standsAlone()
-        .noted('It deletes the site on each repository. Stop managing it to describe a site instead.'),
+        .noted('It deletes the site on each repository. Leave it out to describe a site instead.'),
       choice('pages', 'build_type', 'Build from', ['A branch', 'legacy'], ['GitHub Actions', 'workflow']),
       text('pages', 'source.branch', 'Branch').under(),
       choice('pages', 'source.path', 'Folder', ['/ (root)', '/'], ['/docs', '/docs']).under(),

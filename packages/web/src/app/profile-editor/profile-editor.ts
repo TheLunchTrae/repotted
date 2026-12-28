@@ -433,9 +433,7 @@ function parseKind(field: SettingField, text: string): Parsed {
     if (field.emptyIsNull) {
       return { value: null };
     }
-    return field.allowsEmpty
-      ? { value: '' }
-      : { problem: `${field.label} can't be empty. To leave it out, reset it and stop managing it.` };
+    return field.allowsEmpty ? { value: '' } : { problem: `${field.label} can't be empty. Type a value, or reset it.` };
   }
   return { value: trimmed };
 }

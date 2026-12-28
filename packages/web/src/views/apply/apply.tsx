@@ -329,7 +329,9 @@ export function ApplyPage({
             )}
             {apply.canRecordWithoutChanges.value && (
               <p class="muted small">
-                {`Mark as applied writes nothing to GitHub. It records this version of the repository's ${assignedNouns}, so the repository no longer shows as changed or not applied.`}
+                {state.assignment.kind === 'add'
+                  ? `Mark as applied changes nothing in the repository. It adds ${state.assignment.profileName} to the repository's profiles and records it as applied.`
+                  : `Mark as applied changes nothing in the repository. It records this version of its ${assignedNouns}, so it no longer shows as changed or not applied.`}
               </p>
             )}
             {state.assignment.kind === 'own' && !apply.canRecordWithoutChanges.value && (
