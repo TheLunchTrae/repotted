@@ -335,7 +335,8 @@ export const profiles: GuidePage = {
           <p>
             <Ui>Show YAML</Ui> shows the file, but doesn't edit it. To change it, edit the file where you keep your
             profiles, and click <Ui>Sync</Ui>. If you keep them in this browser, <Ui>Export</Ui> the profile, edit the
-            file, and <Ui>Import</Ui> it under a new name.
+            file, and <Ui>Import</Ui> it under a new name. <GuideLink to="profile-file">The profile file</GuideLink>{' '}
+            describes everything it can hold.
           </p>
         </>
       ),

@@ -6,12 +6,13 @@ import { exit, stderr } from 'node:process';
 // Docs that explain the code name it, so a rename or deletion that misses
 // them shows up here instead of misleading the next reader.
 const codeDocs = /^(?:AGENTS\.md|CONTEXT\.md|docs\/developer\/.+\.md)$/u;
-const userDocs = /^docs\/user\//u;
 const repositoryPath = /^(?:packages|scripts|docs|examples|types|\.config|\.github\/(?:actions|workflows))\//u;
 const sourceFileName = /^[\w./-]+\.(?:ts|tsx|mjs)$/u;
-const sourcePath = /(?:^|\/)(?:packages|scripts|src)\/|\.(?:ts|tsx|mjs)$/u;
 const camelCase = /^[a-z]+[A-Z][A-Za-z\d]*$/u;
 const pascalCompound = /^[A-Z][a-z\d]+[A-Z][A-Za-z\d]*$/u;
+const guidePage = /^packages\/web\/src\/guide\/pages\/.+\.tsx$/u;
+const linkToGuide = /https:\/\/repotted\.dev\/guide(?:\/([\w-]+))?(?:#([\w-]+))?/gu;
+const guideLinkToRepository = /https:\/\/github\.com\/TheLunchTrae\/repotted\/blob\/main\/([^"#]+)(?:#([^"]+))?/gu;
 const member = /^[A-Za-z_$][\w$]*\.([a-z_$][\w$]*)(?:\(\))?$/u;
 
 function git(...arguments_) {
@@ -110,9 +111,45 @@ function checkLink(file, lineNumber, target) {
     report(file, lineNumber, `link to ${target}: no such file`);
   } else if (anchor !== undefined && resolved.endsWith('.md') && !hasAnchor(resolved, anchor)) {
     report(file, lineNumber, `link to ${target}: no such heading`);
-  } else if (userDocs.test(file) && sourcePath.test(resolved)) {
-    report(file, lineNumber, `link to ${target}: the user guide describes behavior, not source`);
   }
+}
+
+const guideSections = new Map(
+  files
+    .filter((file) => guidePage.test(file))
+    .map((file) => {
+      const source = readFileSync(file, 'utf8');
+      return [
+        /^ {2}slug: '([^']*)'/mu.exec(source)?.[1],
+        new Set([...source.matchAll(/^ {6}id: '([^']+)'/gmu)].map(([, id]) => id)),
+      ];
+    }),
+);
+
+function checkLinksBetweenGuideAndRepository(file) {
+  const text = readFileSync(file, 'utf8');
+  const lineAt = (index) => text.slice(0, index).split('\n').length;
+  for (const { 0: link, 1: slug = '', 2: section, index } of text.matchAll(linkToGuide)) {
+    const sections = guideSections.get(slug);
+    if (sections === undefined) {
+      report(file, lineAt(index), `link to ${link}: the guide has no such page`);
+    } else if (section !== undefined && !sections.has(section)) {
+      report(file, lineAt(index), `link to ${link}: the page has no such section`);
+    }
+  }
+  if (guidePage.test(file)) {
+    for (const { 0: link, 1: target, 2: anchor, index } of text.matchAll(guideLinkToRepository)) {
+      if (!fileSet.has(target)) {
+        report(file, lineAt(index), `link to ${link}: no such file`);
+      } else if (anchor !== undefined && !hasAnchor(target, anchor)) {
+        report(file, lineAt(index), `link to ${link}: no such heading`);
+      }
+    }
+  }
+}
+
+for (const file of files.filter((name) => /\.(?:md|tsx?)$/u.test(name))) {
+  checkLinksBetweenGuideAndRepository(file);
 }
 
 // A code span can wrap onto the next line of its paragraph.
@@ -132,10 +169,6 @@ for (const file of markdown) {
     // A code span that links to a web page names something outside, such
     // as a web platform or GitHub API, with its documentation.
     const linked = prose[index - 1] === '[' && /^\]\([a-z][\w+.-]*:/iu.test(prose.slice(index + span.length));
-    if (userDocs.test(file) && sourcePath.test(code)) {
-      report(file, line, `\`${code}\`: the user guide describes behavior, not source`);
-      continue;
-    }
     if (!codeDocs.test(file) || linked) {
       continue;
     }

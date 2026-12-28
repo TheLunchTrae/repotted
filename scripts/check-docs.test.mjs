@@ -21,8 +21,8 @@ test('reports links and code names that no longer match the repository', async (
       '',
       '## Plans and `apply`',
       '',
-      'See [plans](#plans-and-apply), [the user guide](../user/use.md#apply), and [sign-in](../../packages/cli/src/auth/).',
-      'See [gone](missing.md) and [a heading](../user/use.md#no-such-heading).',
+      'See [plans](#plans-and-apply), [the examples](../../examples/use.md#apply), and [sign-in](../../packages/cli/src/auth/).',
+      'See [gone](missing.md) and [a heading](../../examples/use.md#no-such-heading).',
       '`resolveToken` in `auth/sign-in.ts` and `FakeGitHub` hold; `dist/repotted.js` is built.',
       '`packages/cli/dist/repotted.js` is a build product.',
       '`resolveTokens` in `auth.ts`, and `Account.refused`, moved.',
@@ -42,13 +42,12 @@ test('reports links and code names that no longer match the repository', async (
       '',
       'See [`resolveTokens`](../../packages/cli/src/auth/sign-in.ts).',
     ].join('\n'),
-    'docs/user/use.md': [
+    'examples/use.md': [
       '# Use',
       '',
       '## Apply',
       '',
       'Profiles such as `examples/base.yaml` and `settings.has_wiki` read as written.',
-      'The planner in `packages/core/src/plan/plan.ts` and [its source](../../packages/cli/src/auth/sign-in.ts).',
       '',
       '## `_headers`',
       '',
@@ -58,7 +57,7 @@ test('reports links and code names that no longer match the repository', async (
 
   expect(violations).toEqual([
     'docs/developer/guide.md:6: link to missing.md: no such file',
-    'docs/developer/guide.md:6: link to ../user/use.md#no-such-heading: no such heading',
+    'docs/developer/guide.md:6: link to ../../examples/use.md#no-such-heading: no such heading',
     'docs/developer/guide.md:9: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/developer/guide.md:9: `auth.ts`: no tracked file has this name',
     'docs/developer/guide.md:9: `Account.refused`: not found in the code or config; link it to its documentation if it names an outside API',
@@ -66,8 +65,6 @@ test('reports links and code names that no longer match the repository', async (
     'docs/developer/guide.md:20: link to old.md: no such file',
     'docs/developer/guide.md:22: `branchProtectionRules`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/developer/guide.md:24: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
-    'docs/user/use.md:6: link to ../../packages/cli/src/auth/sign-in.ts: the user guide describes behavior, not source',
-    'docs/user/use.md:6: `packages/core/src/plan/plan.ts`: the user guide describes behavior, not source',
   ]);
 });
 
@@ -80,12 +77,46 @@ test('checks the code names on every line of a paragraph that wraps a code span'
       '',
       'Then `resolveToken` and `resolveTokens` run.',
     ].join('\n'),
-    'docs/user/use.md': '# Use\n',
+    'examples/use.md': '# Use\n',
   });
 
   expect(violations).toEqual([
     'docs/developer/guide.md:2: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
     'docs/developer/guide.md:2: `auth.ts`: no tracked file has this name',
     'docs/developer/guide.md:5: `resolveTokens`: not found in the code or config; link it to its documentation if it names an outside API',
+  ]);
+});
+
+test('reports links between the guide and the repository that lead nowhere', async () => {
+  const violations = await check({
+    'docs/developer/guide.md': [
+      'See [the guide](https://repotted.dev/guide) and [sign in](https://repotted.dev/guide/access#sign-in).',
+      'See [a page](https://repotted.dev/guide/gone) and [a section](https://repotted.dev/guide/access#gone).',
+    ].join('\n'),
+    'examples/use.md': '# Use\n',
+    'packages/web/src/guide/pages/introduction.tsx': "export const introduction = {\n  slug: '',\n};\n",
+    'packages/web/src/guide/pages/access.tsx': [
+      'export const access = {',
+      "  slug: 'access',",
+      '  sections: [',
+      '    {',
+      "      id: 'sign-in',",
+      '      body: <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#use">Use</a>,',
+      '    },',
+      '    {',
+      "      id: 'more',",
+      '      body: <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#gone">Gone</a>,',
+      '    },',
+      '  ],',
+      '};',
+      'const gone = <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/gone.yaml">Gone</a>;',
+    ].join('\n'),
+  });
+
+  expect(violations).toEqual([
+    'docs/developer/guide.md:2: link to https://repotted.dev/guide/gone: the guide has no such page',
+    'docs/developer/guide.md:2: link to https://repotted.dev/guide/access#gone: the page has no such section',
+    'packages/web/src/guide/pages/access.tsx:10: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#gone: no such heading',
+    'packages/web/src/guide/pages/access.tsx:14: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/gone.yaml: no such file',
   ]);
 });

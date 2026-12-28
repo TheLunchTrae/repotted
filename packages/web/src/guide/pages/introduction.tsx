@@ -150,19 +150,27 @@ export const introduction: GuidePage = {
       id: 'next',
       title: 'Where to go next',
       body: (
-        <Steps>
-          <li>
-            <GuideLink to="how-it-works">How Repotted works</GuideLink> explains the few ideas you need, in about five
-            minutes.
-          </li>
-          <li>
-            <GuideLink to="first-apply">Your first apply</GuideLink> takes you from signing in to a first change on a
-            repository.
-          </li>
-          <li>
-            After that, the pages under <strong>Use Repotted</strong> each cover one job. Read them when you need them.
-          </li>
-        </Steps>
+        <>
+          <Steps>
+            <li>
+              <GuideLink to="how-it-works">How Repotted works</GuideLink> explains the few ideas you need, in about five
+              minutes.
+            </li>
+            <li>
+              <GuideLink to="first-apply">Your first apply</GuideLink> takes you from signing in to a first change on a
+              repository.
+            </li>
+            <li>
+              After that, the pages under <strong>Use Repotted</strong> each cover one job. Read them when you need
+              them.
+            </li>
+          </Steps>
+          <p>
+            This guide is mostly about the web app. Repotted also has{' '}
+            <GuideLink to="command-line">a command line</GuideLink>, for scripts and terminals, and works{' '}
+            <GuideLink to="agents">with an AI agent</GuideLink>.
+          </p>
+        </>
       ),
     },
   ],

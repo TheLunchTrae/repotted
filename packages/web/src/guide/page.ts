@@ -14,7 +14,11 @@ export type GuideSlug =
   | 'shared-definitions'
   | 'variables-and-secrets'
   | 'import-and-export'
-  | 'troubleshooting';
+  | 'troubleshooting'
+  | 'profile-file'
+  | 'command-line'
+  | 'agents'
+  | 'json-output';
 
 export interface GuideSection {
   /** The section's address on its page. Links from elsewhere use it, so it stays when the title changes. */

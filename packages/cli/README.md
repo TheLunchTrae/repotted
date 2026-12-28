@@ -12,8 +12,9 @@ npx repotted plan octo-org/app --profile app.yaml --out plan.json
 npx repotted apply plan.json
 ```
 
-- [User guide](https://github.com/TheLunchTrae/repotted/blob/main/docs/user/README.md): use the web app, the CLI,
-  and the MCP server, and write profiles.
+- [The command line](https://repotted.dev/guide/command-line): every command, with examples.
+- [Use Repotted with an AI agent](https://repotted.dev/guide/agents): set up the MCP server.
+- [User guide](https://repotted.dev/guide): what Repotted is for, profiles, and the web app.
 - [Developer guide](https://github.com/TheLunchTrae/repotted/blob/main/docs/developer/README.md): how Repotted works and why, and
   how to build, test, and release it.
 
