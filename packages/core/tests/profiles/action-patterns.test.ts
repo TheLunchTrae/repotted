@@ -299,6 +299,44 @@ describe('checkActionPatterns', () => {
     expect(checks.slice(20).map((check) => check.status)).toEqual(['unchecked', 'invalid']);
   });
 
+  test('asks nothing more for the lookups under way once GitHub limits one', async () => {
+    const paths: string[] = [];
+    const limitLands = Promise.withResolvers<undefined>();
+    const github: GitHub = {
+      request: async (_method, path) => {
+        paths.push(path);
+        await limitLands.promise;
+        if (path === '/repos/octo-org/limited') {
+          throw responseError(403, { message: 'API rate limit exceeded' }, { 'x-ratelimit-remaining': '0' });
+        }
+        return { full_name: path.replace('/repos/', '') };
+      },
+    };
+
+    const checking = checkActionPatterns(github, [
+      'octo-org/limited',
+      'octo-org/ref@v1',
+      'octo-org/path/init',
+      'octo-org/whole',
+    ]);
+    limitLands.resolve(undefined);
+    const checks = await checking;
+
+    const error = { blocks: false, status: 'error', message: 'API rate limit exceeded', rate_limited: true };
+    expect(checks).toEqual([
+      { pattern: 'octo-org/limited', ...error },
+      { pattern: 'octo-org/ref@v1', ...error },
+      { pattern: 'octo-org/path/init', ...error },
+      { pattern: 'octo-org/whole', blocks: false, status: 'match', repository: 'octo-org/whole', archived: false },
+    ]);
+    expect(paths).toEqual([
+      '/repos/octo-org/limited',
+      '/repos/octo-org/ref',
+      '/repos/octo-org/path',
+      '/repos/octo-org/whole',
+    ]);
+  });
+
   test('fails as a whole when GitHub rejects the sign-in', async () => {
     const rejected = new GitHubError(401, 'Bad credentials');
 

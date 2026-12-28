@@ -243,8 +243,8 @@ diagnostic and not a failure. `--help` and `--version` still print text.
   - `not_found`, with `missing`, `owner` or `repository`, and `name`, when
     GitHub has none that the sign-in can see.
   - `error`, with `message` and `rate_limited`, when the lookup failed. Once
-    one lookup is rate limited, every pattern not yet looked up has this
-    status too, with `rate_limited` true, without a request.
+    one lookup is rate limited, no more requests are sent, and every pattern
+    whose lookup isn't finished has this status too, with `rate_limited` true.
 - `find-actions` prints `{ results }`, at most ten repositories, most
   starred first, each as `{ repository, description, stars, action_file }`.
   `description` may be null, and `action_file` is `action.yml` or

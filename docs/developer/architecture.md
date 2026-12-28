@@ -628,7 +628,8 @@ ends the old one; [The GitHub App](github-app.md) describes the sign-in.
 `packages/core/src/profiles/action-patterns.ts` checks allowed action patterns and
 searches for actions, for `check-actions`, `find-actions` and the MCP tools
 of the same names. Both only read. A lookup's failure belongs to its pattern,
-so one pattern's failure leaves the others checked. GitHub has no API that
+so one pattern's failure leaves the others checked, but once GitHub limits one,
+no lookup sends another request, not even one under way. GitHub has no API that
 searches the Marketplace's actions, so `findActions` searches repositories, and
 a result may not be an action.
 

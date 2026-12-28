@@ -1,5 +1,5 @@
 import { resolveProfile } from '@repotted/core';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
@@ -88,6 +88,31 @@ test('an import keeps the profile already there and stays open to be renamed', a
   expect(await profiles.saveImport('service', '')).toBe('service.yaml is already in the profiles folder.');
   expect(profiles.importing.value?.editor).toBeDefined();
   expect(await profiles.saveImport('service copy', '')).toBeUndefined();
+});
+
+test('an import checks its action patterns, unless it is cancelled while its editor loads', async () => {
+  const github = new FakeGitRepository();
+  const request = vi.spyOn(github, 'request');
+  const profiles = new Profiles(github, memory(), () => undefined);
+  await profiles.refresh();
+  const text = 'actions: { allowed_actions: selected, selected_actions: { patterns_allowed: [octo-org/deploy] } }\n';
+
+  await profiles.startImport('web.yaml', text);
+  expect(request.mock.calls).toEqual([['GET', '/repos/octo-org/deploy']]);
+  await profiles.importing.value?.editor?.type(
+    field('actions.selected_actions.patterns_allowed'),
+    'octo-org/deploy\nocto-org/typed',
+  );
+  await vi.waitFor(() => {
+    expect(request).toHaveBeenLastCalledWith('GET', '/repos/octo-org/typed');
+  });
+  await profiles.cancelImport();
+  request.mockClear();
+
+  const starting = profiles.startImport('web.yaml', text);
+  await profiles.cancelImport();
+  expect(await starting).toBe('The import was cancelled.');
+  expect(request).not.toHaveBeenCalled();
 });
 
 test('a library takes only its own kind of file', async () => {

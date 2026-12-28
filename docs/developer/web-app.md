@@ -1029,7 +1029,10 @@ changes, marked as needing access; the heading and confirmation list only
 the ready repositories with changes and no locks.
 
 `action-pattern-checks.ts` and `action-search.ts` check and search for allowed
-action patterns with the engine's `checkActionPatterns` and `findActions`.
+action patterns with the engine's `checkActionPatterns` and `findActions`. No
+pattern check starts for a profile that is closed, an import that is cancelled,
+or own settings that others replaced, even while they load. A closed profile's
+check starts when it opens again.
 
 The editor opens on the file's own [draft](architecture.md#drafts) and saves
 two ways: **Save** makes every row apply and takes out the draft, and

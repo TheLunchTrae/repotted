@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {
+      "pattern": "octo-org/limited",
+      "blocks": false,
+      "status": "error",
+      "message": "API rate limit exceeded",
+      "rate_limited": true
+    }
+  ]
+}

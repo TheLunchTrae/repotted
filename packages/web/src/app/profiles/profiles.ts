@@ -2475,6 +2475,10 @@ export class Profiles {
         ...profileStore,
         fileBeingAdded: { variablesBeside: await variablesBesideEditor(staged) },
       });
+      editor.patterns?.runOnlyWhile(() => {
+        const current = this.importing.peek();
+        return current === importing || current?.editor === editor;
+      });
       await editor.load();
       if (this.importing.value !== importing) {
         return 'The import was cancelled.';
@@ -2581,16 +2585,19 @@ export class Profiles {
     if (listing === undefined) {
       return;
     }
-    let editor = this.#editors.value.find((item) => item.ownSettingsOf === undefined && item.file === listing.file);
-    if (editor === undefined) {
-      editor = new ProfileEditor(listing.file, this.#githubChecks(), {
+    const openedBefore = this.editor.value;
+    if (openedBefore === undefined) {
+      const editor = new ProfileEditor(listing.file, this.#githubChecks(), {
         ...profileStore,
         sharedDefinitions: 'link every kind',
         saveReusable: (file, edits, definitions) =>
           saveReusableDefinitions(this.folder.value, file, edits, definitions),
       });
+      editor.patterns?.runOnlyWhile(() => this.editor.peek() === editor);
       this.#editors.value = [...this.#editors.value, editor];
       await editor.load();
+    } else {
+      openedBefore.patterns?.startRunPutOff();
     }
     const text = await readFile(listing.file, 'utf8').catch(() => undefined);
     // Another profile may have been chosen while this one was read.
@@ -2622,6 +2629,7 @@ export class Profiles {
       this.#githubChecks(),
       ownSettingsStore(this.folder.value, repository, profilesUnder),
     );
+    editor.patterns?.runOnlyWhile(() => this.#editors.peek().includes(editor));
     this.#editors.value = [...this.#editors.value.filter((other) => other !== open), editor];
     await editor.load();
   }

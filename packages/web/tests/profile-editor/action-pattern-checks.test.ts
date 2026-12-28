@@ -172,6 +172,25 @@ test('a run that fails as a whole fails the runs after it without asking', async
   expect(kinds(checks).every((kind) => kind === 'failed')).toBe(true);
 });
 
+test("a run that reaches GitHub's limit fails the runs after it without asking", async () => {
+  const github = held();
+  const checks = new ActionPatternChecks(github.check);
+  checks.follow(Array.from({ length: 150 }, (_, index) => `owner/repo-${index}`));
+
+  await github.land((pattern) =>
+    pattern === 'owner/repo-99'
+      ? { pattern, status: 'error', blocks: false, message: 'API rate limit exceeded', rate_limited: true }
+      : match(pattern),
+  );
+
+  expect(github.runs).toHaveLength(1);
+  expect(kinds(checks).slice(98, 101)).toEqual(['checked', 'failed', 'failed']);
+  expect(checks.lines.value.at(-1)?.state).toEqual({
+    kind: 'failed',
+    message: "GitHub's limit is reached. Check again in a while.",
+  });
+});
+
 test('a change to another setting hands the same list over and starts no pause again', () => {
   const github = held();
   const checks = new ActionPatternChecks(github.check);
