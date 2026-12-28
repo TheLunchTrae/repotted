@@ -752,8 +752,8 @@ npx repotted profile app.yaml --label '{"name":"bug","color":"d73a4a"}'
           </ul>
           <h3>Rename an entry</h3>
           <p>
-            Drop the old name and write the new one in one command. Options apply in the order you give them. The entry
-            keeps its place in the file:
+            Drop the old name and write the new one right after it, in one command. The entry then keeps its place in
+            the file:
           </p>
           <CodeBlock label="Rename a label">{`
 npx repotted profile app.yaml --drop-label bug --label '{"name":"defect","color":"d73a4a","renamed_from":["bug"]}'
@@ -789,8 +789,8 @@ npx repotted profile app.yaml --drop-label bug --label '{"name":"defect","color"
               <code>--drop-draft-label</code> take one out.
             </li>
             <li>
-              To finish a draft entry, drop the draft and write the entry without <code>"draft": true</code>, in one
-              command.
+              To finish a draft entry, drop the draft and right after it write the entry without{' '}
+              <code>"draft": true</code>, in one command.
             </li>
             <li>
               To plan what the profile stops managing once the draft is finished, set a list, as in{' '}

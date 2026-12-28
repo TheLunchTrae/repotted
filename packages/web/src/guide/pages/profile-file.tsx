@@ -281,7 +281,7 @@ pages:
           <p>
             In <code>ref_name</code>, branch patterns start with <code>refs/heads/</code>, and tag patterns with{' '}
             <code>refs/tags/</code>, as in <code>refs/heads/release/*</code>. <code>~DEFAULT_BRANCH</code> and{' '}
-            <code>~ALL</code> are written without one.
+            <code>~ALL</code> have no such prefix.
           </p>
           <p>
             <code>enforcement: disabled</code> isn't a{' '}
@@ -702,9 +702,9 @@ references:
           <p>
             Full section ownership isn't part of a profile. You choose it for a repository, or for one apply. In the
             sections you choose, an apply of all the repository's profiles deletes every entry on GitHub that they don't
-            list. It works for <code>actions_policies</code>, <code>rulesets</code>, <code>environments</code>,{' '}
-            <code>variables</code>, and <code>labels</code>, and from the command line or an agent for{' '}
-            <code>autolinks</code> too.{' '}
+            list. If you turn it on for an apply of a single profile, that apply deletes too. It works for{' '}
+            <code>actions_policies</code>, <code>rulesets</code>, <code>environments</code>, <code>variables</code>, and{' '}
+            <code>labels</code>, and from the command line or an agent for <code>autolinks</code> too.{' '}
             <GuideLink to="assigning" part="ownership">
               Full section ownership
             </GuideLink>{' '}
