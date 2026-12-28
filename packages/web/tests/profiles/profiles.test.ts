@@ -427,6 +427,8 @@ test('a new profile never takes a name that is there, whatever its case, or one 
   expect(profiles.nameProblem('nul', '')).toContain('Windows keeps the name nul');
   expect(profiles.nameProblem('con.old', '')).toContain('Windows keeps the name con.old');
   expect(profiles.nameProblem('a\tb', '')).toContain('A name cannot');
+  expect(profiles.nameProblem('a\u200Bb', '')).toContain(String.raw`this one holds \u200b`);
+  expect(profiles.nameProblem('👩‍💻', '')).toBeUndefined();
   expect(profiles.nameProblem('mine.yaml', '')).toBe('Leave out the file ending; Repotted adds .yaml.');
   expect(await profiles.create({ name: 'out', folder: '../..', start, ownerType: undefined })).toBe(
     '../.. is not a folder a profile can go in.',

@@ -28,6 +28,9 @@ import {
   skippedDrafts,
   StalePlanError,
   stringifyProfile,
+  visibleLines,
+  visibleText,
+  visibleYaml,
   withReadLimit,
 } from '@repotted/core';
 import { z } from 'zod';
@@ -42,7 +45,8 @@ export interface ServerOptions {
 }
 
 function text(value: string, isError = false): CallToolResult {
-  return isError ? { content: [{ type: 'text', text: value }], isError } : { content: [{ type: 'text', text: value }] };
+  const content = [{ type: 'text' as const, text: visibleLines(value) }];
+  return isError ? { content, isError } : { content };
 }
 
 async function attempt(work: () => Promise<CallToolResult>): Promise<CallToolResult> {
@@ -97,7 +101,7 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
           kind === undefined
             ? await captureProfile(await options.github(), parseRepo(repositoryName))
             : await captureDefinition(await options.github(), parseRepo(repositoryName), kind, name);
-        const yaml = stringifyProfile(result.profile);
+        const yaml = visibleYaml(stringifyProfile(result.profile));
         return text([yaml, ...result.warnings.map((warning) => `# ${describeWarning(warning)}`)].join('\n'));
       }),
   );
@@ -160,7 +164,11 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
     },
     ({ patterns }) =>
       attempt(async () =>
-        text((await checkActionPatterns(await options.github(), patterns)).map(describeActionCheck).join('\n')),
+        text(
+          (await checkActionPatterns(await options.github(), patterns))
+            .map((check) => visibleText(describeActionCheck(check)))
+            .join('\n'),
+        ),
       ),
   );
 
@@ -176,7 +184,11 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
     ({ query }) =>
       attempt(async () => {
         const found = await findActions(await options.github(), query);
-        return text(found.length === 0 ? 'GitHub found no repositories.' : found.map(describeFoundAction).join('\n'));
+        return text(
+          found.length === 0
+            ? 'GitHub found no repositories.'
+            : found.map((action) => visibleText(describeFoundAction(action))).join('\n'),
+        );
       }),
   );
 

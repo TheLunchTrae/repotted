@@ -144,8 +144,21 @@ export function sameName(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
 }
 
+/** A URL reads `.` and `..` as folders. */
+export function fitsInPath(name: string): boolean {
+  return !/^\.{0,2}$/u.test(name);
+}
+
+/** One name in the path of a request. */
+export function pathSegment(name: string): string {
+  if (!fitsInPath(name)) {
+    throw new Error(`GitHub's API has no address for the name "${name}"`);
+  }
+  return encodeURIComponent(name);
+}
+
 export function repoPath(repo: RepoRef): string {
-  return `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
+  return `/repos/${pathSegment(repo.owner)}/${pathSegment(repo.name)}`;
 }
 
 const octokitRequestError = z.object({

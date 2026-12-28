@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { type GitHub, GitHubError } from './client.js';
+import { type GitHub, GitHubError, pathSegment } from './client.js';
 
 const app = z.object({ id: z.number().int(), slug: z.string(), name: z.string() });
 
@@ -17,7 +17,7 @@ export function gitHubAppSlug(typed: string): string | undefined {
 export async function findGitHubApp(github: GitHub, slug: string): Promise<FoundGitHubApp | undefined> {
   let answer: unknown;
   try {
-    answer = await github.request('GET', `/apps/${encodeURIComponent(slug)}`);
+    answer = await github.request('GET', `/apps/${pathSegment(slug)}`);
   } catch (error) {
     if (error instanceof GitHubError && error.status === 404 && error.receivedResponse) {
       return undefined;

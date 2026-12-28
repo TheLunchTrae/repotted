@@ -16,6 +16,7 @@ import {
   settingCondition,
   skippedDrafts,
   type StagedApply,
+  visibleText,
 } from '@repotted/core';
 
 import { dirname } from '../../engine/path.js';
@@ -195,7 +196,7 @@ export function exclusionLabel(key: string): string {
   const slash = key.indexOf('/');
   if (slash !== -1) {
     const noun = entryNounByList[key.slice(0, slash)] ?? 'entry';
-    return `${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${key.slice(slash + 1)}`;
+    return visibleText(`${noun.charAt(0).toUpperCase()}${noun.slice(1)}: ${key.slice(slash + 1)}`);
   }
   if (key === 'pages') {
     return 'GitHub Pages site';

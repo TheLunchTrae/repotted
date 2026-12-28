@@ -1,6 +1,7 @@
 import { GitHubError } from '../github/client.js';
 import { type Lock, permissionMissingFor } from '../github/permissions.js';
 import { listSectionEntries, isListSection } from '../profiles/schema.js';
+import { visibleText } from '../shared/visible-text.js';
 import type { ApplyError } from './apply.js';
 import type { Section, Warning } from './change.js';
 import type { Plan, Skipped } from './plan.js';
@@ -22,20 +23,20 @@ function describeTarget(section: Section, target: string): string {
 export function describeSkipped({ section, target, unset }: Skipped): string {
   const named = isListSection(section) ? describeTarget(section, target) : `${section}.${target}`;
   if (unset === true) {
-    return `${named} (stops managing it)`;
+    return visibleText(`${named} (stops managing it)`);
   }
-  return section === 'pages' && target === 'absent' ? 'pages.absent (turns the Pages site off)' : named;
+  return section === 'pages' && target === 'absent' ? 'pages.absent (turns the Pages site off)' : visibleText(named);
 }
 
 export function describeWarning({ section, key, field, cause, message }: Warning): string {
   if (cause === undefined || section === undefined) {
-    return message;
+    return visibleText(message);
   }
   const where =
     isListSection(section) && key !== undefined
       ? `${field === undefined ? '' : `${field} of `}${listSectionEntries[section].noun} "${key}"`
       : [section, key, field].filter((part) => part !== undefined).join('.');
-  return `Skipped ${where}: ${message}`;
+  return visibleText(`Skipped ${where}: ${message}`);
 }
 
 /** Quoted where a shell would read it as more than one word. */
@@ -82,7 +83,7 @@ export function formatPlan(plan: Plan, locks: readonly Lock[] = []): string {
   for (const warning of plan.warnings) {
     lines.push(`  ! ${describeWarning(warning)}`);
   }
-  return lines.join('\n');
+  return lines.map(visibleText).join('\n');
 }
 
 function missingPermission({ cause, failed }: ApplyError): string | undefined {
@@ -118,5 +119,5 @@ export function describeFailure(error: ApplyError): string {
     );
   }
   lines.push('Nothing after the failed change was written. Plan again to see where the repository stands.');
-  return lines.join('\n');
+  return lines.map(visibleText).join('\n');
 }

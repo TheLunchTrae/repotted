@@ -1,8 +1,16 @@
 import { z } from 'zod';
 
-import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
+import {
+  fitsInPath,
+  type GitHub,
+  GitHubError,
+  pathSegment,
+  readAllPages,
+  repoPath,
+  type RepoRef,
+} from '../../github/client.js';
 import { type Label, type LabelEntry, labelKey } from '../../profiles/schema.js';
-import { type Change, entryChange, type SectionPlan, type Warning } from '../change.js';
+import { type Change, entryChange, nameNotInPathWarning, type SectionPlan, type Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, type FieldChange } from '../match.js';
 
@@ -72,7 +80,7 @@ export function planLabels(desired: readonly LabelEntry[], live: LiveLabels, rep
     return { changes: [], warnings: [{ section: 'labels', ...warningForUnavailable(live) }] };
   }
   const path = `${repoPath(repo)}/labels`;
-  const labelPath = (name: string): string => `${path}/${encodeURIComponent(name)}`;
+  const labelPath = (name: string): string => `${path}/${pathSegment(name)}`;
   const find = (name: string): LiveLabel | undefined =>
     live.labels.find((item) => labelKey(item.name) === labelKey(name));
   const deletes: Change[] = [];
@@ -83,7 +91,9 @@ export function planLabels(desired: readonly LabelEntry[], live: LiveLabels, rep
   for (const entry of desired) {
     const current = find(entry.name);
     if (entry.absent === true) {
-      if (current !== undefined) {
+      if (current !== undefined && !fitsInPath(current.name)) {
+        warnings.push(nameNotInPathWarning('labels', current.name));
+      } else if (current !== undefined) {
         const request = { method: 'DELETE', path: labelPath(current.name) } as const;
         deletes.push(entryChange('labels', 'delete', entry.name, [], request));
       }

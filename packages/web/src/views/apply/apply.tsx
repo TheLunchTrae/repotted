@@ -1,3 +1,4 @@
+import { visibleText } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { loadingTexts } from '../layout/loading-lines.js';
@@ -225,11 +226,11 @@ export function ApplyPage({
                 <ul class="left-out">
                   {state.leftOut.map((key) => (
                     <li key={key}>
-                      <span class="mono small">{key}</span>{' '}
+                      <span class="mono small">{visibleText(key)}</span>{' '}
                       <button
                         class="link link-in-text"
                         type="button"
-                        aria-label={`Put back ${key}`}
+                        aria-label={`Put back ${visibleText(key)}`}
                         disabled={apply.holdsInvalidEdits.value}
                         onClick={() => {
                           run(apply.leaveOut(key, false));
@@ -468,11 +469,11 @@ export function ApplyPage({
                   <ul class="rows" role="list">
                     {leftOut.map((key) => (
                       <li key={key} class="compare-row">
-                        <span class="compare-what mono">{key}</span>
+                        <span class="compare-what mono">{visibleText(key)}</span>
                         <button
                           class="button button-quiet button-small"
                           type="button"
-                          aria-label={`Put back ${key}`}
+                          aria-label={`Put back ${visibleText(key)}`}
                           onClick={() => {
                             run(apply.leaveOut(key, false));
                           }}

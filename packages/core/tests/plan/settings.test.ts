@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { GitHubError, parseRepo } from '../../src/github/client.js';
 import { ApplyError, applyPlan } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
-import { describeFailure } from '../../src/plan/format.js';
+import { describeFailure, describeWarning } from '../../src/plan/format.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { editProfile, parseProfile, resolveProfilesTogether, stringifyProfile } from '../../src/profiles/profile.js';
 import { profile as profileSchema, type Profile } from '../../src/profiles/schema.js';
@@ -340,6 +340,40 @@ describe('capture of every section', () => {
     expect(profile.custom_properties).toEqual({ team: 'platform' });
     expect(profile.security).toMatchObject({ vulnerability_alerts: true, automated_security_fixes: true });
     expect((await createPlan(github, repo, profile)).changes).toEqual([]);
+  });
+
+  test('leaves out, with a warning, an entry whose name a profile cannot hold', async () => {
+    const hidden = 'a\u200Bb';
+    const github = new FakeGitHub({
+      autolinks: [
+        { id: 1, key_prefix: hidden, url_template: 'https://example.com/<num>', is_alphanumeric: true },
+        { id: 2, key_prefix: 'T-', url_template: 'https://example.com/<num>', is_alphanumeric: true },
+      ],
+      rulesets: [liveRuleset(1, hidden)],
+      environments: [liveEnvironment(hidden), liveEnvironment('..'), liveEnvironment('production')],
+      labels: ['👩‍💻 code', hidden].map((name, id) => ({
+        id,
+        name,
+        color: 'ededed',
+        description: null,
+        default: false,
+      })),
+    });
+    const { profile, warnings } = await captureProfile(github, repo);
+
+    expect(warnings.map(({ section, key, cause }) => [section, key, cause])).toEqual([
+      ['autolinks', hidden, 'unloadable'],
+      ['rulesets', hidden, 'unloadable'],
+      ['environments', hidden, 'unloadable'],
+      ['environments', '..', 'unloadable'],
+      ['labels', hidden, 'unloadable'],
+    ]);
+    expect(warnings.map(describeWarning)[0]).toBe(
+      String.raw`Skipped autolink "a\u200bb": a profile cannot hold "a\u200bb" at key_prefix (A name can't hold a control or invisible character, as this one holds \u200b)`,
+    );
+    expect(profile.autolinks?.map((entry) => entry.key_prefix)).toEqual(['T-']);
+    expect(profile.environments?.map(({ name }) => name)).toEqual(['production']);
+    expect(profile.labels?.map(({ name }) => name)).toEqual(['👩‍💻 code']);
   });
 
   test('leaves out, with a warning, a value GitHub reports that a profile cannot hold', async () => {

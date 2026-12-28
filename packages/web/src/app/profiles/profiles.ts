@@ -38,6 +38,8 @@ import {
   syncFolder,
   type SyncOptions,
   type UnsyncedProfile,
+  hiddenCharacterIn,
+  visibleText,
 } from '@repotted/core';
 import * as z from 'zod/mini';
 
@@ -196,8 +198,10 @@ function folderProblem(folder: string): string | undefined {
   if (isOwnSettingsFolder(folder)) {
     return `${folder} is where Repotted keeps repositories' own settings. Choose another folder.`;
   }
-  const unusable = folder.split('/').some((part) => folder !== '' && /^\.|^$|[\\:*?"<>|\p{Cc}]|[. ]$/u.test(part));
-  return unusable ? `${shownFolder(folder)} is not a folder a profile can go in.` : undefined;
+  const unusable =
+    hiddenCharacterIn(folder) !== undefined ||
+    folder.split('/').some((part) => folder !== '' && /^\.|^$|[\\:*?"<>|]|[. ]$/u.test(part));
+  return unusable ? `${visibleText(shownFolder(folder))} is not a folder a profile can go in.` : undefined;
 }
 
 /** Where a file already is, for a message: its folder as its page shows it, or its library or the profiles folder. */

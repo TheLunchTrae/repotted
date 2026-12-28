@@ -14,7 +14,7 @@ import { describeFailure, failureReason } from '../plan/format.js';
 import { OwnerMismatchError, type Plan } from '../plan/plan.js';
 import { parsePlan } from '../plan/saved-plan.js';
 import type { OverriddenSetting } from '../profiles/layered-settings.js';
-import { ProfileError } from '../profiles/profile-error.js';
+import { ProfileError, problemsOnLines } from '../profiles/profile-error.js';
 import { resolveProfile, resolveProfilesTogether } from '../profiles/profile.js';
 import { parseYaml } from '../profiles/yaml-text.js';
 import { hexDigest } from '../shared/bytes.js';
@@ -246,7 +246,7 @@ async function readManifest(folder: string): Promise<{ batch: Batch; text: strin
   }
   const result = savedManifest.safeParse(parseYaml(text, file) ?? {});
   if (!result.success) {
-    throw new ProfileError(`${file} is not a valid batch:\n${z.prettifyError(result.error)}`);
+    throw new ProfileError(`${file} is not a valid batch:\n${problemsOnLines(result.error)}`);
   }
   return { batch: fromSaved(real, result.data), text };
 }

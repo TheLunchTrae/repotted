@@ -412,7 +412,9 @@ left out. A commit message setting goes with its title setting, and the other
 way round, since GitHub takes them only as a pair. A ruleset or environment
 that fails its schema is left out whole, with a warning, and so is a label: without one of its
 rules, a ruleset would have that rule removed on apply, while a profile leaves
-alone a ruleset it doesn't name.
+alone a ruleset it doesn't name. The names in a profile can't hold a control or
+invisible character, or be a folder in a path, so an entry named that way on
+GitHub is left out too.
 
 Each warning is a `Warning` from `change.ts`, data rather than text. One that
 skips something names where, by section, key and field, and why, by `cause`:
@@ -429,6 +431,8 @@ members, never by the wording, since a reason that GitHub words, such as
 doesn't apply. A `not_applicable` warning from a plain
 [setting dependency](#setting-dependencies) also has `inactive_while`, the setting and
 values that turn it off, so a reader can name that setting itself.
+An unlisted label or environment named `.` or `..`, which full ownership would
+delete, gives a `not_applicable` warning in place of a change.
 `describeWarning` in `format.ts` builds the line that text output and the MCP
 server print, as `Skipped <where>: <message>`, by profile keys. The web app
 builds its own review notes in `comparison.ts`, by the profile editor's
@@ -461,7 +465,9 @@ apart in `documentationUrl`, and `rateLimited` from the status and the
 rate-limit headers, as GitHub documents them. Warnings and reasons quote the
 message, so they carry no docs link; the CLI's text output names it after a
 failure. The in-memory GitHub builds its refusals with the same
-`responseError`, from the bodies GitHub sends.
+`responseError`, from the bodies GitHub sends. A name goes into a request's
+path only through `pathSegment`, which encodes it and throws for `.` and `..`:
+a URL reads those as folders.
 
 A capture or a plan of one repository sends its reads side by side, at most 16
 at a time, through `begin` and `withReadLimit` in `github/reads.ts`. It awaits them in a
@@ -621,6 +627,21 @@ placeholders, so a change to what scripts read fails the tests until its
 fixture is written again with `pnpm vitest run -u`, and shows in review as a
 change to the file. What `apply` prints is held to the changes of the plan it
 applied instead.
+
+Names, values and messages come from files and from GitHub, so text output
+shows each control or invisible character in them as an escape
+(`shared/visible-text.ts`), all but the characters that join emoji or spell words.
+`visibleText` is for one line and escapes line breaks too, so a name can't start
+a line of its own. The functions of `format.ts` put every line they build
+through it, and the CLI prints each single line with `printLine` or `sayLine`,
+which do the same. `visibleLines` keeps line breaks, for text of several lines;
+`run` puts everything the commands print through it, and the MCP server every
+text it returns. The escapes are those of JSON, so `--json` still holds the same
+values. YAML reads them only in double quotes, so a profile is printed with
+`visibleYaml`, which quotes what needs them. `stringifyProfile` stays as it is,
+since the web app tells versions of a profile apart by its text. The web app
+keeps the raw text and calls `visibleText` where it draws a review or a branch
+preview.
 
 `packages/cli/src/mcp/server.ts` serves `capture`, `plan`, and `apply`, and the two
 action lookups below. The server

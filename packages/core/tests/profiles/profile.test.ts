@@ -235,6 +235,44 @@ rulesets:
     }
   });
 
+  test.each([
+    'rulesets: [{ name: "a\\u200Bb" }]',
+    'rulesets: [{ name: "a\\u200Bb", absent: true }]',
+    'rulesets: [{ name: "a\\u200Bb", draft: true }]',
+    'actions_policies: [{ name: "a\\u200Bb" }]',
+    'environments: [{ name: "a\\u200Bb" }]',
+    'autolinks: [{ key_prefix: "a\\u200Bb", url_template: "https://example.com/<num>" }]',
+    'labels: [{ name: "a\\u200Bb" }]',
+    'labels: [{ name: bug, renamed_from: ["a\\u200Bb"] }]',
+  ])('refuses a name with an invisible character: %s', async (text) => {
+    await expect(loadProfile(await write('hidden-name.yaml', `${text}\n`))).rejects.toThrow(
+      String.raw`A name can't hold a control or invisible character, as this one holds \u200b`,
+    );
+  });
+
+  test.each(['environments: [{ name: .. }]', 'labels: [{ name: . }]', 'labels: [{ name: bug, renamed_from: [..] }]'])(
+    'refuses a name that a request would read as a folder: %s',
+    async (text) => {
+      await expect(loadProfile(await write('dots-name.yaml', `${text}\n`))).rejects.toThrow(
+        "GitHub's API has no address for the name",
+      );
+    },
+  );
+
+  test('takes a label with joined emoji, and names of more dots', async () => {
+    const file = await write(
+      'emoji.yaml',
+      'labels: [{ name: 👩‍💻 code }, { name: می‌خواهم }, { name: ... }]\nrulesets: [{ name: .. }]\n',
+    );
+    expect((await loadProfile(file)).labels?.map(({ name }) => name)).toEqual(['👩‍💻 code', 'می‌خواهم', '...']);
+  });
+
+  test('says each problem on its own lines, whatever the file holds', async () => {
+    const file = await write('odd-key.yaml', 'references: { "a\\nb\\u001B": [] }\n');
+    await expect(loadProfile(file)).rejects.toThrow(String.raw`Unrecognized key: "a\nb\u001b"`);
+    await expect(loadProfile(`${file}\nb`)).rejects.toThrow(String.raw`odd-key.yaml\nb`);
+  });
+
   test('rejects a custom property name GitHub does not allow, such as one with a dot', async () => {
     const file = await write('property-dot.yaml', 'custom_properties: { "team.name": platform }\n');
     const resolving = resolveProfile(file);

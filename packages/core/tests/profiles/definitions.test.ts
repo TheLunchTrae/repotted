@@ -295,3 +295,11 @@ test('a listed variable names what it sets, even with a problem, and not one it 
     ['removed', undefined, true],
   ]);
 });
+
+test('a definition that no profile takes is refused in a sentence', async () => {
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main\u200B')] });
+
+  await expect(captureDefinition(github, repo, 'ruleset', 'Main\u200B')).rejects.toThrow(
+    /^Cannot capture ruleset Main\u200B: a profile cannot hold /u,
+  );
+});

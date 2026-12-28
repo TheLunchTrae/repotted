@@ -5,6 +5,7 @@ import { stringify } from 'yaml';
 
 import { type GitHub, parseRepo } from '../../src/github/client.js';
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
+import { describeWarning } from '../../src/plan/format.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
 import { createStagedApply, editStagedApply, planStagedApply, resolveStagedApply } from '../../src/staging/staged.js';
@@ -292,4 +293,24 @@ test('owning rulesets notes inherited organization rulesets only for an organiza
   expect(await inherited(new FakeGitHub({ ownerType: 'Organization' }), 'organization')).toHaveLength(1);
   expect(await inherited(new FakeGitHub({ ownerType: 'User' }))).toEqual([]);
   expect(await inherited(new FakeGitHub({ ownerType: 'User' }), 'user')).toEqual([]);
+});
+
+test('skips, with a warning, an unlisted label or environment whose name is a folder in a path', async () => {
+  const customBranches = { protected_branches: false, custom_branch_policies: true };
+  const github = new FakeGitHub({
+    environments: [liveEnvironment('..', { deployment_branch_policy: customBranches }), liveEnvironment('old')],
+    labels: ['.', '..', '...'].map((name, id) => ({ id, name, color: 'ededed', description: null, default: false })),
+  });
+  const plan = await createPlan(github, repo, {}, [], { authoritative: ['environments', 'labels'] });
+
+  expect(plan.changes.map(({ target, request }) => [target, request.path])).toEqual([
+    ['old', '/repos/lunch/app/environments/old'],
+    ['...', '/repos/lunch/app/labels/...'],
+  ]);
+  expect(plan.warnings.filter(({ cause }) => cause !== undefined).map(describeWarning)).toEqual([
+    `Skipped environment "..": GitHub's API has no address for this name, so delete it on GitHub`,
+    `Skipped label ".": GitHub's API has no address for this name, so delete it on GitHub`,
+    `Skipped label "..": GitHub's API has no address for this name, so delete it on GitHub`,
+  ]);
+  expect(github.calls.filter(({ path: called }) => /\/\.\.?(?:\/|$)/u.test(called))).toEqual([]);
 });

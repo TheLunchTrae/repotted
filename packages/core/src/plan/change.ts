@@ -84,6 +84,16 @@ export interface Warning {
   readonly message: string;
 }
 
+/** For an entry that full ownership would delete, but whose name no request can hold. */
+export function nameNotInPathWarning(section: WrittenListSection, name: string): Warning {
+  return {
+    section,
+    key: name,
+    cause: 'not_applicable',
+    message: "GitHub's API has no address for this name, so delete it on GitHub",
+  };
+}
+
 export interface SectionPlan {
   readonly changes: readonly Change[];
   readonly warnings: readonly Warning[];
