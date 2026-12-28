@@ -73,8 +73,7 @@ repotted --help
               Install the App on the repositories you want to manage, with the link that the command prints. Skip this
               if you did it for the web app already. See{' '}
               <GuideLink to="access" part="permissions">
-                {' '}
-                the permissions that the App asks for{' '}
+                the permissions that the App asks for
               </GuideLink>
               .
             </li>

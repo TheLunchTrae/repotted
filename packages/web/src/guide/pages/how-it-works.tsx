@@ -133,7 +133,7 @@ export const howItWorks: GuidePage = {
         <>
           <p>
             Put the configuration that repositories share in one profile, and the differences in others. Profiles apply
-            in order, and <strong>the later one wins</strong> when two set the same value:
+            in order, and <strong>the later one wins</strong> when two define the same setting:
           </p>
           <ol class="guide-layers">
             <li>
