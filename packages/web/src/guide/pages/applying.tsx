@@ -136,7 +136,7 @@ export const applying: GuidePage = {
           </p>
           <p>
             An apply has no undo. To go back, set the old value in the profile and apply again. If you change it on
-            GitHub instead, change the profile too, or the next apply sets it again. Taking the setting out of the
+            GitHub instead, change the profile too, or the next apply changes it back. Taking the setting out of the
             profile only stops Repotted from managing it, and the repository keeps the value it has.
           </p>
           <Note>

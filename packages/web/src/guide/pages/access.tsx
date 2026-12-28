@@ -48,7 +48,7 @@ export const access: GuidePage = {
             </li>
             <li>
               Back in Repotted, click the button beside your account, <Ui>Sync</Ui> or <Ui>Refresh</Ui>, to read the
-              list again. In some window sizes, it shows only its icon.
+              list again. At some window sizes, it shows only its icon.
             </li>
           </Steps>
         </>
