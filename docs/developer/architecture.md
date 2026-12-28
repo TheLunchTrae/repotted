@@ -230,6 +230,8 @@ Every commit Repotted makes to a config repository gets its message from
 `configCommitMessage` in `packages/core/src/profiles/commit-messages.ts`, such
 as `Create profile: web/base`: a sync, which describes its files with
 `profileFileChanges`, and the web app's preferences and marker commits alike.
+A sync names a deleted and a created file as one move when they hold the same,
+with each reference compared by the file it leads to.
 A move in the web app is named after what was asked for, such as
 `Move profiles to folder Apps: base, web`, and not the assignments it points at
 the new paths, since nothing about them changes.

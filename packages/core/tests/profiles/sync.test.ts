@@ -241,6 +241,78 @@ describe('syncFolder', () => {
     expect(github.log()[0]).toBe('Rename profile: app to web; move profile: base to shared/base');
   });
 
+  test('commits a profile moved with its references rewritten as a move, and only while they lead to the same files', async () => {
+    const referencing = (reference: string, wiki = false): string =>
+      `# Web\nreferences:\n  rulesets:\n    - ${reference}\nrepository:\n  has_wiki: ${String(wiki)}\n`;
+    const github = new FakeGitRepository();
+    github.write({
+      'teams/web.yaml': referencing('../rulesets/main.yaml'),
+      'teams/ios.yaml': referencing('../rulesets/main.yaml', true),
+      'rulesets/main.yaml': '# Main\n',
+    });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+
+    await rm(path.join(local, 'teams', 'web.yaml'));
+    await writeFile(path.join(local, 'web.yaml'), referencing('rulesets/main.yaml'));
+    await syncFolder(github, local);
+    expect(github.log()[0]).toBe('Move profile: teams/web to web');
+
+    await rm(path.join(local, 'teams', 'ios.yaml'));
+    await writeFile(path.join(local, 'ios.yaml'), referencing('rulesets/other.yaml', true));
+    await syncFolder(github, local);
+    expect(github.log()[0]).toBe('Create profile: ios; delete profile: teams/ios');
+  });
+
+  test('reads a deleted profile only for a message that may name it as moved', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'a.yaml': base, 'b.yaml': app, 'teams/c.yaml': 'references:\n  rulesets: [../main.yaml]\n' });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    let blobsRead = 0;
+    github.beforeBlobRead = () => {
+      blobsRead += 1;
+    };
+
+    await rm(path.join(local, 'a.yaml'));
+    await writeFile(path.join(local, 'plain.yaml'), '# plain\n');
+    await syncFolder(github, local);
+    await rm(path.join(local, 'teams', 'c.yaml'));
+    await writeFile(path.join(local, 'c.yaml'), 'references:\n  rulesets: [main.yaml]\n');
+    await syncFolder(github, local, { message: 'Tidy up' });
+    await rename(path.join(local, 'c.yaml'), path.join(local, 'renamed.yaml'));
+    await syncFolder(github, local);
+    expect(blobsRead).toBe(0);
+
+    await rm(path.join(local, 'b.yaml'));
+    await writeFile(path.join(local, 'd.yaml'), 'references:\n  rulesets: [other.yaml]\n');
+    await syncFolder(github, local);
+    expect(blobsRead).toBe(1);
+    expect(github.log().slice(0, 4)).toEqual([
+      'Delete profile: b; create profile: d',
+      'Rename profile: c to renamed',
+      'Tidy up',
+      'Delete profile: a; create profile: plain',
+    ]);
+  });
+
+  test('a moved profile that GitHub fails to give is still committed, as a delete and a create', async () => {
+    const github = new FakeGitRepository();
+    github.write({ 'teams/web.yaml': 'references:\n  rulesets: [../main.yaml]\n' });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    await rm(path.join(local, 'teams', 'web.yaml'));
+    await writeFile(path.join(local, 'web.yaml'), 'references:\n  rulesets: [main.yaml]\n');
+    github.beforeBlobRead = () => {
+      throw responseError(502, { message: 'Server Error' });
+    };
+
+    await syncFolder(github, local);
+
+    expect(github.log()[0]).toBe('Delete profile: teams/web; create profile: web');
+    expect(github.files()).toEqual({ 'web.yaml': 'references:\n  rulesets: [main.yaml]\n' });
+  });
+
   test('starts an empty repository with the folder it is given', async () => {
     const github = new FakeGitRepository();
     const local = await folder();

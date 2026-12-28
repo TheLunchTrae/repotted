@@ -10,11 +10,13 @@ import { replaceFile, undefinedWhenMissing } from '../shared/files.js';
 import {
   type ConfigChange,
   configCommitMessage,
+  createsByDelete,
   type ProfileFileChange,
   profileFileChanges,
 } from './commit-messages.js';
 import { joinProfileChanges } from './join-changes.js';
 import { repositoryOfOwnSettingsPath } from './own-settings-path.js';
+import { withRewrittenReferences } from './profile.js';
 import { secretNamesProblem } from './secret-names.js';
 
 // JSON, so profile listings skip it.
@@ -488,6 +490,50 @@ async function joinedContent(
   return joined === undefined ? undefined : new TextEncoder().encode(joined);
 }
 
+/**
+ * Resolves references where a delete and a create may be one move, for the commit message alone. The deleted files
+ * are read from GitHub, and only when a file with references was made.
+ */
+async function withReferencesResolved(
+  github: GitHub,
+  repo: RepoRef,
+  changes: readonly ProfileFileChange[],
+  {
+    folder,
+    local,
+    remote,
+  }: { readonly folder: string; readonly local: ReadonlyMap<string, Uint8Array>; readonly remote: Remote },
+): Promise<readonly ProfileFileChange[]> {
+  const pairs = createsByDelete(changes);
+  const paired = new Set([...pairs.keys(), ...pairs.values()]);
+  const unpaired = changes.filter((change) => !paired.has(change));
+  const deleted = unpaired.flatMap(({ file, kind }) => {
+    const blob = kind === 'delete' ? remote.files.get(file) : undefined;
+    return blob === undefined ? [] : [{ file, id: blob.id, size: blob.size }];
+  });
+  if (deleted.length === 0) {
+    return changes;
+  }
+  const created = unpaired.flatMap(({ file, kind }) => {
+    const content = kind === 'create' ? local.get(file) : undefined;
+    return content === undefined ? [] : [{ file, content }];
+  });
+  const resolvedTextsOf = (files: readonly { readonly file: string; readonly content: Uint8Array }[]) =>
+    files.flatMap(({ file, content }): [string, string][] => {
+      const text = new TextDecoder().decode(content);
+      const resolved = withRewrittenReferences(text, (reference) =>
+        path.resolve(folder, path.dirname(file), reference),
+      );
+      return resolved === text ? [] : [[file, resolved]];
+    });
+  const createdTexts = resolvedTextsOf(created);
+  if (createdTexts.length === 0) {
+    return changes;
+  }
+  const texts = new Map([...createdTexts, ...resolvedTextsOf(await readBlobs(github, repo, deleted))]);
+  return changes.map((change) => ({ ...change, textWithResolvedReferences: texts.get(change.file) }));
+}
+
 interface TreeChange {
   /** From the repository's root. */
   readonly path: string;
@@ -879,7 +925,11 @@ export async function syncFolder(github: GitHub, directory: string, options: Syn
               mode: remote.files.get(file)?.mode ?? '100644',
               content: local.get(file) ?? null,
             })),
-            message(changes),
+            message(
+              options.message === undefined
+                ? await withReferencesResolved(github, repo, changes, { folder, local, remote }).catch(() => changes)
+                : changes,
+            ),
           );
           for (const file of toPush) {
             const id = localIds.get(file);

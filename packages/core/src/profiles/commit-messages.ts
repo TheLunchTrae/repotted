@@ -23,6 +23,11 @@ export interface ProfileFileChange {
   readonly kind: 'create' | 'update' | 'delete';
   /** The git blob id of what it holds after the change, or before it for a delete; it pairs a delete with a create as a rename. */
   readonly contentId?: string | undefined;
+  /**
+   * What it holds with each reference as the path it leads to. It pairs a delete with a create that `contentId`
+   * can't, since a profile moved to another folder names the same definitions from there.
+   */
+  readonly textWithResolvedReferences?: string | undefined;
 }
 
 export const longestCommitSubject = 72;
@@ -211,24 +216,32 @@ function profileChange(action: string, name: string): ConfigChange {
   return { action, noun: 'profile', nouns: 'profiles', name };
 }
 
+/** By the delete of each file that was renamed or moved, its create. */
+export function createsByDelete(
+  changes: readonly ProfileFileChange[],
+): ReadonlyMap<ProfileFileChange, ProfileFileChange> {
+  const deleted = changes.filter((change) => change.kind === 'delete');
+  const unpairedCreates = new Set(changes.filter((change) => change.kind === 'create'));
+  const pairs = new Map<ProfileFileChange, ProfileFileChange>();
+  for (const sameness of ['contentId', 'textWithResolvedReferences'] as const) {
+    for (const change of deleted.filter((item) => !pairs.has(item) && item[sameness] !== undefined)) {
+      const match = [...unpairedCreates].find((created) => created[sameness] === change[sameness]);
+      if (match !== undefined) {
+        unpairedCreates.delete(match);
+        pairs.set(change, match);
+      }
+    }
+  }
+  return pairs;
+}
+
 /**
  * A delete and a create of the same content are one rename, or a move when
  * the profile changes folder.
  */
 export function profileFileChanges(changes: readonly ProfileFileChange[]): ConfigChange[] {
-  const created = changes.filter((change) => change.kind === 'create');
-  const pairedCreates = new Set<ProfileFileChange>();
-  const renamedTo = new Map<ProfileFileChange, ProfileFileChange>();
-  for (const deleted of changes.filter((change) => change.kind === 'delete')) {
-    const match = created.find(
-      (change) =>
-        !pairedCreates.has(change) && change.contentId !== undefined && change.contentId === deleted.contentId,
-    );
-    if (match !== undefined) {
-      pairedCreates.add(match);
-      renamedTo.set(deleted, match);
-    }
-  }
+  const renamedTo = createsByDelete(changes);
+  const pairedCreates = new Set(renamedTo.values());
   const described: ConfigChange[] = [];
   for (const change of changes) {
     if (pairedCreates.has(change)) {
