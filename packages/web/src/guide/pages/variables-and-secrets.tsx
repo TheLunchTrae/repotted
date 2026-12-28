@@ -4,11 +4,11 @@ import { GuideLink, Note, Steps, Table, Ui } from '../parts.js';
 export const variablesAndSecrets: GuidePage = {
   slug: 'variables-and-secrets',
   title: 'Variables and secrets',
-  summary: 'Give workflows the values they need: variables that Repotted keeps, and secrets that it never does.',
+  summary: 'Manage the values of GitHub Actions variables, list the secrets a repository needs, and set missing ones.',
   sections: [
     {
       id: 'the-difference',
-      title: 'The difference',
+      title: 'Variables compared with secrets',
       body: (
         <>
           <Table headings={['', 'Variable', 'Secret']}>

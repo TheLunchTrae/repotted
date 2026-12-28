@@ -465,7 +465,7 @@ export function SettingsPage({
             <div class="setting-row">
               <div class="setting-text">
                 <strong>Guide</strong>
-                <span class="muted small">What Repotted is for, how it works, and how to do things with it.</span>
+                <span class="muted small">What Repotted is for, how it works, and how to use each feature.</span>
               </div>
               <GuideLink class="button button-quiet" page="">
                 Open the guide

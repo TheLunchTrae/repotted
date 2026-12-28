@@ -42,10 +42,10 @@ export function SignIn({ account }: { readonly account: Account }): JSX.Element 
     <main class="sign-in">
       <div class="sign-in-card">
         <p class="wordmark">Repotted</p>
-        <h1>Set up every repository the same way</h1>
+        <h1>Configuration management for GitHub repositories</h1>
         <p class="muted">
-          Write down a repository's settings, rulesets, environments, variables, and labels once, as a profile. Compare
-          any repository with it, review what differs, and apply the changes.
+          Define settings, rulesets, environments, variables, and labels in reusable profiles. Compare any repository
+          with them, review the diff, and apply the changes.
         </p>
         {state.status === 'checking' && (
           <Loading>

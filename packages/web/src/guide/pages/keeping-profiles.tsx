@@ -4,8 +4,7 @@ import { CodeBlock, GuideLink, Note, Steps, Table, Ui } from '../parts.js';
 export const keepingProfiles: GuidePage = {
   slug: 'keeping-profiles',
   title: 'Where your profiles are kept',
-  summary:
-    'Keep profiles in this browser, in a GitHub repository, or in a folder on your computer, and move between them.',
+  summary: 'Store profiles in the browser, in a GitHub repository, or in a local folder, and move between them.',
   sections: [
     {
       id: 'choose',

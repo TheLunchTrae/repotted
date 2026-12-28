@@ -4,12 +4,12 @@ import { CodeBlock, GuideLink, Note, Steps, Table } from '../parts.js';
 export const commandLine: GuidePage = {
   slug: 'command-line',
   title: 'The command line',
-  summary: 'Capture, plan, and apply from a terminal or a script, with profiles that are files on your computer.',
+  summary: 'Capture, plan, and apply from a terminal or a script, with profiles stored as local files.',
   introduction: (
     <>
       <p>
         The <code>repotted</code> command does the same work as the app: it reads a repository into a profile, shows
-        what a profile would change, and applies it. This is the whole round:
+        what a profile would change, and applies it. These are the steps from sign-in to apply:
       </p>
       <CodeBlock label="From signing in to applying">{`
 npx repotted login
@@ -71,11 +71,11 @@ repotted --help
             <li>Authorize the Repotted App. The command notices by itself and finishes.</li>
             <li>
               Install the App on the repositories you want to manage, with the link that the command prints. Skip this
-              if you did it for the web app already.{' '}
+              if you did it for the web app already. See{' '}
               <GuideLink to="access" part="permissions">
-                What the App asks for, and why
-              </GuideLink>{' '}
-              lists its permissions.
+                the permissions that the App asks for
+              </GuideLink>
+              .
             </li>
           </Steps>
           <p>Then check that it worked:</p>
@@ -181,7 +181,7 @@ npx repotted repos
         <>
           <CodeBlock label="Capture a repository">{`npx repotted capture octo-org/app --output app.yaml`}</CodeBlock>
           <p>
-            This reads the repository's setup and writes it as a profile. It changes nothing on GitHub. Without{' '}
+            This reads the repository's configuration and writes it as a profile. It changes nothing on GitHub. Without{' '}
             <code>--output</code>, it prints the profile. With it, it replaces a file of that name.
           </p>
           <p>Some things stay out:</p>
@@ -201,9 +201,9 @@ npx repotted repos
             <li>what the repository doesn't have, such as rulesets on a GitHub plan without them</li>
           </ul>
           <p>
-            Now open the file and delete what you don't want to manage. A profile changes only what it names, so a short
-            one is easier to trust. <GuideLink to="profile-file">The profile file</GuideLink> describes what can be in
-            it.
+            Now open the file and delete what you don't want to manage. A profile changes only what it defines, so a
+            short one is easier to review. <GuideLink to="profile-file">The profile file</GuideLink> describes what can
+            be in it.
           </p>
           <p>
             The profile also says whether it's for an organization or a personal account, after the repository it came

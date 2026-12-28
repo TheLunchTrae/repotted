@@ -4,7 +4,7 @@ import { GuideLink, Steps, Table, Ui } from '../parts.js';
 export const repositories: GuidePage = {
   slug: 'repositories',
   title: 'Repositories and folders',
-  summary: 'Find your way around the list of repositories, and sort them into folders that can carry profiles.',
+  summary: 'Search, filter, and sort the list of repositories, and group them in folders that can have profiles.',
   sections: [
     {
       id: 'the-list',
@@ -147,18 +147,18 @@ export const repositories: GuidePage = {
             stop getting its profiles, but keep what was already applied.
           </p>
           <p>
-            Folders are more than tidiness: a folder can{' '}
+            You can also{' '}
             <GuideLink to="assigning" part="folders">
-              give profiles to everything in it
+              assign profiles to a folder
             </GuideLink>
-            .
+            . Every repository in it then uses them.
           </p>
         </>
       ),
     },
     {
       id: 'order',
-      title: 'Put things in order',
+      title: 'Reorder folders and repositories',
       body: (
         <>
           <p>
@@ -184,7 +184,7 @@ export const repositories: GuidePage = {
     },
     {
       id: 'hide',
-      title: "Hide what you don't use",
+      title: 'Hide repositories',
       body: (
         <>
           <p>

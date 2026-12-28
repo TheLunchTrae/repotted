@@ -4,7 +4,7 @@ import { GuideLink, Note, Steps, Table, Ui } from '../parts.js';
 export const profiles: GuidePage = {
   slug: 'profiles',
   title: 'Make and edit profiles',
-  summary: 'Start a profile, choose what it manages, save it or keep a draft, and keep a long list tidy.',
+  summary: 'Create a profile, choose what it manages, save it or keep a draft, and organize profiles in folders.',
   sections: [
     {
       id: 'make',
@@ -16,11 +16,11 @@ export const profiles: GuidePage = {
           </p>
           <ul>
             <li>
-              <Ui>Nothing</Ui>: an empty profile. Best when you know which few settings you want to share.
+              <Ui>Nothing</Ui>: an empty profile. Use it to manage only a few settings.
             </li>
             <li>
-              <Ui>A repository</Ui>: everything Repotted can read from a repository you have. Best when you want others
-              to be like it.
+              <Ui>A repository</Ui>: everything Repotted can read from a repository you have. Use it to give other
+              repositories the same configuration.
             </li>
             <li>
               <Ui>Duplicate a profile or definition</Ui>, under <Ui>Or reuse a saved file</Ui>: a copy of one you've
@@ -91,8 +91,8 @@ export const profiles: GuidePage = {
       body: (
         <>
           <p>
-            Click a profile to open it. Its tabs follow the parts of a repository's setup. Under each setting, a line
-            says where its value comes from:
+            Click a profile to open it. Its tabs follow the parts of a repository's configuration. Under each setting, a
+            line says where its value comes from:
           </p>
           <Table headings={['It says', 'What it means']}>
             <tr>
@@ -285,7 +285,7 @@ export const profiles: GuidePage = {
     },
     {
       id: 'organize',
-      title: 'Keep a long list tidy',
+      title: 'Organize profiles in folders',
       body: (
         <>
           <p>

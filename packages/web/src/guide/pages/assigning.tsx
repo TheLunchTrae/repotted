@@ -3,8 +3,9 @@ import { GuideLink, Note, Steps, Table, Ui } from '../parts.js';
 
 export const assigning: GuidePage = {
   slug: 'assigning',
-  title: 'Give repositories their profiles',
-  summary: 'Choose which profiles a repository uses, alone or through its folder, and what wins when they disagree.',
+  title: 'Assign profiles to repositories',
+  summary:
+    'Assign profiles to a repository or its folder, set the order they apply in, and add settings for one repository.',
   introduction: (
     <p>
       Nothing on this page changes a repository on GitHub. You choose what each one should use, and then{' '}
@@ -14,7 +15,7 @@ export const assigning: GuidePage = {
   sections: [
     {
       id: 'one-repository',
-      title: 'Give one repository its profiles',
+      title: 'Assign profiles to one repository',
       body: (
         <>
           <p>
@@ -31,7 +32,7 @@ export const assigning: GuidePage = {
     },
     {
       id: 'folders',
-      title: 'Give a folder its profiles',
+      title: 'Assign profiles to a folder',
       body: (
         <>
           <Steps>
@@ -125,7 +126,7 @@ export const assigning: GuidePage = {
           <Note>
             <p>
               Taking a setting out of a profile doesn't reset it on GitHub. The repositories keep the value they have,
-              and nobody manages it anymore.
+              and no profile manages it anymore.
             </p>
           </Note>
         </>
@@ -143,7 +144,7 @@ export const assigning: GuidePage = {
           </p>
           <p>
             Turn it on for a repository with <Ui>Edit</Ui> beside its <Ui>Profiles</Ui>, or for one apply on the page of
-            one-off edits. Think before you do:
+            one-off edits. Check these effects first:
           </p>
           <ul>
             <li>Deleting an environment deletes its secrets and variables.</li>
