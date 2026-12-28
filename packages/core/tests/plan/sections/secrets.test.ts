@@ -59,6 +59,27 @@ describe('the secrets of a plan', () => {
     );
   });
 
+  test('get a command only where the name of the environment needs no quotes', async () => {
+    const plan = await createPlan(new FakeGitHub(), repo, {
+      environments: ['eu/live-1', '-e', "it's", 'a b'].map((name) => ({ name, secrets: [{ name: 'KEY' }] })),
+    });
+
+    expect(formatPlan(plan).split('\n').slice(-4)).toEqual([
+      '      gh secret set KEY --repo lunch/app --env eu/live-1',
+      '      KEY in the environment "-e"',
+      `      KEY in the environment "it's"`,
+      '      KEY in the environment "a b"',
+    ]);
+  });
+
+  test('are read from a saved plan only by names a profile could give', async () => {
+    const plan = await createPlan(new FakeGitHub(), repo, { secrets: [{ name: 'KEY' }] });
+    const saved = (name: string): unknown => ({ ...plan, secrets: [{ name, state: 'missing' }] });
+
+    expect(parsePlan(saved('KEY')).secrets).toEqual([{ name: 'KEY', state: 'missing' }]);
+    expect(() => parsePlan(saved('KEY 2'))).toThrow('A secret name is letters, digits and underscores');
+  });
+
   test('of an environment the plan creates are all missing, without a request for them', async () => {
     const github = new FakeGitHub();
 
@@ -69,7 +90,7 @@ describe('the secrets of a plan', () => {
     expect(plan.changes.map(({ action, target }) => [action, target])).toEqual([['create', "app store's"]]);
     expect(plan.secrets).toEqual([{ name: 'SIGNING_KEY', environment: "app store's", state: 'missing' }]);
     expect(secretReads(github)).toEqual([]);
-    expect(formatPlan(plan)).toContain(String.raw`--env 'app store'\''s'`);
+    expect(formatPlan(plan)).toContain('\n      SIGNING_KEY in the environment "app store\'s"');
   });
 
   test('are read only from the places whose list names some', async () => {

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 
 import { type GitHub, GitHubError, responseError } from '../../src/github/client.js';
+import { hexDigest } from '../../src/shared/bytes.js';
 import {
   addToBatch,
   applyBatch,
@@ -871,6 +872,53 @@ describe('applying a batch', () => {
     expect(app.writes).toEqual([]);
     expect((await readBatch(folder)).members.map((member) => member.repository)).toEqual(['lunch/app', 'lunch/web']);
     expect(await exists(path.join(folder, 'lunch', 'api.yaml'))).toBe(false);
+  });
+
+  test("writes nothing for a member whose file is not its repository's staged apply, and keeps the file", async () => {
+    const { root, folder, profile } = await freshFolderWithProfile();
+    await createBatch(folder, { repositories: ['lunch/app', 'lunch/web'], profiles: [profile] });
+    const { github, fakes } = fleet('lunch/app', 'lunch/web');
+    const planned = await planBatch(github, folder);
+    const notes = path.join(root, 'notes.yaml');
+    await writeFile(notes, 'notes: kept\n');
+    const manifest = path.join(folder, batchManifest);
+    await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('lunch/app.yaml', '../notes.yaml'));
+    const digest = await hexDigest('SHA-256', await readFile(notes));
+    const reviewed = batchPlanParsedFromItsJson({
+      ...planned,
+      plans: planned.plans.map((member) =>
+        member.repository === 'lunch/app' ? { ...member, file: notes, digest } : member,
+      ),
+    });
+
+    expect(await applyBatch(github, reviewed)).toMatchObject([
+      {
+        repository: 'lunch/app',
+        status: 'failed',
+        error: { message: expect.stringContaining('is not a staged apply') as unknown },
+      },
+      { repository: 'lunch/web', status: 'applied', ended: true },
+    ]);
+    expect(fakes[0]?.writes).toEqual([]);
+    expect(await readFile(notes, 'utf8')).toBe('notes: kept\n');
+  });
+
+  test('writes nothing for a member planned from another file than its own', async () => {
+    const { root, folder, profile } = await freshFolderWithProfile();
+    await createBatch(folder, { repositories: ['lunch/app'], profiles: [profile] });
+    const other = path.join(root, 'other.yaml');
+    await createStagedApply(other, 'lunch/app', [profile]);
+    const { github, fakes } = fleet('lunch/app');
+    const planned = await planBatch(github, folder);
+
+    for (const source of [{ staged: other }, { profile }, undefined]) {
+      const plans = planned.plans.map((member) => ({ ...member, source }));
+      expect(await applyBatch(github, batchPlanParsedFromItsJson({ ...planned, plans }))).toMatchObject([
+        { status: 'failed', ended: false, error: { message: expect.stringContaining('was not made from') as unknown } },
+      ]);
+    }
+    expect(fakes[0]?.writes).toEqual([]);
+    expect((await readBatch(folder)).members).toHaveLength(1);
   });
 
   test('stops after a failure when asked, and applies only the members named', async () => {

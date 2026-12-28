@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { temporaryFolder } from '../../../core/tests/support/temporary-folder.js';
-import type { FlowEnvironment, StoredToken } from '../../src/auth/device-flow.js';
+import { AuthError, type FlowEnvironment, type StoredToken } from '../../src/auth/device-flow.js';
 import {
   NotSignedInError,
   repottedGitHubApp,
@@ -129,6 +129,23 @@ describe('resolveToken', () => {
     expect(await resolveToken(sources(store, login))).toBe('ghu_stored');
   });
 
+  test.each(['ghp_one\nghp_two', 'ghp_one two', 'ghp_oné'])(
+    'refuses a token no request can hold, and names only where it is: %j',
+    async (token) => {
+      const login = new FakeGitHubLogin([]);
+      const refused = 'holds a space, a line break or another character that no token has. Set it again.';
+      const from = (extra: Partial<TokenSources>): Promise<string> =>
+        resolveToken(sources(new MemoryStore(), login, extra));
+
+      await expect(from({ env: { GITHUB_TOKEN: token } })).rejects.toThrow(new AuthError(`GITHUB_TOKEN ${refused}`));
+      await expect(from({ env: { GH_TOKEN: token } })).rejects.toThrow(new AuthError(`GH_TOKEN ${refused}`));
+      await expect(from({ readGitHubCliToken: () => Promise.resolve(token) })).rejects.toThrow(
+        new AuthError(`The answer of gh auth token ${refused}`),
+      );
+      expect(await from({ env: { GITHUB_TOKEN: ' ghp_env\n' } })).toBe('ghp_env');
+    },
+  );
+
   test('refreshes a token that is about to expire and stores the new one', async () => {
     const login = new FakeGitHubLogin([issued]);
     const store = new MemoryStore({
@@ -221,9 +238,12 @@ describe('resolveToken', () => {
     const { directory, write } = await temporaryFolder(onTestFinished);
     const { readGitHubCliToken: _none, ...signedOut } = sources(new MemoryStore(), new FakeGitHubLogin([]));
     const withPath = (folder: string): TokenSources => ({ ...signedOut, env: { ...signedOut.env, PATH: folder } });
-    await chmod(await write('bin/gh', '#!/bin/sh\necho "$@"\n'), 0o755);
+    await chmod(
+      await write('bin/gh', '#!/bin/sh\n[ "$*" = "auth token --hostname github.com" ] && echo ghu_from_gh\n'),
+      0o755,
+    );
 
-    expect(await resolveToken(withPath(path.join(directory, 'bin')))).toBe('auth token --hostname github.com');
+    expect(await resolveToken(withPath(path.join(directory, 'bin')))).toBe('ghu_from_gh');
     await expect(resolveToken(withPath(directory))).rejects.toBeInstanceOf(NotSignedInError);
   });
 

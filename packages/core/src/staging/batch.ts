@@ -20,6 +20,7 @@ import { parseYaml } from '../profiles/yaml-text.js';
 import { hexDigest } from '../shared/bytes.js';
 import { mapConcurrently } from '../shared/concurrency.js';
 import { errorCode, replaceFile } from '../shared/files.js';
+import { hiddenCharacterIn } from '../shared/visible-text.js';
 import {
   assertExclusionKey,
   copyStagedEdits,
@@ -152,10 +153,11 @@ async function removeFiles(folder: string, files: readonly string[]): Promise<vo
 }
 
 /**
- * Checked before a discard removes the file, so a manifest edited by hand
- * never has Repotted remove another file. False when the file is already gone.
+ * Checked before the end of a member removes its file, so a manifest or a plan
+ * edited by hand never has Repotted remove another file. False when the file
+ * is already gone.
  */
-async function isMemberFile(member: BatchMember): Promise<boolean> {
+async function isMemberFile(member: Pick<BatchMember, 'repository' | 'file'>): Promise<boolean> {
   let repository: string;
   try {
     repository = await stagedRepository(member.file);
@@ -718,7 +720,10 @@ export async function planBatch(github: GitHub, folder: string, earlier?: BatchP
 
 const savedMemberPlan = z.object({
   repository: z.string().regex(repoPattern),
-  file: z.string().min(1),
+  file: z
+    .string()
+    .min(1)
+    .refine((file) => hiddenCharacterIn(file) === undefined, 'A path holds no control or invisible character'),
   digest: z.string(),
   locks: z.array(z.object({ change: z.number().int(), reason: z.string() })),
 });
@@ -809,8 +814,15 @@ async function isReviewedFile(member: ReviewedMember): Promise<boolean> {
   return content !== undefined && (await hexDigest('SHA-256', content)) === member.digest;
 }
 
+async function assertPlannedFromMemberFile({ repository, file, plan }: ReviewedMember): Promise<void> {
+  const source = plan.source !== undefined && 'staged' in plan.source ? plan.source.staged : undefined;
+  if (source === undefined || (await realpath(source).catch(() => source)) !== (await realpath(file))) {
+    throw new ProfileError(`The plan for ${repository} was not made from ${file}, so plan the batch again`);
+  }
+}
+
 async function endMember(reviewed: ReviewedBatch, member: ReviewedMember): Promise<boolean> {
-  if (!(await isReviewedFile(member))) {
+  if (!(await isReviewedFile(member)) || !(await isMemberFile(member))) {
     return false;
   }
   // Set by the change, which sees the batch as it is now, each time it runs.
@@ -843,6 +855,8 @@ async function resultIfNotTried(reviewed: ReviewedBatch, member: ReviewedMember)
   if (!(await isReviewedFile(member))) {
     return { repository, ended: false, status: 'changed' };
   }
+  await isMemberFile(member);
+  await assertPlannedFromMemberFile(member);
   return undefined;
 }
 

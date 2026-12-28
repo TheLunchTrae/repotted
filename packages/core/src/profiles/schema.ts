@@ -570,7 +570,7 @@ const refusingTokenAsName = checkedWith((name) => {
   return format === undefined ? undefined : `${nameNeverValue}, and this name looks like ${format}`;
 });
 
-const secretName = variableOrSecretName('secret').superRefine(refusingTokenAsName);
+export const secretName = variableOrSecretName('secret').superRefine(refusingTokenAsName);
 
 /** Whether the name has its own problem already, which doesn't repeat it as one about a duplicate would. */
 function isRefusedAsSecretName(list: string, name: string): boolean {

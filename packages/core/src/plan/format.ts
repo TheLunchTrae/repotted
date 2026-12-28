@@ -39,22 +39,26 @@ export function describeWarning({ section, key, field, cause, message }: Warning
   return visibleText(`Skipped ${where}: ${message}`);
 }
 
-/** Quoted where a shell would read it as more than one word. */
-function shellWord(text: string): string {
-  return /^[\w./-]+$/u.test(text) ? text : `'${text.replaceAll("'", String.raw`'\''`)}'`;
+/** Shells quote differently, so only a name that needs no quotes in any of them goes into a command. */
+function needsNoQuotes(name: string): boolean {
+  return /^[\w.][\w./-]*$/u.test(name);
 }
 
-/** Repotted never takes a secret's value, so the lines say how to set it with the GitHub CLI, which asks for it. */
+/** Repotted never takes a secret's value, so the lines say how to set it with the GitHub CLI, which asks for it, or where it goes. */
 function missingSecretLines({ repository, secrets }: Plan): string[] {
   const missing = secrets.filter(({ state }) => state === 'missing');
   return missing.length === 0
     ? []
     : [
         '  ? missing secrets, which Repotted leaves for you to set:',
-        ...missing.map(
-          ({ name, environment }) =>
-            `      gh secret set ${name} --repo ${repository}${environment === undefined ? '' : ` --env ${shellWord(environment)}`}`,
-        ),
+        ...missing.map(({ name, environment }) => {
+          const command = `gh secret set ${name} --repo ${repository}`;
+          return environment === undefined
+            ? `      ${command}`
+            : needsNoQuotes(environment)
+              ? `      ${command} --env ${environment}`
+              : `      ${name} in the environment "${environment}"`;
+        }),
       ];
 }
 
