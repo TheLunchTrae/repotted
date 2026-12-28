@@ -1,5 +1,5 @@
 import type { Dirent } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -18,6 +18,7 @@ import { z } from 'zod';
 
 import { repoPattern } from '../github/client.js';
 import { isDeepEqual } from '../shared/equal.js';
+import { pathFromFolder } from '../shared/file-paths.js';
 import { errorCode, replaceFile } from '../shared/files.js';
 import { deepFrozen, RecentResults } from '../shared/recent-results.js';
 import { getIn, isRecord } from '../shared/records.js';
@@ -834,12 +835,6 @@ function linksWithEnvironmentVariables(links: readonly Link[]): Link[] {
   return links.flatMap((link) => [link, ...link.environmentVariables]);
 }
 
-/** The path from a folder to a file, as a profile writes it. */
-export function referencePath(directory: string, file: string): string {
-  const relative = path.relative(directory, file);
-  return path.isAbsolute(relative) ? file : relative.split(path.sep).join('/');
-}
-
 /** The entry as a file in `to` would write it, when a file in `from` has it. */
 export function environmentMovedBetweenFolders<Entry extends NamedEntry>(
   entry: Entry,
@@ -848,7 +843,7 @@ export function environmentMovedBetweenFolders<Entry extends NamedEntry>(
 ): Entry {
   return from === to
     ? entry
-    : withRewrittenVariableReferences(entry, (reference) => referencePath(to, path.resolve(from, reference)));
+    : withRewrittenVariableReferences(entry, (reference) => pathFromFolder(to, path.resolve(from, reference)));
 }
 
 interface Chain<Read extends LayerRead> {
@@ -863,6 +858,9 @@ interface Chain<Read extends LayerRead> {
 async function readText(file: string, noun: string, textWhenMissing?: string): Promise<{ file: string; text: string }> {
   try {
     const resolved = await realpath(file);
+    if (!(await stat(resolved)).isFile()) {
+      throw new Error(`${resolved} is not a regular file`);
+    }
     return { file: resolved, text: await readFile(resolved, 'utf8') };
   } catch (error) {
     if (textWhenMissing !== undefined && errorCode(error) === 'ENOENT') {

@@ -25,6 +25,9 @@ import {
   copyStagedEdits,
   createStagedApply,
   editStagedApply,
+  fileToName,
+  namedFile,
+  pathToNamedFile,
   type PlanExclusion,
   planInputsBesidesGitHub,
   planStagedApply,
@@ -48,12 +51,12 @@ const savedMember = z
   .object({
     repository: z.string().regex(repoPattern, 'Use owner/name'),
     /** Relative to the batch folder unless it is elsewhere on another drive. */
-    file: z.string().min(1),
+    file: namedFile,
     left_out: z.boolean().optional(),
     /** A staged apply that was in progress before the batch, which discarding the batch leaves as it is. */
     joined: z.boolean().optional(),
     /** The profiles it started from, when they are its own rather than the batch's, each stored as `profiles` is. */
-    profiles: z.array(z.string().min(1)).optional(),
+    profiles: z.array(namedFile).optional(),
   })
   .strict();
 
@@ -62,13 +65,13 @@ const savedManifest = z
     /** Tells this batch from another started later in the same folder, so a plan of one never applies to the other. */
     id: z.string().min(1),
     /** Each relative to the folder, in the order they apply; empty for the repository as it is. */
-    profiles: z.array(z.string().min(1)).optional(),
+    profiles: z.array(namedFile).optional(),
     /**
      * One profile, or null for none, which reads as a list of one, or of
      * none, and is saved as `profiles`. Published versions of the CLI write
      * it, so both are read.
      */
-    profile: z.string().min(1).nullable().optional(),
+    profile: namedFile.nullable().optional(),
     members: z.array(savedMember),
   })
   .strict()
@@ -175,11 +178,6 @@ async function endBatch(batch: Batch): Promise<void> {
   await removeEmptyFolders(batch.folder, batch.folder);
 }
 
-function storedPath(folder: string, target: string): string {
-  const relative = path.relative(folder, target);
-  return path.isAbsolute(relative) ? target : relative.split(path.sep).join('/');
-}
-
 async function realFolder(folder: string): Promise<string> {
   return realpath(path.resolve(folder)).catch(() => path.resolve(folder));
 }
@@ -203,15 +201,15 @@ function fromSaved(folder: string, saved: SavedManifest): Batch {
 function toSaved(batch: Batch): SavedManifest {
   return {
     id: batch.id,
-    profiles: batch.profiles.map((profile) => storedPath(batch.folder, profile)),
+    profiles: batch.profiles.map((profile) => pathToNamedFile(batch.folder, profile)),
     members: batch.members.map((member) => ({
       repository: member.repository,
-      file: storedPath(batch.folder, member.file),
+      file: pathToNamedFile(batch.folder, member.file),
       ...(member.left_out ? { left_out: true } : {}),
       ...(member.joined ? { joined: true } : {}),
       ...(member.profiles === null
         ? {}
-        : { profiles: member.profiles.map((profile) => storedPath(batch.folder, profile)) }),
+        : { profiles: member.profiles.map((profile) => pathToNamedFile(batch.folder, profile)) }),
     })),
   };
 }
@@ -325,7 +323,13 @@ async function addMembers(batch: Batch, additions: BatchAdditions): Promise<Adde
     for (const file of additions.join ?? []) {
       const staged = await resolveStagedApply(file);
       claim(staged.repository);
-      added.push({ repository: staged.repository, file: staged.file, left_out: false, joined: true, profiles: null });
+      added.push({
+        repository: staged.repository,
+        file: fileToName(batch.folder, staged.file, file),
+        left_out: false,
+        joined: true,
+        profiles: null,
+      });
     }
     const stagedFolder = path.resolve(additions.stagedFolder ?? batch.folder);
     for (const addition of additions.repositories ?? []) {
@@ -356,7 +360,12 @@ async function addMembers(batch: Batch, additions: BatchAdditions): Promise<Adde
         file: path.resolve(file),
         left_out: false,
         joined: false,
-        profiles: typeof addition === 'string' ? null : staged.profiles,
+        profiles:
+          typeof addition === 'string'
+            ? null
+            : staged.profiles.map((profile, index) =>
+                fileToName(batch.folder, profile, addition.profiles[index] ?? profile),
+              ),
       });
     }
   } catch (error) {
@@ -390,7 +399,12 @@ export async function createBatch(folder: string, start: BatchStart): Promise<Ba
   // The first folder mkdir made, if any, so a failed start removes what it made and nothing more.
   const made = await mkdir(folder, { recursive: true });
   const real = await realFolder(folder);
-  const empty: Batch = { folder: real, id: crypto.randomUUID(), profiles, members: [] };
+  const empty: Batch = {
+    folder: real,
+    id: crypto.randomUUID(),
+    profiles: profiles.map((profile, index) => fileToName(real, profile, start.profiles?.[index] ?? profile)),
+    members: [],
+  };
   try {
     const { added, undo } = await addMembers(empty, start);
     const batch = { ...empty, members: added };
@@ -398,7 +412,9 @@ export async function createBatch(folder: string, start: BatchStart): Promise<Ba
       await writeFile(path.join(real, batchManifest), manifestText(batch), { flag: 'wx' });
     } catch (error) {
       await undo();
-      throw new ProfileError(`Cannot start a batch in ${folder}`, { cause: error });
+      throw error instanceof ProfileError
+        ? error
+        : new ProfileError(`Cannot start a batch in ${folder}`, { cause: error });
     }
     return batch;
   } catch (error) {

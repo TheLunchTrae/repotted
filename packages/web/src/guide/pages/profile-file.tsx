@@ -661,6 +661,10 @@ references:
           </p>
           <ul>
             <li>An entry written in the profile itself wins over a reusable one of the same name.</li>
+            <li>
+              A path is relative, with forward slashes on Windows too, such as <code>../shared/main-ruleset.yaml</code>.
+              One that starts with a slash or a drive letter is refused.
+            </li>
             <li>Two references in one profile can't bring the same name.</li>
             <li>If a file is missing or invalid, the profile can't be used until you fix it.</li>
             <li>

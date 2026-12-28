@@ -8,6 +8,7 @@ import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
 import { captureDefinition } from '../../src/profiles/definitions.js';
+import { readProfileForEditing } from '../../src/profiles/editing.js';
 import {
   editProfile,
   listProfiles,
@@ -214,6 +215,42 @@ test('policy drafts retain a named target while staying outside the applying pro
     { list: 'actions_policies', name: 'Release', draft: true, entry: { name: 'Release', enforcement: 'active' } },
   ]);
   expect((await resolveProfile(file)).profile.actions_policies).toEqual([{ name: 'Release', enforcement: 'active' }]);
+});
+
+test.each([
+  '/shared/main.yaml',
+  '//files/shared/main.yaml',
+  String.raw`\\files\shared\main.yaml`,
+  String.raw`shared\main.yaml`,
+  'C:/shared/main.yaml',
+  'C:main.yaml',
+  '',
+])(
+  'a reference that is not a relative path with forward slashes is refused as the file is parsed: "%s"',
+  async (named) => {
+    const quoted = JSON.stringify(named);
+    const message = `"${named}" is not a path from this file's folder`;
+    await expect(parseProfile(`references: { rulesets: [${quoted}] }`, folder)).rejects.toThrow(message);
+    await expect(
+      parseProfile(`environments: [{ name: qa, references: { variables: [${quoted}] } }]`, folder),
+    ).rejects.toThrow(message);
+
+    const file = await write('named-otherwise.yaml', `references: { rulesets: [${quoted}, main.yaml] }`);
+    expect(await readProfileForEditing(file)).toMatchObject({
+      references: { rulesets: ['main.yaml'] },
+      problems: [{ file, path: ['references', 'rulesets', 0], message: expect.stringContaining(message) as unknown }],
+    });
+  },
+);
+
+test('a reference to something other than a regular file is not read', async () => {
+  await mkdir(path.join(folder, 'folder.yaml'), { recursive: true });
+  for (const target of [path.join(folder, 'folder.yaml'), '/dev/null']) {
+    const reference = path.relative(folder, target).split(path.sep).join('/');
+    await expect(parseProfile(`references: { rulesets: [${reference}] }`, folder)).rejects.toThrow(
+      `Cannot read reusable definition ${target}`,
+    );
+  }
 });
 
 test('discovery retains references when unrelated invalid configuration prevents resolution', async () => {

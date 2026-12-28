@@ -15,6 +15,7 @@ import {
   permissionsMissingForProfilePart,
   type ProfileEdit,
   type ProfileReferences,
+  namesReferencedFile,
   profileReferences,
   previewProfileChanges,
   ProfileError,
@@ -1851,8 +1852,7 @@ export class ProfileEditor {
     const usable = Object.keys(references).flatMap((section) => {
       const names: unknown = getIn(declared, [section]);
       const left = (Array.isArray(names) ? names : []).filter(
-        (name, index) =>
-          typeof name === 'string' && name !== '' && !(section === faultySection && index === faultyIndex),
+        (name, index) => namesReferencedFile(name) && !(section === faultySection && index === faultyIndex),
       );
       return left.length === 0 ? [] : [[section, left]];
     });

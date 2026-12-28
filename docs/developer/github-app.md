@@ -35,8 +35,10 @@ ID.
 [the guide](https://repotted.dev/guide/command-line#use-a-token) lists. The environment
 variables come first so CI and scripts can override a sign-in. The GitHub CLI's
 token is read with `gh auth token --hostname github.com`, since requests go to
-api.github.com. Apart from the keychain entry, a token is only ever held in
-memory.
+api.github.com. `findExecutableOnPath` finds `gh` in the absolute folders on
+`PATH`, and Repotted runs it by its whole path, so the folder a command runs in
+makes no difference. Apart from the keychain entry, a token is only ever held
+in memory.
 
 `repos` lists the Repotted App's installations, which GitHub only gives to a
 token from that App. Any other token lists every repository the account

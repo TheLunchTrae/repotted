@@ -285,6 +285,31 @@ describe('starting a batch', () => {
     expect((await readBatch(folder)).profiles).toEqual([]);
   });
 
+  test('refuses a manifest that names a file by a network path, and takes one on a drive', async () => {
+    const { folder } = await freshFolderWithProfile();
+    await createBatch(folder, { repositories: ['lunch/app'] });
+    const manifest = path.join(folder, batchManifest);
+    const member = 'repository: lunch/app, file:';
+    for (const text of [
+      `profiles: [//files/team/app.yaml]\nmembers: []`,
+      `profile: //files/team/app.yaml\nmembers: []`,
+      `members: [{ ${member} //files/team/app.yaml }]`,
+      `members: [{ ${member} app.yaml, profiles: [//files/team/app.yaml] }]`,
+    ]) {
+      await writeFile(manifest, `id: one\n${text}\n`);
+      await expect(readBatch(folder)).rejects.toThrow('"//files/team/app.yaml" is not a path from this file\'s folder');
+    }
+
+    await writeFile(manifest, `id: one\nmembers: [{ ${member} "app\\n.yaml" }]\n`);
+    await expect(readBatch(folder)).rejects.toThrow(String.raw`"app\n.yaml" holds a control or invisible character`);
+
+    await writeFile(
+      manifest,
+      `id: one\nprofiles: ['D:\\team\\app.yaml']\nmembers: [{ ${member} 'D:/staged/app.yaml' }]\n`,
+    );
+    expect((await readBatch(folder)).members).toHaveLength(1);
+  });
+
   test('refuses a manifest that names both profile and profiles', async () => {
     const { profile, folder } = await freshFolderWithProfile();
     const started = await createBatch(folder, { repositories: ['lunch/app'], profiles: [profile] });

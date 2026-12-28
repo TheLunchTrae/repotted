@@ -15,6 +15,7 @@ import {
   storedToken,
   waitForToken,
 } from './device-flow.js';
+import { findExecutableOnPath } from './executable-on-path.js';
 
 // A GitHub App's client ID is public, so it ships in the package.
 export const repottedGitHubApp: { readonly clientId: string; readonly slug: string } = {
@@ -114,8 +115,12 @@ export interface TokenSources {
 }
 
 // For github.com only, since requests go to api.github.com.
-async function ghCliToken(): Promise<string> {
-  const { stdout } = await promisify(execFile)('gh', ['auth', 'token', '--hostname', 'github.com'], {
+async function ghCliToken(env: NodeJS.ProcessEnv): Promise<string> {
+  const gh = await findExecutableOnPath('gh', { env });
+  if (gh === undefined) {
+    throw new Error('The GitHub CLI is not on PATH');
+  }
+  const { stdout } = await promisify(execFile)(gh, ['auth', 'token', '--hostname', 'github.com'], {
     timeout: 10_000,
   });
   return stdout.trim();
@@ -220,7 +225,7 @@ export async function resolveToken(sources: TokenSources = {}): Promise<string> 
     lost = false;
   }
   try {
-    const token = await (sources.readGitHubCliToken ?? ghCliToken)();
+    const token = await (sources.readGitHubCliToken?.() ?? ghCliToken(env));
     if (token !== '') {
       return token;
     }

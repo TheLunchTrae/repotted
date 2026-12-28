@@ -604,6 +604,12 @@ are discarded and the manifest is removed, so a damaged member file cannot
 keep the batch alive. Joined files stay without a check or warning. Taking
 one member out still refuses a file it cannot verify.
 
+`namedFile` in `staged.ts` checks the paths in the manifest, and those a staged
+apply lists in `extends` and `assigned_profiles`. It takes what
+[a reference](#reusable-definitions) does, and also a whole path on a drive,
+since Windows has no relative path between drives. `pathToNamedFile` writes
+these paths, and refuses a file on a network share that the folder isn't on.
+
 The manifest lists the profiles new members start from. A member can instead
 start from profiles of its own, which the manifest records with it, so one
 batch can re-apply each repository's own list of profiles. Each member's plan
@@ -678,10 +684,13 @@ an explicit `kind` (`actions-policy`, `ruleset`, `environment`, or `variable`) t
 constrains it to its section, with exactly one target name there, an optional
 draft and unsets, and `owner_type`. A profile's `references.actions_policies`,
 `references.rulesets`, `references.environments`, and `references.variables`
-list definitions by path,
-relative to that profile. General Actions settings remain in the `actions`
-settings section. Definitions cannot inherit profiles or reference other
-definitions, except that an environment can reference variables.
+list definitions by path, relative to that profile and with forward slashes. The
+schema refuses a path that starts at a root or a drive, or holds a backslash,
+so a reference names the same file on every system. `..` is allowed, since a
+definition can be in a sibling folder, and `readText` reads only regular files.
+General Actions settings remain in the `actions` settings section. Definitions
+cannot inherit profiles or reference other definitions, except that an
+environment can reference variables.
 
 `readListed` refuses a profile listed twice, then expands each listed profile's
 reference links. Each referenced definition applies immediately before its
