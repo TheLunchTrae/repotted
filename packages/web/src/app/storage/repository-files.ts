@@ -13,15 +13,17 @@ function contentsPath(repository: string, file: string): string {
   return `${repoPath(parseRepo(repository))}/contents/${encodedFile}`;
 }
 
-/** Undefined when the default branch has no such file. */
+/** Undefined when `commit`, or else the default branch, has no such file. */
 export async function readRepositoryFile(
   github: GitHub,
   repository: string,
   file: string,
+  commit?: string,
 ): Promise<RepositoryFile | undefined> {
   let answer: unknown;
   try {
-    answer = await github.request('GET', contentsPath(repository, file));
+    const query = commit === undefined ? '' : `?ref=${encodeURIComponent(commit)}`;
+    answer = await github.request('GET', `${contentsPath(repository, file)}${query}`);
   } catch (error) {
     if (error instanceof GitHubError && error.status === 404) {
       return undefined;

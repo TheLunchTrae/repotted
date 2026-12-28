@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import type { GitHub } from '@repotted/core';
+import { type GitHub, sameName } from '@repotted/core';
 
 import { isSignedOut } from '../account/account.js';
 import type { Repository } from '../repositories/repositories.js';
@@ -10,6 +10,8 @@ export interface FoundRepository {
   readonly repository: string;
   /** Undefined when its marker can't be read or names no folder this browser can use, so the user names one. */
   readonly folder: string | undefined;
+  /** The account that owns it, unless that is the signed-in user. */
+  readonly otherOwner: string | undefined;
 }
 
 export type DiscoveryState =
@@ -34,13 +36,21 @@ export class ConfigDiscovery {
   readonly state = signal<DiscoveryState>({ status: 'waiting' });
 
   readonly #github: GitHub;
+  readonly #login: string;
   readonly #profiles: Profiles;
   readonly #onSignedOut: () => void;
   readonly #onUsed: (repository: string) => void;
 
   /** `onUsed` hears of a repository used straight away, without asking. */
-  constructor(github: GitHub, profiles: Profiles, onSignedOut: () => void, onUsed: (repository: string) => void) {
+  constructor(
+    github: GitHub,
+    login: string,
+    profiles: Profiles,
+    onSignedOut: () => void,
+    onUsed: (repository: string) => void,
+  ) {
     this.#github = github;
+    this.#login = login;
     this.#profiles = profiles;
     this.#onSignedOut = onSignedOut;
     this.#onUsed = onUsed;
@@ -69,8 +79,8 @@ export class ConfigDiscovery {
     const found = reads.filter((read): read is FoundRepository => read !== 'signed out');
     const browserProfiles = await this.#browserProfiles();
     const [only] = found;
-    if (found.length === 1 && only?.folder !== undefined && browserProfiles === 0) {
-      await this.#useFound(only.repository, only.folder);
+    if (found.length === 1 && only?.folder !== undefined && only.otherOwner === undefined && browserProfiles === 0) {
+      await this.#useFound(only, only.folder);
       return;
     }
     this.state.value = { status: 'asking', found, browserProfiles, busy: false, error: undefined };
@@ -105,10 +115,12 @@ export class ConfigDiscovery {
 
   /** A marker that can't be read, as without the Contents permission, leaves the folder for the user to name. */
   async #readFound(repository: string): Promise<FoundRepository | 'signed out'> {
+    const [owner = repository] = repository.split('/');
+    const otherOwner = sameName(owner, this.#login) ? undefined : owner;
     try {
-      return { repository, folder: await readMarkedFolder(this.#github, repository) };
+      return { repository, folder: await readMarkedFolder(this.#github, repository), otherOwner };
     } catch (error) {
-      return isSignedOut(error) ? 'signed out' : { repository, folder: undefined };
+      return isSignedOut(error) ? 'signed out' : { repository, folder: undefined, otherOwner };
     }
   }
 
@@ -116,10 +128,11 @@ export class ConfigDiscovery {
     return this.#profiles.readFolderWithoutSyncing(() => Promise.resolve(this.#profiles.listings.value.length));
   }
 
-  async #useFound(repository: string, folder: string): Promise<void> {
+  async #useFound(found: FoundRepository, folder: string): Promise<void> {
+    const { repository } = found;
     const error = await this.#profiles.connect(repository, folder, false, { onlyIntoEmptyUnchosenBrowser: true });
     if (error !== undefined) {
-      this.state.value = { status: 'asking', found: [{ repository, folder }], browserProfiles: 0, busy: false, error };
+      this.state.value = { status: 'asking', found: [found], browserProfiles: 0, busy: false, error };
       return;
     }
     const source = this.#profiles.source.value;
@@ -133,7 +146,7 @@ export class ConfigDiscovery {
       // A profile made here meanwhile is the user's to keep or add, so they are asked.
       this.state.value = {
         status: 'asking',
-        found: [{ repository, folder }],
+        found: [found],
         browserProfiles: await this.#browserProfiles(),
         busy: false,
         error: undefined,

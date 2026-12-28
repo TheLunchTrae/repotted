@@ -279,16 +279,77 @@ test('takes the profiles here for current when the default branch changed only o
   expect(ready(preview.state.value).localProfilesOlderThanDefaultBranch).toBe(false);
 });
 
-test('notes a change to the shared preferences, which it does not show', async () => {
+const preferencesPath = 'profiles/.repotted-preferences.json';
+
+function preferences(values: Record<string, unknown>): Record<string, string> {
+  return { [preferencesPath]: `${JSON.stringify(values)}\n` };
+}
+
+test('names what the branch itself changes in the shared preferences', async () => {
   const github = repository();
+  github.write(preferences({ 'hidden-repositories': ['lunch/old'] }));
   const { preview } = await setUp(github);
-  github.write({ 'profiles/.repotted-preferences.json': '{}\n' }, { branch: 'feature' });
+  github.write(
+    preferences({
+      'hidden-repositories': ['lunch/old'],
+      'repository-profiles': { 'lunch/app': { profiles: ['base.yaml'], authoritative: ['rulesets'] } },
+    }),
+    { branch: 'feature' },
+  );
+  github.write(preferences({ 'hidden-repositories': [] }));
 
   await preview.open('feature');
   expect(ready(preview.state.value)).toMatchObject({
-    changesSharedPreferences: true,
+    changedSharedPreferences: { names: ['assigned profiles', 'full section ownership'] },
     changedProfiles: [],
     unchangedProfileCount: 4,
+  });
+});
+
+test('says nothing of shared preferences that hold the same in another layout', async () => {
+  const github = repository();
+  github.write(preferences({ 'hidden-repositories': ['lunch/old'] }));
+  const { preview } = await setUp(github);
+  github.write({ [preferencesPath]: '{ "hidden-repositories": ["lunch/old"] }' }, { branch: 'feature' });
+
+  await preview.open('feature');
+  expect(ready(preview.state.value).changedSharedPreferences).toBeUndefined();
+});
+
+test('names what a branch that deletes or moves the shared preferences takes away', async () => {
+  const github = repository();
+  const kept = preferences({ 'hidden-repositories': ['lunch/old'] });
+  github.write(kept);
+  const { preview } = await setUp(github);
+  github.write({ [preferencesPath]: null }, { branch: 'deleted' });
+  github.write({ [preferencesPath]: null, 'profiles/old.json': kept[preferencesPath] ?? '' }, { branch: 'moved' });
+
+  for (const branch of ['deleted', 'moved']) {
+    await preview.open(branch);
+    expect(ready(preview.state.value).changedSharedPreferences).toEqual({ names: ['hidden repositories'] });
+  }
+});
+
+test('says that the shared preferences change without naming what when a version of them cannot be read', async () => {
+  const github = repository();
+  github.write(preferences({}));
+  const { preview } = await setUp(github);
+  github.write({ [preferencesPath]: 'not JSON\n' }, { branch: 'feature' });
+
+  await preview.open('feature');
+  expect(ready(preview.state.value).changedSharedPreferences).toEqual({ names: [] });
+});
+
+test('looks for a change to the shared preferences when GitHub lists only some of the files', async () => {
+  const github = repository();
+  const { preview } = await setUp(github);
+  const many = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [`docs/${index}.md`, `${index}\n`]));
+  github.write({ ...many, ...preferences({ 'hidden-repository-owners': ['octo'] }) }, { branch: 'feature' });
+
+  await preview.open('feature');
+  expect(ready(preview.state.value)).toMatchObject({
+    changedFilesTruncated: true,
+    changedSharedPreferences: { names: ['hidden owners'] },
   });
 });
 

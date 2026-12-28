@@ -212,7 +212,7 @@ function SignedIn({
       repositories: listed,
       profiles: kept,
       assignments: assigned,
-      discovery: new ConfigDiscovery(github, kept, refused, (repository) => {
+      discovery: new ConfigDiscovery(github, user.login, kept, refused, (repository) => {
         notifications.show({
           message: `Your profiles are in ${repository}.`,
           detail: `Repotted found it by its ${configTopic} topic. Settings changes where profiles are kept.`,

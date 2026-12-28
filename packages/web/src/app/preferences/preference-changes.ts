@@ -292,15 +292,15 @@ function folderChanges(beforeValue: unknown, afterValue: unknown, isVariable: Is
   return changes;
 }
 
-const preferenceLabels: Readonly<Record<string, string>> = {
-  [hiddenRepositoriesKey]: 'hidden repositories',
-  [shownArchivedRepositoriesKey]: 'shown archived repositories',
-  [hiddenOwnersKey]: 'hidden owners',
-  [repositoryFoldersKey]: 'folders',
-  [profileFoldersKey]: 'profile folders',
-  [repositoryProfilesKey]: 'profile assignments',
-  [fillerSecretsKey]: 'secrets that hold the filler value',
-};
+export const preferenceLabels: ReadonlyMap<string, string> = new Map([
+  [hiddenRepositoriesKey, 'hidden repositories'],
+  [shownArchivedRepositoriesKey, 'shown archived repositories'],
+  [hiddenOwnersKey, 'hidden owners'],
+  [repositoryFoldersKey, 'folders'],
+  [profileFoldersKey, 'profile folders'],
+  [repositoryProfilesKey, 'profile assignments'],
+  [fillerSecretsKey, 'secrets that hold the filler value'],
+]);
 
 function changesOf(key: string, before: unknown, after: unknown, isVariable: IsVariable): ConfigChange[] {
   if (key === hiddenRepositoriesKey) {
@@ -342,7 +342,7 @@ export function preferenceChanges(
     // Such as a list put in another order, or a key this version doesn't know.
     return described.length > 0
       ? described
-      : [{ action: 'Update', noun: 'preference', nouns: 'preferences', name: preferenceLabels[key] ?? key }];
+      : [{ action: 'Update', noun: 'preference', nouns: 'preferences', name: preferenceLabels.get(key) ?? key }];
   });
   // Showing or hiding an archived repository can change both lists that say so.
   return [...new Map(changes.map((change) => [JSON.stringify(change), change])).values()];
