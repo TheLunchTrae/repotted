@@ -1236,7 +1236,7 @@ than the app's, since it's there to be read.
 
 `tests/guide/` checks that each link within the guide leads somewhere, that the
 pages hold nothing the Content Security Policy refuses, and that the page on the
-profile file names every key a profile can hold. `scripts/check-docs.mjs` checks
+profile file names every section a profile can hold, with its keys. `scripts/check-docs.mjs` checks
 the links from the repository to the guide and back, and the layout check opens
 every page at each width. Nothing checks what the rest of the text says, so a
 change to what Repotted does or says changes the guide in the same pull request.

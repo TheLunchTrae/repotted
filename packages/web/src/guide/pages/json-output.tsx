@@ -146,7 +146,10 @@ fi
           <CodeBlock label="What plan prints">{`
 {
   "repository": "octo-org/app",
-  "desired": { "repository": { "has_wiki": false } },
+  "desired": {
+    "repository": { "has_wiki": false },
+    "secrets": [{ "name": "NPM_TOKEN" }]
+  },
   "changes": [
     {
       "section": "repository",
@@ -1001,7 +1004,8 @@ fi
               Otherwise <code>null</code>.
             </Named>
             <Named name="install_url">
-              The Repotted App's install page. <code>null</code> when you use another App's client ID.
+              The Repotted App's install page. <code>null</code> when <code>REPOTTED_GITHUB_CLIENT_ID</code> names
+              another App.
             </Named>
           </Members>
           <p>
@@ -1146,7 +1150,7 @@ fi
             </Named>
             <Named name="current">
               For <code>stale_plan</code>: the <a href="#plan">plan</a> that the repository needs now, without{' '}
-              <code>access</code> and <code>locks</code>.
+              <code>access</code> and <code>locks</code>, and without <code>source</code> unless it's a staged apply.
             </Named>
             <Named name="applied">
               For <code>apply_failed</code>: the changes already made.
@@ -1160,9 +1164,8 @@ fi
           </Members>
           <p>
             <code>reason</code> says something when GitHub refused the change for good, with a <code>402</code>,{' '}
-            <code>403</code>, or <code>422</code>. It names a missing permission, such as <code>Needs Pages write</code>
-            , or gives GitHub's words, such as for a plan that doesn't support the setting. It's <code>null</code>{' '}
-            otherwise, as for a rate limit.
+            <code>403</code>, or <code>422</code>. It names the missing permission, or gives GitHub's words, such as for
+            a plan that doesn't support the setting. It's <code>null</code> otherwise, as for a rate limit.
           </p>
         </>
       ),

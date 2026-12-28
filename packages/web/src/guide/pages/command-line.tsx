@@ -14,6 +14,7 @@ export const commandLine: GuidePage = {
       <CodeBlock label="From signing in to applying">{`
 npx repotted login
 npx repotted capture octo-org/app --output app.yaml
+# edit app.yaml: keep what you want to manage, and change it
 npx repotted plan octo-org/app --profile app.yaml --out plan.json
 npx repotted apply plan.json
 `}</CodeBlock>
@@ -48,6 +49,10 @@ repotted --help
           <p>
             <code>--help</code> lists every command and option, and <code>--version</code> says which version you have.
           </p>
+          <p>
+            The examples on this page are written for bash and zsh. On Windows, use Git Bash, or quote them the way your
+            shell needs.
+          </p>
         </>
       ),
     },
@@ -81,7 +86,8 @@ npx repotted repos
           <p>
             <code>status</code> says which GitHub account you're signed in as. <code>repos</code> lists the repositories
             you can manage: those that have the App and that you administer. It also names each owner who still has to
-            accept a permission.
+            accept a permission, and each one whose repositories GitHub won't list, such as when the App is suspended
+            there.
           </p>
           <p>
             The sign-in is kept in your system's keychain: Keychain on macOS, Credential Manager on Windows, and the
@@ -176,7 +182,7 @@ npx repotted repos
           <CodeBlock label="Capture a repository">{`npx repotted capture octo-org/app --output app.yaml`}</CodeBlock>
           <p>
             This reads the repository's setup and writes it as a profile. It changes nothing on GitHub. Without{' '}
-            <code>--output</code>, it prints the profile.
+            <code>--output</code>, it prints the profile. With it, it replaces a file of that name.
           </p>
           <p>Some things stay out:</p>
           <ul>
@@ -218,15 +224,15 @@ npx repotted apply plan.json
 `}</CodeBlock>
           <p>
             <code>plan</code> compares the repository with the profile and lists each change, with the value now and the
-            value after. It writes nothing to GitHub. <code>--out</code> saves the plan for <code>apply</code>. A plan
-            looks like this:
+            value after. It writes nothing to GitHub. <code>--out</code> saves the plan for <code>apply</code>. If
+            there's nothing to change, it says <code>octo-org/app matches the profile.</code> Otherwise, a plan looks
+            like this:
           </p>
           <CodeBlock label="A plan with two changes and a missing secret">{`
 octo-org/app: 2 changes
   ~ update repository settings
       delete_branch_on_merge: false -> true
-  + create Pages site (locked: Needs Administration write and Pages write)
-      build_type: unset -> "workflow"
+  + create GitHub Pages site (locked: Needs Pages write)
   ? missing secrets, which Repotted leaves for you to set:
       gh secret set NPM_TOKEN --repo octo-org/app
 `}</CodeBlock>
@@ -252,7 +258,8 @@ octo-org/app: 2 changes
               </td>
               <td>
                 GitHub would refuse this change. The note says what's missing: a permission of the App, the App itself,
-                or that you administer the repository. <code>apply</code> tries it all the same.
+                or that you administer the repository. <code>apply</code> tries it all the same, but in a batch, it
+                skips the repository.
               </td>
             </tr>
             <tr>
@@ -281,9 +288,15 @@ octo-org/app: 2 changes
                 <code>! Skipped</code>
               </td>
               <td>
-                The repository doesn't have a setting that the profile names, or GitHub won't show it. The rest is
-                planned. When a permission is missing, the line names it.
+                The repository doesn't have a setting that the profile names, GitHub won't show it, or another setting
+                turns it off. The rest is planned. When a permission is missing, the line names it.
               </td>
+            </tr>
+            <tr>
+              <td>
+                <code>!</code> and anything else
+              </td>
+              <td>Something to know before you apply, such as what a deletion takes with it.</td>
             </tr>
           </Table>
           <p>
@@ -378,7 +391,7 @@ npx repotted apply plan.json
               </td>
               <td>
                 Use this entry instead of the profile's entry of that name. Give all of it, since nothing is taken from
-                the profile's.
+                the profile's. <code>--drop-ruleset name</code>, and so on, takes it back.
               </td>
             </tr>
             <tr>
@@ -538,7 +551,7 @@ npx repotted apply plans.json
                 <code>--exclude rulesets/Main --everywhere</code>
               </td>
               <td>
-                Leave something out of every repository. <code>--include</code> takes it back everywhere.
+                Leave something out of the apply to every repository. <code>--include</code> takes it back everywhere.
               </td>
             </tr>
             <tr>
@@ -644,9 +657,9 @@ npx repotted profiles my-profiles
 npx repotted profile my-profiles/app.yaml
 `}</CodeBlock>
           <p>
-            <code>profiles</code> lists the files in a folder and the folders in it, such as <code>team/oss</code>. It
-            says who each one is for, and why any of them can't be used. It leaves out hidden folders, such as{' '}
-            <code>.git</code>, and linked ones.
+            <code>profiles</code> lists the profiles and reusable definitions in a folder and its subfolders. One in a
+            subfolder shows with its path, such as <code>team/oss</code>. It says who each one is for, and why any of
+            them can't be used. It leaves out hidden folders, such as <code>.git</code>, and linked ones.
           </p>
           <p>
             <code>profile</code> shows one profile as it applies, with everything that it{' '}
@@ -738,7 +751,10 @@ npx repotted profile app.yaml --label '{"name":"bug","color":"d73a4a"}'
             </li>
           </ul>
           <h3>Rename an entry</h3>
-          <p>Drop the old name and write the new one in one command. The entry keeps its place in the file:</p>
+          <p>
+            Drop the old name and write the new one in one command. Options apply in the order you give them. The entry
+            keeps its place in the file:
+          </p>
           <CodeBlock label="Rename a label">{`
 npx repotted profile app.yaml --drop-label bug --label '{"name":"defect","color":"d73a4a","renamed_from":["bug"]}'
 `}</CodeBlock>
@@ -778,7 +794,7 @@ npx repotted profile app.yaml --drop-label bug --label '{"name":"defect","color"
             </li>
             <li>
               To plan what the profile stops managing once the draft is finished, set a list, as in{' '}
-              <code>{`--set 'drafts.unset=["repository.has_wiki","rulesets/Legacy"]'`}</code>.{' '}
+              <code>{`--set 'drafts.unset=["repository.has_projects","rulesets/Legacy"]'`}</code>.{' '}
               <code>--unset drafts.unset</code> empties it.
             </li>
           </ul>
@@ -892,8 +908,8 @@ docker/build-push-action@v6: docker/build-push-action, tag v6
               for anything, and a ! in front blocks instead of allows.
             </li>
             <li>
-              The command looks up every part that has no *, except when the owner has one: then it checks nothing in
-              that pattern.
+              The command looks up every part that has no *. If the repository has one, it checks only the owner. If the
+              owner has one, it checks nothing.
             </li>
             <li>A private repository that you can't see looks the same as one that doesn't exist.</li>
             <li>
@@ -966,6 +982,9 @@ npx repotted sync my-profiles --repository octo-org/repotted-config
 npx repotted sync my-profiles
 `}</CodeBlock>
           <p>
+            Create the repository on GitHub first. It can be empty: the first sync then fills it with your profiles.
+          </p>
+          <p>
             The first line connects the folder with the repository, and makes the folder if it isn't there. If the
             profiles are in a folder of the repository, name it with <code>--path</code>. The folder remembers all this
             in <code>.repotted-sync.json</code>, so later you name only the folder. A folder syncs with one repository.
@@ -976,9 +995,9 @@ npx repotted sync my-profiles
             changed, or you give your own with <code>--message</code>.
           </p>
           <p>
-            You need the App on that repository, with write access to Contents. If a ruleset or branch protection
-            requires pull requests on the branch, GitHub refuses the commit unless you or the Repotted App may bypass
-            it.
+            You need the App on that repository, with write access to Contents. Read access is enough while only
+            GitHub's side changes. If a ruleset or branch protection requires pull requests on the branch, GitHub
+            refuses the commit unless you or the Repotted App may bypass it.
           </p>
           <h3>When a file changed on both sides</h3>
           <p>
@@ -1002,7 +1021,8 @@ npx repotted sync my-profiles --prefer local
           <ul>
             <li>
               Everything but <code>.yaml</code> and <code>.yml</code> files, and everything hidden, such as{' '}
-              <code>.github</code>.
+              <code>.github</code>. Staged applies and batches are YAML too, so keep them outside this folder, or a sync
+              sends them to GitHub.
             </li>
             <li>
               Links. A sync never follows one, and stops with an error if it would have to write through a linked

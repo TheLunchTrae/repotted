@@ -40,6 +40,7 @@ const properPhrases = [
   'Copilot Autofix',
   'Credential Manager',
   'Enterprise Cloud',
+  'Git Bash',
   'GitHub Apps',
   'GNOME Keyring',
   'OpenID Connect',

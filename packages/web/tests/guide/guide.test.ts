@@ -42,7 +42,7 @@ function keysOf({ properties = {}, items, oneOf = [], anyOf = [] }: JsonSchema):
   return [...Object.keys(properties), ...[...(items === undefined ? [] : [items]), ...oneOf, ...anyOf].flatMap(keysOf)];
 }
 
-test('the page on the profile file names every key that a profile can hold', () => {
+test('the page on the profile file names every section that a profile can hold, with its keys', () => {
   const page = pages.get('/guide/profile-file') ?? '';
   const { properties = {} } = profileFileJsonSchema() as JsonSchema;
   const keys = Object.entries(properties).flatMap(([section, schema]) => [section, ...keysOf(schema)]);

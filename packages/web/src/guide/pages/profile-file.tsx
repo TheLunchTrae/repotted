@@ -57,7 +57,8 @@ rulesets:
         <>
           <p>
             Keys have the names that <a href="https://docs.github.com/en/rest">GitHub's REST API</a> gives them, so
-            GitHub's documentation describes each one.
+            GitHub's documentation describes each one. Some hold an object with the fields of that part of the API, such
+            as <code>{'artifact_and_log_retention: { days: 30 }'}</code>.
           </p>
           <dl class="guide-terms">
             <div>
@@ -185,6 +186,11 @@ rulesets:
             </div>
           </dl>
           <p>
+            Take care with <code>visibility</code>. Making a repository public shows its history and its issues to
+            everyone. Making it private detaches its public forks, and drops the stars and watchers of people who can't
+            see it anymore.
+          </p>
+          <p>
             An editor can complete keys and mark mistakes as you type:{' '}
             <GuideLink to="command-line" part="completion">
               set up completion
@@ -192,6 +198,10 @@ rulesets:
             . Repotted ignores keys it doesn't know, and removes them when it saves the file. In{' '}
             <GuideLink to="profile-file" part="secrets">
               a secret
+            </GuideLink>{' '}
+            and in{' '}
+            <GuideLink to="profile-file" part="references">
+              references
             </GuideLink>
             , it refuses them instead.
           </p>
@@ -267,6 +277,11 @@ pages:
             parameters you leave out. New <code>pull_request</code>, <code>required_status_checks</code>, and{' '}
             <code>update</code> rules get GitHub's defaults, and the review shows each value. Other rules need their
             required parameters in the file.
+          </p>
+          <p>
+            In <code>ref_name</code>, branch patterns start with <code>refs/heads/</code>, and tag patterns with{' '}
+            <code>refs/tags/</code>, as in <code>refs/heads/release/*</code>. <code>~DEFAULT_BRANCH</code> and{' '}
+            <code>~ALL</code> are written without one.
           </p>
           <p>
             <code>enforcement: disabled</code> isn't a{' '}
@@ -459,7 +474,7 @@ actions_policies:
         <>
           <p>
             An autolink is found by its <code>key_prefix</code>. GitHub can't change one, so a different one is deleted
-            and made again, and the review shows both.
+            and made again, and the review shows both. Leaving out <code>is_alphanumeric</code> means <code>true</code>.
           </p>
           <p>
             A <code>pages</code> section makes the site if the repository has none. A site built from a branch needs{' '}
@@ -479,7 +494,7 @@ actions_policies:
             Dependabot security updates, which need the alerts.
           </p>
           <p>
-            <code>security_and_analysis</code> holds GitHub's Advanced Security features, each as{' '}
+            <code>security_and_analysis</code> holds GitHub's Advanced Security features, most of them as{' '}
             <code>{'{ status: enabled }'}</code> or <code>{'{ status: disabled }'}</code>.
           </p>
           <p>
@@ -501,8 +516,9 @@ actions_policies:
             the profile doesn't set it.
           </p>
           <p>
-            A setting also has to fit the repository. When its plan or owner doesn't have the setting, the apply skips
-            it, and the review says why.
+            A setting also has to fit the repository. When Repotted can tell that the repository's plan or owner doesn't
+            have it, the apply skips it, and the review says why. Otherwise GitHub refuses it, and the apply stops
+            there.
           </p>
           <p>
             Two rules hold for merge settings. At least one merge method stays on, and each pair of commit title and
@@ -542,8 +558,9 @@ rulesets:
           </p>
           <p>
             A draft can be unfinished. Only its name has to be valid, or an autolink's prefix. To finish it, click{' '}
-            <Ui>Save</Ui> in the web app. By hand, move the settings out of <code>drafts</code>, and remove{' '}
-            <code>draft: true</code> from entries.
+            <Ui>Save</Ui> in the web app. By hand, move the settings out of <code>drafts</code>, remove{' '}
+            <code>draft: true</code> from entries, and take out what <code>unset</code> names, along with its line
+            there.
           </p>
         </>
       ),
@@ -591,9 +608,9 @@ actions:
 `}</CodeBlock>
           <p>
             The file can hold what a profile can, except drafts. It comes after every profile the repository uses, so it
-            wins. It has to be at that path: when the file there is for another repository, or can't be read, nothing
-            applies to the repository until you fix it. If the repository's name starts with a dot, put a <code>+</code>{' '}
-            before it, as in <code>repositories/octo-org/+.github.yaml</code>.
+            wins. For the web app, it has to be at that path: when the file there is for another repository, or can't be
+            read, nothing applies to the repository until you fix it. If the repository's name starts with a dot, put a{' '}
+            <code>+</code> before it, as in <code>repositories/octo-org/+.github.yaml</code>.
           </p>
           <p>
             <code>additional_patterns_allowed</code> works only here and in one-off edits. It adds to the allowed action
@@ -683,14 +700,19 @@ references:
       body: (
         <>
           <p>
-            Full section ownership isn't part of a profile. You choose it for a repository, a folder, or one apply. For
-            the sections you choose, an apply deletes every entry on GitHub that the profiles don't list. It works for{' '}
-            <code>autolinks</code>, <code>actions_policies</code>, <code>rulesets</code>, <code>environments</code>,{' '}
-            <code>variables</code>, and <code>labels</code>.{' '}
+            Full section ownership isn't part of a profile. You choose it for a repository, or for one apply. In the
+            sections you choose, an apply of all the repository's profiles deletes every entry on GitHub that they don't
+            list. It works for <code>actions_policies</code>, <code>rulesets</code>, <code>environments</code>,{' '}
+            <code>variables</code>, and <code>labels</code>, and from the command line or an agent for{' '}
+            <code>autolinks</code> too.{' '}
             <GuideLink to="assigning" part="ownership">
               Full section ownership
             </GuideLink>{' '}
-            says how to turn it on.
+            says how to turn it on in the web app, and{' '}
+            <GuideLink to="command-line" part="ownership">
+              the command line
+            </GuideLink>{' '}
+            has an option for it.
           </p>
           <Note>
             <p>
@@ -725,6 +747,7 @@ references:
             <li>rulesets</li>
             <li>environments with their variables, then the repository's variables</li>
             <li>labels</li>
+            <li>the values you entered for secrets in the web app</li>
           </ol>
           <p>
             Within a section, the repository stays protected throughout: a new ruleset exists before an old one is
