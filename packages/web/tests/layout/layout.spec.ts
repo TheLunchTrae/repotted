@@ -2866,6 +2866,17 @@ async function fingerOn(page: Page): Promise<Finger> {
         const place = await placeIn(target, position);
         await slideTo({ x: place.x, y: Math.min(Math.max(place.y, 1), lastPixel) });
         await page.waitForTimeout(100);
+        // The list scrolls under a finger once a frame, and a busy machine can take longer than that to draw one.
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) => {
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                  resolve();
+                });
+              });
+            }),
+        );
         const settled = await placeIn(target, position);
         expect(Math.abs(settled.y - at.y)).toBeLessThan(1);
       }).toPass({ intervals: [0], timeout: 5000 });
