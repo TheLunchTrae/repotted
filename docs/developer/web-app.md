@@ -326,6 +326,13 @@ away from held work is undone with `history.go` while it asks.
 the browser's own `beforeunload` prompt. A page's own finishing navigation,
 such as after Create, passes `withoutAsking`.
 
+The header stays at the top of a scrolled page, in the app and in the guide,
+through the `sticky-header` class. `--header-height` in `app.css` is its height.
+Whatever else sticks to the top or fills the height of the window leaves room
+for it by that, and `scroll-padding` keeps a control or a heading that is
+scrolled to from ending up under it. The header's menus don't scroll with the
+page, so each scrolls on its own where the window is shorter than it.
+
 Dialogs put their answers at the end, the main one last. A **Cancel** or
 **Close** is a plain button that closes the dialog, not a submit button, so
 Enter in a field still submits the main answer, unless the dialog opens with
@@ -1234,6 +1241,8 @@ They aren't routes of the app, for three reasons:
   written as the app shows them. `GuideLink` links to another page or a part of
   one.
 - `document.tsx` and `render.tsx`: the frame around a page, and the HTML files.
+  On a phone the list of pages is a popover that a button in the header opens,
+  since that needs no script.
 
 Cloudflare serves `guide.html` at `/guide` and `guide/applying.html` at
 `/guide/applying`; an address under `/guide` with no page gets the app, like any

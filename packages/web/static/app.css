@@ -25,8 +25,9 @@
 
 :root {
   color-scheme: light dark;
-  /* A control scrolled to, such as by the keyboard, clears the editor's save bar. */
-  scroll-padding-bottom: 96px;
+  --header-height: 57px;
+  /* A control scrolled to, such as by the keyboard, clears the header and the editor's save bar. */
+  scroll-padding-block: calc(var(--header-height) + 8px) 96px;
   --bg: light-dark(#f7fff8, #111a14);
   --surface: light-dark(#ffffff, #1a261e);
   --sunken: light-dark(#eef8f0, #152019);
@@ -58,6 +59,13 @@
   --text-body: 15px;
   --text-detail: 13.5px;
   --text-mark: 12.5px;
+}
+
+/* Its controls are 44px tall there. */
+@media (pointer: coarse) {
+  :root {
+    --header-height: 65px;
+  }
 }
 
 /* Forced colors grey out only a control with the disabled attribute, not one with aria-disabled. */
@@ -893,6 +901,14 @@ summary::-webkit-details-marker {
   min-height: 100dvh;
 }
 
+/* Over a toast, a save bar and the menus they open, which are at 21 at most. */
+.sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 22;
+  min-height: var(--header-height);
+}
+
 .shell-bar {
   display: flex;
   align-items: center;
@@ -1114,8 +1130,6 @@ summary::-webkit-details-marker {
 
 .queue-panel {
   width: min(380px, calc(100vw - 32px));
-  max-height: calc(100dvh - 72px);
-  overflow-y: auto;
 }
 
 .queue-summary-problem,
@@ -1224,8 +1238,12 @@ summary::-webkit-details-marker {
 
 .account-menu > .menu-panel {
   max-width: calc(100vw - 32px);
-  max-height: calc(100dvh - 72px);
+}
+
+.sticky-header .menu-panel {
+  max-height: calc(100dvh - var(--header-height) - 15px);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .account-menu > summary {
@@ -1557,13 +1575,13 @@ a.row {
 
 .panel {
   position: sticky;
-  top: 0;
+  top: var(--header-height);
   display: grid;
   gap: 12px;
   align-content: start;
   justify-items: start;
   align-self: start;
-  min-height: calc(100dvh - 57px);
+  min-height: calc(100dvh - var(--header-height));
   padding: 28px 24px;
   border-inline-start: 1px solid var(--border);
   background: var(--surface);
@@ -1582,7 +1600,7 @@ a.row {
 
 .panel-close {
   position: sticky;
-  top: 8px;
+  top: calc(var(--header-height) + 8px);
   display: grid;
   place-items: center;
   width: 36px;
@@ -3840,7 +3858,6 @@ select.field {
   }
 
   .shell-bar {
-    position: relative;
     gap: 12px;
     padding: 10px 16px;
   }

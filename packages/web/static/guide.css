@@ -10,7 +10,7 @@
   position: absolute;
   inset-inline-start: 16px;
   top: -60px;
-  z-index: 1;
+  z-index: 23;
   padding: 8px 14px;
   border-radius: var(--control-radius);
   background: var(--primary);
@@ -24,9 +24,7 @@
 .guide-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px;
   padding: 10px 24px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
@@ -36,6 +34,7 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
+  margin-inline-end: auto;
 }
 
 .guide-name a:not(.wordmark) {
@@ -55,9 +54,9 @@
 .guide-pages,
 .guide-on-this-page {
   position: sticky;
-  top: 24px;
+  top: calc(var(--header-height) + 24px);
   align-self: start;
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100dvh - var(--header-height) - 48px);
   overflow-y: auto;
   font-size: var(--text-detail);
 }
@@ -97,6 +96,7 @@
   color: var(--muted);
 }
 
+.guide-menu-button,
 .guide-menu,
 .guide-on-this-page-menu {
   display: none;
@@ -122,7 +122,7 @@
 }
 
 .guide-content :is(h2, h3) {
-  scroll-margin-top: 20px;
+  scroll-margin-top: 12px;
 }
 
 .guide-content section > * + * {
@@ -419,7 +419,7 @@
   }
 
   .guide-bar {
-    padding: 8px 16px;
+    padding-inline: 16px;
   }
 
   .guide-columns {
@@ -431,10 +431,33 @@
     display: none;
   }
 
-  .guide-menu {
+  .guide-menu-button {
+    display: inline-flex;
+    width: 44px;
+    padding: 0;
+  }
+
+  .guide-menu-button svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-width: 2;
+  }
+
+  .guide-menu:popover-open {
     display: block;
+    inset: var(--header-height) 0 auto;
+    width: auto;
+    max-height: calc(100dvh - var(--header-height));
+    margin: 0;
+    padding: 12px 6px 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 0;
     border-bottom: 1px solid var(--border);
     background: var(--surface);
+    box-shadow: 0 8px 24px rgb(20 40 26 / 0.14);
+    color: var(--fg);
   }
 
   .guide-table :is(th, td) {
@@ -471,7 +494,13 @@
   }
 }
 
-.guide-menu summary,
+/* The guide's name goes to Repotted too. */
+@media (max-width: 350px) {
+  .guide-open-app {
+    display: none;
+  }
+}
+
 .guide-on-this-page-menu summary {
   min-height: 44px;
   padding: 10px 16px;
@@ -480,7 +509,7 @@
   cursor: pointer;
 }
 
-:is(.guide-menu, .guide-on-this-page-menu) > summary::after {
+.guide-on-this-page-menu > summary::after {
   content: '';
   display: inline-block;
   width: 7px;
@@ -489,10 +518,6 @@
   border: solid currentColor;
   border-width: 0 1.5px 1.5px 0;
   rotate: 45deg;
-}
-
-.guide-menu nav {
-  padding: 4px 6px 16px;
 }
 
 .guide-on-this-page-menu {
@@ -510,7 +535,7 @@
 }
 
 @media print {
-  :is(.guide-bar, .guide-menu, .guide-pages, .guide-on-this-page, .guide-on-this-page-menu, .guide-neighbors) {
+  :is(.guide-bar, .guide-pages, .guide-on-this-page, .guide-on-this-page-menu, .guide-neighbors) {
     display: none;
   }
 }
