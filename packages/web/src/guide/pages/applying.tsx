@@ -107,7 +107,7 @@ export const applying: GuidePage = {
             Repotted asks first about edits and values, but not about what you left out.
           </p>
           <p>
-            A setting that's greyed out isn't applied. The review says why: another setting turns it off, or another
+            A setting that's grayed out isn't applied. The review says why: another setting turns it off, or another
             profile wins.
           </p>
           <p>
