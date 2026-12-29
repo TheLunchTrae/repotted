@@ -199,6 +199,14 @@ async function signedInToken(
   }
 }
 
+/** A request's header takes nothing else. */
+function checkedToken(token: string, source: string): string {
+  if (!/^[\x21-\x7E]+$/u.test(token)) {
+    throw new AuthError(`${source} holds a space, a line break or another character that no token has. Set it again.`);
+  }
+  return token;
+}
+
 // Apart from the keychain entry, a token is only ever held in memory.
 export async function resolveToken(sources: TokenSources = {}): Promise<string> {
   const env = sources.env ?? process.env;
@@ -206,7 +214,7 @@ export async function resolveToken(sources: TokenSources = {}): Promise<string> 
   for (const name of ['GITHUB_TOKEN', 'GH_TOKEN'] as const) {
     const value = env[name]?.trim();
     if (value !== undefined && value !== '') {
-      return value;
+      return checkedToken(value, name);
     }
   }
   const problems: string[] = [];
@@ -224,13 +232,10 @@ export async function resolveToken(sources: TokenSources = {}): Promise<string> 
     problems.push(endWithFullStop(`Could not read the OS keychain: ${describe(error)}`));
     lost = false;
   }
-  try {
-    const token = await (sources.readGitHubCliToken?.() ?? ghCliToken(env));
-    if (token !== '') {
-      return token;
-    }
-  } catch {
-    // No GitHub CLI, or it is not signed in: nothing more to try.
+  // No GitHub CLI, or it is not signed in: nothing more to try.
+  const gitHubCliToken = await (sources.readGitHubCliToken?.() ?? ghCliToken(env)).catch(() => '');
+  if (gitHubCliToken !== '') {
+    return checkedToken(gitHubCliToken, 'The answer of gh auth token');
   }
   throw new NotSignedInError(
     [...problems, 'Not signed in to GitHub. Run repotted login, or set GITHUB_TOKEN.'].join(' '),

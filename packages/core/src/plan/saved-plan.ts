@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { repoPattern } from '../github/client.js';
-import { listSections, profile, writtenListSection } from '../profiles/schema.js';
+import { listSections, profile, secretName, writtenListSection } from '../profiles/schema.js';
 import { isRecord } from '../shared/records.js';
 import { sections, skipCauses } from './change.js';
 import { bodyChanges } from './match.js';
@@ -43,7 +43,7 @@ const savedChange = z.union([
   z.object({ section: z.enum(sections).exclude(listSections), ...savedWrite }),
 ]);
 
-const secretPlace = { name: z.string(), environment: z.string().exactOptional() };
+const secretPlace = { name: secretName, environment: z.string().exactOptional() };
 
 const savedPlan = z.object({
   source: planSource.optional(),

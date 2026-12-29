@@ -129,7 +129,8 @@ npx repotted repos
           </ol>
           <p>
             A token in a variable wins over your sign-in, so remove it if Repotted uses the wrong account.{' '}
-            <code>status</code> names the variable when one is in use.
+            <code>status</code> names the variable when one is in use. A token with a space or a line break inside it is
+            refused before anything is sent.
           </p>
           <p>What the token needs:</p>
           <Table headings={['Token', 'What it needs']}>
@@ -275,7 +276,8 @@ octo-org/app: 2 changes
               </td>
               <td>
                 The profile lists a secret that the repository doesn't have. That's not a change, and <code>apply</code>{' '}
-                leaves it alone. Set it with the command shown, which asks for the value.
+                leaves it alone. Set it with the command shown, which asks for the value. When the name of its
+                environment would need quotes in a shell, the plan names the secret and the environment instead.
               </td>
             </tr>
             <tr>

@@ -1474,7 +1474,7 @@ describe('secret names', () => {
     const missing = [
       '  ? missing secrets, which Repotted leaves for you to set:',
       '      gh secret set NPM_TOKEN --repo lunch/app',
-      "      gh secret set SIGNING_KEY --repo lunch/app --env 'app store'",
+      '      SIGNING_KEY in the environment "app store"',
     ].join('\n');
 
     const planned = await cli(github, 'plan', 'lunch/app', '--profile', file, '--out', out);

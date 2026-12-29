@@ -335,7 +335,10 @@ secrets of an environment that the plan creates are missing without a request.
 Apply compares `changes`, ownership and exclusions, so a secret set after the review
 doesn't make a plan stale, and everything that asks whether a repository is in
 line goes by `changes`. `parsePlan` reads a plan saved without the list as one
-with none. `formatPlan` prints the missing ones as `gh secret set` commands. The
+with none, and refuses a name that no profile could give. `formatPlan` prints
+the missing ones as `gh secret set` commands, or names the secret and its
+environment where the environment's name would need quotes, since shells quote
+differently. The
 CLI and the MCP server take no value, since a shell's history or an
 agent's transcript would keep it. Only the [web app](web-app.md#the-values-of-secrets)
 does.
@@ -617,7 +620,9 @@ file still has it, so a plan reviewed before an edit is never applied and the
 edit is never discarded. Apply also reads the manifest before each member, so
 a member left out or taken out after the review, or a batch that ended or
 started again, is not applied. A member with no changes is planned again too,
-so it ends only when the repository still matches. Discarding checks that each
+so it ends only when the repository still matches. Before it writes a member,
+apply checks that the file is that repository's staged apply and the one the
+plan was made from, since it removes the file afterward. Discarding checks that each
 listed file is its member's staged apply before it removes any. A file that
 fails that check stays where it is and is returned as a warning; the rest
 are discarded and the manifest is removed, so a damaged member file cannot
