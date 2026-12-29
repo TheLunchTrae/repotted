@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 import { repoPattern } from '../github/client.js';
 import { listSections, profile, writtenListSection } from '../profiles/schema.js';
+import { isRecord } from '../shared/records.js';
 import { sections, skipCauses } from './change.js';
+import { bodyChanges } from './match.js';
 import { authoritativeSchema } from './ownership.js';
 import type { Plan } from './plan.js';
 
@@ -80,6 +82,17 @@ const savedPlan = z.object({
   ),
 });
 
+/** A plan saved before a new autolink, label or Pages site listed its fields has them only in its request. */
+function withFieldsOfNewEntry<Saved extends z.infer<typeof savedChange>>(change: Saved): Saved {
+  const { body } = change.request;
+  if (change.action !== 'create' || change.fields.length > 0 || !isRecord(body)) {
+    return change;
+  }
+  const { name: _name, key_prefix: _keyPrefix, ...settings } = body;
+  return { ...change, fields: bodyChanges(settings, undefined) };
+}
+
 export function parsePlan(data: unknown): Plan {
-  return savedPlan.parse(data);
+  const plan = savedPlan.parse(data);
+  return { ...plan, changes: plan.changes.map(withFieldsOfNewEntry) };
 }

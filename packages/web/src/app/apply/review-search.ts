@@ -123,6 +123,7 @@ function textOfRow(review: SearchedReview, { section, title }: ReviewSection, ro
     title,
     row.label,
     row.key,
+    ...('now' in row ? (row.fields ?? []) : []).flatMap(({ key, value }) => [key, value]),
     ...values.filter((value) => value === newValueOfVariable || !wordsForNoValue.has(value)),
   ].join(' ');
   if (entryNounByList[section] !== undefined) {

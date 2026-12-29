@@ -551,6 +551,52 @@ drafts:
     expect(await applyPlan(github, saved)).toHaveLength(plan.changes.length);
   });
 
+  const newEntries: Profile = {
+    pages: { build_type: 'legacy', source: { branch: 'main', path: '/docs' }, https_enforced: true },
+    autolinks: [{ key_prefix: 'JIRA-', url_template: 'https://jira.example/<num>' }],
+    labels: [{ name: 'bug', color: '#D73A4A', description: 'Broken' }],
+  };
+
+  test('lists what a new Pages site, autolink and label hold', async () => {
+    const plan = await createPlan(new FakeGitHub({ settings: { '/pages': null } }), repo, newEntries);
+    expect(formatPlan(plan)).toBe(
+      [
+        'lunch/app: 4 changes',
+        '  + create GitHub Pages site',
+        '      build_type: unset -> "legacy"',
+        '      source: unset -> {"branch":"main","path":"/docs"}',
+        '  ~ update GitHub Pages site',
+        '      https_enforced: unset -> true',
+        '  + create autolink JIRA-',
+        '      url_template: unset -> "https://jira.example/<num>"',
+        '      is_alphanumeric: unset -> true',
+        '  + create label "bug"',
+        '      color: unset -> "d73a4a"',
+        '      description: unset -> "Broken"',
+      ].join('\n'),
+    );
+  });
+
+  test('applies a plan saved before new entries listed their fields, and shows them', async () => {
+    const github = new FakeGitHub({ settings: { '/pages': null } });
+    const plan = await createPlan(github, repo, newEntries);
+    const changes = plan.changes.map((change) => (change.action === 'create' ? { ...change, fields: [] } : change));
+    const saved = parsePlan(JSON.parse(JSON.stringify({ ...plan, changes })));
+
+    expect(formatPlan(saved)).toBe(formatPlan(plan));
+    expect(await applyPlan(github, saved)).toHaveLength(plan.changes.length);
+  });
+
+  test('refuses a saved plan whose new ruleset lists no fields', async () => {
+    const github = new FakeGitHub();
+    const plan = await createPlan(github, repo, { rulesets: [{ name: 'Main', enforcement: 'disabled' }] });
+    const changes = plan.changes.map((change) => ({ ...change, fields: [] }));
+    const saved = parsePlan(JSON.parse(JSON.stringify({ ...plan, changes })));
+
+    await expect(applyPlan(github, saved)).rejects.toBeInstanceOf(StalePlanError);
+    expect(github.writes).toEqual([]);
+  });
+
   test('names each environment change by the profile spelling of its environment', async () => {
     const environment = { wait_timer: 0, prevent_self_review: false, reviewers: [], deployment_branch_policy: null };
     const github = new FakeGitHub({

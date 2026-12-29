@@ -233,6 +233,7 @@ octo-org/app: 2 changes
   ~ update repository settings
       delete_branch_on_merge: false -> true
   + create GitHub Pages site (locked: Needs Pages write)
+      build_type: unset -> "workflow"
   ? missing secrets, which Repotted leaves for you to set:
       gh secret set NPM_TOKEN --repo octo-org/app
 `}</CodeBlock>

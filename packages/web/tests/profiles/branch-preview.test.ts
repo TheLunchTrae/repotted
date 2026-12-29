@@ -102,6 +102,7 @@ test('shows what a branch changes in each profile, including those that change o
           key: 'new label',
           before: 'Not set',
           after: 'Added',
+          fields: [],
           fromOtherFile: undefined,
         },
       ],
@@ -124,6 +125,56 @@ test('shows what a branch changes in each profile, including those that change o
     ['enforcement', 'rules.yaml'],
   ]);
   expect(through?.fileOnBranch).toBe(`${state.branchProfilesFolder}/teams/web.yaml`);
+});
+
+test('shows what an entry that the branch adds holds, and nothing the profile leaves unset', async () => {
+  const github = repository();
+  const { preview } = await setUp(github);
+  github.write(
+    {
+      'profiles/base.yaml': `${base}environments:
+  - name: production
+    deployment_branch_policy: { protected_branches: false, custom_branch_policies: true }
+    branch_policies: [{ name: main }, { name: v*, type: tag }]
+    variables: [{ name: REGION, value: eu }]
+    secrets: [{ name: TOKEN }]
+rulesets:
+  - name: Tags
+    target: tag
+    enforcement: disabled
+    bypass_actors: [{ actor_type: RepositoryRole, actor_id: 5, bypass_mode: always }]
+    rules: [{ type: deletion }]
+`,
+    },
+    { branch: 'agent/entries' },
+  );
+
+  await preview.open('agent/entries');
+  const [changed] = ready(preview.state.value).changedProfiles;
+  const added = changed?.sections.flatMap(({ rows }) =>
+    rows.map((row) => [`${row.label} | ${row.key}`, row.fields?.map(({ key, value }) => `${key}: ${value}`)]),
+  );
+  expect(added).toEqual([
+    [
+      'Tags | new ruleset',
+      [
+        'target: tag',
+        'enforcement: disabled',
+        'bypass_actors: Repository admin (always)',
+        'rules[deletion]: Restrict deletions',
+      ],
+    ],
+    [
+      'production | new environment',
+      [
+        'deployment_branch_policy.protected_branches: Off',
+        'deployment_branch_policy.custom_branch_policies: On',
+        'branch_policies: branch main, tag v*',
+        'variables[REGION]: eu',
+        'secrets: TOKEN',
+      ],
+    ],
+  ]);
 });
 
 test('shows an entry that the branch deletes from repositories as deleted there, and one it stops deleting', async () => {

@@ -88,7 +88,12 @@ export const applying: GuidePage = {
             repository's profiles. It starts out selected, so that Repotted remembers that the repository uses the
             profile, and tells you when the profile changes. Deselect it to use the profile just this once.
           </p>
-          <p>The review lists each change by section, with the value now and the value after. You can:</p>
+          <p>
+            The review lists each change by section, with the value now and the value after. Under a new entry, such as
+            a ruleset or an environment, it lists what the entry holds. It leaves out what is unset or empty. A review
+            note names each new ruleset that isn't active, or that someone can bypass.
+          </p>
+          <p>You can:</p>
           <ul>
             <li>
               <Ui>Leave out</Ui> a change. The profile keeps it, and <Ui>Put back</Ui> brings it back. To undo a one-off

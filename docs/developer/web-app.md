@@ -728,6 +728,15 @@ among the rows that match, marked `secret: 'missing'`: it is counted apart and
 shows even while the rows with no difference are folded away. So is one that
 holds the [filler value](#the-filler-value), marked `secret: 'filler'`.
 
+A new entry or Pages site is one row, so it counts as one difference and is left
+out whole. The row's `fields` list what it holds, which `newEntryFields`
+(`new-entry-fields.ts`) reads from the change's own fields, defaults that the
+engine writes included. What is unset or empty stays out, unless its absence
+leaves the entry without effect, as for a ruleset with no rules. The branch
+preview lists an entry that a branch adds the same way, from the profile.
+`reviewOfPlan` adds a note for a new ruleset that isn't active or has bypass
+actors.
+
 `review-search.ts` searches a review, or each one of a batch, for the page to
 show in place of the whole. It never touches the plan or what is left out. An
 answer that nothing matching is being changed has to be true, so a row is

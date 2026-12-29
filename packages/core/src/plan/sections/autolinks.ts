@@ -47,14 +47,14 @@ export function planAutolinks(desired: readonly AutolinkEntry[], live: LiveAutol
       continue;
     }
     // GitHub makes an autolink alphanumeric unless told otherwise.
-    const wanted = { ...entry, is_alphanumeric: entry.is_alphanumeric ?? true };
-    const fields = fieldChanges(wanted, current);
+    const { key_prefix, ...settings } = { ...entry, is_alphanumeric: entry.is_alphanumeric ?? true };
+    const fields = fieldChanges(settings, current);
     if (current !== undefined && fields.length === 0) {
       continue;
     }
     remove();
-    const request = { method: 'POST', path, body: wanted } as const;
-    creates.push(entryChange('autolinks', 'create', entry.key_prefix, current === undefined ? [] : fields, request));
+    const request = { method: 'POST', path, body: { key_prefix, ...settings } } as const;
+    creates.push(entryChange('autolinks', 'create', key_prefix, fields, request));
   }
   return { changes: [...deletes, ...creates], warnings: [] };
 }

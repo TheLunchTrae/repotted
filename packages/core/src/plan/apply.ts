@@ -102,8 +102,8 @@ export async function applyPlan(github: GitHub, reviewed: Plan, beforeWrite?: ()
 
 /**
  * Whether the reviewed plan lists the change, whole. The fields of a create
- * don't count, since it overwrites nothing: they only show what an autolink
- * is made in place of, and its delete may be done already.
+ * don't count, since its request holds all it makes: those of an autolink
+ * made again say how it differs from the old one, which may be deleted already.
  */
 function isReviewedChange(change: Change, reviewed: Plan): boolean {
   const comparable = (item: Change): unknown => jsonValue(item.action === 'create' ? { ...item, fields: [] } : item);
@@ -118,12 +118,13 @@ function isReviewedChange(change: Change, reviewed: Plan): boolean {
  */
 function finishesNewPagesSite(change: Change, reviewed: Plan): boolean {
   const reviewedPages = reviewed.changes.filter((listed) => listed.section === 'pages');
+  const settingsOfNewSite = reviewedPages.find((listed) => listed.action === 'update')?.fields ?? [];
   return (
     change.section === 'pages' &&
     change.action === 'update' &&
     reviewedPages.some((listed) => listed.action === 'create') &&
     change.fields.every(({ field, to }) =>
-      reviewedPages.some((listed) => listed.fields.some((item) => item.field === field && isDeepEqual(item.to, to))),
+      settingsOfNewSite.some((item) => item.field === field && isDeepEqual(item.to, to)),
     )
   );
 }

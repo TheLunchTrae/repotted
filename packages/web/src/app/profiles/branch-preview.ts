@@ -15,14 +15,9 @@ import {
 import { mkdir, readFile, rm } from '../../engine/files.js';
 import { join, relative } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
-import {
-  kindOf,
-  narrowed,
-  entryNounByList,
-  valueInFewWords,
-  settingNames,
-  sectionTitles,
-} from '../apply/comparison.js';
+import { kindOf, narrowed, entryNounByList, settingNames, sectionTitles } from '../apply/comparison.js';
+import { type NewEntryField, newEntryFields } from '../apply/new-entry-fields.js';
+import { valueInFewWords } from '../apply/value-in-few-words.js';
 import { failureMessage, messageOf } from '../failure.js';
 import { secretNamesIn } from '../profile-editor/secret-names.js';
 import { branchPreviewFolder } from '../storage/kept-files.js';
@@ -39,6 +34,8 @@ export interface PreviewRow {
   readonly key: string;
   readonly before: string;
   readonly after: string;
+  /** What an entry the branch adds holds, on the one row that stands for it. */
+  readonly fields?: readonly NewEntryField[];
   readonly fromOtherFile: string | undefined;
 }
 
@@ -221,7 +218,7 @@ function wholeEntryChange(
   noun: string,
   from: Readonly<Record<string, unknown>> | undefined,
   to: Readonly<Record<string, unknown>> | undefined,
-): Pick<PreviewRow, 'kind' | 'key' | 'before' | 'after'> | undefined {
+): Pick<PreviewRow, 'kind' | 'key' | 'before' | 'after' | 'fields'> | undefined {
   const standing = (entry: typeof from): 'Not set' | 'Set' | 'Deleted' =>
     entry === undefined ? 'Not set' : entry['absent'] === true ? 'Deleted' : 'Set';
   const before = standing(from);
@@ -232,11 +229,12 @@ function wholeEntryChange(
   if (after === 'Deleted') {
     return { kind: 'removes', key: `${noun} deleted from repositories`, before, after };
   }
+  const fields = newEntryFields(to ?? {});
   if (before === 'Deleted') {
-    return { kind: 'changes', key: `${noun} no longer deleted`, before, after };
+    return { kind: 'changes', key: `${noun} no longer deleted`, before, after, fields };
   }
   return after === 'Set'
-    ? { kind: 'adds', key: `new ${noun}`, before, after: 'Added' }
+    ? { kind: 'adds', key: `new ${noun}`, before, after: 'Added', fields }
     : { kind: 'removes', key: `${noun} removed`, before, after: 'Removed' };
 }
 
