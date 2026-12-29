@@ -39,12 +39,13 @@ export {
   settingValueProblems,
   stringifyProfile,
 } from './profiles/profile.js';
-export { ProfileError } from './profiles/profile-error.js';
-export { parseYaml } from './profiles/yaml-text.js';
+export { ProfileError, problemsOnLines } from './profiles/profile-error.js';
+export { parseYaml, visibleYaml } from './profiles/yaml-text.js';
 export { layerSettings, sectionOfSettingKey } from './profiles/layered-settings.js';
 export type { LayeredSettings, OverriddenSetting, SettingsByKey } from './profiles/layered-settings.js';
 export { branchPatternProblem } from './profiles/ref-names.js';
 export { isDeepEqual } from './shared/equal.js';
+export { hiddenCharacterIn, visibleLines, visibleText } from './shared/visible-text.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
 export { variableReferencesOf, withRewrittenVariableReferences } from './profiles/environment-variables.js';

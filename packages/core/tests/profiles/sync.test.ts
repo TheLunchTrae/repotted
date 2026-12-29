@@ -338,10 +338,29 @@ describe('syncFolder', () => {
     await writeFile(path.join(local, '.git', 'config.yaml'), base);
     await writeFile(path.join(local, 'notes.txt'), 'hi\n');
     await writeFile(path.join(local, 'control\u0085character.yaml'), base);
+    await writeFile(path.join(local, 'invisible\u200Bcharacter.yaml'), base);
 
     await syncFolder(github, local, { repository: 'lunch/config' });
 
     expect(Object.keys(github.files())).toEqual(['base.yaml']);
+  });
+
+  test('leaves a file whose name no longer syncs where it is, here and on GitHub', async () => {
+    const github = new FakeGitRepository();
+    const named = 'invisible\u200Bcharacter.yaml';
+    github.write({ 'base.yaml': base, [named]: base });
+    const local = await folder();
+    await syncFolder(github, local, { repository: 'lunch/config' });
+    await writeFile(path.join(local, named), base);
+    // As an earlier version recorded it, which did sync the name.
+    const recordFile = path.join(local, syncStateFile);
+    const record = await readFile(recordFile, 'utf8');
+    await writeFile(recordFile, record.replace(/"base\.yaml": ("\w+")/u, `$&, "${named}": $1`));
+
+    expect(await profilesChangedSinceSync(local)).toEqual([]);
+    expect(await syncFolder(github, local)).toMatchObject({ pulled: [], pushed: [] });
+    expect(Object.keys(github.files())).toEqual(['base.yaml', named]);
+    expect(await text(path.join(local, named))).toBe(base);
   });
 
   test('keeps a folder to one repository and refuses names that clash on macOS and Windows', async () => {

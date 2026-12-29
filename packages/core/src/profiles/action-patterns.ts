@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { type GitHub, GitHubError } from '../github/client.js';
+import { type GitHub, GitHubError, pathSegment, repoPath } from '../github/client.js';
 import { mapConcurrently } from '../shared/concurrency.js';
 
 type ActionLookup =
@@ -157,7 +157,7 @@ function wild(part: string): boolean {
 }
 
 function segments(parts: readonly string[]): string {
-  return parts.map(encodeURIComponent).join('/');
+  return parts.map(pathSegment).join('/');
 }
 
 type Get = (path: string) => Promise<unknown>;
@@ -209,7 +209,7 @@ async function lookUp(get: Get, parsed: ParsedPattern): Promise<ActionLookup> {
     return { status: 'unchecked', why: 'wildcard_owner' };
   }
   if (wild(parsed.repository)) {
-    const found = await getOrUndefinedIfMissing(get, `/users/${encodeURIComponent(parsed.owner)}`);
+    const found = await getOrUndefinedIfMissing(get, `/users/${pathSegment(parsed.owner)}`);
     if (found === undefined) {
       return { status: 'not_found', missing: 'owner', name: parsed.owner };
     }
@@ -221,7 +221,7 @@ async function lookUp(get: Get, parsed: ParsedPattern): Promise<ActionLookup> {
       all_repositories: parsed.repository === '*',
     };
   }
-  const repo = `/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repository)}`;
+  const repo = repoPath({ owner: parsed.owner, name: parsed.repository });
   const found = await getOrUndefinedIfMissing(get, repo);
   if (found === undefined) {
     return { status: 'not_found', missing: 'repository', name: `${parsed.owner}/${parsed.repository}` };

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
+import { type GitHub, GitHubError, pathSegment, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
 import { type Variable, type VariableEntry, variableOrSecretKey } from '../../profiles/schema.js';
 import { type Change, entryChange, type SectionPlan } from '../change.js';
 import { type Unavailable, unavailableFrom, warningForUnavailable } from '../endpoints.js';
@@ -44,7 +44,7 @@ export async function readVariable(
   repo: RepoRef,
   name: string,
 ): Promise<{ readonly available: true; readonly variable: Variable } | Unavailable> {
-  const path = `${repositoryVariablesOwner(repo)}/variables/${encodeURIComponent(name)}`;
+  const path = `${repositoryVariablesOwner(repo)}/variables/${pathSegment(name)}`;
   try {
     return { available: true, variable: liveVariable.parse(await github.request('GET', path)) };
   } catch (error) {
@@ -70,7 +70,7 @@ export function variableWrites(
   for (const entry of desired) {
     const { name } = entry;
     const current = byKey.get(variableOrSecretKey(name));
-    const currentPath = `${path}/${encodeURIComponent(current?.name ?? name)}`;
+    const currentPath = `${path}/${pathSegment(current?.name ?? name)}`;
     if (entry.absent === true) {
       if (current !== undefined) {
         deletes.push({ name, action: 'delete', fields: [], request: { method: 'DELETE', path: currentPath } });

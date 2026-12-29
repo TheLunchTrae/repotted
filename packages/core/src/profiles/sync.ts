@@ -7,6 +7,7 @@ import { type GitHub, GitHubError, parseRepo, type RepoRef, repoPath, sameName }
 import { fromBase64, hexDigest, toBase64 } from '../shared/bytes.js';
 import { mapConcurrently } from '../shared/concurrency.js';
 import { replaceFile, undefinedWhenMissing } from '../shared/files.js';
+import { hiddenCharacterIn } from '../shared/visible-text.js';
 import {
   type ConfigChange,
   configCommitMessage,
@@ -130,11 +131,12 @@ async function gitBlobId(content: Uint8Array): Promise<string> {
 }
 
 // A path a profile can have on every OS the app runs on: no hidden or reserved
-// segments, which also keeps .github workflows and this file out of a sync.
-const reserved = /^$|^\.|[<>:"\\|?*\p{Cc}]|[. ]$/u;
+// segments, which also keeps .github workflows and this file out of a sync, and
+// no characters that don't show.
+const reserved = /^$|^\.|[<>:"\\|?*]|[. ]$/u;
 
 function badSegment(segment: string): boolean {
-  return reserved.test(segment);
+  return reserved.test(segment) || hiddenCharacterIn(segment) !== undefined;
 }
 
 export function isProfilePath(file: string): boolean {
@@ -984,7 +986,7 @@ export async function profilesChangedSinceSync(directory: string): Promise<reado
   const synced = (await readState(folder))?.files ?? {};
   const local = await localFiles(folder);
   const changed: UnsyncedProfile[] = Object.keys(synced)
-    .filter((file) => !local.has(file))
+    .filter((file) => !local.has(file) && isProfilePath(file))
     .map((file) => ({ file, kind: 'delete' }));
   for (const [file, content] of local) {
     const id = synced[file];

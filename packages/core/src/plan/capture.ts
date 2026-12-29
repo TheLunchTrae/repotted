@@ -6,6 +6,7 @@ import { type OwnerConflict, partOwnerTypeCannotHold, withoutOwnerConflicts } fr
 import {
   actionsSettings,
   actionPolicy,
+  autolink,
   commitPairs,
   environment,
   identifyingRepositoryFields,
@@ -36,8 +37,8 @@ import { liveSecurityAndAnalysis, securityEndpoints } from './sections/security.
  * without one of its rules would have that rule removed on apply, while a
  * profile leaves a ruleset it does not name alone.
  */
-function loadableEntries<Entry extends { readonly name: string }>(
-  section: 'actions_policies' | 'rulesets' | 'environments' | 'labels',
+function loadableEntries<Entry extends { readonly name: string } | { readonly key_prefix: string }>(
+  section: 'autolinks' | 'actions_policies' | 'rulesets' | 'environments' | 'labels',
   schema: z.ZodType,
   entries: readonly Entry[],
   warnings: Warning[],
@@ -48,7 +49,8 @@ function loadableEntries<Entry extends { readonly name: string }>(
     if (problem === undefined) {
       kept.push(entry);
     } else {
-      warnings.push({ section, key: entry.name, cause: 'unloadable', message: problem });
+      const key = 'name' in entry ? entry.name : entry.key_prefix;
+      warnings.push({ section, key, cause: 'unloadable', message: problem });
     }
   }
   return kept;
@@ -176,6 +178,9 @@ async function captureRepository(github: GitHub, repo: RepoRef): Promise<{ profi
     }
   }
   const customProperties = properties.available ? captureCustomProperties(properties.values) : {};
+  const capturedAutolinks = autolinks.available
+    ? loadableEntries('autolinks', autolink, autolinks.autolinks.map(describeAutolink), warnings)
+    : [];
   const capturedPolicies = policies.available
     ? loadableEntries(
         'actions_policies',
@@ -211,9 +216,7 @@ async function captureRepository(github: GitHub, repo: RepoRef): Promise<{ profi
     ...(Object.keys(security).length > 0 ? { security } : {}),
     ...(Object.keys(customProperties).length > 0 ? { custom_properties: customProperties } : {}),
     ...(pages.available && pages.site !== null ? { pages: describePages(pages.site) } : {}),
-    ...(autolinks.available && autolinks.autolinks.length > 0
-      ? { autolinks: autolinks.autolinks.map(describeAutolink) }
-      : {}),
+    ...(capturedAutolinks.length > 0 ? { autolinks: capturedAutolinks } : {}),
     ...(capturedPolicies === undefined || capturedPolicies.length === 0 ? {} : { actions_policies: capturedPolicies }),
     ...(capturedRulesets === undefined ? {} : { rulesets: capturedRulesets }),
     ...(capturedEnvironments === undefined ? {} : { environments: capturedEnvironments }),

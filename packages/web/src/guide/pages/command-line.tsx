@@ -242,6 +242,11 @@ octo-org/app: 2 changes
             question.
           </p>
           <p>
+            A control or invisible character in a name or value, such as a line break or a zero-width space, prints as
+            an escape, such as <code>\n</code> or <code>\u200b</code>. The ones that join emoji or spell words print as
+            they are.
+          </p>
+          <p>
             Before it writes, it plans once more from the same profile. If the repository or the profile changed so that
             other changes are needed, it writes nothing and shows you what's needed now. Plan again, and read the new
             plan. That also means that the profile has to stay where it was when you planned.
@@ -1024,6 +1029,9 @@ npx repotted sync my-profiles --prefer local
               Everything but <code>.yaml</code> and <code>.yml</code> files, and everything hidden, such as{' '}
               <code>.github</code>. Staged applies and batches are YAML too, so keep them outside this folder, or a sync
               sends them to GitHub.
+            </li>
+            <li>
+              A file with a control or invisible character in its path, other than one that joins emoji or spells words.
             </li>
             <li>
               Links. A sync never follows one, and stops with an error if it would have to write through a linked

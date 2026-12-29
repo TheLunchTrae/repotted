@@ -4,9 +4,10 @@ import { describe, expect, onTestFinished, test } from 'vitest';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { parse } from 'yaml';
 
 import { type GitHub, GitHubError } from '../../../core/src/github/client.js';
-import { FakeGitHub, installedAccount, liveRuleset } from '../../../core/tests/support/fake-github.js';
+import { FakeGitHub, installedAccount, liveEnvironment, liveRuleset } from '../../../core/tests/support/fake-github.js';
 import { temporaryFolder } from '../../../core/tests/support/temporary-folder.js';
 import { createServer } from '../../src/mcp/server.js';
 
@@ -67,6 +68,24 @@ describe('MCP server', () => {
     expect((await call(client, 'capture', { repository: 'lunch/app', kind: 'ruleset', name: 'Missing' })).isError).toBe(
       true,
     );
+  });
+
+  test('shows control and invisible characters as escapes, and keeps a warning a comment of the YAML', async () => {
+    const github = new FakeGitHub({
+      environments: [liveEnvironment('a\nb')],
+      labels: [{ id: 1, name: 'ok', color: 'ededed', description: 'x\u009By', default: false }],
+    });
+    const client = await connect(github);
+    const captured = await call(client, 'capture', { repository: 'lunch/app' });
+    expect(captured.text).toContain(String.raw`# Skipped environment "a\nb"`);
+    expect(parse(captured.text)).toMatchObject({ labels: [{ name: 'ok', description: 'x\u009By' }] });
+    expect(captured.text).not.toContain('\u009B');
+
+    const planned = await call(client, 'plan', {
+      repository: 'lunch/app',
+      profile: 'labels: [{ name: new, description: "x\\u202Ey" }]',
+    });
+    expect(planned.text).toContain(String.raw`description: unset -> "x\u202ey"`);
   });
 
   test('plans without writing, then applies that plan by its id', async () => {

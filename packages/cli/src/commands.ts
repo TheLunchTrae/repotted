@@ -72,8 +72,12 @@ import {
   type StagedApply,
   type StagedEdit,
   type StagedPlan,
+  problemsOnLines,
   stringifyProfile,
   syncFolder,
+  visibleLines,
+  visibleText,
+  visibleYaml,
 } from '@repotted/core';
 import { z } from 'zod';
 
@@ -192,18 +196,28 @@ function only(positionals: string[], label: string): string {
   return value;
 }
 
+/** One line, which nothing that is named in it can end early. */
+function printLine(io: Io, line: string): void {
+  io.out(`${visibleText(line)}\n`);
+}
+
+/** As `printLine`, for what a program that reads the output shouldn't get. */
+function sayLine(io: Io, line: string): void {
+  io.err(`${visibleText(line)}\n`);
+}
+
 function json(io: Io, value: unknown): void {
-  io.out(`${JSON.stringify(value)}\n`);
+  printLine(io, JSON.stringify(value));
 }
 
 function docsLink(error: unknown): string {
   const documentationUrl = errorInCauseChain(error, GitHubError)?.documentationUrl;
-  return documentationUrl === undefined ? '' : `See ${documentationUrl}\n`;
+  return documentationUrl === undefined ? '' : `See ${visibleText(documentationUrl)}\n`;
 }
 
 function warn(io: Io, lines: readonly string[]): void {
   for (const line of lines) {
-    io.err(`warning: ${line}\n`);
+    sayLine(io, `warning: ${line}`);
   }
 }
 
@@ -235,7 +249,7 @@ async function capture(io: Io, args: string[]): Promise<number> {
     kind === undefined
       ? await captureProfile(await io.github(), repo)
       : await captureDefinition(await io.github(), repo, kind, values.name);
-  const yaml = stringifyProfile(captured.profile);
+  const yaml = visibleYaml(stringifyProfile(captured.profile));
   if (values.output !== undefined) {
     await writeFile(values.output, yaml);
   }
@@ -246,7 +260,7 @@ async function capture(io: Io, args: string[]): Promise<number> {
   if (values.output === undefined) {
     io.out(yaml);
   } else {
-    io.err(`Wrote ${values.output}\n`);
+    sayLine(io, `Wrote ${values.output}`);
   }
   warn(io, captured.warnings.map(describeWarning));
   return 0;
@@ -275,10 +289,10 @@ async function planBatchCommand(io: Io, folder: string, out: string | undefined,
     io.err(`${repository} could not be planned: ${error.message}\n`);
   }
   if (result.left_out.length > 0) {
-    io.err(`Left out of the batch: ${result.left_out.map((member) => member.repository).join(', ')}\n`);
+    sayLine(io, `Left out of the batch: ${result.left_out.map((member) => member.repository).join(', ')}`);
   }
   if (out !== undefined) {
-    io.err(`Saved the plans to ${out}. Apply them with: repotted apply ${out}\n`);
+    sayLine(io, `Saved the plans to ${out}. Apply them with: repotted apply ${out}`);
   }
   return exitCode;
 }
@@ -294,7 +308,7 @@ function describeMemberResult(result: MemberResult): string {
     case 'in_line':
       return 'already matches the profile.';
     case 'locked':
-      return `not applied: ${plural(result.locks.length, 'change')} locked (${result.locks[0]?.reason ?? 'locked'}).`;
+      return `not applied: ${plural(result.locks.length, 'change')} locked (${visibleText(result.locks[0]?.reason ?? 'locked')}).`;
     case 'left_out':
       return 'not applied: the batch no longer holds it as reviewed, since it was left out or taken out, or the batch ended.';
     case 'changed':
@@ -353,7 +367,7 @@ async function applyBatchCommand(
         `Apply ${plural(changes, 'change')} to ${plural(repositories.length, 'repository', 'repositories')}, one at a time? [y/N] `,
       ))
     ) {
-      io.err('Nothing applied.\n');
+      sayLine(io, 'Nothing applied.');
       return 1;
     }
   }
@@ -368,8 +382,9 @@ async function applyBatchCommand(
   if (flags.json) {
     json(io, { batch: reviewed.batch, results: results.map(memberResultJsonDocument) });
   } else if (unfinished.length > 0) {
-    io.err(
-      `${plural(unfinished.length, 'repository', 'repositories')} did not finish. Review what is left with: repotted plan --staged ${reviewed.batch}\n`,
+    sayLine(
+      io,
+      `${plural(unfinished.length, 'repository', 'repositories')} did not finish. Review what is left with: repotted plan --staged ${reviewed.batch}`,
     );
   }
   return unfinished.length > 0 ? 1 : 0;
@@ -461,7 +476,7 @@ async function plan(io: Io, args: string[]): Promise<number> {
   }
   io.out(`${formatPlan(result, locks)}\n`);
   if (values.out !== undefined) {
-    io.err(`Saved the plan to ${values.out}. Apply it with: repotted apply ${values.out}\n`);
+    sayLine(io, `Saved the plan to ${values.out}. Apply it with: repotted apply ${values.out}`);
   }
   return 0;
 }
@@ -470,7 +485,7 @@ function readAsPlan<Read>(file: string, read: () => Read): Read {
   try {
     return read();
   } catch (error) {
-    const problem = error instanceof z.ZodError ? z.prettifyError(error) : messageOf(error);
+    const problem = error instanceof z.ZodError ? problemsOnLines(error) : messageOf(error);
     throw new Error(
       `${file} is not a plan this version of Repotted can apply. Plan again with repotted plan --out.\n${problem}`,
       { cause: error },
@@ -523,7 +538,7 @@ async function apply(io: Io, args: string[]): Promise<number> {
       throw new UsageError('apply asks before it writes. Run it in a terminal, or pass --yes.');
     }
     if (!(await io.confirm(`Apply ${plural(reviewed.changes.length, 'change')} to ${reviewed.repository}? [y/N] `))) {
-      io.err('Nothing applied.\n');
+      sayLine(io, 'Nothing applied.');
       return 1;
     }
   }
@@ -532,7 +547,7 @@ async function apply(io: Io, args: string[]): Promise<number> {
     if (values.json === true) {
       json(io, { repository: reviewed.repository, applied });
     } else {
-      io.out(`Applied ${applied.length} ${applied.length === 1 ? 'change' : 'changes'}.\n`);
+      printLine(io, `Applied ${applied.length} ${applied.length === 1 ? 'change' : 'changes'}.`);
     }
     return 0;
   } catch (error) {
@@ -580,7 +595,7 @@ async function profiles(io: Io, args: string[]): Promise<number> {
       listing.owner_type === null ? '' : `for ${listing.owner_type === 'user' ? 'personal accounts' : 'organizations'}`,
       listing.problem === null ? '' : 'invalid',
     ].filter(Boolean);
-    io.out(`${label(listing)}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}\n`);
+    printLine(io, `${label(listing)}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`);
   }
   for (const listing of listings) {
     if (listing.problem !== null) {
@@ -627,14 +642,15 @@ async function sync(io: Io, args: string[]): Promise<number> {
     return exitCode;
   }
   const where = result.path === '' ? result.repository : `${result.repository}/${result.path}`;
-  io.out(
-    `Synced ${folder} with ${where} (${result.branch}): ${result.pulled.length} pulled, ${result.pushed.length} pushed.\n`,
+  printLine(
+    io,
+    `Synced ${folder} with ${where} (${result.branch}): ${result.pulled.length} pulled, ${result.pushed.length} pushed.`,
   );
   for (const file of result.conflicts) {
-    io.err(`${file} changed here and on GitHub. Keep one with --prefer local or --prefer remote.\n`);
+    sayLine(io, `${file} changed here and on GitHub. Keep one with --prefer local or --prefer remote.`);
   }
   for (const { reason } of result.refused) {
-    io.err(`${reason}.\n`);
+    sayLine(io, `${reason}.`);
   }
   return exitCode;
 }
@@ -765,8 +781,8 @@ async function profile(io: Io, args: string[]): Promise<number> {
     if (values.json === true) {
       json(io, texts);
     } else {
-      io.out(texts.after);
-      io.err(`Preview only: ${file} is not saved\n`);
+      io.out(visibleYaml(texts.after));
+      sayLine(io, `Preview only: ${file} is not saved`);
     }
     return 0;
   }
@@ -780,13 +796,13 @@ async function profile(io: Io, args: string[]): Promise<number> {
     json(io, resolved);
     return 0;
   }
-  io.out(stringifyProfile(resolved.profile));
+  io.out(visibleYaml(stringifyProfile(resolved.profile)));
   if (owner !== undefined || edits.length > 0) {
-    io.err(`Saved ${file}\n`);
+    sayLine(io, `Saved ${file}`);
   }
   const drafts = skippedDrafts(resolved.drafts);
   if (drafts.length > 0) {
-    io.err(`Drafts, left out of plans: ${drafts.map(describeSkipped).join(', ')}\n`);
+    sayLine(io, `Drafts, left out of plans: ${drafts.map(describeSkipped).join(', ')}`);
   }
   warn(io, resolved.warnings);
   return 0;
@@ -816,7 +832,7 @@ async function stageFile(io: Io, file: string, options: StageOptions, edits: rea
     if (options.json) {
       json(io, { discarded: path.resolve(file) });
     } else {
-      io.err(`Removed ${file}\n`);
+      sayLine(io, `Removed ${file}`);
     }
     return 0;
   }
@@ -843,29 +859,29 @@ async function stageFile(io: Io, file: string, options: StageOptions, edits: rea
     json(io, result);
     return 0;
   }
-  io.err(`Staged apply to ${result.repository}, ${startsFrom(result.profiles, 'the repository as it is')}\n`);
+  sayLine(io, `Staged apply to ${result.repository}, ${startsFrom(result.profiles, 'the repository as it is')}`);
   if (result.authoritative.length > 0) {
-    io.err(`Full ownership: ${result.authoritative.join(', ')}\n`);
+    sayLine(io, `Full ownership: ${result.authoritative.join(', ')}`);
   }
   if (result.exclude.length > 0) {
-    io.err(`Exclusions: ${result.exclude.join(', ')}\n`);
+    sayLine(io, `Exclusions: ${result.exclude.join(', ')}`);
   }
-  io.out(stringifyProfile(result.profile));
+  io.out(visibleYaml(stringifyProfile(result.profile)));
   if (options.new !== undefined || edits.length > 0 || options.saveToProfile) {
-    io.err(`Saved ${file}. See its changes with: repotted plan --staged ${file}\n`);
+    sayLine(io, `Saved ${file}. See its changes with: repotted plan --staged ${file}`);
   }
   const drafts = skippedDrafts(result.drafts);
   if (drafts.length > 0) {
-    io.err(`Drafts of its profile, left out: ${drafts.map(describeSkipped).join(', ')}\n`);
+    sayLine(io, `Drafts of its profile, left out: ${drafts.map(describeSkipped).join(', ')}`);
   }
   return 0;
 }
 
 function printBatch(io: Io, batch: Batch): void {
-  io.err(`Batch in ${batch.folder}, ${startsFrom(batch.profiles, 'each repository as it is')}\n`);
+  sayLine(io, `Batch in ${batch.folder}, ${startsFrom(batch.profiles, 'each repository as it is')}`);
   for (const member of batch.members) {
     const notes = [member.left_out ? 'left out' : '', member.joined ? 'joined' : ''].filter(Boolean);
-    io.out(`${member.repository}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}\n`);
+    printLine(io, `${member.repository}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`);
   }
 }
 
@@ -902,13 +918,14 @@ async function stageBatch(
         json(io, { repository: options.repo, ...result });
         return 0;
       }
-      io.err(
+      sayLine(
+        io,
         result.kept
-          ? `Took ${options.repo} out of the batch. Its staged apply joined the batch, so it stays in ${result.file}.\n`
-          : `Took ${options.repo} out of the batch and discarded its staged apply.\n`,
+          ? `Took ${options.repo} out of the batch. Its staged apply joined the batch, so it stays in ${result.file}.`
+          : `Took ${options.repo} out of the batch and discarded its staged apply.`,
       );
       if (result.batch === null) {
-        io.err('That was its last repository, so the batch ended.\n');
+        sayLine(io, 'That was its last repository, so the batch ended.');
       } else {
         printBatch(io, result.batch);
       }
@@ -931,7 +948,7 @@ async function stageBatch(
     if (options.json) {
       json(io, { discarded: path.resolve(folder), warnings });
     } else {
-      io.err(`Removed the batch in ${folder}. Staged applies that joined it stay.\n`);
+      sayLine(io, `Removed the batch in ${folder}. Staged applies that joined it stay.`);
       for (const { repository, message } of warnings) {
         io.err(`warning: ${repository}: ${message}\n`);
       }
@@ -955,8 +972,9 @@ async function stageBatch(
     if (options.json) {
       json(io, { ...result.batch, changed: result.changed, refused: result.refused });
     } else {
-      io.err(
-        `${edit.excluded ? 'Excluded' : 'Included'} ${edit.exclude} in ${result.changed.length === 0 ? 'none' : result.changed.join(', ')}\n`,
+      sayLine(
+        io,
+        `${edit.excluded ? 'Excluded' : 'Included'} ${edit.exclude} in ${result.changed.length === 0 ? 'none' : result.changed.join(', ')}`,
       );
       for (const { repository, message } of result.refused) {
         io.err(`warning: ${repository} kept its staged apply as it is: ${message}\n`);
@@ -1002,7 +1020,7 @@ async function stageBatch(
   }
   printBatch(io, batch);
   if (changed) {
-    io.err(`Saved the batch. See its changes with: repotted plan --staged ${folder}\n`);
+    sayLine(io, `Saved the batch. See its changes with: repotted plan --staged ${folder}`);
   }
   return 0;
 }
@@ -1110,25 +1128,28 @@ async function repos(io: Io, args: string[]): Promise<number> {
   }
   for (const repository of list.repositories) {
     const notes = [repository.private ? 'private' : '', repository.archived ? 'archived' : ''].filter(Boolean);
-    io.out(`${repository.full_name}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}\n`);
+    printLine(io, `${repository.full_name}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`);
   }
   for (const installation of list.missing_permissions) {
     const where = installation.settings_url === null ? '.' : `: ${installation.settings_url}`;
     const them = installation.permissions.length === 1 ? 'it' : 'them';
-    io.err(
-      `The Repotted App on ${installation.owner} doesn't have the ${permissionsInProse(installation.permissions)} yet. Repotted can't read or change what needs ${them} until an owner of ${installation.owner} accepts ${them}${where}\n`,
+    sayLine(
+      io,
+      `The Repotted App on ${installation.owner} doesn't have the ${permissionsInProse(installation.permissions)} yet. Repotted can't read or change what needs ${them} until an owner of ${installation.owner} accepts ${them}${where}`,
     );
   }
   for (const { owner, reason, settings_url: settingsUrl } of list.refused_installations) {
-    io.err(
-      `GitHub won't list the repositories of ${owner}, so they're left out: ${endWithFullStop(reason)} An owner of ${owner} can check the App's installation: ${settingsUrl}\n`,
+    sayLine(
+      io,
+      `GitHub won't list the repositories of ${owner}, so they're left out: ${endWithFullStop(reason)} An owner of ${owner} can check the App's installation: ${settingsUrl}`,
     );
   }
   if (list.repositories.length === 0 && list.refused_installations.length === 0) {
-    io.err(
+    sayLine(
+      io,
       list.source === 'installations'
-        ? `The GitHub App is not installed on any repositories yet. Install it: ${installUrl}\n`
-        : 'This token administers no repositories.\n',
+        ? `The GitHub App is not installed on any repositories yet. Install it: ${installUrl}`
+        : 'This token administers no repositories.',
     );
   }
   return 0;
@@ -1146,7 +1167,7 @@ async function checkActions(io: Io, args: string[]): Promise<number> {
     json(io, { checks });
   } else {
     for (const check of checks) {
-      io.out(`${describeActionCheck(check)}\n`);
+      printLine(io, describeActionCheck(check));
     }
   }
   return checks.every((check) => passingCheckStatuses.has(check.status)) ? 0 : 1;
@@ -1163,10 +1184,10 @@ async function findActionsCommand(io: Io, args: string[]): Promise<number> {
     return 0;
   }
   for (const result of results) {
-    io.out(`${describeFoundAction(result)}\n`);
+    printLine(io, describeFoundAction(result));
   }
   if (results.length === 0) {
-    io.err('GitHub found no repositories.\n');
+    sayLine(io, 'GitHub found no repositories.');
   }
   return 0;
 }
@@ -1196,7 +1217,7 @@ async function status(io: Io, args: string[]): Promise<number> {
         install_url: appInstallUrl(io.env),
       });
     } else {
-      io.out(`${message}\n`);
+      printLine(io, message);
     }
     return 1;
   };
@@ -1228,7 +1249,7 @@ async function status(io: Io, args: string[]): Promise<number> {
       install_url: appInstallUrl(io.env),
     });
   } else {
-    io.out(`Signed in to GitHub as ${user.login}${variable === null ? '' : `, with ${variable}`}.\n`);
+    printLine(io, `Signed in to GitHub as ${user.login}${variable === null ? '' : `, with ${variable}`}.`);
   }
   return 0;
 }
@@ -1259,16 +1280,20 @@ async function login(io: Io, args: string[]): Promise<number> {
     });
     return 0;
   }
-  io.err(`To sign in to GitHub, ${enterCode(signIn.code)}.\n`);
+  sayLine(io, `To sign in to GitHub, ${enterCode(signIn.code)}.`);
   await signIn.finished;
-  io.out(
+  printLine(
+    io,
     usesRepottedApp(io.env)
-      ? `Signed in. Install the Repotted GitHub App on the repositories it should manage: ${installUrl}\n`
-      : 'Signed in. Install your GitHub App on the repositories it should manage.\n',
+      ? `Signed in. Install the Repotted GitHub App on the repositories it should manage: ${installUrl}`
+      : 'Signed in. Install your GitHub App on the repositories it should manage.',
   );
   const overrides = definedTokenVariables(io.env);
   if (overrides.length > 0) {
-    io.err(`${overrides.join(' and ')} ${overrides.length === 1 ? 'is' : 'are'} set and used before this sign-in.\n`);
+    sayLine(
+      io,
+      `${overrides.join(' and ')} ${overrides.length === 1 ? 'is' : 'are'} set and used before this sign-in.`,
+    );
   }
   return 0;
 }
@@ -1279,7 +1304,7 @@ async function logout(io: Io, args: string[]): Promise<number> {
   if (values.json === true) {
     json(io, { removed });
   } else {
-    io.out(removed ? 'Signed out.\n' : 'Not signed in.\n');
+    printLine(io, removed ? 'Signed out.' : 'Not signed in.');
   }
   return 0;
 }
@@ -1329,7 +1354,7 @@ async function dispatch(io: Io, argv: string[]): Promise<number> {
     return command === undefined ? 1 : 0;
   }
   if (command === '-v' || command === '--version') {
-    io.out(`${io.version}\n`);
+    printLine(io, io.version);
     return 0;
   }
   const handler = Object.hasOwn(commands, command) ? commands[command] : undefined;
@@ -1355,7 +1380,21 @@ function failureKind(error: unknown, misused: boolean): 'usage' | 'signed_out' |
     : 'error';
 }
 
-export async function run(argv: string[], io: Io): Promise<number> {
+/** Text of several lines goes out with every other control or invisible character as an escape. */
+function showingHiddenCharacters(io: Io): Io {
+  return {
+    ...io,
+    out: (text) => {
+      io.out(visibleLines(text));
+    },
+    err: (text) => {
+      io.err(visibleLines(text));
+    },
+  };
+}
+
+export async function run(argv: string[], terminal: Io): Promise<number> {
+  const io = showingHiddenCharacters(terminal);
   try {
     return await dispatch(io, argv);
   } catch (error) {
@@ -1370,7 +1409,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     } else {
       io.err(`repotted: ${message}\n${docsLink(error)}`);
       if (misused) {
-        io.err('Run repotted --help for usage.\n');
+        sayLine(io, 'Run repotted --help for usage.');
       }
     }
     return misused ? 2 : 1;

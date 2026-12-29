@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
+import { type GitHub, GitHubError, pathSegment, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
 import { type Access, lockReason, permissionMissingFor } from '../../github/permissions.js';
 import { type SecretEntry, variableOrSecretKey } from '../../profiles/schema.js';
 import type { Warning } from '../change.js';
@@ -44,7 +44,7 @@ export interface SecretsPlan {
 }
 
 function secretsPath(repo: RepoRef, environment: string | undefined): string {
-  const owner = environment === undefined ? 'actions' : `environments/${encodeURIComponent(environment)}`;
+  const owner = environment === undefined ? 'actions' : `environments/${pathSegment(environment)}`;
   return `${repoPath(repo)}/${owner}/secrets`;
 }
 
@@ -99,7 +99,7 @@ export async function readSecretsPublicKey(
 }
 
 function secretPath(repo: RepoRef, { name, environment }: SecretPlace): string {
-  return `${secretsPath(repo, environment)}/${encodeURIComponent(name)}`;
+  return `${secretsPath(repo, environment)}/${pathSegment(name)}`;
 }
 
 /** Makes the secret, or replaces its value, which GitHub can't bring back. */

@@ -1,7 +1,10 @@
+import type { z } from 'zod';
+
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { readsAtOnceForOneRepository, withReadLimit } from '../github/reads.js';
 import { ownerConflictWarning } from '../plan/capture.js';
 import type { Warning } from '../plan/change.js';
+import { unloadableReason } from '../plan/endpoints.js';
 import { describeActionPolicy, readActionPolicies } from '../plan/sections/action-policies.js';
 import { describeEnvironment, readEnvironments } from '../plan/sections/environments.js';
 import { repositoryOwnerType } from '../plan/sections/repository.js';
@@ -12,6 +15,7 @@ import {
   actionPolicy,
   type DefinitionKind,
   definitionSections,
+  environment,
   environmentKey,
   listSectionEntries,
   profile,
@@ -23,6 +27,14 @@ import { variablesLikeSecrets } from './variable-values.js';
 interface CapturedDefinition {
   readonly profile: Profile & { kind: DefinitionKind };
   readonly warnings: Warning[];
+}
+
+function parsedDefinition<Value>(schema: z.ZodType<Value>, value: unknown, what: string): Value {
+  const problem = unloadableReason(schema, value);
+  if (problem !== undefined) {
+    throw new Error(`Cannot capture ${what}: ${problem}`);
+  }
+  return schema.parse(value);
 }
 
 async function captureNamedDefinition(
@@ -45,11 +57,12 @@ async function captureNamedDefinition(
     if (matches.length !== 1 || matched === undefined) {
       throw new Error(`Expected one environment named ${targetName}, found ${matches.length}.`);
     }
-    const captured = profile.parse({
+    const captured = parsedDefinition(environment, describeEnvironment(matched), `environment ${targetName}`);
+    const definition = profile.parse({
       ...(owner === undefined ? {} : { owner_type: owner }),
-      environments: [describeEnvironment(matched)],
+      environments: [captured],
     });
-    return { profile: { kind, ...captured }, warnings: [] };
+    return { profile: { kind, ...definition }, warnings: [] };
   }
   if (kind === 'variable') {
     const live = await readVariable(github, repo, targetName);
@@ -76,7 +89,10 @@ async function captureNamedDefinition(
     if (matches.length !== 1 || matches[0] === undefined) {
       throw new Error(`Expected one repository ruleset named ${targetName}, found ${matches.length}.`);
     }
-    const { value, dropped } = withoutOwnerConflicts({ rulesets: [ruleset.parse(matches[0].ruleset)] }, owner);
+    const { value, dropped } = withoutOwnerConflicts(
+      { rulesets: [parsedDefinition(ruleset, matches[0].ruleset, `ruleset ${targetName}`)] },
+      owner,
+    );
     if (value.rulesets.length !== 1) {
       throw new Error(`Ruleset ${targetName} is not supported for this repository's owner type.`);
     }
@@ -96,7 +112,11 @@ async function captureNamedDefinition(
   if (matches.length !== 1 || matches[0] === undefined) {
     throw new Error(`Expected one repository Actions policy named ${targetName}, found ${matches.length}.`);
   }
-  const captured = actionPolicy.parse(describeActionPolicy(matches[0].policy));
+  const captured = parsedDefinition(
+    actionPolicy,
+    describeActionPolicy(matches[0].policy),
+    `Actions policy ${targetName}`,
+  );
   return {
     profile: { kind, ...(owner === undefined ? {} : { owner_type: owner }), actions_policies: [captured] },
     warnings: [],

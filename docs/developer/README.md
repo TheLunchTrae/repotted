@@ -32,7 +32,7 @@ part of the site. [The guide](web-app.md#the-guide) says how to change it.
     section. [Plans](architecture.md#plans) describes the dependency direction.
   - `staging/`: staged applies and batches.
   - `shared/`: hashing and base64, deep equality, reading records of unknown
-    shape, and safe file writes.
+    shape, showing characters that don't show, and safe file writes.
 
   `tests/` mirrors `src/`, and `tests/support/` holds the in-memory GitHub and
   git the tests run on.

@@ -1541,3 +1541,55 @@ test('CLI ownership remains one-time and is saved with the reviewed plan', async
   expect(await readFile(file, 'utf8')).toBe('{}\n');
   expect(github.writes).toEqual([]);
 });
+
+describe('text a terminal would not show', () => {
+  const hiddenName = 'a\nb\u001B\u009B';
+
+  test('capture prints YAML with escapes that loads, and each warning on its line', async () => {
+    const github = new FakeGitHub({
+      environments: [liveEnvironment(hiddenName)],
+      labels: [{ id: 1, name: 'ok', color: 'ededed', description: 'x\u202Ey 👩‍💻', default: false }],
+    });
+    const result = await cli(github, 'capture', 'lunch/app');
+
+    expect(result.out).toContain(String.raw`description: "x\u202ey 👩‍💻"`);
+    expect(parse(result.out)).toMatchObject({ labels: [{ name: 'ok', description: 'x\u202Ey 👩‍💻' }] });
+    expect(result.err).toContain(String.raw`warning: Skipped environment "a\nb\u001b\u009b"`);
+  });
+
+  test('a plan, a list of profiles, a sync and a failure each keep to their lines', async () => {
+    const { directory: folder, write } = await temporaryFolder();
+    const odd = await write('odd\nname.yaml', 'labels: [{ name: ok }, { name: ok }]\n');
+    const fine = await write('fine.yaml', 'labels: [{ name: ok, description: "x\\e\\u202Ey" }]\n');
+
+    const planned = await cli(new FakeGitHub(), 'plan', 'lunch/app', '--profile', fine);
+    expect(planned.out).toContain(String.raw`description: unset -> "x\u001b\u202ey"`);
+
+    const listed = await cli(new FakeGitHub(), 'profiles', folder);
+    expect(listed.out.split('\n')).toContain(String.raw`odd\nname (invalid)`);
+    expect(listed.err).toContain(String.raw`odd\nname.yaml is not a valid profile`);
+
+    const failed = await cli(new FakeGitHub(), 'plan', 'lunch/app', '--profile', odd);
+    expect(failed.err).toContain(String.raw`odd\nname.yaml is not a valid profile`);
+
+    const synced = new FakeGitRepository();
+    synced.write({ 'fine.yaml': 'labels: [{ name: other }]\n' });
+    const conflict = await cli(synced, 'sync', folder, '--repository', 'lunch/config');
+    expect(conflict.err).toContain('fine.yaml changed here and on GitHub.');
+  });
+
+  test('--json stays JSON with the same values', async () => {
+    const github = new FakeGitHub({
+      labels: [{ id: 1, name: 'ok', color: 'ededed', description: 'x\u009By\u{E0041}', default: false }],
+    });
+    const result = await cli(github, 'capture', 'lunch/app', '--json');
+
+    expect(result.out).toContain(String.raw`x\u009by\udb40\udc41`);
+    expect(document(result)).toMatchObject({ profile: { labels: [{ description: 'x\u009By\u{E0041}' }] } });
+  });
+
+  test("GitHub's own words come through on their lines", async () => {
+    const github = { request: () => Promise.reject(answered(500, 'first\nsecond\u001B[1m')) };
+    expect((await cli(github, 'repos')).err).toContain('repotted: first\nsecond\\u001b[1m\n');
+  });
+});

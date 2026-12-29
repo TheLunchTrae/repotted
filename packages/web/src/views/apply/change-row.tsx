@@ -1,3 +1,4 @@
+import { visibleText } from '@repotted/core';
 import type { JSX } from 'preact';
 
 import type { CompareRow } from '../../app/apply/comparison.js';
@@ -18,18 +19,20 @@ interface ChangeRowProps {
 
 export function ChangeRow({ row, wantedIntro, onLeaveOut, leaveOutDisabled, forWhom }: ChangeRowProps): JSX.Element {
   const { leaveOut } = row;
+  const label = visibleText(row.label);
+  const key = visibleText(row.key);
   return (
     <li class="compare-row">
       <span class="compare-what">
-        <strong>{row.label}</strong>
-        <span class="mono small muted">{row.key}</span>
+        <strong>{label}</strong>
+        <span class="mono small muted">{key}</span>
       </span>
       <span class="compare-values">
         <span class="visually-hidden">{kinds[row.kind]}: on GitHub now, </span>
-        <span class={row.kind === 'adds' ? 'muted' : 'compare-now'}>{row.now}</span>
+        <span class={row.kind === 'adds' ? 'muted' : 'compare-now'}>{visibleText(row.now)}</span>
         <span aria-hidden="true">→</span>
         <span class="visually-hidden">{wantedIntro}</span>
-        <span class={row.kind === 'removes' ? 'compare-removed' : 'compare-wanted'}>{row.wanted}</span>
+        <span class={row.kind === 'removes' ? 'compare-removed' : 'compare-wanted'}>{visibleText(row.wanted)}</span>
       </span>
       {row.lockReason !== undefined && <span class="pill pill-remove">{row.lockReason}</span>}
       {row.ownSetting === true && <span class="pill pill-owner">Own setting</span>}
@@ -39,7 +42,7 @@ export function ChangeRow({ row, wantedIntro, onLeaveOut, leaveOutDisabled, forW
           class="button button-quiet button-small"
           type="button"
           disabled={leaveOutDisabled}
-          aria-label={`Leave out ${row.label}, ${row.key}${forWhom === undefined ? '' : `, for ${forWhom}`}`}
+          aria-label={`Leave out ${label}, ${key}${forWhom === undefined ? '' : `, for ${forWhom}`}`}
           onClick={() => {
             onLeaveOut(leaveOut);
           }}

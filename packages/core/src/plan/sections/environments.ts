@@ -1,9 +1,17 @@
 import { z } from 'zod';
 
-import { type GitHub, GitHubError, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
+import {
+  fitsInPath,
+  type GitHub,
+  GitHubError,
+  pathSegment,
+  readAllPages,
+  repoPath,
+  type RepoRef,
+} from '../../github/client.js';
 import { begin, readInOrder } from '../../github/reads.js';
 import { type Environment, type EnvironmentEntry, environmentKey } from '../../profiles/schema.js';
-import type { Change, SectionPlan, Warning } from '../change.js';
+import { type Change, nameNotInPathWarning, type SectionPlan, type Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches } from '../match.js';
 import { type LiveSecrets, type NamedSecret, namedSecrets, readSecrets, type SecretsPlan } from './secrets.js';
@@ -75,7 +83,7 @@ const policyList = z.object({
 });
 
 function environmentPath(repo: RepoRef, name: string): string {
-  return `${repoPath(repo)}/environments/${encodeURIComponent(name)}`;
+  return `${repoPath(repo)}/environments/${pathSegment(name)}`;
 }
 
 function settingsFrom(listed: z.infer<typeof environmentList>['environments'][number]): EnvironmentSettings {
@@ -118,7 +126,7 @@ async function readAll(
         ? begin(github, () => readSecrets(github, repo, entry.name))
         : undefined;
     const branchPolicies =
-      settings.deployment_branch_policy?.custom_branch_policies === true
+      settings.deployment_branch_policy?.custom_branch_policies === true && fitsInPath(entry.name)
         ? await readAllPages(`${environmentPath(repo, entry.name)}/deployment-branch-policies`, async (url) => {
             const page = policyList.parse(await github.request('GET', url));
             return {
@@ -217,6 +225,10 @@ export function planEnvironments(
     const current = byName.get(environmentKey(entry.name));
     // GitHub matches names without case, so requests use the name it holds.
     const name = current?.name ?? entry.name;
+    if (!fitsInPath(name)) {
+      warnings.push(nameNotInPathWarning('environments', name));
+      continue;
+    }
     const path = environmentPath(repo, name);
     if (entry.absent === true) {
       if (current !== undefined) {

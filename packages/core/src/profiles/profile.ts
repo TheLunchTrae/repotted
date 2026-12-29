@@ -21,10 +21,11 @@ import { isDeepEqual } from '../shared/equal.js';
 import { errorCode, replaceFile } from '../shared/files.js';
 import { deepFrozen, RecentResults } from '../shared/recent-results.js';
 import { getIn, isRecord } from '../shared/records.js';
+import { visibleText } from '../shared/visible-text.js';
 import type { ConfigurationProblem } from './editing.js';
 import { variableReferencesOf, withLinkedVariables, withRewrittenVariableReferences } from './environment-variables.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
-import { ProfileError } from './profile-error.js';
+import { ProfileError, problemsOnLines } from './profile-error.js';
 import {
   documentText,
   moveLeadingCommentAndBlankLine,
@@ -77,7 +78,7 @@ import { variablesLikeSecrets } from './variable-values.js';
 import { parseYaml, yamlDocument, yamlDocumentIfValid } from './yaml-text.js';
 
 function schemaError(source: string, noun: string, error: z.ZodError): ProfileError {
-  return new ProfileError(`${source} is not a valid ${noun}:\n${z.prettifyError(error)}`, {
+  return new ProfileError(`${visibleText(source)} is not a valid ${noun}:\n${problemsOnLines(error)}`, {
     problems: error.issues.map((issue) => ({ file: source, path: issue.path, message: issue.message })),
   });
 }
@@ -88,7 +89,9 @@ function mergedProfileError(source: string, problems: readonly ConfigurationProb
     `✖ ${message}`,
     ...(at.length === 0 ? [] : [`  → at ${z.core.toDotPath(at)}${file === source ? '' : ` in ${file}`}`]),
   ]);
-  return new ProfileError(`${source} is not a valid profile:\n${lines.join('\n')}`, { problems });
+  return new ProfileError(`${visibleText(source)} is not a valid profile:\n${lines.map(visibleText).join('\n')}`, {
+    problems,
+  });
 }
 
 type OwnProfile = Omit<ProfileFile, ListSection | 'drafts'> & {
@@ -400,12 +403,12 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     });
     if (extra.length > 0 || draftSections.length > 0 || foreignUnset) {
       throw new ProfileError(
-        `${source}: ${layer.kind} definitions may only set that section (${section}), its drafts, and owner_type`,
+        `${visibleText(source)}: ${layer.kind} definitions may only set that section (${section}), its drafts, and owner_type`,
       );
     }
     const targets = new Set(layer[section]?.map((entry) => listSectionEntries[section].key(entry.name)));
     if (targets.size !== 1) {
-      throw new ProfileError(`${source}: ${layer.kind} definitions must describe exactly one target name`);
+      throw new ProfileError(`${visibleText(source)}: ${layer.kind} definitions must describe exactly one target name`);
     }
   }
   const { autolinks, actions_policies, rulesets, environments, variables, secrets, labels, drafts, ...settings } =
@@ -447,7 +450,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
   ];
   if (problems.length > 0) {
     throw new ProfileError(
-      `${source} is not a valid ${kind.noun}:\n${problems.map(({ message }) => `✖ ${message}`).join('\n')}`,
+      `${visibleText(source)} is not a valid ${kind.noun}:\n${problems.map(({ message }) => visibleText(`✖ ${message}`)).join('\n')}`,
       { problems: problems.map((problem) => ({ ...problem, file: source })) },
     );
   }
@@ -865,7 +868,7 @@ async function readText(file: string, noun: string, textWhenMissing?: string): P
     if (textWhenMissing !== undefined && errorCode(error) === 'ENOENT') {
       return { file, text: textWhenMissing };
     }
-    throw new ProfileError(`Cannot read ${noun} ${file}`, { cause: error });
+    throw new ProfileError(`Cannot read ${noun} ${visibleText(file)}`, { cause: error });
   }
 }
 
@@ -887,23 +890,25 @@ async function definitionsReferencedAt(
       const read = await readText(file, 'reusable definition');
       const parsed = parseLayer(read.text, read.file, profileLayer);
       if (definitionSectionOf(parsed.own.kind) !== section) {
-        throw new ProfileError(`${file} is not a reusable ${section} definition`);
+        throw new ProfileError(`${visibleText(file)} is not a reusable ${section} definition`);
       }
       if (links.some((existing) => existing.file === read.file)) {
-        throw new ProfileError(`${file} is referenced more than once`);
+        throw new ProfileError(`${visibleText(file)} is referenced more than once`);
       }
       for (const { name } of [...(parsed.own[section] ?? []), ...(parsed.drafts[section] ?? [])]) {
         const key = listSectionEntries[section].key(name);
         const previous = targets.get(key);
         if (previous !== undefined && previous !== read.file) {
-          throw new ProfileError(`${section} target "${name}" is supplied by both ${previous} and ${read.file}`);
+          throw new ProfileError(
+            visibleText(`${section} target "${name}" is supplied by both ${previous} and ${read.file}`),
+          );
         }
         targets.set(key, read.file);
       }
       links.push(await linkDefinition(read.file, parsed, link.listedAt));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new ProfileError(`${link.file}: ${message}`, {
+      throw new ProfileError(`${visibleText(link.file)}: ${message}`, {
         cause: error,
         problems: [{ file: link.file, path: [...at, index], message }],
       });

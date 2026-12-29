@@ -3,6 +3,7 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
+import { parse, stringify } from 'yaml';
 
 import { readProfileForEditing } from '../../src/profiles/editing.js';
 import { joinProfileChanges } from '../../src/profiles/join-changes.js';
@@ -15,6 +16,8 @@ import {
   resolveProfile,
   withRewrittenReferences,
 } from '../../src/profiles/profile.js';
+import { visibleYaml } from '../../src/profiles/yaml-text.js';
+import { visibleLines } from '../../src/shared/visible-text.js';
 import { createBatch, readBatch } from '../../src/staging/batch.js';
 import { editStagedApply, resolveStagedApply } from '../../src/staging/staged.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
@@ -110,4 +113,21 @@ test('a batch that is not valid YAML says only that', async () => {
   await writeFile(path.join(made, 'batch.yaml'), aliased);
 
   expect(await saidBy(() => readBatch(folder))).toBe(`${path.join(made, 'batch.yaml')} is not valid YAML`);
+});
+
+test('YAML to show has escapes in quotes for what would not show, and reads back the same', () => {
+  const value = {
+    'k\u202E': 'a\u009Bb',
+    lines: 'one\n\ttwo\n',
+    returns: 'one\r\ntwo\u200B',
+    emoji: '👩‍💻',
+    'plain name': [1, true, 'x'],
+  };
+  const shown = visibleYaml(stringify(value));
+
+  expect(shown).toContain(String.raw`"k\u202e": "a\u009bb"`);
+  expect(shown).toContain('emoji: 👩‍💻');
+  expect(visibleLines(shown)).toBe(shown);
+  expect(parse(shown)).toEqual(value);
+  expect(visibleYaml('a: b # kept\n')).toBe('a: b # kept\n');
 });

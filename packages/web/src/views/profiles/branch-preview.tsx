@@ -1,3 +1,4 @@
+import { visibleText } from '@repotted/core';
 import type { JSX } from 'preact';
 
 import { useEffect, useState } from 'preact/hooks';
@@ -126,8 +127,8 @@ function Row({ row, base }: { readonly row: PreviewRow; readonly base: string })
   return (
     <li class="compare-row">
       <span class="compare-what">
-        <strong>{row.label}</strong>
-        <span class="mono small muted">{row.key}</span>
+        <strong>{visibleText(row.label)}</strong>
+        <span class="mono small muted">{visibleText(row.key)}</span>
         {row.fromOtherFile !== undefined && (
           <span class="muted small">
             From <span class="mono">{row.fromOtherFile}</span>
@@ -138,10 +139,10 @@ function Row({ row, base }: { readonly row: PreviewRow; readonly base: string })
         <span class="visually-hidden">
           {kinds[row.kind]}: on {base},
         </span>
-        <span class={row.kind === 'adds' ? 'muted' : 'compare-now'}>{row.before}</span>
+        <span class={row.kind === 'adds' ? 'muted' : 'compare-now'}>{visibleText(row.before)}</span>
         <span aria-hidden="true">→</span>
         <span class="visually-hidden">; on the branch, </span>
-        <span class={row.kind === 'removes' ? 'compare-removed' : 'compare-wanted'}>{row.after}</span>
+        <span class={row.kind === 'removes' ? 'compare-removed' : 'compare-wanted'}>{visibleText(row.after)}</span>
       </span>
       <NewEntryFields fields={row.fields} />
     </li>

@@ -1,11 +1,11 @@
 import path from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
 
-import { type GitHub, parseRepo, repoPath, responseError } from '../../src/github/client.js';
+import { type GitHub, parseRepo, pathSegment, repoPath, responseError } from '../../src/github/client.js';
 import { ApplyError, applyPlan, resumeApply, StalePlanError } from '../../src/plan/apply.js';
 import { captureProfile } from '../../src/plan/capture.js';
 import type { Warning } from '../../src/plan/change.js';
-import { describeSkipped, describeWarning, formatPlan } from '../../src/plan/format.js';
+import { describeFailure, describeSkipped, describeWarning, formatPlan } from '../../src/plan/format.js';
 import { matches } from '../../src/plan/match.js';
 import { createPlan, type Plan, skippedDrafts } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
@@ -51,6 +51,13 @@ describe('matches', () => {
 });
 
 describe('parseRepo', () => {
+  test('refuses a name that a path would read as a folder', () => {
+    expect(() => pathSegment('.')).toThrow('has no address for the name "."');
+    expect(() => pathSegment('..')).toThrow('has no address for the name ".."');
+    expect(pathSegment('...')).toBe('...');
+    expect(pathSegment('a/../b')).toBe('a%2F..%2Fb');
+  });
+
   test('rejects names that would leave the repository path', () => {
     expect(() => parseRepo('../user')).toThrow();
     expect(() => parseRepo('octo/..')).toThrow();
@@ -575,6 +582,49 @@ drafts:
         '      description: unset -> "Broken"',
       ].join('\n'),
     );
+  });
+
+  test('prints every name and value on its own line, with what would not show as an escape', async () => {
+    const github = new FakeGitHub({ environments: [liveEnvironment('old\u202E')] });
+    const plan = await createPlan(
+      github,
+      repo,
+      {
+        environments: [{ name: 'old\u202E', absent: true }],
+        labels: [{ name: 'a\nb', description: 'c\u009B👩‍💻' }],
+      },
+      [{ section: 'rulesets', target: 'later\non' }],
+    );
+    const formatted = formatPlan({ ...plan, warnings: [{ message: 'one\ntwo\u001B' }] }, [
+      { change: 0, reason: 'three\nfour' },
+    ]);
+
+    expect(formatted.split('\n')).toEqual([
+      'lunch/app: 2 changes',
+      String.raw`  - delete environment old\u202e (locked: three\nfour)`,
+      String.raw`  + create label "a\nb"`,
+      String.raw`      description: unset -> "c\u009b👩‍💻"`,
+      String.raw`  · skip draft ruleset "later\non"`,
+      String.raw`  ! one\ntwo\u001b`,
+    ]);
+  });
+
+  test('says what failed and what was applied, each on its own line', async () => {
+    const github = new FakeGitHub();
+    const plan = await createPlan(github, repo, {
+      environments: [{ name: 'a\nb' }],
+      labels: [{ name: 'c\u001B' }],
+    });
+    github.fail(/^POST /u, new Error('no\nmore'));
+    const failure: unknown = await applyPlan(github, plan).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApplyError);
+    expect(failure instanceof ApplyError ? describeFailure(failure).split('\n') : []).toEqual([
+      String.raw`Failed to create c\u001b after 1 of the plan's changes: no\nmore`,
+      'Already applied:',
+      String.raw`  + create a\nb`,
+      'Nothing after the failed change was written. Plan again to see where the repository stands.',
+    ]);
   });
 
   test('applies a plan saved before new entries listed their fields, and shows them', async () => {

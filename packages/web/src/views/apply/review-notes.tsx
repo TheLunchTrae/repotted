@@ -1,3 +1,4 @@
+import { visibleText } from '@repotted/core';
 import type { JSX } from 'preact';
 import { useId } from 'preact/hooks';
 
@@ -19,7 +20,7 @@ export function ReviewNotes({ notes, onEdit, editDisabled, class: className }: R
     <ul class={className}>
       {notes.map(({ text, about }, index) => (
         <li key={text} class="review-note">
-          <span id={`${id}-${String(index)}`}>{text}</span>
+          <span id={`${id}-${String(index)}`}>{visibleText(text)}</span>
           {about !== undefined && onEdit !== undefined && (
             <button
               class="button button-small"
@@ -60,22 +61,23 @@ interface SkippedSettingProps {
 }
 
 export function SkippedSetting({ row, onEdit, editDisabled, forWhom }: SkippedSettingProps): JSX.Element {
+  const label = visibleText(row.label);
   return (
     <li class="compare-row compare-row-skipped">
       <span class="compare-what">
-        <strong>{row.label}</strong>
-        <span class="mono small muted">{row.key}</span>
+        <strong>{label}</strong>
+        <span class="mono small muted">{visibleText(row.key)}</span>
       </span>
       <span class="compare-values">
         <span class="visually-hidden">Skipped: the profile sets </span>
-        <span class="struck">{row.value}</span>
+        <span class="struck">{visibleText(row.value)}</span>
       </span>
       <span class="small muted compare-skip-reason">{row.reason}</span>
       {onEdit !== undefined && (
         <button
           class="button button-quiet button-small"
           type="button"
-          aria-label={`Edit ${row.label}${forWhom === undefined ? '' : `, for ${forWhom}`}`}
+          aria-label={`Edit ${label}${forWhom === undefined ? '' : `, for ${forWhom}`}`}
           disabled={editDisabled}
           onClick={() => {
             onEdit(row.about);

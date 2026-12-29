@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { repoPattern } from '../github/client.js';
+import { fitsInPath, repoPattern } from '../github/client.js';
+import { hiddenCharacterIn, visibleText } from '../shared/visible-text.js';
 import { ownerConflicts, ownerTypes } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
 import { activeSettings } from './setting-dependencies.js';
@@ -15,6 +16,22 @@ function checkedWith(check: (text: string) => string | undefined): (text: string
     }
   };
 }
+
+function hiddenCharacterProblem(name: string): string | undefined {
+  const hidden = hiddenCharacterIn(name);
+  return hidden === undefined
+    ? undefined
+    : `A name can't hold a control or invisible character, as this one holds ${visibleText(hidden)}`;
+}
+
+function nameNotInPathProblem(name: string): string | undefined {
+  return fitsInPath(name) ? undefined : `GitHub's API has no address for the name ${name}`;
+}
+
+const entryNameText = z.string().min(1).superRefine(checkedWith(hiddenCharacterProblem));
+
+/** For an entry that GitHub's API finds by its name rather than by an ID. */
+const entryNameInPath = entryNameText.superRefine(checkedWith(nameNotInPathProblem));
 
 const branchName = z.string().min(1).superRefine(checkedWith(branchNameProblem));
 
@@ -303,12 +320,12 @@ function entryOf<Identity extends z.core.$ZodShape, Described extends z.core.$Zo
 }
 
 export const autolink = z.object({
-  key_prefix: z.string().min(1),
+  key_prefix: entryNameText,
   url_template: z.string().includes('<num>', { error: 'url_template needs <num>' }),
   is_alphanumeric: z.boolean().optional(),
 });
 
-export const autolinkEntry = entryOf({ key_prefix: z.string().min(1) }, autolink);
+export const autolinkEntry = entryOf({ key_prefix: entryNameText }, autolink);
 
 export const pagesSite = z
   .object({
@@ -460,7 +477,7 @@ export const rule = z
   });
 
 export const actionPolicy = z.object({
-  name: z.string().min(1),
+  name: entryNameText,
   enforcement: z.enum(['active', 'evaluate', 'disabled']).optional(),
   conditions: z
     .object({
@@ -493,10 +510,10 @@ export const actionPolicy = z.object({
   rules: z.array(rule).optional(),
 });
 
-export const actionPolicyEntry = entryOf({ name: z.string().min(1) }, actionPolicy);
+export const actionPolicyEntry = entryOf({ name: entryNameText }, actionPolicy);
 
 export const ruleset = z.object({
-  name: z.string().min(1),
+  name: entryNameText,
   target: z.enum(['branch', 'tag', 'push']).optional(),
   enforcement: z.enum(['active', 'evaluate', 'disabled']).optional(),
   bypass_actors: z.array(bypassActor).optional(),
@@ -504,7 +521,7 @@ export const ruleset = z.object({
   rules: z.array(rule).optional(),
 });
 
-export const rulesetEntry = entryOf({ name: z.string().min(1) }, ruleset);
+export const rulesetEntry = entryOf({ name: entryNameText }, ruleset);
 
 /** GitHub names variables and secrets by the same rule. */
 function variableOrSecretName(noun: 'variable' | 'secret') {
@@ -591,7 +608,7 @@ export const branchPolicy = z.object({
 
 export const environment = z
   .object({
-    name: z.string().min(1),
+    name: entryNameInPath,
     wait_timer: z.number().int().min(0).max(43_200).optional(),
     prevent_self_review: z.boolean().optional(),
     can_admins_bypass: z.boolean().optional(),
@@ -649,7 +666,7 @@ export const environment = z
   });
 
 const absentEnvironment = {
-  name: z.string().min(1),
+  name: entryNameInPath,
   secrets: z.undefined({ error: `An environment with absent: true can't list secrets. ${nameNeverValue}` }).optional(),
 };
 
@@ -676,18 +693,20 @@ const labelColor = z
   // eslint-disable-next-line regexp/use-ignore-case -- JSON Schema patterns carry no flags, so editors would refuse uppercase
   .regex(/^#?[\dA-Fa-f]{6}$/u, 'color is six hex digits, as d73a4a');
 
+const labelName = entryNameInPath.max(50);
+
 export const label = z.object({
-  name: z.string().min(1).max(50),
+  name: labelName,
   color: labelColor.optional(),
   description: z.string().max(100).optional(),
   /**
    * Names the label had before. A repository with one of them and no label
    * of this name has it renamed, so issues and pull requests keep it.
    */
-  renamed_from: z.array(z.string().min(1).max(50)).min(1).optional(),
+  renamed_from: z.array(labelName).min(1).optional(),
 });
 
-export const labelEntry = entryOf({ name: z.string().min(1).max(50) }, label);
+export const labelEntry = entryOf({ name: labelName }, label);
 
 /** GitHub treats label names as case-insensitive, so entries pair by this key. */
 export function labelKey(name: string): string {
@@ -864,7 +883,7 @@ export const profile = z
 
 /** Only a draft's name has to be valid: the rest may be unfinished, and plan and apply leave it out. */
 export const draftEntry = z.looseObject({
-  name: z.string().min(1),
+  name: entryNameText,
   draft: z.literal(true),
 });
 
@@ -878,7 +897,7 @@ const draftEnvironment = draftEntry.extend({
 });
 
 export const draftAutolink = z.looseObject({
-  key_prefix: z.string().min(1),
+  key_prefix: entryNameText,
   draft: z.literal(true),
 });
 

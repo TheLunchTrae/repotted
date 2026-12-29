@@ -13,7 +13,7 @@ import {
   type SettingsByKey,
   settingsByKey,
 } from '../profiles/layered-settings.js';
-import { ProfileError } from '../profiles/profile-error.js';
+import { ProfileError, problemsOnLines } from '../profiles/profile-error.js';
 import { tidyProfileDocument } from '../profiles/profile-fields.js';
 import {
   type Adjust,
@@ -363,7 +363,7 @@ async function readStagedFile(file: string): Promise<StagedFile> {
   }
   const result = stagedFile.safeParse(parseYaml(text, file) ?? {});
   if (!result.success) {
-    throw new ProfileError(`${file} is not a valid staged apply:\n${z.prettifyError(result.error)}`);
+    throw new ProfileError(`${file} is not a valid staged apply:\n${problemsOnLines(result.error)}`);
   }
   return result.data;
 }

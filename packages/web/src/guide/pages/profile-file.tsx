@@ -230,6 +230,11 @@ rulesets:
             that you do write, such as a ruleset's <code>rules</code> or an environment's <code>reviewers</code>,
             replaces the whole list there.
           </p>
+          <p>
+            A name can't hold a control or invisible character, such as a zero-width space, except the ones that join
+            emoji or spell words. An environment or a label can't be named <code>.</code> or <code>..</code>, since
+            GitHub's API has no address for it. A capture leaves out an entry with such a name, and says so.
+          </p>
         </>
       ),
     },
