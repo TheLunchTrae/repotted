@@ -24,6 +24,10 @@ export const access: GuidePage = {
             until it has finished.
           </p>
           <p>
+            Signing out also has GitHub revoke the token this browser was using. It ends the sign-in in every tab of
+            this browser, and in no other browser or on the command line.
+          </p>
+          <p>
             Use Repotted in one tab at a time. A second tab says that it's open in another one, so that two tabs can't
             save over each other. This guide is a page of its own, so you can keep it open beside the app.
           </p>

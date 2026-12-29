@@ -1,19 +1,19 @@
 // A Worker on a custom domain gets a Cloudflare 525 from fetch() to
 // github.com, while connect() to the same host works:
 // https://github.com/cloudflare/workerd/issues/7042. This sends one HTTP/1.1
-// POST over connect() and answers with a Response, as fetch() would, so
-// reverting the change that added it takes the Worker back to fetch() once
-// Cloudflare fixes it.
+// request over connect() and answers with a Response, as fetch() would, so
+// fetch() can take its place once Cloudflare fixes it.
 
 import { connect } from 'cloudflare:sockets';
 
-interface PostOverTlsInit {
+interface RequestOverTlsInit {
+  method: 'DELETE' | 'POST';
   headers: Record<string, string>;
-  body: URLSearchParams;
+  body: string;
   signal: AbortSignal;
 }
 
-// GitHub's token answers are under a kilobyte; this bounds what the Worker holds.
+// The answers the Worker reads are under a kilobyte; this bounds what the Worker holds.
 const maxAnswerBytes = 64 * 1024;
 const crlf = new Uint8Array([13, 10]);
 const headEnd = new Uint8Array([13, 10, 13, 10]);
@@ -133,6 +133,9 @@ function contentLength(head: AnswerHead): number | undefined {
 
 /** The whole body once it is in, or undefined while more is to come. */
 function completeBody(head: AnswerHead, received: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> | undefined {
+  if (nullBodyStatuses.has(head.status)) {
+    return new Uint8Array(0);
+  }
   if (isChunked(head)) {
     return dechunked(received);
   }
@@ -165,11 +168,11 @@ function abortReason(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new Error('The request was aborted.');
 }
 
-export async function postOverTls(url: string, init: PostOverTlsInit): Promise<Response> {
+export async function requestOverTls(url: string, init: RequestOverTlsInit): Promise<Response> {
   const target = new URL(url);
-  const requestBody = new TextEncoder().encode(init.body.toString());
+  const requestBody = new TextEncoder().encode(init.body);
   const requestHead = [
-    `POST ${target.pathname}${target.search} HTTP/1.1`,
+    `${init.method} ${target.pathname}${target.search} HTTP/1.1`,
     `Host: ${target.host}`,
     ...Object.entries(init.headers).map(([name, value]) => `${name}: ${value}`),
     // fetch() decodes compressed answers; this reads only plain ones.

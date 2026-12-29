@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { postOverTls } from '../src/post-over-tls.js';
+import type { requestOverTls } from '../src/request-over-tls.js';
 import worker from '../src/worker.js';
 
 const origin = 'https://repotted.dev';
@@ -19,20 +19,22 @@ const tokens = {
   token_type: 'bearer',
 };
 
-const github = vi.hoisted(() => vi.fn<typeof postOverTls>());
+const github = vi.hoisted(() => vi.fn<typeof requestOverTls>());
 
-vi.mock('../src/post-over-tls.js', () => ({ postOverTls: github }));
+vi.mock('../src/request-over-tls.js', () => ({ requestOverTls: github }));
+const waitUntil = vi.fn<(work: Promise<unknown>) => void>();
 const logged = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
 beforeEach(() => {
   github.mockReset();
+  waitUntil.mockReset();
   logged.mockClear();
   warned.mockClear();
 });
 
 function call(path: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(`${origin}${path}`, init), env);
+  return worker.fetch(new Request(`${origin}${path}`, init), env, { waitUntil });
 }
 
 function cookies(response: Response): string[] {
@@ -555,6 +557,81 @@ describe('token', () => {
 });
 
 describe('sign-out', () => {
+  const now = 1_000_000;
+  const signOut = (access: string): Promise<Response> =>
+    call('/api/auth/sign-out', {
+      method: 'POST',
+      headers: { Origin: origin, Cookie: `__Host-repotted-refresh=ghr_old; __Host-repotted-access=${access}` },
+    });
+  const signedOut = [
+    '__Host-repotted-refresh=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict',
+    '__Host-repotted-access=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict',
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("revokes this browser's access token alone at GitHub", async () => {
+    github.mockResolvedValue(new Response(null, { status: 204 }));
+
+    const response = await signOut(`${now + 1000}.ghu_kept`);
+    await waitUntil.mock.calls[0]?.[0];
+
+    expect(response.status).toBe(204);
+    expect(cookies(response)).toEqual(signedOut);
+    expect(github).toHaveBeenCalledTimes(1);
+    const [url, init] = github.mock.calls[0] ?? [];
+    expect(url).toBe(`https://api.github.com/applications/${env.REPOTTED_APP_CLIENT_ID}/token`);
+    expect(init).toMatchObject({ method: 'DELETE', body: '{"access_token":"ghu_kept"}' });
+    expect(init?.headers['Authorization']).toBe(
+      `Basic ${btoa(`${env.REPOTTED_APP_CLIENT_ID}:${env.REPOTTED_APP_CLIENT_SECRET}`)}`,
+    );
+    expect(logged).toHaveBeenLastCalledWith(
+      expect.objectContaining({ route: 'sign-out', outcome: 'revoked the access token' }),
+    );
+    expect(everythingLogged()).not.toMatch(/ghu_kept|client-secret/u);
+  });
+
+  test('answers before GitHub does', async () => {
+    github.mockReturnValue(new Promise(() => undefined));
+
+    const response = await signOut(`${now + 1000}.ghu_kept`);
+
+    expect(response.status).toBe(204);
+    expect(cookies(response)).toEqual(signedOut);
+  });
+
+  test.each([
+    ['refuses', () => Promise.resolve(new Response('ghu_kept', { status: 422 })), 422, 'status 422'],
+    ['is out of reach', () => Promise.reject(new TypeError('ghu_kept')), undefined, 'no answer'],
+  ])('still signs out, and logs why, when GitHub %s', async (_name, answer, gitHubStatus, gitHubAnswer) => {
+    github.mockImplementation(answer);
+
+    const response = await signOut(`${now + 1000}.ghu_kept`);
+    await waitUntil.mock.calls[0]?.[0];
+
+    expect(response.status).toBe(204);
+    expect(cookies(response)).toEqual(signedOut);
+    expect(warned).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "couldn't revoke the access token", gitHubStatus, gitHubAnswer }),
+    );
+    expect(everythingLogged()).not.toContain('ghu_kept');
+  });
+
+  test.each([
+    ['has expired', `${now}.ghu_kept`],
+    ['has a space', `${now + 1000}.ghu kept`],
+    ['has no expiry', 'ghu_kept'],
+  ])('asks GitHub nothing about an access token that %s', async (_name, access) => {
+    expect((await signOut(access)).status).toBe(204);
+    expect(github).not.toHaveBeenCalled();
+  });
+
   test('clears both token cookies', async () => {
     const response = await call('/api/auth/sign-out', {
       method: 'POST',
@@ -562,20 +639,19 @@ describe('sign-out', () => {
     });
 
     expect(response.status).toBe(204);
-    expect(cookies(response)).toEqual([
-      '__Host-repotted-refresh=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict',
-      '__Host-repotted-access=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict',
-    ]);
+    expect(cookies(response)).toEqual(signedOut);
+    expect(github).not.toHaveBeenCalled();
   });
 
   test('refuses a request from another site', async () => {
     const response = await call('/api/auth/sign-out', {
       method: 'POST',
-      headers: { Origin: 'https://evil.example' },
+      headers: { Origin: 'https://evil.example', Cookie: `__Host-repotted-access=${now + 1000}.ghu_kept` },
     });
 
     expect(response.status).toBe(403);
     expect(cookies(response)).toEqual([]);
+    expect(github).not.toHaveBeenCalled();
   });
 });
 

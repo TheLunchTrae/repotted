@@ -1,7 +1,7 @@
 import { connect } from 'cloudflare:sockets';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { postOverTls } from '../src/post-over-tls.js';
+import { requestOverTls } from '../src/request-over-tls.js';
 
 const connectToGitHub = vi.mocked(connect);
 const url = 'https://github.com/login/oauth/access_token';
@@ -52,9 +52,10 @@ function gitHubAnswers(pieces: readonly string[], ending: { failure?: unknown; s
 }
 
 function post(signal = AbortSignal.timeout(10_000)): Promise<Response> {
-  return postOverTls(url, {
+  return requestOverTls(url, {
+    method: 'POST',
     headers: { Accept: 'application/json', 'User-Agent': 'repotted' },
-    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'ghr_refresh' }),
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: 'ghr_refresh' }).toString(),
     signal,
   });
 }
@@ -86,6 +87,23 @@ describe('the request', () => {
     );
     expect(socket.closed).toBe(true);
   });
+});
+
+test('a DELETE sends its body too, and its 204 ends without waiting for the connection to close', async () => {
+  const socket = gitHubAnswers(['HTTP/1.1 204 No Content\r\n\r\n'], { staysOpen: true });
+
+  const response = await requestOverTls('https://api.github.com/applications/client/token', {
+    method: 'DELETE',
+    headers: {},
+    body: '{}',
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  expect(response.status).toBe(204);
+  expect(connectToGitHub).toHaveBeenCalledWith({ hostname: 'api.github.com', port: 443 }, { secureTransport: 'on' });
+  expect(socket.written()).toMatch(/^DELETE \/applications\/client\/token HTTP\/1\.1\r\nHost: api\.github\.com\r\n/u);
+  expect(socket.written()).toMatch(/\r\nContent-Length: 2\r\nConnection: close\r\n\r\n\{\}$/u);
+  expect(socket.closed).toBe(true);
 });
 
 describe('the answer', () => {

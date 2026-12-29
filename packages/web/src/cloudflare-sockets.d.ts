@@ -1,4 +1,4 @@
-// The part of the Workers runtime's sockets API that post-over-tls.ts uses.
+// The part of the Workers runtime's sockets API that request-over-tls.ts uses.
 declare module 'cloudflare:sockets' {
   interface SocketAddress {
     hostname: string;

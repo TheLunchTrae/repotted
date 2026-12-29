@@ -3,15 +3,18 @@
 // token whenever its refresh token is used.
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import * as z from 'zod/mini';
 
+import { Account } from '../../src/app/account/account.js';
 import { Session } from '../../src/app/account/session.js';
 import { SerialQueue } from '../../src/app/storage/serial-queue.js';
-import type { postOverTls } from '../../src/post-over-tls.js';
+import { sessionGitHub } from '../../src/engine/github.js';
+import type { requestOverTls } from '../../src/request-over-tls.js';
 import worker from '../../src/worker.js';
 
-const tokenRequest = vi.hoisted(() => vi.fn<typeof postOverTls>());
+const tokenRequest = vi.hoisted(() => vi.fn<typeof requestOverTls>());
 
-vi.mock('../../src/post-over-tls.js', () => ({ postOverTls: tokenRequest }));
+vi.mock('../../src/request-over-tls.js', () => ({ requestOverTls: tokenRequest }));
 
 const origin = 'https://repotted.dev';
 const env = {
@@ -30,7 +33,7 @@ interface Browser {
 
 function setup(): Browser {
   const jar = new Map<string, string>([['__Host-repotted-refresh', 'ghr_0']]);
-  const gitHub = { generation: 0, refusedOnce: false, renewalOnItsWay: Promise.resolve() };
+  const gitHub = { generation: 0, refusedOnce: false, revoked: '', renewalOnItsWay: Promise.resolve() };
   let pagesOpened = 1;
 
   const callWorker = async (path: string, init: RequestInit): Promise<Response> => {
@@ -38,7 +41,9 @@ function setup(): Browser {
     const page = pagesOpened;
     headers.set('Origin', origin);
     headers.set('Cookie', [...jar].map(([name, value]) => `${name}=${value}`).join('; '));
-    const response = await worker.fetch(new Request(`${origin}${path}`, { ...init, headers }), env);
+    const response = await worker.fetch(new Request(`${origin}${path}`, { ...init, headers }), env, {
+      waitUntil: () => undefined,
+    });
     if (page !== pagesOpened && init.keepalive !== true) {
       return new Promise(() => undefined);
     }
@@ -68,7 +73,8 @@ function setup(): Browser {
   };
 
   const api = (headers: Headers): Response => {
-    const current = headers.get('Authorization') === `Bearer ghu_${gitHub.generation}`;
+    const token = headers.get('Authorization');
+    const current = token === `Bearer ghu_${gitHub.generation}` && token !== `Bearer ${gitHub.revoked}`;
     if (!current || gitHub.refusedOnce) {
       gitHub.refusedOnce = false;
       return new Response(null, { status: 401 });
@@ -77,14 +83,21 @@ function setup(): Browser {
   };
 
   tokenRequest.mockImplementation(async (_url, init) => {
-    const answer = tokenEndpoint(init.body);
+    if (init.method === 'DELETE') {
+      gitHub.revoked = z.object({ access_token: z.string() }).parse(JSON.parse(init.body)).access_token;
+      return new Response(null, { status: 204 });
+    }
+    const answer = tokenEndpoint(new URLSearchParams(init.body));
     const { renewalOnItsWay } = gitHub;
     gitHub.renewalOnItsWay = Promise.resolve();
     await renewalOnItsWay;
     return answer;
   });
-  vi.stubGlobal('fetch', (input: string, init: RequestInit = {}): Promise<Response> =>
-    input.startsWith('/') ? callWorker(input, init) : Promise.resolve(api(new Headers(init.headers))),
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string, init: RequestInit = {}): Promise<Response> =>
+      input.startsWith('/') ? callWorker(input, init) : Promise.resolve(api(new Headers(init.headers))),
+    ),
   );
 
   let turns = new SerialQueue();
@@ -169,6 +182,24 @@ test('after sign-out, no tab gets a token', async () => {
 
   expect(await first.accessToken()).toBeUndefined();
   expect(await second.accessToken()).toBeUndefined();
+});
+
+test('a tab that holds an access token is signed out at its next request after a sign-out in another', async () => {
+  setup();
+  const first = new Session();
+  const second = new Session();
+  const firstAccount = new Account(first, sessionGitHub(first));
+  const secondGitHub = sessionGitHub(second);
+  await firstAccount.load();
+  await secondGitHub.request('GET', '/user');
+
+  await firstAccount.signOut();
+  const requestsBefore = vi.mocked(fetch).mock.calls.length;
+  await expect(secondGitHub.request('GET', '/user')).rejects.toMatchObject({ status: 401 });
+
+  // One to GitHub with the revoked token, and one to the Worker, which has no other.
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(requestsBefore + 2);
+  expect(firstAccount.state.value).toEqual({ status: 'signed-out', message: 'Signed out.' });
 });
 
 test('a page reloaded while the sign-in renews is still signed in', async () => {
