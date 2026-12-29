@@ -40,6 +40,7 @@ export {
   stringifyProfile,
 } from './profiles/profile.js';
 export { ProfileError, problemsOnLines } from './profiles/profile-error.js';
+export { profileSizeProblem } from './profiles/profile-size.js';
 export { parseYaml, visibleYaml } from './profiles/yaml-text.js';
 export { layerSettings, sectionOfSettingKey } from './profiles/layered-settings.js';
 export type { LayeredSettings, OverriddenSetting, SettingsByKey } from './profiles/layered-settings.js';

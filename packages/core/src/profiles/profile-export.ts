@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { type Document, isMap, isNode, isSeq, stringify, YAMLMap, YAMLSeq } from 'yaml';
@@ -10,6 +9,7 @@ import { getIn, isRecord } from '../shared/records.js';
 import { joinedVariables, variableReferencesOf } from './environment-variables.js';
 import { ProfileError } from './profile-error.js';
 import { documentText, moveLeadingCommentAndBlankLine, removeTopLevelKey } from './profile-fields.js';
+import { assertProfileTextSize, readProfileFile } from './profile-size.js';
 import { declaredReferences, holdsYamlAnchorOrAlias, updateMap, withRewrittenReferences } from './profile.js';
 import {
   definitionKind,
@@ -18,7 +18,7 @@ import {
   listSectionEntries,
   isListSection,
 } from './schema.js';
-import { parseYaml, yamlDocument } from './yaml-text.js';
+import { parseYaml, yamlDocument, yamlValue } from './yaml-text.js';
 
 /**
  * An exported profile carries each reusable definition it references under
@@ -82,7 +82,7 @@ function contentsWithAllComments({ contents, commentBefore, comment }: Document.
  * folder, so the file imports without knowing where the definitions were.
  */
 export async function exportProfile(file: string): Promise<string> {
-  const saved = await readFile(file, 'utf8');
+  const saved = await readProfileFile(file);
   parseYaml(saved, file);
   const folder = path.dirname(file);
   const referencesByTarget = new Map<string, string>();
@@ -110,8 +110,11 @@ export async function exportProfile(file: string): Promise<string> {
   for (const [target, reference] of referencesByTarget) {
     let definition: string;
     try {
-      definition = await readFile(target, 'utf8');
+      definition = await readProfileFile(target);
     } catch (error) {
+      if (error instanceof ProfileError) {
+        throw error;
+      }
       throw new ProfileError(`Cannot read reusable definition ${reference}`, { cause: error });
     }
     const source = `The reusable definition ${reference}`;
@@ -174,8 +177,9 @@ function definitionText(carriedNodes: unknown, reference: string, definition: un
  * saved, as any profile is.
  */
 export function readProfileImport(text: string): ProfileImport {
+  assertProfileTextSize('The file', text);
   const document = yamlDocument(text);
-  const value: unknown = document.toJS();
+  const value = yamlValue(document);
   if (value !== null && value !== undefined && !isRecord(value)) {
     throw new ProfileError('The file is not a profile or a reusable definition');
   }
@@ -301,7 +305,7 @@ function writeCarriedVariablesInto(
 function parseWithoutAliases(text: string): Document {
   const document = yamlDocument(text);
   return holdsYamlAnchorOrAlias(document)
-    ? yamlDocument(stringify(document.toJS(), { aliasDuplicateObjects: false, lineWidth: 0 }))
+    ? yamlDocument(stringify(yamlValue(document), { aliasDuplicateObjects: false, lineWidth: 0 }))
     : document;
 }
 
@@ -317,7 +321,7 @@ export function withBundledInside(imported: ProfileImport): string {
   }
   const document = parseWithoutAliases(imported.text);
   const inside = new Set(imported.bundled.map((item) => item.reference));
-  const ownReferences = referencesOfOwnIn(document.toJS());
+  const ownReferences = referencesOfOwnIn(yamlValue(document));
   for (const section of Object.values(definitionSections)) {
     const definitions = imported.bundled.filter(
       (item) => item.section === section && ownReferences.has(item.reference),

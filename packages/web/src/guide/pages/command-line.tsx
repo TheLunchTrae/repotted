@@ -1047,6 +1047,10 @@ npx repotted sync my-profiles --prefer local
               A file whose list of secrets holds more than names. It stays on your computer, the others sync, and the
               command says which file it was and exits with 1.
             </li>
+            <li>
+              A file over 1 MB, on either side, unless both have it and one renamed it. Both sides keep what they have,
+              and the command says which file it was and exits with 1.
+            </li>
           </ul>
           <Note>
             <p>

@@ -9,10 +9,7 @@ import { variablesLikeSecretsAmong, variablesSetIn } from './variables.js';
 
 /** The engine's reason without its marks, and with the file by its name, since the editor shows it beside that profile. */
 export function reasonOf(error: unknown, file: string): string {
-  return messageOf(error)
-    .replaceAll(file, basename(file))
-    .replaceAll('✖ ', '')
-    .replaceAll(/\s*→ at /gu, ', at ');
+  return messageOf(error).replaceAll(file, basename(file)).replaceAll('✖ ', '').replaceAll('\n  → at ', ', at ');
 }
 
 function variablesInValidYaml(text: string): ReturnType<typeof variablesSetIn> {

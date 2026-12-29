@@ -10,16 +10,29 @@ const rulesThatRefuseDirectCommits: ReadonlySet<string> = new Set([
   'workflows',
 ]);
 
-// GitHub matches them with fnmatch, where only `**/` reaches past a slash.
+// GitHub matches them with fnmatch, where only `**/` reaches past a slash. Each part of the pattern goes over the ref
+// once, so a long pattern takes no more than its length times the ref's.
 function matchesRef(pattern: string, ref: string): boolean {
-  const wildcards = new Map([
-    ['**/', '(?:.*/)?'],
-    ['**', '[^/]*'],
-    ['*', '[^/]*'],
-    ['?', '[^/]'],
-  ]);
-  const source = pattern.replaceAll(/\*\*\/|\*\*|[$()*+.?[\\\]^{|}]/gu, (part) => wildcards.get(part) ?? `\\${part}`);
-  return new RegExp(`^${source}$`, 'u').test(ref);
+  const characters = Array.from(ref);
+  /** By length, whether the parts so far match that much of the ref's start. */
+  let matched = [true, ...characters.map(() => false)];
+  for (const part of pattern.match(/\*\*\/|\*\*|./gsu) ?? []) {
+    const next: boolean[] = [];
+    let matchedAnyShorter = false;
+    for (const [length, matchedBefore] of matched.entries()) {
+      const last = characters[length - 1];
+      if (part === '**/') {
+        next.push(matchedBefore || (matchedAnyShorter && last === '/'));
+      } else if (part === '**' || part === '*') {
+        next.push(matchedBefore || (next[length - 1] === true && last !== '/'));
+      } else {
+        next.push(matched[length - 1] === true && (part === '?' ? last !== '/' : last === part));
+      }
+      matchedAnyShorter ||= matchedBefore;
+    }
+    matched = next;
+  }
+  return matched.at(-1) === true;
 }
 
 function listAt(value: unknown, path: readonly string[]): readonly unknown[] {

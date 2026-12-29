@@ -524,10 +524,14 @@ export const ruleset = z.object({
 
 export const rulesetEntry = entryOf({ name: entryNameText }, ruleset);
 
+// Far above any name in use. What GitHub takes is for GitHub to say.
+const longestVariableOrSecretName = 1000;
+
 /** GitHub names variables and secrets by the same rule. */
 function variableOrSecretName(noun: 'variable' | 'secret') {
   return z
     .string()
+    .max(longestVariableOrSecretName, `A ${noun} name can be at most ${longestVariableOrSecretName} characters`)
     .regex(/^[A-Z_a-z]\w*$/u, `A ${noun} name is letters, digits and underscores, and cannot start with a digit`)
     .refine(
       (name) => !/^GITHUB_/iu.test(name),

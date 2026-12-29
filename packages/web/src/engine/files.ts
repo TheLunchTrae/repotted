@@ -148,10 +148,17 @@ interface Stats {
   isDirectory(): boolean;
   /** Every file is an ordinary one; there are no permissions to keep. */
   readonly mode: number;
+  /** 0 for a folder. */
+  readonly size: number;
 }
 
 function stats(node: Node): Stats {
-  return { isFile: () => node.kind === 'file', isDirectory: () => node.kind === 'folder', mode: 0o644 };
+  return {
+    isFile: () => node.kind === 'file',
+    isDirectory: () => node.kind === 'folder',
+    mode: 0o644,
+    size: node.kind === 'file' ? node.content.byteLength : 0,
+  };
 }
 
 export function stat(target: string): Promise<Stats> {

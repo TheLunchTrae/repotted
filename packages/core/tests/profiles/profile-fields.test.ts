@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 
-import { tidiedProfileText } from '../../src/profiles/profile-fields.js';
+import { documentText, tidiedProfileText } from '../../src/profiles/profile-fields.js';
+import { yamlDocument } from '../../src/profiles/yaml-text.js';
 
 test('cleanup removes unknown fields while retaining invalid known values, drafts, and open records', () => {
   const cleaned = tidiedProfileText(
@@ -83,4 +84,20 @@ test('cleanup removes references from an environment a profile deletes, which ta
     'environments:\n  - { name: old, absent: true, references: { rulesets: [x.yaml] } }\n',
   );
   expect(parse(cleaned)).toEqual({ environments: [{ name: 'old', absent: true }] });
+});
+
+test.each([
+  ['labels:\n  # The main one\n\n  - name: bug\n', '\n  - name'],
+  ['labels: # Shown first\n\n# The main one\n- name: bug\n', '\n- name'],
+  ['a:\n  b:\n  - 1\nc:\n- 2\n', '\n  - 1\nc:\n- 2'],
+])('lists stay indented as the first one is under its key: %j', (source, list) => {
+  expect(documentText(yamlDocument(source), source)).toContain(list);
+});
+
+test('one long line does not delay writing a file', () => {
+  const source = `name: "${':#'.repeat(200_000)}"\n`;
+  const document = yamlDocument(source);
+  const started = performance.now();
+  expect(documentText(document, source)).toBe(source);
+  expect(performance.now() - started).toBeLessThan(5000);
 });

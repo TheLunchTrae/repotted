@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 
+import { parseProfile } from '../../src/profiles/profile.js';
 import { variableEntry } from '../../src/profiles/schema.js';
-import { holdsSecretInName, looksLikeSecret } from '../../src/profiles/variable-values.js';
+import { holdsSecretInName, looksLikeSecret, variablesLikeSecrets } from '../../src/profiles/variable-values.js';
 
 function problemsOf(entry: unknown): string[] {
   return (variableEntry.safeParse(entry).error?.issues ?? []).map((issue) => issue.message);
@@ -106,3 +107,35 @@ test.each([
 ])('%j is no known secret', (value) => {
   expect(looksLikeSecret(value)).toBeUndefined();
 });
+
+test('a draft value over 48 KB is a warning that names the draft, wherever it is', async () => {
+  const value = 'x'.repeat(48 * 1024 + 1);
+  const draft = `{ name: LONG, draft: true, value: ${value} }`;
+  const { warnings } = await parseProfile(
+    `variables: [${draft}]\nenvironments: [{ name: qa, draft: true, variables: [{ name: LONG, value: ${value} }] }]\n`,
+    '.',
+  );
+  expect(warnings).toEqual([
+    'Draft environment "qa": A variable can hold at most 48 KB at variables[0].value',
+    'Draft variable "LONG": A variable can hold at most 48 KB at value',
+  ]);
+});
+
+test('only as much of a value as a variable can hold is searched for a secret', () => {
+  const token = ['ghp', 'a1'.repeat(18)].join('_');
+  const padding = 'x '.repeat(24 * 1024);
+  const variablesWith = (value: string) => ({ variables: [{ name: 'LONG', draft: true, value }] });
+  expect(variablesLikeSecrets(variablesWith(`${token} ${padding}`), { drafts: true })).toHaveLength(1);
+  expect(variablesLikeSecrets(variablesWith(`${padding}${token}`), { drafts: true })).toEqual([]);
+});
+
+test.each(['sk-', 'eyJ-', 'eyJabcdefgh.', '-----BEGIN A ', 'hooks.slack.com/services/T', 'ghp_', 'a '])(
+  'a long text that repeats %j is checked without delay',
+  (repeated) => {
+    const text = repeated.repeat((512 * 1024) / repeated.length);
+    const started = performance.now();
+    expect(looksLikeSecret(text)).toBeUndefined();
+    expect(holdsSecretInName(text)).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(5000);
+  },
+);

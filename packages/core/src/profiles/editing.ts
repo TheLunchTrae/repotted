@@ -1,4 +1,4 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 
 import { z } from 'zod';
 
@@ -6,6 +6,7 @@ import { isRecord } from '../shared/records.js';
 import type { OwnerType } from './owner.js';
 import { ProfileError } from './profile-error.js';
 import { profileFields } from './profile-fields.js';
+import { assertProfileTextSize, readProfileFile } from './profile-size.js';
 import {
   type Drafts,
   flattenSettings,
@@ -97,8 +98,9 @@ function copySettings(
 
 /** A readable YAML file always opens, even when its configuration or a definition it references is broken. */
 export async function readProfileForEditing(file: string, replacementText?: string): Promise<EditableProfile> {
-  const original = replacementText ?? (await readFile(file, 'utf8'));
+  const original = replacementText ?? (await readProfileFile(file));
   const resolved = await realpath(file);
+  assertProfileTextSize(resolved, original);
   const { known, unknown } = profileFields(parseYaml(original, resolved) ?? {});
   const unknownFields = unknown.map((path) => z.core.toDotPath([...path]));
   let failure: unknown;

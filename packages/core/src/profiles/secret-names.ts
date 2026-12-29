@@ -1,7 +1,7 @@
 import { isRecord } from '../shared/records.js';
 import { holdsSecrets, profileFields } from './profile-fields.js';
 import { profileFile } from './schema.js';
-import { yamlDocumentIfValid } from './yaml-text.js';
+import { parseYamlIfValid } from './yaml-text.js';
 
 function environmentWithSecretsOnly(entry: unknown): readonly unknown[] {
   if (!isRecord(entry) || entry['secrets'] === undefined) {
@@ -30,7 +30,7 @@ function secretsOnly({ secrets, environments, drafts }: Readonly<Record<string, 
 
 /** Why the file's secrets aren't only names, without what is written there. Undefined when they are, or it isn't valid YAML. */
 export function secretNamesProblem(text: string): string | undefined {
-  const value: unknown = yamlDocumentIfValid(text)?.toJS();
+  const value = parseYamlIfValid(text);
   return isRecord(value)
     ? profileFile.safeParse(profileFields(secretsOnly(value)).known).error?.issues[0]?.message
     : undefined;

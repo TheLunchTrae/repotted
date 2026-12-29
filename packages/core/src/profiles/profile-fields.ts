@@ -1,10 +1,10 @@
-import { type Document, isAlias, isMap, isNode, isScalar, isSeq, type Node, type Pair, visit, YAMLMap } from 'yaml';
+import { type Document, isAlias, isMap, isNode, isScalar, isSeq, type Node, Pair, visit, YAMLMap, YAMLSeq } from 'yaml';
 import { z } from 'zod';
 
 import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
 import { listSectionEntries, isListSection, profileFile } from './schema.js';
-import { yamlDocument } from './yaml-text.js';
+import { yamlDocument, yamlValue } from './yaml-text.js';
 
 type FieldPath = readonly (string | number)[];
 
@@ -139,27 +139,36 @@ export function removeTopLevelKey(document: Document, name: string): void {
 
 /** Only keys go; known values, their comments, and list positions stay. Returns whether any went. */
 export function removeUnknownProfileFields(document: Document, options?: ProfileFieldsOptions): boolean {
-  const { known, unknown } = profileFields(document.toJS(), options);
+  const { known, unknown } = profileFields(yamlValue(document), options);
   if (unknown.length === 0) {
     return false;
   }
-  const keys = new Map<Pair, string>();
-  // Use YAML's conversion for alias, complex, null, and newly inserted keys too.
+  const pairs: Pair[] = [];
   visit(document, {
-    Map: (_, map) => {
-      for (const pair of map.items) {
-        const single = new YAMLMap();
-        single.items = [pair];
-        const converted: unknown = single.toJS(document);
-        const [key] = isRecord(converted) ? Object.keys(converted) : [];
-        if (key !== undefined) {
-          keys.set(pair, key);
-        }
-      }
+    Pair: (_, pair) => {
+      pairs.push(pair);
     },
   });
+  // Use YAML's conversion for alias, complex, null, and newly inserted keys too, all in one, since each looks through the whole document.
+  const eachAlone = new YAMLSeq();
+  eachAlone.items = pairs.map((pair) => {
+    const alone = new YAMLMap();
+    alone.items = [new Pair(pair.key, null)];
+    return alone;
+  });
+  const keys = new Map<Pair, string>();
+  for (const [index, converted] of z
+    .array(z.unknown())
+    .parse(eachAlone.toJS(document, { maxAliasCount: -1 }))
+    .entries()) {
+    const pair = pairs[index];
+    const [key] = isRecord(converted) ? Object.keys(converted) : [];
+    if (pair !== undefined && key !== undefined) {
+      keys.set(pair, key);
+    }
+  }
   const replacementFor = (node: Node, value: unknown): Node => {
-    const replacement = document.createNode(value);
+    const replacement = document.createNode(value, { aliasDuplicateObjects: false });
     if (node.comment !== undefined) {
       replacement.comment = node.comment;
     }
@@ -203,15 +212,25 @@ export function removeUnknownProfileFields(document: Document, options?: Profile
 
 /** Whether the first list written in lines under its key is indented, as lists are by default. */
 function indentsLists(source: string): boolean {
-  const found = /^( *)[^\s#-].*:[ \t]*(?:#.*)?\r?\n(?:[ \t]*(?:#.*)?\r?\n)*( *)- /mu.exec(source);
-  return found === null || found[1] !== found[2];
+  let keyIndent: string | undefined;
+  for (const line of source.split(/\r?\n/u)) {
+    if (/^[ \t]*(?:#|$)/u.test(line)) {
+      continue;
+    }
+    const itemIndent = /^( *)- /u.exec(line)?.[1];
+    if (keyIndent !== undefined && itemIndent !== undefined) {
+      return keyIndent !== itemIndent;
+    }
+    keyIndent = /:[ \t]*(?:#|$)/u.test(line) ? /^( *)[^\s#-]/u.exec(line)?.[1] : undefined;
+  }
+  return true;
 }
 
-/** With the source's indent width, list indentation and line endings. */
+/** With the source's indent width up to 8, list indentation and line endings. */
 export function documentText(document: Document, source: string): string {
   const text = document.toString({
     lineWidth: 0,
-    indent: /^( +)\S/mu.exec(source)?.[1]?.length ?? 2,
+    indent: Math.min(/^( +)\S/mu.exec(source)?.[1]?.length ?? 2, 8),
     indentSeq: indentsLists(source),
   });
   return source.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text;

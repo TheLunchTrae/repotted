@@ -8,17 +8,21 @@ export function variableValueProblem(value: string): string | undefined {
     : undefined;
 }
 
+/**
+ * Each takes time in proportion to the text: a repeat has an end where many tokens could start in one run of its
+ * characters, and a JSON Web Token is found by its first dot, looking back from there for its start.
+ */
 const secretFormats: readonly (readonly [RegExp, string])[] = [
-  [/\bgh[oprsu]_[A-Za-z0-9]{36,}|\bgithub_pat_\w{40,}/u, 'a GitHub token'],
+  [/\bgh[oprsu]_[A-Za-z0-9]{36}|\bgithub_pat_\w{40}/u, 'a GitHub token'],
   [/\bnpm_[A-Za-z0-9]{36}/u, 'an npm token'],
   [/\b(?:AKIA|ASIA)[A-Z2-7]{16}\b/u, 'an AWS access key ID'],
-  [/\bxox[a-z]-[\w-]{10,}|\bxapp-\d-[\w-]{10,}/u, 'a Slack token'],
-  [/hooks\.slack\.com\/services\/T\w+\/B\w+\/\w+/u, 'a Slack webhook'],
+  [/\bxox[a-z]-[\w-]{10}|\bxapp-\d-[\w-]{10}/u, 'a Slack token'],
+  [/hooks\.slack\.com\/services\/T\w+\/B\w+\/\w/u, 'a Slack webhook'],
   [/\bAIza[\w-]{35}/u, 'a Google API key'],
-  [/\b[rs]k_live_[A-Za-z0-9]{16,}/u, 'a Stripe live key'],
-  [/\bsk-(?=[\w-]*\d)[\w-]{20,}/u, 'an API key'],
+  [/\b[rs]k_live_[A-Za-z0-9]{16}/u, 'a Stripe live key'],
+  [/\bsk-(?=[\w-]{0,200}\d)[\w-]{20}/u, 'an API key'],
   [/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/u, 'a private key'],
-  [/\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{16,}/u, 'a JSON Web Token'],
+  [/\.(?<=\beyJ[\w-]{8,}\.)eyJ[\w-]{8,}\.[\w-]{16}/u, 'a JSON Web Token'],
 ];
 
 /**
@@ -35,17 +39,24 @@ const secretFormatsWithinNames: typeof secretFormats = [
   [/[rs]k_live_[a-z0-9]{20}/iu, 'a Stripe live key'],
   [/sk-[\w-]{0,40}(?=[a-z]{0,19}\d)[a-z0-9]{20}/iu, 'an API key'],
   [/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/iu, 'a private key'],
-  [/eyj[\w-]{8,}\.eyj[\w-]{8,}\.[\w-]{16}/iu, 'a JSON Web Token'],
+  [/\.(?<=eyj[\w-]{8,}\.)eyj[\w-]{8,}\.[\w-]{16}/iu, 'a JSON Web Token'],
 ];
 
-/** What a value in a well-known secret format is, as "a GitHub token". A value in any other format gives undefined. */
+function formatFoundIn(text: string, formats: typeof secretFormats): string | undefined {
+  return formats.find(([format]) => format.test(text))?.[1];
+}
+
+/**
+ * What a value in a well-known secret format is, as "a GitHub token". A value in any other format gives undefined.
+ * Only as much of it is read as a variable can hold.
+ */
 export function looksLikeSecret(value: string): string | undefined {
-  return secretFormats.find(([format]) => format.test(value))?.[1];
+  return formatFoundIn(value.slice(0, largestVariableBytes), secretFormats);
 }
 
 /** As `looksLikeSecret`, for text given as a secret's name, which never holds a value whatever is around it. */
 export function holdsSecretInName(name: string): string | undefined {
-  return looksLikeSecret(name) ?? secretFormatsWithinNames.find(([format]) => format.test(name))?.[1];
+  return formatFoundIn(name, secretFormats) ?? formatFoundIn(name, secretFormatsWithinNames);
 }
 
 export interface VariableLikeSecret {

@@ -16,6 +16,26 @@ test('lines only one text has are removed or added, and the rest keep their orde
   expect(marked('abab', 'ab')).toEqual([' a', ' b', '-a', '-b']);
 });
 
+test('texts with too many lines to compare each keep what they share at the start and the end', () => {
+  const lines = (prefix: string, count: number): string[] =>
+    Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+  const counted = (before: readonly string[], after: readonly string[]): string[] =>
+    diffLines(before, after).map(({ kind, text }) => `${kind} ${text}`);
+  const shared = lines('shared', 3000);
+
+  expect(counted([...shared, 'old', 'end'], [...shared, 'new', 'end']).slice(-3)).toEqual([
+    'removed old',
+    'added new',
+    'same end',
+  ]);
+  expect(
+    counted([...shared, ...shared], [...shared, ...shared, 'new']).filter((line) => !line.startsWith('same')),
+  ).toEqual(['added new']);
+
+  const replaced = counted(['start', ...lines('old', 3000), 'end'], ['start', ...lines('new', 3000), 'end']);
+  expect(replaced).toEqual(['same start', ...lines('removed old', 3000), ...lines('added new', 3000), 'same end']);
+});
+
 test('unchanged lines away from a change are folded, and those beside it stay', () => {
   const before = 'abcdefghijklmnop'.split('');
   const after = 'abcdefghXjklmnop'.split('');
