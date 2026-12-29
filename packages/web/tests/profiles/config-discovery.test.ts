@@ -34,11 +34,13 @@ function listed(...repositories: FakeGitRepository[]): Repository[] {
 function setUp(
   github: GitHub,
   preferences: Preferences = memory(),
+  login = 'trae',
 ): { readonly profiles: Profiles; readonly discovery: ConfigDiscovery; readonly usedStraightAway: readonly string[] } {
   const profiles = new Profiles(github, preferences, () => undefined);
   const usedStraightAway: string[] = [];
   const discovery = new ConfigDiscovery(
     github,
+    login,
     profiles,
     () => undefined,
     (repository) => usedStraightAway.push(repository),
@@ -63,6 +65,39 @@ test('an empty browser uses the one repository with the topic, in the folder its
   expect(preferences.kept['profiles-source']).toEqual(profiles.source.value);
   expect(profiles.listings.value.map((listing) => listing.name)).toEqual(['base']);
   expect(config.files()[markerFile]).toBe('{ "folder": "profiles" }\n');
+});
+
+test('the login matches the owner without case', async () => {
+  const config = configRepository('trae/config', { [markerFile]: '{"folder": "profiles"}' });
+  const { discovery, usedStraightAway } = setUp(new FakeFleet([config]), memory(), 'Trae');
+
+  await discovery.look(listed(config));
+
+  expect(discovery.state.value).toEqual({ status: 'done' });
+  expect(usedStraightAway).toEqual(['trae/config']);
+});
+
+test.each([
+  ['another account owns it', 'trae'],
+  ['the login is not known', ''],
+])('the one repository with the topic is asked about when %s', async (_case, login) => {
+  const config = configRepository('octo-org/config', { [markerFile]: '{"folder": "profiles"}' });
+  const { profiles, discovery, usedStraightAway } = setUp(new FakeFleet([config]), memory(), login);
+
+  await discovery.look(listed(config));
+
+  expect(discovery.state.value).toMatchObject({
+    status: 'asking',
+    found: [{ repository: 'octo-org/config', folder: 'profiles', otherOwner: 'octo-org' }],
+    browserProfiles: 0,
+  });
+  expect(usedStraightAway).toEqual([]);
+  expect(profiles.chosen.value).toBe(false);
+
+  await discovery.use('octo-org/config', 'profiles', false);
+
+  expect(discovery.state.value).toEqual({ status: 'done' });
+  expect(profiles.source.value).toEqual({ kind: 'repository', repository: 'octo-org/config', path: 'profiles' });
 });
 
 test('it looks once a visit, however often the list loads', async () => {
@@ -108,8 +143,8 @@ test('two repositories with the topic are offered to pick from, with the folder 
   expect(discovery.state.value).toMatchObject({
     status: 'asking',
     found: [
-      { repository: 'trae/config', folder: 'profiles' },
-      { repository: 'lunch/org-config', folder: '' },
+      { repository: 'trae/config', folder: 'profiles', otherOwner: undefined },
+      { repository: 'lunch/org-config', folder: '', otherOwner: 'lunch' },
     ],
     browserProfiles: 0,
   });
@@ -268,7 +303,7 @@ test('a marker that cannot be read leaves that folder to name, and still offers 
     status: 'asking',
     found: [
       { repository: 'trae/config', folder: 'profiles' },
-      { repository: 'lunch/org-config', folder: undefined },
+      { repository: 'lunch/org-config', folder: undefined, otherOwner: 'lunch' },
     ],
   });
 });
@@ -280,6 +315,7 @@ test('a sign-in GitHub refuses while markers are read goes to the sign-in page',
   let signedOut = 0;
   const discovery = new ConfigDiscovery(
     github,
+    'trae',
     profiles,
     () => {
       signedOut += 1;

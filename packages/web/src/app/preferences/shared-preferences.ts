@@ -65,7 +65,7 @@ function placeOf(source: ProfilesSource): Place | undefined {
 }
 
 /** Throws for a file it can't read, since a save made over it as if it were empty would lose what it holds. */
-function valuesIn(text = ''): Record<string, unknown> {
+export function valuesIn(text = ''): Record<string, unknown> {
   if (text.trim() === '') {
     return {};
   }

@@ -561,9 +561,10 @@ syncs once more after it. `ConfigDiscovery`
 (`src/app/profiles/config-discovery.ts`) runs once a visit, when the repository
 list first loads, since each listed repository carries its `topics`: in a
 browser that has never chosen (`Profiles.chosen`), it uses a single marked
-repository straight away when its marker names a folder and the browser holds
-no profiles, and otherwise offers the marked repositories through
-`views/profiles/found-config.tsx`, above every page.
+repository straight away when the signed-in user owns it, its marker names a
+folder, and the browser holds no profiles. Otherwise it offers the marked
+repositories through `views/profiles/found-config.tsx`, above every page, and
+names the owner of each one that another account or an organization owns.
 
 `ConfigCreation` (`src/app/profiles/config-creation.ts`) creates a repository
 with `POST /user/repos` and then has `Profiles.connect` move the profiles into
@@ -789,7 +790,11 @@ branch has moved on since the last sync, one more comparison
 (`profilesDifferBetweenCommits`) tells whether any profile changed there, so a
 commit of other files alone doesn't make the profiles here older. When that
 comparison fails, the preview shows without the note, since the branch itself
-was read.
+was read. When the branch changes `.repotted-preferences.json`, the preview reads
+that file at the merge base and on the branch, and names what differs with
+`changedPreferenceNames` (`src/app/preferences/changed-preferences.ts`). It
+does so too when GitHub's list of changed files is cut off, since the file may be
+missing from it. When either version can't be read, the note names nothing.
 
 `apply.ts` applies a profile through the engine's staged apply, in temporary
 files under `/apply/<id>/apply.yaml`. Its first step is the profile editor

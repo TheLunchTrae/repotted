@@ -19,8 +19,11 @@ import { kindOf, narrowed, entryNounByList, settingNames, sectionTitles } from '
 import { type NewEntryField, newEntryFields } from '../apply/new-entry-fields.js';
 import { valueInFewWords } from '../apply/value-in-few-words.js';
 import { failureMessage, messageOf } from '../failure.js';
+import { changedPreferenceNames } from '../preferences/changed-preferences.js';
+import { preferencesFile, valuesIn } from '../preferences/shared-preferences.js';
 import { secretNamesIn } from '../profile-editor/secret-names.js';
 import { branchPreviewFolder } from '../storage/kept-files.js';
+import { readRepositoryFile } from '../storage/repository-files.js';
 import { profilePaths, writeFileMakingFolder } from './profile-files.js';
 import type { ProfilesSource } from './profiles.js';
 
@@ -71,7 +74,8 @@ export interface PreviewedBranch {
   readonly changedFilesTruncated: boolean;
   readonly localProfilesOlderThanDefaultBranch: boolean;
   readonly profilesChangedSinceLastSync: readonly string[];
-  readonly changesSharedPreferences: boolean;
+  /** What of the shared preferences it changes, or no names when a version of them can't be read. */
+  readonly changedSharedPreferences: { readonly names: readonly string[] } | undefined;
   readonly branchProfilesFolder: string;
   readonly changedProfiles: readonly PreviewedProfile[];
   readonly unchangedProfileCount: number;
@@ -99,12 +103,33 @@ export interface ProfilesFolderReader {
 }
 
 const syncRecord = '.repotted-sync.json';
-const preferencesFile = '.repotted-preferences.json';
 
 async function copyVisibleProfiles(from: string, to: string): Promise<void> {
   await mkdir(to, { recursive: true });
   for (const path of await profilePaths(from)) {
     await writeFileMakingFolder(join(to, path), await readFile(join(from, path)));
+  }
+}
+
+async function readSharedPreferenceChanges(
+  github: GitHub,
+  place: { readonly repository: string; readonly path: string },
+  changes: BranchChanges,
+): Promise<PreviewedBranch['changedSharedPreferences']> {
+  if (!changes.otherChangedFiles.includes(preferencesFile) && !changes.changedFilesTruncated) {
+    return undefined;
+  }
+  const valuesAt = async (commit: string): Promise<Readonly<Record<string, unknown>>> =>
+    valuesIn((await readRepositoryFile(github, place.repository, join(place.path, preferencesFile), commit))?.text);
+  try {
+    const [before, after] = await Promise.all([valuesAt(changes.mergeBaseCommit), valuesAt(changes.branchCommit)]);
+    const names = changedPreferenceNames(before, after);
+    return names.length > 0 ? { names } : undefined;
+  } catch (error) {
+    if (isSignedOut(error)) {
+      throw error;
+    }
+    return { names: [] };
   }
 }
 
@@ -493,6 +518,7 @@ export class BranchPreview {
             return false;
           },
         ));
+      const changedSharedPreferences = await readSharedPreferenceChanges(this.#github, place, changes);
       if (turn !== this.#latestLoadTurn) {
         await rm(folder, { recursive: true, force: true });
         return;
@@ -516,7 +542,7 @@ export class BranchPreview {
         changedFilesTruncated: changes.changedFilesTruncated,
         localProfilesOlderThanDefaultBranch,
         profilesChangedSinceLastSync,
-        changesSharedPreferences: changes.otherChangedFiles.includes(preferencesFile),
+        changedSharedPreferences,
         branchProfilesFolder: roots.after,
         changedProfiles,
         unchangedProfileCount,

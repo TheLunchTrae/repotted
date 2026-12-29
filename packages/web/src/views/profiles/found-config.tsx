@@ -21,6 +21,10 @@ function folderText(folder: string | undefined): string {
   return folder === '' ? "Profiles in the repository's root" : `Profiles in the folder ${folder}`;
 }
 
+function ownerAndFolderText({ otherOwner, folder }: FoundRepository): string {
+  return otherOwner === undefined ? folderText(folder) : `Owned by ${otherOwner}. ${folderText(folder)}`;
+}
+
 /** Above every page, since a new browser shows a list of repositories before anyone opens Settings. */
 export function FoundConfig({ discovery, profiles }: FoundConfigProps): JSX.Element | null {
   const [usingRepository, useRepository] = usePendingAction();
@@ -57,8 +61,8 @@ export function FoundConfig({ discovery, profiles }: FoundConfigProps): JSX.Elem
         <>
           <strong id="found-config-heading">Which config repository holds your profiles?</strong>
           <p class="small">
-            {state.found.length} of your repositories have the {configTopic} topic. Pick the one this browser keeps your
-            profiles in.
+            {state.found.length} of the repositories you administer have the {configTopic} topic. Pick the one this
+            browser keeps your profiles in.
           </p>
           <fieldset class="choices found-config-list" disabled={state.busy}>
             <legend class="visually-hidden">Config repository</legend>
@@ -68,7 +72,7 @@ export function FoundConfig({ discovery, profiles }: FoundConfigProps): JSX.Elem
                 name="found-config"
                 title={found.repository}
                 titleClass="mono found-config-name"
-                help={folderText(found.folder)}
+                help={ownerAndFolderText(found)}
                 checked={found.repository === picked}
                 onPick={() => setPicked(found.repository)}
               />
@@ -80,6 +84,12 @@ export function FoundConfig({ discovery, profiles }: FoundConfigProps): JSX.Elem
           <strong id="found-config-heading">
             Use <span class="mono found-config-name">{single.repository}</span> for your profiles?
           </strong>
+          {single.otherOwner !== undefined && (
+            <p class="small">
+              <strong class="found-config-name">{single.otherOwner}</strong> owns it, not your account. Everyone who can
+              push to it can change these profiles.
+            </p>
+          )}
           <p class="small">
             {single.folder === undefined
               ? `It has the ${configTopic} topic, but no .repotted.json says which folder holds the profiles.`

@@ -110,8 +110,8 @@ export class FakeGitRepository implements GitHub {
     return id;
   }
 
-  files(branch = this.defaultBranch): Record<string, string> {
-    const head = this.refs.get(branch);
+  files(branchOrCommit = this.defaultBranch): Record<string, string> {
+    const head = this.commitOfBranchOrCommitId(branchOrCommit);
     if (head === undefined) {
       return {};
     }
@@ -436,7 +436,7 @@ export class FakeGitRepository implements GitHub {
       ? route.slice(`${base}/contents/`.length).split('/').map(decodeURIComponent).join('/')
       : undefined;
     if (method === 'GET' && contents !== undefined) {
-      const text = this.files()[contents];
+      const text = this.files(new URLSearchParams(query).get('ref') ?? undefined)[contents];
       if (text === undefined) {
         throw new GitHubError(404, 'Not Found');
       }

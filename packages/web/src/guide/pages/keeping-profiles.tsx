@@ -138,10 +138,10 @@ export const keepingProfiles: GuidePage = {
             which folder the profiles are in.
           </p>
           <p>
-            If the browser already holds profiles, or several repositories have the topic, Repotted asks which to use
-            instead. A browser in which you've already chosen a place never switches by itself. If you aren't an
-            administrator of the repository, or Settings says that it couldn't be marked, choose it in Settings
-            yourself.
+            If the browser already holds profiles, several repositories have the topic, or another account or an
+            organization owns the repository, Repotted asks first. A browser in which you've already chosen a place
+            never switches by itself. If you aren't an administrator of the repository, or Settings says that it
+            couldn't be marked, choose it in Settings yourself.
           </p>
           <p>
             If you apply a profile that sets topics to your config repository, list <code>repotted-config</code> in it
@@ -265,6 +265,10 @@ export const keepingProfiles: GuidePage = {
             The preview lists each profile that would apply something different, with the value before and after, and
             what each new entry holds. <Ui>Compare with a repository</Ui> shows what the branch's version would change
             on a real one. A preview only reads, and saves nothing.
+          </p>
+          <p>
+            If the branch also changes the shared preferences, the preview says which of them, such as assigned profiles
+            or hidden repositories. To see those changes themselves, look at the pull request on GitHub.
           </p>
           <p>
             Its address holds the branch's name, so you can put a link to it in the pull request. It works for anyone

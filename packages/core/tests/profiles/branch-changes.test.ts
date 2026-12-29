@@ -65,11 +65,12 @@ describe('readBranchChanges', () => {
 
   test('leaves out what the default branch changed since the branch left it, and counts how far behind it is', async () => {
     const github = repository();
+    const mergeBaseCommit = github.refs.get('main');
     github.write({ 'profiles/new.yaml': 'labels: []\n' }, { branch: 'feature' });
     github.write({ 'profiles/base.yaml': 'merge: {}\n' });
     const changes = await readBranchChanges(github, 'feature', { repository: 'lunch/config', path: 'profiles' });
     expect(changes.changedProfiles.map((change) => change.profilePath)).toEqual(['new.yaml']);
-    expect(changes).toMatchObject({ commitsBehindDefaultBranch: 1 });
+    expect(changes).toMatchObject({ commitsBehindDefaultBranch: 1, mergeBaseCommit });
   });
 
   test('reads only the blobs of changed profiles, in a few requests', async () => {

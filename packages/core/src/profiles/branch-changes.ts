@@ -15,6 +15,8 @@ export interface BranchChanges {
   readonly defaultBranch: string;
   readonly defaultBranchCommit: string;
   readonly branchCommit: string;
+  /** Where the branch left the default branch, which its changes are counted from. */
+  readonly mergeBaseCommit: string;
   readonly commitsBehindDefaultBranch: number;
   readonly changedFilesTruncated: boolean;
   readonly changedProfiles: readonly BranchProfileChange[];
@@ -32,6 +34,7 @@ const repositoryInfo = z.looseObject({ default_branch: z.string() });
 const comparison = z.looseObject({
   behind_by: z.number(),
   base_commit: z.looseObject({ sha: z.string() }),
+  merge_base_commit: z.looseObject({ sha: z.string() }),
   files: z
     .array(
       z.looseObject({
@@ -171,6 +174,9 @@ export async function readBranchChanges(
     if (file !== undefined && profile === undefined) {
       otherChangedFiles.push(file);
     }
+    if (entry.status === 'renamed' && was !== undefined && wasProfile === undefined) {
+      otherChangedFiles.push(was);
+    }
     if (entry.status === 'unchanged') {
       continue;
     }
@@ -215,6 +221,7 @@ export async function readBranchChanges(
     defaultBranch,
     defaultBranchCommit: compared.base_commit.sha,
     branchCommit,
+    mergeBaseCommit: compared.merge_base_commit.sha,
     commitsBehindDefaultBranch: compared.behind_by,
     changedFilesTruncated: compared.files.length >= comparisonFileListLimit,
     changedProfiles,

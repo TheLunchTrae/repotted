@@ -356,7 +356,7 @@ export function BranchPreviewPage({ preview, repositories, router, branch, onCom
             state.localProfilesOlderThanDefaultBranch ||
             state.commitsBehindDefaultBranch > 0 ||
             state.changedFilesTruncated ||
-            state.changesSharedPreferences) && (
+            state.changedSharedPreferences !== undefined) && (
             <div class="notice notice-drift">
               <ul>
                 {state.profilesChangedSinceLastSync.length > 0 && (
@@ -394,8 +394,13 @@ export function BranchPreviewPage({ preview, repositories, router, branch, onCom
                     here.
                   </li>
                 )}
-                {state.changesSharedPreferences && (
-                  <li>The branch also changes the hidden repositories or folders, which the preview doesn't show.</li>
+                {state.changedSharedPreferences !== undefined && (
+                  <li>
+                    The branch also changes the shared preferences, which the preview doesn't show
+                    {state.changedSharedPreferences.names.length > 0 &&
+                      `: ${new Intl.ListFormat('en').format(state.changedSharedPreferences.names)}`}
+                    .
+                  </li>
                 )}
               </ul>
             </div>
