@@ -639,6 +639,22 @@ describe('staged apply from several profiles', () => {
     }
   });
 
+  test('refuses to open a profile named by a network or rooted path, and takes one on a drive', async () => {
+    const { staged: file } = await freshFolderWithProfiles({ node: 'repository: { has_wiki: false }\n' });
+    for (const named of ['//files/team/node.yaml', String.raw`\\files\team\node.yaml`, '/team/node.yaml']) {
+      const refusal = `"${named}" is not a path from this file's folder`;
+      for (const key of ['extends', 'assigned_profiles']) {
+        await writeFile(file, `apply_to: lunch/app\n${key}: [${JSON.stringify(named)}]\n`);
+        await expect(resolveStagedApply(file)).rejects.toThrow(refusal);
+      }
+      await writeFile(file, `apply_to: lunch/app\nextends: ${JSON.stringify(named)}\n`);
+      await expect(resolveStagedApply(file)).rejects.toThrow(refusal);
+    }
+
+    await writeFile(file, 'apply_to: lunch/app\nextends: D:/team/node.yaml\n');
+    await expect(resolveStagedApply(file)).rejects.toThrow('Cannot read profile');
+  });
+
   test('refuses a hand-written list that names a profile twice', async () => {
     const { staged: file } = await freshFolderWithProfiles({ node: 'repository: { has_wiki: false }\n' });
     await writeFile(file, 'apply_to: lunch/app\nextends: [node.yaml, ./node.yaml]\n');

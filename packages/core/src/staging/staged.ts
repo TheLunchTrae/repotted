@@ -28,7 +28,6 @@ import {
   previewLayer,
   type ProfileEdit,
   type ProfileSources,
-  referencePath,
   type ResolvedLayer,
   type ResolvedProfile,
   resolveLayer,
@@ -52,7 +51,9 @@ import {
 } from '../profiles/schema.js';
 import { parseYaml } from '../profiles/yaml-text.js';
 import { isDeepEqual } from '../shared/equal.js';
+import { isNetworkPath, pathFromFolder, relativeOrDrivePathPattern } from '../shared/file-paths.js';
 import { getIn, isRecord, removeAtPathAndPruneEmptyParents } from '../shared/records.js';
+import { hiddenCharacterIn, visibleText } from '../shared/visible-text.js';
 
 /**
  * An exclusion key names a whole section, as `pages`; a setting or a group of
@@ -107,17 +108,48 @@ function ownsWhatIsNamed(authoritative: readonly AuthoritativeSection[], exclusi
   return authoritative.some((section) => section === named);
 }
 
+/** Another file, as a staged apply or a batch names it. */
+export const namedFile = z
+  .string()
+  .regex(relativeOrDrivePathPattern, {
+    error: ({ input }) =>
+      `"${String(input)}" is not a path from this file's folder with / between folders, such as ../profiles/app.yaml, or a path on a local drive, such as D:/profiles/app.yaml`,
+  })
+  .refine((file) => hiddenCharacterIn(file) === undefined, {
+    error: ({ input }) => `"${visibleText(String(input))}" holds a control or invisible character`,
+  });
+
+/** As `namedFile` takes it. */
+export function pathToNamedFile(folder: string, file: string): string {
+  const written = pathFromFolder(folder, file);
+  if (isNetworkPath(written)) {
+    throw new ProfileError(
+      `${file} is on a network share, so only a file on that share can name it, not one in ${folder}`,
+    );
+  }
+  return written;
+}
+
+/**
+ * The file to name from a folder: its real path, or on Windows the path that
+ * was given when the file is on a drive mapped from a network share, which
+ * the real path leads to.
+ */
+export function fileToName(folder: string, realFile: string, givenFile: string): string {
+  return isNetworkPath(pathFromFolder(folder, realFile)) ? path.resolve(givenFile) : realFile;
+}
+
 const stagedFields = {
   authoritative: authoritativeSchema.optional(),
   apply_to: z.string().regex(repoPattern, 'Use owner/name'),
   exclude: z.array(z.string().min(1)).optional(),
   /** One profile, or several applied in order, later ones overriding earlier ones. */
-  extends: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
+  extends: z.union([namedFile, z.array(namedFile).min(1)]).optional(),
   /**
    * Every profile the repository uses, in the order they apply, when this
    * apply is of only some of them. It leaves out what the others override.
    */
-  assigned_profiles: z.array(z.string().min(1)).min(1).optional(),
+  assigned_profiles: z.array(namedFile).min(1).optional(),
 };
 
 const stagedFile = profileFile
@@ -408,7 +440,7 @@ async function pathsFrom(file: string, profiles: readonly string[]): Promise<str
   const relativePaths: string[] = [];
   for (const profile of profiles) {
     const base = (await resolveProfile(profile)).chain[0] ?? path.resolve(profile);
-    relativePaths.push(referencePath(folder, base));
+    relativePaths.push(pathToNamedFile(folder, fileToName(folder, base, profile)));
   }
   return relativePaths;
 }

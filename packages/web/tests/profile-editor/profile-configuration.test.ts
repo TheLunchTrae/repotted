@@ -207,6 +207,21 @@ test.each([
   expect((await resolveProfile(file)).references).toEqual(left);
 });
 
+test('references that are not relative paths are named and removed together', async () => {
+  await writeFiles({ 'main.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n' }, '/profiles');
+  const editor = await opened('references: { rulesets: [/shared/gone.yaml, main.yaml, C:/lost.yaml] }\n');
+  expect(editor.references.value).toEqual({ rulesets: ['main.yaml'] });
+  expect(editor.configurationProblems.value.map(({ message }) => message)).toEqual([
+    expect.stringContaining('"/shared/gone.yaml" is not a path'),
+    expect.stringContaining('"C:/lost.yaml" is not a path'),
+  ]);
+
+  await editor.removeInvalidConfiguration(firstProblem(editor));
+
+  await saveWithoutError(editor);
+  expect((await resolveProfile(file)).references).toEqual({ rulesets: ['main.yaml'] });
+});
+
 test('two references that cannot be used are removed one after the other', async () => {
   await writeFiles({ 'main.yaml': 'kind: ruleset\nrulesets: [{ name: Main }]\n' }, '/profiles');
   const editor = await opened('references: { rulesets: [gone.yaml, main.yaml, lost.yaml] }\n');

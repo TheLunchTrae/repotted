@@ -123,7 +123,8 @@ npx repotted repos
               the sign-in from <code>repotted login</code>
             </li>
             <li>
-              the GitHub CLI's sign-in for github.com, from <code>gh auth login</code>
+              the GitHub CLI's sign-in for github.com, from <code>gh auth login</code>, if <code>gh</code> is on your{' '}
+              <code>PATH</code>
             </li>
           </ol>
           <p>
@@ -372,6 +373,11 @@ npx repotted apply plan.json
             </GuideLink>
             , name that file as the last <code>--profile</code>, such as{' '}
             <code>--profile repositories/octo-org/app.yaml</code>. The command doesn't look for it.
+          </p>
+          <p>
+            The file names its profiles by relative paths, or by whole ones on another Windows drive. For a profile on a
+            network share, give its path on a mapped drive, such as <code>Z:\profiles\app.yaml</code>, or put the file
+            on the same share.
           </p>
           <p>
             <code>--new</code> never replaces a file that's there. If something in the command is wrong, it leaves no

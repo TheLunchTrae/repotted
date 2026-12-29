@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { fitsInPath, repoPattern } from '../github/client.js';
+import { relativePathPattern } from '../shared/file-paths.js';
 import { hiddenCharacterIn, visibleText } from '../shared/visible-text.js';
 import { ownerConflicts, ownerTypes } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
@@ -672,7 +673,16 @@ const absentEnvironment = {
 
 export const environmentEntry = entryOf(absentEnvironment, environment);
 
-const referencePaths = z.array(z.string().min(1));
+const referencedFile = z.string().regex(relativePathPattern, {
+  error: ({ input }) =>
+    `"${String(input)}" is not a path from this file's folder with / between folders, such as shared/main.yaml`,
+});
+
+export function namesReferencedFile(reference: unknown): reference is string {
+  return referencedFile.safeParse(reference).success;
+}
+
+const referencePaths = z.array(referencedFile);
 
 /** Resolving a file replaces the references with the variables they bring. */
 export const environmentEntryInFile = entryOf(

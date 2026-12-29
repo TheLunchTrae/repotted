@@ -282,6 +282,19 @@ describe('MCP server', () => {
   });
 });
 
+test('MCP plans no profile on a network share', async () => {
+  const github = new FakeGitHub();
+  const client = await connect(github);
+
+  for (const file of ['//files/team/base.yaml', String.raw`\\files\team\base.yaml`]) {
+    const planned = await call(client, 'plan', { repository: 'lunch/app', profile_path: file });
+    expect(planned).toMatchObject({ isError: true, text: expect.stringContaining('network share') as unknown });
+  }
+  expect(
+    await call(client, 'plan', { repository: 'lunch/app', profile_path: path.join(examples, 'base.yaml') }),
+  ).toMatchObject({ isError: false });
+});
+
 test('MCP re-resolves a shared policy supplied through inline YAML before applying', async () => {
   const { write } = await temporaryFolder(onTestFinished);
   const policy = await write(
@@ -292,7 +305,7 @@ test('MCP re-resolves a shared policy supplied through inline YAML before applyi
   const client = await connect(github);
   const planned = await call(client, 'plan', {
     repository: 'lunch/app',
-    profile: `references:\n  actions_policies: [${JSON.stringify(policy)}]\n`,
+    profile: `references:\n  actions_policies: [${path.relative(examples, policy)}]\n`,
   });
   expect(planned.isError).toBe(false);
   const id = /plan_id: (\S+)/u.exec(planned.text)?.[1];

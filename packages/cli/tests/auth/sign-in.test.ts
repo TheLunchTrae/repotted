@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { chmod } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 
+import { temporaryFolder } from '../../../core/tests/support/temporary-folder.js';
 import type { FlowEnvironment, StoredToken } from '../../src/auth/device-flow.js';
 import {
   NotSignedInError,
@@ -214,6 +216,17 @@ describe('resolveToken', () => {
       'gho_cli',
     );
   });
+
+  test.skipIf(process.platform === 'win32')('reads the token of the GitHub CLI on PATH', async () => {
+    const { directory, write } = await temporaryFolder(onTestFinished);
+    const { readGitHubCliToken: _none, ...signedOut } = sources(new MemoryStore(), new FakeGitHubLogin([]));
+    const withPath = (folder: string): TokenSources => ({ ...signedOut, env: { ...signedOut.env, PATH: folder } });
+    await chmod(await write('bin/gh', '#!/bin/sh\necho "$@"\n'), 0o755);
+
+    expect(await resolveToken(withPath(path.join(directory, 'bin')))).toBe('auth token --hostname github.com');
+    await expect(resolveToken(withPath(directory))).rejects.toBeInstanceOf(NotSignedInError);
+  });
+
   test('counts the sign-in lost only when GitHub refuses it', async () => {
     const expiring = (): MemoryStore =>
       new MemoryStore({ access_token: 'ghu_old', expires_at: 0, refresh_token: 'ghr_old' });

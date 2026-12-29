@@ -5,17 +5,12 @@ import { type Document, isMap, isNode, isSeq, stringify, YAMLMap, YAMLSeq } from
 import { z } from 'zod';
 
 import { rulesetFromGitHubExport } from '../plan/sections/rulesets.js';
+import { pathFromFolder } from '../shared/file-paths.js';
 import { getIn, isRecord } from '../shared/records.js';
 import { joinedVariables, variableReferencesOf } from './environment-variables.js';
 import { ProfileError } from './profile-error.js';
 import { documentText, moveLeadingCommentAndBlankLine, removeTopLevelKey } from './profile-fields.js';
-import {
-  declaredReferences,
-  holdsYamlAnchorOrAlias,
-  referencePath,
-  updateMap,
-  withRewrittenReferences,
-} from './profile.js';
+import { declaredReferences, holdsYamlAnchorOrAlias, updateMap, withRewrittenReferences } from './profile.js';
 import {
   definitionKind,
   definitionSections,
@@ -95,7 +90,7 @@ export async function exportProfile(file: string): Promise<string> {
     const carried = (reference: string): string => {
       const target = path.resolve(directory, reference);
       const written =
-        referencesByTarget.get(target) ?? (directory === folder ? reference : referencePath(folder, target));
+        referencesByTarget.get(target) ?? (directory === folder ? reference : pathFromFolder(folder, target));
       referencesByTarget.set(target, written);
       return written;
     };

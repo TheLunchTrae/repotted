@@ -19,6 +19,7 @@ import {
   findActions,
   formatPlan,
   type GitHub,
+  isNetworkPath,
   lockChanges,
   parseProfile,
   parseRepo,
@@ -118,7 +119,11 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
           .optional()
           .describe('Sections fully owned for this apply. Unlisted entries are deleted.'),
         profile: z.string().optional().describe('Profile YAML. References resolve from the server’s directory.'),
-        profile_path: z.string().optional().describe('Path to a profile file, relative to the server’s directory.'),
+        profile_path: z
+          .string()
+          .refine((file) => !isNetworkPath(file), "profile_path can't be on a network share, so give a local path")
+          .optional()
+          .describe('Path to a profile file, relative to the server’s directory.'),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },

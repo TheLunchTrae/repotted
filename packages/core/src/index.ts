@@ -45,6 +45,7 @@ export { layerSettings, sectionOfSettingKey } from './profiles/layered-settings.
 export type { LayeredSettings, OverriddenSetting, SettingsByKey } from './profiles/layered-settings.js';
 export { branchPatternProblem } from './profiles/ref-names.js';
 export { isDeepEqual } from './shared/equal.js';
+export { isNetworkPath } from './shared/file-paths.js';
 export { hiddenCharacterIn, visibleLines, visibleText } from './shared/visible-text.js';
 export { readProfileForEditing } from './profiles/editing.js';
 export { rulesetsWithBypassActorIdsSettledBySave } from './profiles/bypass-actors.js';
@@ -75,6 +76,7 @@ export {
   listSections,
   policyActorTypes,
   profileFileJsonSchema,
+  namesReferencedFile,
   profileReferences,
   variableOrSecretKey,
 } from './profiles/schema.js';
