@@ -164,6 +164,15 @@ async function changeExistingSettings(page: Page, tab: string): Promise<void> {
   await page.getByRole('tab', { name: new RegExp(`^${tab}`, 'u') }).click();
 }
 
+/** Deletes an environment and a variable of another, and gives the longest-named secret a new value. */
+async function deleteAndReplaceExisting(page: Page): Promise<void> {
+  await changeExistingSettings(page, 'Environments');
+  await page.getByRole('button', { name: 'Delete staging', exact: true }).click();
+  await page.getByRole('button', { name: /^a-production-environment-with-a-long-name/u }).click();
+  await page.getByRole('button', { name: 'Delete A_VARIABLE_SOMEONE_ADDED_ON_GITHUB_ITSELF', exact: true }).click();
+  await page.getByRole('button', { name: `Replace: ${longestSecretName}`, exact: true }).click();
+}
+
 const longestRepository = 'lunch/a_repository_name_with_no_hyphens_in_it_at_all';
 
 /** A batch of three repositories that lack the longest-named secret and have the other. */
@@ -240,6 +249,32 @@ const screens: Readonly<Record<string, Screen>> = {
     path: '/?repository=lunch/api&existing-settings',
     reachFromPath: (page) => changeExistingSettings(page, 'Secrets'),
     visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Replace: NPM_TOKEN', exact: true }),
+  },
+  'only what an apply changes of a repository': {
+    path: '/?repository=lunch/api&existing-settings',
+    reachFromPath: async (page) => {
+      await deleteAndReplaceExisting(page);
+      await page.getByRole('radio', { name: /^Changed/u }).check();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Put it back: staging', exact: true }),
+  },
+  'review of an apply that deletes what a repository has': {
+    path: '/?repository=lunch/api&existing-settings',
+    reachFromPath: async (page) => {
+      await deleteAndReplaceExisting(page);
+      await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByText('Also deletes its variable LOG_LEVEL', { exact: false }),
+  },
+  'question before an apply that deletes what a repository has': {
+    path: '/?repository=lunch/api&existing-settings',
+    reachFromPath: async (page) => {
+      await deleteAndReplaceExisting(page);
+      await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+      await page.getByRole('textbox', { name: longestSecret, exact: true }).fill('a made-up value');
+      await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Delete 2 and apply', exact: true }),
   },
   'queued applies waiting to continue': {
     path: '/?queued-applies',
@@ -1525,10 +1560,31 @@ test('settings changed once open on what the repository has, and only the change
   await page.getByRole('button', { name: 'Delete Releases', exact: true }).click();
   await review.click();
 
+  await expect(page.getByText('Step 2 of 2: 2 changes.', { exact: false })).toBeVisible();
   const changes = page.locator('.compare-row');
   await expect(changes).toHaveCount(2);
   await expect(changes.first()).toContainText('Main: Merge rules');
   await expect(changes.last()).toContainText('Releases');
+  await page.getByRole('button', { name: 'Edit Releases, ruleset deleted', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Put it back: Releases', exact: true })).toBeFocused();
+});
+
+test('a button that deletes something of a repository leaves the keyboard in its place', async ({ page }) => {
+  await page.goto('/?repository=lunch/api&existing-settings');
+  await changeExistingSettings(page, 'Rulesets');
+  await page.getByRole('button', { name: 'Delete Releases', exact: true }).press('Enter');
+  const putBack = page.getByRole('button', { name: 'Put it back: Releases', exact: true });
+  await expect(putBack).toBeFocused();
+  await putBack.press('Enter');
+  await expect(page.getByRole('button', { name: 'Delete Releases', exact: true })).toBeFocused();
+
+  await page.getByRole('tab', { name: /^Secrets/u }).click();
+  await page.getByRole('button', { name: 'Delete: NPM_TOKEN', exact: true }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Put it back: NPM_TOKEN', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Put it back: NPM_TOKEN', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Replace: NPM_TOKEN', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep as it is: NPM_TOKEN', exact: true }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Replace: NPM_TOKEN', exact: true })).toBeFocused();
 });
 
 test('the settings shown are one choice, moved by the arrow keys', async ({ page }) => {

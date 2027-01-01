@@ -807,3 +807,144 @@ test('a new ruleset stops the review while GitHub has two of its name', async ()
 
   expect(describeState(apply.state.value)).toContain("can't be now");
 });
+
+async function changedEverywhere(
+  github: FakeGitHub,
+): Promise<{ readonly apply: Apply; readonly editor: ProfileEditor }> {
+  const opened = await openedOn(github);
+  const { editor } = opened;
+  await editor.choose(field('repository.has_wiki'), false);
+  await editor.choose(field('repository.has_projects'), false);
+  await editor.choose(field('merge.squash_merge_commit_title'), 'PR_TITLE');
+  await editor.choose(field('pages.build_type'), 'workflow');
+  await editor.choose(field('pages.https_enforced'), true);
+  const main = entry(editor, 'rulesets', 'Protect main');
+  await editor.changeEntry(main, {
+    ...main.entry,
+    name: 'Main',
+    enforcement: 'disabled',
+    conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: ['refs/heads/release'] } },
+    rules: [{ type: 'deletion' }, { type: 'pull_request', parameters: { required_approving_review_count: 1 } }],
+  });
+  await editor.takeOut(entry(editor, 'rulesets', 'Tags'));
+  await editor.addEntry('rulesets', { name: 'New', target: 'branch', enforcement: 'active', rules: [] });
+  const production = entry(editor, 'environments', 'production');
+  await editor.changeEntry(production, {
+    ...production.entry,
+    wait_timer: 0,
+    deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+    branch_policies: [{ name: 'main' }, { name: 'v*', type: 'tag' }],
+    variables: [
+      { name: 'ADDRESS', value: 'b', previous_name: 'API_URL' },
+      { name: 'LOG_LEVEL', value: 'info' },
+      { name: 'ADDED', value: '1' },
+    ],
+    secrets: [{ name: 'DEPLOY_KEY' }, { name: 'NEW_KEY' }],
+  });
+  editor.setSecretToReplace({ name: 'DEPLOY_KEY', environment: 'production' }, true);
+  await editor.addEntry('environments', {
+    name: 'preview',
+    variables: [{ name: 'URL', value: 'y' }],
+    secrets: [{ name: 'KEY' }],
+  });
+  await editor.takeOut(entry(editor, 'environments', 'staging'));
+  const region = entry(editor, 'variables', 'REGION');
+  await editor.changeEntry(region, { name: 'AREA', value: 'eu' });
+  await editor.addEntry('variables', { name: 'MODE', value: 'x' });
+  editor.setSecretToReplace({ name: 'NPM_TOKEN' }, true);
+  await editor.takeOut(entry(editor, 'secrets', 'OLD_KEY'));
+  await editor.addEntry('secrets', { name: 'FRESH' });
+  const bug = entry(editor, 'labels', 'bug');
+  await editor.changeEntry(bug, { ...bug.entry, name: 'defect', color: 'ffffff' });
+  await editor.addEntry('labels', { name: 'idea', color: '00ff00' });
+  return opened;
+}
+
+function reviewedChangeCount(apply: Apply): number {
+  return apply.counts.value.changes + apply.secretsWithoutValue.value.length + apply.secretsToSet.value.length;
+}
+
+test('the edits count their changes as the review of them does', async () => {
+  const github = repositoryWithEverything();
+  github.state.labels.push({ id: 1, name: 'bug', color: 'd73a4a', description: null, default: true });
+  const { apply, editor } = await changedEverywhere(github);
+  const undo: readonly (() => Promise<void>)[] = [
+    () => Promise.resolve(),
+    ...(['rulesets', 'environments', 'variables', 'labels', 'secrets'] as const).map(
+      (list) => () => editor.resetAllEntriesIn(list),
+    ),
+    async () => {
+      await editor.reset(field('pages.build_type'));
+      await editor.reset(field('pages.https_enforced'));
+    },
+    () => editor.reset(field('merge.squash_merge_commit_title')),
+  ];
+  const counts: [number, number][] = [];
+  for (const step of undo) {
+    await step();
+    const before = editor.changeCount.value;
+    await apply.review();
+    expect([
+      describeState(apply.state.value),
+      ...editor.problemsBlockingSave.value.map(({ name, message }) => `${name}: ${message}`),
+    ]).toEqual(['reviewed']);
+    counts.push([before, reviewedChangeCount(apply)]);
+    await apply.backToEdits();
+  }
+
+  expect(counts.map(([, reviewed]) => reviewed)).toEqual(counts.map(([edited]) => edited));
+  expect(counts.at(-1)).toEqual([2, 2]);
+});
+
+test('a secret has to get its value or stay as it is before anything is applied', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  await editor.choose(field('repository.has_wiki'), false);
+  editor.setSecretToReplace({ name: 'NPM_TOKEN' }, true);
+  await editor.addEntry('secrets', { name: 'FRESH' });
+  const staging = entry(editor, 'environments', 'staging');
+  await editor.changeEntry(staging, { ...staging.entry, secrets: [{ name: 'KEY' }, { name: 'ADDED' }] });
+  await apply.review();
+
+  expect(apply.secretsWithoutValue.value.map(({ name }) => name).toSorted()).toEqual(['ADDED', 'FRESH', 'NPM_TOKEN']);
+  expect(apply.canApply.value).toBe(false);
+  await apply.leaveSecretAsItIs({ name: 'NPM_TOKEN' });
+  await apply.leaveSecretAsItIs({ name: 'ADDED', environment: 'staging' });
+  apply.secretValues.type({ name: 'FRESH' }, 'value');
+  expect(apply.canApply.value).toBe(true);
+  expect(editor.changeCount.value).toBe(2);
+
+  await apply.reviewAgain();
+  expect(reviewedChangeCount(apply)).toBe(2);
+  await apply.apply();
+
+  expect(describeState(apply.state.value)).toBe('applied');
+  expect(github.state.secrets.map(({ name }) => name)).toEqual(['NPM_TOKEN', 'OLD_KEY', 'FRESH']);
+  expect(github.state.secrets[0]).toMatchObject({ updated_at });
+  expect(github.state.environments.find(({ name }) => name === 'staging')?.secrets).toHaveLength(1);
+});
+
+test('a secret that an apply set before it stopped is not asked for again', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  editor.setSecretToReplace({ name: 'NPM_TOKEN' }, true);
+  editor.setSecretToReplace({ name: 'OLD_KEY' }, true);
+  await apply.review();
+  apply.secretValues.type({ name: 'NPM_TOKEN' }, 'one');
+  apply.secretValues.type({ name: 'OLD_KEY' }, 'two');
+  github.fail('PUT /repos/lunch/app/actions/secrets/OLD_KEY', answered(500, 'Server Error'), 1);
+
+  await apply.apply();
+
+  const asked = (): readonly string[] => {
+    const state = apply.state.value;
+    return state.kind === 'reviewed'
+      ? state.secretGroups.flatMap(({ secrets }) => secrets.map(({ name }) => name))
+      : [describeState(state)];
+  };
+  expect(asked()).toEqual(['OLD_KEY']);
+  await apply.backToEdits();
+  expect(editor.secretsToReplace.value).toEqual([{ name: 'OLD_KEY' }]);
+  await apply.review();
+  expect(asked()).toEqual(['OLD_KEY']);
+});

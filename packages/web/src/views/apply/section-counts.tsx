@@ -38,11 +38,17 @@ export function RowsToNotice({ rows }: { readonly rows: readonly (CompareRow | S
   );
 }
 
-/** Rows count as differences, as on a comparison: one change on GitHub can take several of them. */
-export function SectionCounts({ rows }: { readonly rows: readonly (CompareRow | SkippedSettingRow)[] }): JSX.Element {
+/** Rows count as differences, as on a comparison: one change on GitHub can take several of them. They are changes where the edits count them so too. */
+export function SectionCounts({
+  rows,
+  one = 'difference',
+}: {
+  readonly rows: readonly (CompareRow | SkippedSettingRow)[];
+  readonly one?: 'difference' | 'change';
+}): JSX.Element {
   return (
     <>
-      <Count amount={rows.filter((row) => row.kind !== 'skipped').length} one="difference" />
+      <Count amount={rows.filter((row) => row.kind !== 'skipped').length} one={one} />
       <Count
         amount={rows.filter((row) => row.kind !== 'skipped' && row.lockReason !== undefined).length}
         one="needs access"

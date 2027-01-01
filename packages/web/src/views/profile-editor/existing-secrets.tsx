@@ -29,6 +29,7 @@ export function ExistingSecretRow({
   onPutBack,
   selectBox,
   disabled = false,
+  rowKey,
   children,
 }: {
   readonly editor: ProfileEditor;
@@ -41,6 +42,8 @@ export function ExistingSecretRow({
   readonly onPutBack: () => void;
   readonly selectBox?: JSX.Element;
   readonly disabled?: boolean;
+  /** Tells the row apart, so going to the secret can find it. */
+  readonly rowKey?: string;
   /** What is wrong with it. */
   readonly children?: ComponentChildren;
 }): JSX.Element {
@@ -69,7 +72,7 @@ export function ExistingSecretRow({
             { label: 'Delete', act: onDelete },
           ];
   return (
-    <li class={`${selectBox === undefined ? '' : 'selectable-row '}entry-row secret-name-row`}>
+    <li class={`${selectBox === undefined ? '' : 'selectable-row '}entry-row secret-name-row`} data-entry-row={rowKey}>
       {selectBox}
       <div class="secret-name">
         <span class={`row-name mono${isDeleted ? ' struck' : ''}`}>{shownName}</span>

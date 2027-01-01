@@ -13,11 +13,20 @@ interface ChangeRowProps {
   /** Leaves the row's change out by its key; undefined where nothing can be left out. */
   readonly onLeaveOut?: (key: string) => void;
   readonly leaveOutDisabled?: boolean;
+  /** Goes back to the edits at what the row changes, where every row is one of them. */
+  readonly onEdit?: ((about: CompareRow['about']) => void) | undefined;
   /** Said after the row in its **Leave out** button's accessible name, as for a batch's repository. */
   readonly forWhom?: string;
 }
 
-export function ChangeRow({ row, wantedIntro, onLeaveOut, leaveOutDisabled, forWhom }: ChangeRowProps): JSX.Element {
+export function ChangeRow({
+  row,
+  wantedIntro,
+  onLeaveOut,
+  leaveOutDisabled,
+  onEdit,
+  forWhom,
+}: ChangeRowProps): JSX.Element {
   const { leaveOut } = row;
   const label = visibleText(row.label);
   const key = visibleText(row.key);
@@ -26,6 +35,7 @@ export function ChangeRow({ row, wantedIntro, onLeaveOut, leaveOutDisabled, forW
       <span class="compare-what">
         <strong>{label}</strong>
         <span class="mono small muted">{key}</span>
+        {row.alsoDeletes !== undefined && <span class="small">Also deletes {row.alsoDeletes}.</span>}
       </span>
       <span class="compare-values">
         <span class="visually-hidden">{kinds[row.kind]}: on GitHub now, </span>
@@ -36,7 +46,19 @@ export function ChangeRow({ row, wantedIntro, onLeaveOut, leaveOutDisabled, forW
       </span>
       {row.lockReason !== undefined && <span class="pill pill-remove">{row.lockReason}</span>}
       {row.ownSetting === true && <span class="pill pill-owner">Own setting</span>}
-      {row.oneOff === true && <span class="pill pill-drift">One-off edit</span>}
+      {row.oneOff === true && onEdit === undefined && <span class="pill pill-drift">One-off edit</span>}
+      {onEdit !== undefined && (
+        <button
+          class="button button-quiet button-small"
+          type="button"
+          aria-label={`Edit ${label}, ${key}`}
+          onClick={() => {
+            onEdit(row.about);
+          }}
+        >
+          Edit
+        </button>
+      )}
       {leaveOut !== undefined && onLeaveOut !== undefined && (
         <button
           class="button button-quiet button-small"
