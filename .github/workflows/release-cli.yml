@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish a release of the version in packages/cli/package.json (main only)
+        description: Publish to npm and create the GitHub release (main only)
         type: boolean
 
 permissions:
