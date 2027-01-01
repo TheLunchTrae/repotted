@@ -468,14 +468,20 @@ async function captureRepository(
   const profile = takesEverything ? withoutWhatCannotStandTogether(fitsOwner, warnings) : fitsOwner;
   return {
     profile,
-    warnings: warnings.map((warning) => {
+    warnings: warnings.flatMap((warning): Warning[] => {
       const path = [warning.section, warning.key, warning.field].filter((part) => part !== undefined);
-      const cannotHold = warning.cause === 'refused' ? partOwnerTypeCannotHold(path, live.owner) : undefined;
+      const cannotHold = partOwnerTypeCannotHold(path, live.owner);
       if (cannotHold === undefined) {
-        return warning;
+        return [warning];
+      }
+      if (takesEverything) {
+        return [];
+      }
+      if (warning.cause !== 'refused') {
+        return [warning];
       }
       const { remedy: _refusalRemedy, ...rest } = warning;
-      return { ...rest, cause: 'unloadable', message: `${cannotHold}, so it is left out` };
+      return [{ ...rest, cause: 'unloadable', message: `${cannotHold}, so it is left out` }];
     }),
   };
 }
@@ -496,7 +502,8 @@ export async function captureProfile(
  * changes part of it: also what names the repository, its variables, the names
  * of its secrets, and settings that do nothing while another is off. Each
  * thing it has and the settings leave out has a warning, so what couldn't be
- * read never looks like what isn't there.
+ * read never looks like what isn't there. A setting that its owner can't have
+ * is no such thing, though GitHub may report a value for it.
  */
 export async function captureEverything(
   github: GitHub,

@@ -152,13 +152,7 @@ test('a personal repository keeps its security features but those only an organi
 
   expect(profile.owner_type).toBe('user');
   expect(profile.security?.security_and_analysis).toEqual({ secret_scanning: { status: 'enabled' } });
-  expect(warnings).toContainEqual(
-    expect.objectContaining({
-      section: 'security',
-      key: 'security_and_analysis',
-      field: 'secret_scanning_non_provider_patterns',
-    }),
-  );
+  expect(places(warnings).filter(([, , field]) => field === 'secret_scanning_non_provider_patterns')).toEqual([]);
 });
 
 test('a setting that GitHub leaves out of its answer is a warning of its own', async () => {
@@ -259,14 +253,7 @@ test('all that GitHub documents for a personal repository is loaded, with what n
   ]);
   expect(places(warnings).toSorted()).toEqual([
     ['actions', 'access_level', undefined, 'unavailable'],
-    ['actions', 'fork_pr_workflows_private_repos', undefined, 'unavailable'],
     ['actions', 'selected_actions', undefined, 'not_applicable'],
-    ['custom_properties', undefined, undefined, 'unavailable'],
-    ['pages', 'public', undefined, 'unloadable'],
-    ['repository', 'allow_forking', undefined, 'unloadable'],
-    ['security', 'code_quality_setup', undefined, 'unavailable'],
-    ['security', 'security_and_analysis', 'secret_scanning_non_provider_patterns', 'unloadable'],
-    ['security', 'security_and_analysis', 'secret_scanning_validity_checks', 'unloadable'],
   ]);
   expect(
     (await createPlan(github, repo, (await parseProfile(stringifyProfile(profile), '.')).profile)).changes,
@@ -293,7 +280,7 @@ test('a Pages site with no build type is loaded without a warning, so that it ca
   const { profile, warnings } = await captureEverything(github, repo);
 
   expect(profile.pages).toEqual({ source: pages.source, cname: null, https_enforced: true });
-  expect(places(warnings).filter(([section, key]) => section === 'pages' && key !== 'public')).toEqual([]);
+  expect(places(warnings).filter(([section]) => section === 'pages')).toEqual([]);
   expect((await createPlan(github, repo, { pages: { build_type: 'workflow' } })).changes).toMatchObject([
     { fields: [{ field: 'build_type', to: 'workflow' }], request: { body: { build_type: 'workflow' } } },
   ]);

@@ -652,7 +652,9 @@ another is off. GitHub can hold what a profile refuses, such as two rulesets of
 one name, so what can't stand in one profile is left out. Everything left out
 has a warning, whatever the cause, so that what couldn't be read never looks
 like what isn't there. The cause is `not_applicable` for what GitHub reports only
-while another setting is on, such as the selected actions.
+while another setting is on, such as the selected actions. A setting that only
+another type of owner can have gets no warning, since GitHub reports a value for
+some of those on any repository, such as `allow_forking` on a personal one.
 
 `oneTimeEdits` (`packages/core/src/staging/one-time-edits.ts`) then turns edits
 made over that into the smallest staged apply that makes them: the settings that
