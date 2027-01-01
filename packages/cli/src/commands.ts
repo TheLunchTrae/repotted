@@ -109,8 +109,8 @@ const usage = `Usage: repotted <command> [options]
 
 Commands:
   capture <owner/repo> [--output file]          Write the repository's setup as a YAML profile
-          [--kind actions-policy|ruleset|environment|variable]
-          [--name target]                       Capture one reusable definition instead, by its name on GitHub
+          [--kind actions-policy|ruleset|environment|variable --name target]
+                                                Capture one reusable definition instead, by its name on GitHub
   plan <owner/repo> --profile file [--out file]  Show the changes a profile needs; --out saves the plan;
        [--authoritative section]...              --authoritative deletes what the section holds and the
                                                  profile doesn't
@@ -244,6 +244,9 @@ async function capture(io: Io, args: string[]): Promise<number> {
   const kind = values.kind === undefined ? undefined : definitionKindNamed(values.kind);
   if (kind === undefined && values.name !== undefined) {
     throw new UsageError('--name needs --kind to select a reusable definition.');
+  }
+  if (kind !== undefined && (values.name ?? '').trim() === '') {
+    throw new UsageError('--kind needs --name, the name on GitHub of what to capture.');
   }
   const captured =
     kind === undefined
@@ -997,6 +1000,9 @@ async function stageBatch(
     ...(options.stagedDir === undefined ? {} : { stagedFolder: options.stagedDir }),
   };
   if (options.start) {
+    if (options.repositories.length === 0 && options.join.length === 0) {
+      throw new UsageError('--batch needs --new or --join for each repository to start with.');
+    }
     batch = await createBatch(folder, {
       ...additions,
       profiles: options.profiles,
@@ -1349,9 +1355,13 @@ const commands: Record<string, (io: Io, args: string[]) => Promise<number>> = {
 
 async function dispatch(io: Io, argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
-  if (command === undefined || command === '-h' || command === '--help' || command === 'help') {
+  if (command === undefined) {
+    io.err(`${usage}\n`);
+    return 2;
+  }
+  if (command === '-h' || command === '--help' || command === 'help') {
     io.out(`${usage}\n`);
-    return command === undefined ? 1 : 0;
+    return 0;
   }
   if (command === '-v' || command === '--version') {
     printLine(io, io.version);
