@@ -414,6 +414,13 @@ export class FakeGitHub implements GitHub {
           full_name: this.fullName,
           owner: { login: this.fullName.split('/')[0], type: this.state.ownerType },
           visibility: 'public',
+          description: null,
+          homepage: null,
+          default_branch: 'main',
+          is_template: false,
+          allow_forking: true,
+          has_pull_requests: true,
+          pull_request_creation_policy: 'all',
           ...this.state.repository,
           permissions: this.state.viewer,
         };
@@ -454,7 +461,7 @@ export class FakeGitHub implements GitHub {
         if (next['merge_commit_title'] === 'PR_TITLE' && next['merge_commit_message'] === 'PR_TITLE') {
           throw new GitHubError(422, 'Invalid request: merge commit title and message combination');
         }
-        this.state.repository = next;
+        this.state.repository = { ...next, ...(next['description'] === '' ? { description: null } : {}) };
         return this.handle('GET', base, undefined);
       }
       case `GET ${permissions}`:

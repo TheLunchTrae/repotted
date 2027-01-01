@@ -4,6 +4,7 @@ import { GitHubError, parseRepo } from '../../src/github/client.js';
 import { captureEverything, captureProfile } from '../../src/plan/capture.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parseProfile, stringifyProfile } from '../../src/profiles/profile.js';
+import { documentedRepository, documentedSettings } from '../support/documented-repository.js';
 import { FakeGitHub, liveEnvironment, liveRuleset } from '../support/fake-github.js';
 
 const repo = parseRepo('lunch/app');
@@ -214,4 +215,73 @@ test('what GitHub reports only while another setting is on is said to be that, a
     ['pages', 'https_enforced', undefined, 'unavailable'],
     ['pages', 'public', undefined, 'unavailable'],
   ]);
+});
+
+test('all that GitHub documents for a personal repository is loaded, with what nobody has set as empty', async () => {
+  const github = new FakeGitHub({
+    ownerType: 'User',
+    repository: documentedRepository(),
+    settings: documentedSettings(),
+    environments: [liveEnvironment('production')],
+  });
+
+  const { profile, warnings } = await captureEverything(github, repo);
+
+  expect(profile.repository).toMatchObject({
+    description: '',
+    homepage: '',
+    visibility: 'public',
+    default_branch: 'main',
+    is_template: false,
+    pull_request_creation_policy: 'all',
+  });
+  expect(profile.pages).toEqual({
+    build_type: 'legacy',
+    source: { branch: 'main', path: '/' },
+    cname: null,
+    https_enforced: true,
+  });
+  expect(profile.security?.code_scanning_default_setup).toMatchObject({
+    state: 'not-configured',
+    runner_type: 'standard',
+    runner_label: null,
+  });
+  expect(profile.security?.dependabot_runner_settings).toMatchObject({ runner_group: '', runner_labels: [] });
+  expect(profile.environments).toEqual([
+    {
+      name: 'production',
+      wait_timer: 0,
+      prevent_self_review: false,
+      can_admins_bypass: true,
+      reviewers: [],
+      deployment_branch_policy: null,
+    },
+  ]);
+  expect(places(warnings).toSorted()).toEqual([
+    ['actions', 'access_level', undefined, 'unavailable'],
+    ['actions', 'fork_pr_workflows_private_repos', undefined, 'unavailable'],
+    ['actions', 'selected_actions', undefined, 'not_applicable'],
+    ['custom_properties', undefined, undefined, 'unavailable'],
+    ['pages', 'public', undefined, 'unloadable'],
+    ['repository', 'allow_forking', undefined, 'unloadable'],
+    ['security', 'code_quality_setup', undefined, 'unavailable'],
+    ['security', 'security_and_analysis', 'secret_scanning_non_provider_patterns', 'unloadable'],
+    ['security', 'security_and_analysis', 'secret_scanning_validity_checks', 'unloadable'],
+  ]);
+  expect(
+    (await createPlan(github, repo, (await parseProfile(stringifyProfile(profile), '.')).profile)).changes,
+  ).toEqual([]);
+});
+
+test('a description or website that GitHub sends as null or as an empty string is loaded as empty', async () => {
+  for (const empty of [null, '']) {
+    const github = new FakeGitHub({ repository: documentedRepository({ description: empty, homepage: empty }) });
+
+    const { profile, warnings } = await captureEverything(github, repo);
+
+    expect(profile.repository).toMatchObject({ description: '', homepage: '' });
+    expect(places(warnings).filter(([section]) => section === 'repository')).toEqual([
+      ['repository', 'pull_request_creation_cap', undefined, 'unavailable'],
+    ]);
+  }
 });
