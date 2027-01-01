@@ -243,7 +243,7 @@ export function ApplyPage({
                 </ul>
               </div>
             )}
-            {(state.fromProfile || state.authoritative.length > 0) && (
+            {state.offersOwnership && (
               <OwnershipChoices
                 value={state.authoritative}
                 ownedByPersonalAccount={repositories.ownerTypeOf(state.repository) === 'user'}

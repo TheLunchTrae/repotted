@@ -330,6 +330,7 @@ test('an apply opens on its one-off edits, which change this apply only and can 
     repository: 'lunch/app',
     profileNames: ['web'],
     fromProfile: true,
+    offersOwnership: true,
     hasProfileToSaveTo: true,
     builtIn: false,
     leftOut: [],
@@ -385,6 +386,7 @@ test('settings are changed once, with no profile, from the repository as it is',
     repository: 'lunch/app',
     profileNames: [],
     fromProfile: false,
+    offersOwnership: false,
     hasProfileToSaveTo: false,
     builtIn: false,
     leftOut: [],
@@ -634,6 +636,19 @@ test('one-time ownership is reviewed, can exclude pruning, and stays out of the 
   expect(apply.counts.value.changes).toBe(0);
   expect(await readFile(profile.file, 'utf8')).toBe('labels: []\n');
   expect(github.writes).toEqual([]);
+});
+
+test('saved ownership with no profile can be turned off for one apply, and on again', async () => {
+  const apply = new Apply(new FakeGitHub(), () => undefined, undefined, {
+    ...noAssignments,
+    authoritativeOf: () => ['labels'],
+  });
+  await apply.startFromProfiles('lunch/app', []);
+  expect(apply.state.value).toMatchObject({ fromProfile: false, offersOwnership: true, authoritative: ['labels'] });
+
+  await apply.setAuthoritative([]);
+
+  expect(apply.state.value).toMatchObject({ kind: 'editing', offersOwnership: true, authoritative: [] });
 });
 
 test('one-off edits are held, saved to the apply or not, until they are saved to the profile or the apply is left', async () => {
