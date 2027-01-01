@@ -53,7 +53,8 @@ Some lines need more than a look:
   [full section ownership](repositories.md#full-section-ownership). **Take the site down**
   deletes the Pages site, and an autolink that changes is deleted and created
   again. A list that a profile sets, such as an environment's branch patterns,
-  loses what isn't in it.
+  loses what isn't in it. **Apply now** on one repository names everything it
+  deletes before you confirm, with what goes along with an environment.
 - **Secrets** that are missing have [a field for their
   value](secrets.md#when-you-enter-the-values).
 - **Skipped** in a note names something the apply leaves out, and says why.
