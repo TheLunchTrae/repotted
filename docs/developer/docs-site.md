@@ -88,9 +88,9 @@ cd packages/docs
 pnpm run dev
 ```
 
-Wrangler serves the site at `http://localhost:8787`, rebuilding on changes. `mise run ts:docs:check`
-builds it and runs `wrangler deploy --dry-run`, which uploads nothing. The gate
-runs it.
+Wrangler serves the site at `http://localhost:8787`, rebuilding on changes.
+`mise run ts:docs:check` builds it and runs `wrangler deploy --dry-run`, which
+uploads nothing. The gate runs it.
 
 ## Deploy
 

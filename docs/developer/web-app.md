@@ -1344,8 +1344,8 @@ the `main` Preview, with
 
 The sign-in's cookies are named with `__Host-`, so the browser keeps them for
 the one host that set them: a sign-in on the preview never reaches
-repotted.dev, or the other way round. Each site keeps its own sign-in, and its
-own browser storage.
+repotted.dev, or the other way round. Production and the preview each keep their
+own sign-in and browser storage.
 
 The workflow takes its values from two places. `CLOUDFLARE_ACCOUNT_ID`, the
 Cloudflare account that holds the Workers and the `repotted.dev` zone, is a
