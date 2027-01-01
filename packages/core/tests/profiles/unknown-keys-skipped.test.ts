@@ -24,7 +24,7 @@ test('a profile leaves out the value of an unknown key, and says which it was', 
         file,
         path: ['repository', 'delete_branch_on_marge'],
         key: 'delete_branch_on_marge',
-        holdsList: false,
+        holdsSingleValue: true,
         suggestion: 'Did you mean "delete_branch_on_merge"?',
       },
     ],
@@ -111,6 +111,13 @@ describe('a plan', () => {
       'repository: { settings: { branch_rules: [{ name: Main }] } }\n',
       'repository.settings in owned.yaml.',
     ],
+    [
+      'a map in place of the list',
+      'repository: { rulesets: { Main: { enforcement: active } } }\n',
+      'repository.rulesets in owned.yaml.',
+    ],
+    ['an empty section in the wrong place', 'repository: { rulesets: }\n', 'repository.rulesets in owned.yaml.'],
+    ['text in place of the list', 'repository: { rulset: Main }\n', 'repository.rulset in owned.yaml.'],
     ['a misspelled section in an entry', 'labels: [{ name: bug, rulset: [] }]\n', 'labels[0].rulset in owned.yaml.'],
   ])('refuses full ownership with %s', async (what, text, named) => {
     const profile = await write('owned.yaml', text);

@@ -95,8 +95,8 @@ meant for. What happens to them is a constant that the build picks, in the modul
 
 A skipped key may have been meant to list entries, which full ownership would
 then delete as unlisted. So `planStagedApply` refuses a plan that owns the
-section that holds the key. A key at the top level, or one that holds a list,
-refuses any ownership. This covers the repository's other profiles too, when the
+section that holds the key, or one whose name the key resembles. A key at the
+top level, or one that holds anything but a single value, refuses any ownership. This covers the repository's other profiles too, when the
 apply names them.
 
 A key that only another kind of the same entry uses, such as the `target` of a

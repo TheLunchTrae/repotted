@@ -101,8 +101,9 @@ where you use the file:
 - The web app skips the key, and the review has a note about it. Saving the
   profile in the editor removes it. With [full section
   ownership](#full-section-ownership), the web app refuses the apply if the key
-  is at the top level, is inside a section you own, or holds a list. The apply
-  could delete what the key was meant to list.
+  could be meant for a section you own, since the apply could delete what the
+  key was meant to list. A single setting in another section, such as
+  `has_wikii: true` under `repository`, doesn't stop it.
 
 Both refuse a key they don't know in [a secret](#secrets) and in
 [references](#reusable-definitions).

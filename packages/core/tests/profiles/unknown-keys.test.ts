@@ -70,6 +70,7 @@ describe('a file with an unknown key is refused', () => {
   test.each([
     ['repository: { allow_squash_merge: true }', 'Did you mean "merge.allow_squash_merge"?'],
     ['drafts: { repository: { allow_squash_merge: true } }', 'Did you mean "drafts.merge.allow_squash_merge"?'],
+    ['drafts: { repository: { merge: {} } }', 'Did you mean "drafts.merge"?'],
     ['repository: { rulesets: [{ name: Main }] }', 'Did you mean "rulesets" at the top level?'],
     ['references: { ruleset: [main.yaml] }', 'Did you mean "rulesets"?'],
     ['environments: [{ name: npm, references: { varaibles: [a.yaml] } }]', 'Did you mean "variables"?'],

@@ -14,7 +14,8 @@ type FieldPath = readonly (string | number)[];
 export interface UnknownField {
   readonly path: FieldPath;
   readonly key: string;
-  readonly holdsList: boolean;
+  /** As `has_wikii: true` does, where a section or an entry holds a list, a map, or nothing yet. */
+  readonly holdsSingleValue: boolean;
   /** A question that names the key it may have been meant as, or where the key goes. */
   readonly suggestion?: string;
 }
@@ -94,10 +95,13 @@ function placesOfKey(schema: z.core.$ZodType | undefined, key: string): number {
  * places, such as `enabled`, says too little about which was meant.
  */
 function suggestedPlace(key: string, parent: FieldPath): string | undefined {
+  const inDrafts = parent[0] === 'drafts';
+  if (inDrafts && settingsSections.includes(key)) {
+    return didYouMean(`drafts.${key}`);
+  }
   if (settingsSections.includes(key) || isListSection(key)) {
     return `Did you mean "${key}" at the top level?`;
   }
-  const inDrafts = parent[0] === 'drafts';
   const [parentSection, ...deeper] = inDrafts ? parent.slice(1) : parent;
   if (
     deeper.length > 0 ||
@@ -109,10 +113,6 @@ function suggestedPlace(key: string, parent: FieldPath): string | undefined {
   const schemas: Readonly<Record<string, z.core.$ZodType>> = profileFile.shape;
   const section = settingsSections.find((name) => keysOfEveryBranch(schemas[name]).includes(key));
   return section === undefined ? undefined : didYouMean(`${inDrafts ? 'drafts.' : ''}${section}.${key}`);
-}
-
-function holdsList(value: unknown): boolean {
-  return Array.isArray(value) || (isRecord(value) && Object.values(value).some(holdsList));
 }
 
 export function holdsSecrets(value: unknown): boolean {
@@ -177,7 +177,7 @@ export function profileFields(
           unknown.push({
             path: at,
             key,
-            holdsList: holdsList(item),
+            holdsSingleValue: item !== null && typeof item !== 'object',
             ...(suggestion === undefined ? {} : { suggestion }),
           });
           return [];
