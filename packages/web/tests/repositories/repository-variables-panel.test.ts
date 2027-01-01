@@ -16,6 +16,7 @@ import { writeFiles } from '../support/profile-files.js';
 const repository: Repository = {
   full_name: 'lunch/app',
   private: false,
+  owner_type: null,
   topics: [],
   pushed_at: null,
   archived: false,

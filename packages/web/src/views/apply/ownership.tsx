@@ -24,12 +24,16 @@ const choices: Record<OwnableSection, { readonly name: string; readonly removes:
   },
 };
 
+const rulesetsRemovedFromPersonalRepository = 'Deletes rulesets the profiles don’t list.';
+
 export function OwnershipChoices({
   value,
+  ownedByPersonalAccount,
   disabled = false,
   onChange,
 }: {
   readonly value: readonly AuthoritativeSection[];
+  readonly ownedByPersonalAccount: boolean;
   readonly disabled?: boolean;
   readonly onChange: (sections: readonly AuthoritativeSection[]) => void;
 }): JSX.Element {
@@ -48,7 +52,11 @@ export function OwnershipChoices({
           onCheck={(checked) => {
             onChange(checked ? [...value, section] : value.filter((current) => current !== section));
           }}
-          note={choices[section].removes}
+          note={
+            section === 'rulesets' && ownedByPersonalAccount
+              ? rulesetsRemovedFromPersonalRepository
+              : choices[section].removes
+          }
         />
       ))}
     </fieldset>

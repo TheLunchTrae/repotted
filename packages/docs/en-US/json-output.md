@@ -478,12 +478,13 @@ token](command-line.md#use-a-token-instead) gets `admin` and every repository
 that the account administers, though the token itself may not be allowed to
 change them. The last two members are then empty.
 
-| Member of a repository | What it holds                                                  |
-| ---------------------- | -------------------------------------------------------------- |
-| `full_name`            | The repository, as `owner/name`.                               |
-| `private, archived`    | `true` or `false`.                                             |
-| `topics`               | A list of its topics.                                          |
-| `pushed_at`            | When it was last pushed to, or `null` when GitHub doesn't say. |
+| Member of a repository | What it holds                                                              |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `full_name`            | The repository, as `owner/name`.                                           |
+| `private, archived`    | `true` or `false`.                                                         |
+| `owner_type`           | What owns it: `user` or `organization`, or `null` when GitHub doesn't say. |
+| `topics`               | A list of its topics.                                                      |
+| `pushed_at`            | When it was last pushed to, or `null` when GitHub doesn't say.             |
 
 | Member of an installation | What it holds                                                                                                    |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------- |

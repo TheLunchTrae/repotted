@@ -84,14 +84,21 @@ export function OwnSettingsPage({
     if (listed && repository !== undefined && file !== undefined) {
       run(
         writeDefaultRepositorySettings().then(() =>
-          profiles.openOwnSettings(repository, file, () => [
-            ...(overDefaults ? [defaultRepositorySettingsFile] : []),
-            ...assignments.profilesUnderOwnSettingsOf(repository).map((profilePath) => assignments.fileOf(profilePath)),
-          ]),
+          profiles.openOwnSettings(
+            repository,
+            file,
+            () => [
+              ...(overDefaults ? [defaultRepositorySettingsFile] : []),
+              ...assignments
+                .profilesUnderOwnSettingsOf(repository)
+                .map((profilePath) => assignments.fileOf(profilePath)),
+            ],
+            () => repositories.ownerTypeOf(repository),
+          ),
         ),
       );
     }
-  }, [profiles, assignments, listed, repository, file, layers, overDefaults]);
+  }, [profiles, assignments, repositories, listed, repository, file, layers, overDefaults]);
   const editor = repository === undefined ? undefined : profiles.ownSettingsEditor(repository);
   if (repository === undefined) {
     return (

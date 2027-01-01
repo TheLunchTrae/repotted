@@ -106,6 +106,7 @@ export interface FakeRepository {
   full_name: string;
   private: boolean;
   archived?: boolean;
+  owner?: { type: 'User' | 'Organization' };
   topics?: string[];
   pushed_at?: string | null;
   permissions?: { admin: boolean };

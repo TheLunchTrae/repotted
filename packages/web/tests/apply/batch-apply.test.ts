@@ -8,7 +8,7 @@ import { noAssignments } from '../../src/app/repositories/assignment-review.js';
 import { mkdir, readFile, rm, writeFile } from '../../src/engine/files.js';
 import { namesIn, writes } from '../support/applies.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
-import { field } from '../support/profile-editor.js';
+import { field, row } from '../support/profile-editor.js';
 
 const profile = { file: '/profiles/web.yaml', name: 'web', folder: '/profiles' };
 const text = 'repository:\n  has_wiki: false\n  has_projects: false\n';
@@ -482,6 +482,24 @@ test('a batch that changes settings once gives every repository the same edits a
   expect(of('lunch/app').state.repository).toMatchObject({ has_wiki: false, has_projects: false });
   expect(of('lunch/api').state.repository).toMatchObject({ has_wiki: false, has_projects: false });
   expect(await namesIn('/apply')).toEqual([]);
+});
+
+test('a batch offers what only organizations have unless every repository is a personal one', async () => {
+  const { github } = fleet('trae/site', 'trae/dotfiles', 'lunch/app');
+  const batch = new BatchApply(github, () => undefined);
+  batch.tellOwnerTypesBy((repository) => (repository.startsWith('trae/') ? 'user' : 'organization'));
+  const offersForking = (): boolean => row(batch.editor.value, 'repository.allow_forking') !== undefined;
+
+  await batch.startWithoutProfile(['trae/site', 'trae/dotfiles']);
+  expect(offersForking()).toBe(false);
+  await batch.editor.value?.set(field('repository.has_wiki'), false);
+  await batch.review();
+  await batch.backToEdits();
+  expect(batch.state.value).toMatchObject({ kind: 'editing' });
+  expect(offersForking()).toBe(false);
+
+  await batch.startWithoutProfile(['trae/site', 'lunch/app']);
+  expect(offersForking()).toBe(true);
 });
 
 test('going back to the edits and changing them replaces what every repository gets', async () => {

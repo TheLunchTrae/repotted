@@ -245,6 +245,7 @@ export function ApplyPage({
             )}
             <OwnershipChoices
               value={state.authoritative}
+              ownedByPersonalAccount={repositories.ownerTypeOf(state.repository) === 'user'}
               disabled={apply.holdsInvalidEdits.value}
               onChange={(sections) => {
                 run(apply.setAuthoritative(sections));

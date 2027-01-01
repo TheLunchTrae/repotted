@@ -93,6 +93,11 @@ export interface EditorStore {
   readonly canHoldDrafts: boolean;
   /** The repository whose own settings the file holds, which can add to its profiles' allowed patterns. */
   readonly ownSettingsOf?: string;
+  /**
+   * What owns the repositories the file applies to, where the file is for
+   * known ones. Undefined while that isn't known, or when they have different ones.
+   */
+  readonly ownerTypeOfRepositories?: () => OwnerType | undefined;
   /** Undefined for a file that doesn't exist yet. */
   readonly readText?: (file: string) => Promise<string | undefined>;
   /** `text` is what `readText` read, when it did. */
@@ -159,8 +164,8 @@ interface PendingChoice extends SettingWithValue {
 
 export interface SettingRow {
   readonly field: SettingField;
-  readonly optionsForProfileOwnerType: readonly SettingOption[];
-  /** Who alone has the setting, where the profile's type doesn't already say: organizations, or those on GitHub Enterprise Cloud. */
+  readonly optionsOffered: readonly SettingOption[];
+  /** Who alone has the setting, where the type of the profile or its repositories doesn't already say: organizations, or those on GitHub Enterprise Cloud. */
   readonly ownerTag: 'Organizations' | 'Enterprise Cloud' | undefined;
   /** With the unsaved changes: this profile's value, a base profile's, or undefined when none sets it. */
   readonly value: unknown;
@@ -754,6 +759,10 @@ export class ProfileEditor {
   /** From the profile's own file or a base profile's; undefined for any owner. */
   readonly ownerType = computed(() => this.#saved.value?.profile.owner_type);
 
+  readonly #ownerTypeOfRepositories = computed(() => this.#store.ownerTypeOfRepositories?.());
+
+  readonly offersWhatOnlyOrganizationsHave = computed(() => this.#offers('organization'));
+
   /**
    * The base profile that gives the profile its owner type, when its own
    * file doesn't. A chain has one type, so only that profile can change it.
@@ -765,9 +774,12 @@ export class ProfileEditor {
     return source === undefined || source === saved?.chain[0] ? undefined : basename(source);
   });
 
+  /** None where the repositories' owner is known, since nobody looks there for what it doesn't have. */
   readonly settingsHiddenForOwnerTypeCount = computed(() => {
     const type = this.ownerType.value;
-    return allFields.filter((field) => !fits(type, needOf(field.path))).length;
+    return this.#ownerTypeOfRepositories.value === undefined
+      ? allFields.filter((field) => !fits(type, needOf(field.path))).length
+      : 0;
   });
 
   /** The change writes at once, so it waits until nothing is unsaved. */
@@ -1041,7 +1053,7 @@ export class ProfileEditor {
             const groupLacks = without(permissionsEveryRowLacks(rows), sectionLacks);
             return {
               group,
-              batch: this.#batchOfFields(this.#fieldsOwnerTypeHas(group)),
+              batch: this.#batchOfFields(this.#fieldsOffered(group)),
               missingPermissions: groupLacks,
               rows: rows.map((row) => ({
                 ...row,
@@ -1865,12 +1877,12 @@ export class ProfileEditor {
    * unsaved until a save, and Undo takes it back.
    */
   async removeAllIn(group: SettingGroup): Promise<void> {
-    await this.#removeAllAmong(this.#fieldsOwnerTypeHas(group), group);
+    await this.#removeAllAmong(this.#fieldsOffered(group), group);
   }
 
   /** Puts each setting in the group back as saved, as Reset does on each, those GitHub hides included. */
   async resetAllIn(group: SettingGroup): Promise<void> {
-    await this.#resetAllAmong(this.#fieldsOwnerTypeHas(group), group);
+    await this.#resetAllAmong(this.#fieldsOffered(group), group);
   }
 
   /** As a group's Stop managing all, for the settings Find a setting found. */
@@ -2409,10 +2421,18 @@ export class ProfileEditor {
     }
   }
 
-  /** The group's settings that owners of the profile's type have, those GitHub hides for a value above them included. */
-  #fieldsOwnerTypeHas(group: SettingGroup): readonly SettingField[] {
-    const owner = this.ownerType.value;
-    return group.fields.filter((field) => fits(owner, needOf(field.path)));
+  /** What a profile for any owner already sets on repositories whose owner lacks it still shows, since an apply includes it. */
+  #offers(need: OwnerNeed | undefined, isAlreadySet = false): boolean {
+    return fits(this.ownerType.value, need) && (isAlreadySet || fits(this.#ownerTypeOfRepositories.value, need));
+  }
+
+  #offersSetting(field: SettingField, edits: ReadonlyMap<string, SettingEdit> = this.#edits.value): boolean {
+    return this.#offers(needOf(field.path), edits.has(keyOf(field.path)) || this.#valueOf(field, edits) !== undefined);
+  }
+
+  /** The group's settings that the owner has, those GitHub hides for a value above them included. */
+  #fieldsOffered(group: SettingGroup): readonly SettingField[] {
+    return group.fields.filter((field) => this.#offersSetting(field));
   }
 
   /** Those whose value comes from this profile's own file, its draft, or an unsaved change, and not from a base profile. */
@@ -2440,10 +2460,9 @@ export class ProfileEditor {
 
   /** The settings with a value that `field`'s value turns off on GitHub. */
   #settingsTurnedOffBy(field: SettingField, edits: ReadonlyMap<string, SettingEdit>): readonly SettingField[] {
-    const owner = this.ownerType.value;
     return this.#withValueAmong(
       fieldsOf(field.section).filter(
-        (other) => fits(owner, needOf(other.path)) && this.#turnedOffOnGitHub(other, edits)?.field === field,
+        (other) => this.#offersSetting(other, edits) && this.#turnedOffOnGitHub(other, edits)?.field === field,
       ),
       edits,
     );
@@ -2456,13 +2475,12 @@ export class ProfileEditor {
   ): readonly SettingField[] {
     const after = new Map(edits);
     this.#changeIn(after, field, value);
-    const owner = this.ownerType.value;
     // What has a value is judged before the change, which may itself stop naming a setting it turns off.
     // One that another setting already turns off goes at a save whatever this one's value.
     return this.#withValueAmong(fieldsOf(field.section), edits).filter(
       (other) =>
         this.#turnedOffOnGitHub(other, edits) === undefined &&
-        fits(owner, needOf(other.path)) &&
+        this.#offersSetting(other, edits) &&
         this.#turnedOffOnGitHub(other, after)?.field === field,
     );
   }
@@ -2617,12 +2635,11 @@ export class ProfileEditor {
     }
     const edits = this.#edits.value;
     const section = fieldsOf(group.fields[0]?.section ?? '');
-    const owner = this.ownerType.value;
     const installation = this.#installation.value;
     const choice = this.choiceToConfirm.value;
     return (
       group.fields
-        // What owners of the profile's type don't have is left out, settings and choices, so it is never part of a save.
+        // What the owner doesn't have is left out, settings and choices, so it is never part of a save.
         .filter(
           (field) =>
             keyOf(field.path) !== addedPatternsPath ||
@@ -2632,7 +2649,7 @@ export class ProfileEditor {
         .filter(
           (field) =>
             this.#configurationProblemFor(field) !== undefined ||
-            (fits(owner, needOf(field.path)) && this.#turnedOffOnGitHub(field)?.hidden !== true),
+            (this.#offersSetting(field) && this.#turnedOffOnGitHub(field)?.hidden !== true),
         )
         .map((field) => {
           const turnedOff = this.#turnedOffOnGitHub(field);
@@ -2640,16 +2657,21 @@ export class ProfileEditor {
           const source = shown.sources[sectionOf(field)][field.key];
           const typed = this.#typed.value.get(key);
           const need = needOf(field.path);
+          const value = this.#valueOf(field, edits);
           return {
             field,
-            optionsForProfileOwnerType: field.options.filter((option) => fits(owner, needOf(field.path, option.value))),
+            optionsOffered: field.options.filter((option) =>
+              this.#offers(needOf(field.path, option.value), isDeepEqual(option.value, value)),
+            ),
             ownerTag:
               need === 'enterprise'
                 ? ('Enterprise Cloud' as const)
-                : need === 'organization' && owner === undefined
+                : need === 'organization' &&
+                    this.ownerType.value === undefined &&
+                    this.#ownerTypeOfRepositories.value !== 'organization'
                   ? ('Organizations' as const)
                   : undefined,
-            value: this.#valueOf(field, edits),
+            value,
             source: source === undefined ? undefined : source === shown.chain[0] ? 'here' : basename(source),
             unsaved: edits.has(key),
             savedDraftHasSetting: this.#draft(field) !== undefined,

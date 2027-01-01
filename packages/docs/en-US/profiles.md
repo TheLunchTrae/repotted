@@ -105,6 +105,9 @@ or for any owner, which is what a new one is unless you choose otherwise:
 A profile for one kind of owner can't be applied to a repository of the other
 kind, or together with a profile for the other kind.
 
+A one-time apply and a repository's own settings go by who owns the repository:
+for a personal account's, what only organizations have is hidden.
+
 ## Captured profiles
 
 A capture reads a repository into a new profile, and changes nothing on GitHub.

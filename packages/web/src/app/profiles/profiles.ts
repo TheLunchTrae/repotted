@@ -419,7 +419,12 @@ async function referencedFiles(file: string | undefined): Promise<readonly strin
 }
 
 /** `profilesUnder` gives the files of the profiles they apply over, as the assignments have them at each read. */
-function ownSettingsStore(folder: string, repository: string, profilesUnder: () => readonly string[]): EditorStore {
+function ownSettingsStore(
+  folder: string,
+  repository: string,
+  profilesUnder: () => readonly string[],
+  ownerTypeOfRepositories: () => OwnerType | undefined,
+): EditorStore {
   const own = (file: string): OwnSettings => ({ file, repository, profiles: profilesUnder() });
   const readAlone = async (file: string, text: string): Promise<ResolvedProfile> => {
     const alone = await readProfileForEditing(file, text);
@@ -448,6 +453,7 @@ function ownSettingsStore(folder: string, repository: string, profilesUnder: () 
   return {
     canHoldDrafts: false,
     ownSettingsOf: repository,
+    ownerTypeOfRepositories,
     sharedDefinitions: 'link variables',
     readText,
     resolve,
@@ -2621,7 +2627,12 @@ export class Profiles {
   }
 
   /** The file need not exist yet: the first save makes it. */
-  async openOwnSettings(repository: string, file: string, profilesUnder: () => readonly string[]): Promise<void> {
+  async openOwnSettings(
+    repository: string,
+    file: string,
+    profilesUnder: () => readonly string[],
+    ownerType: () => OwnerType | undefined = () => undefined,
+  ): Promise<void> {
     const open = this.ownSettingsEditor(repository);
     if (open?.file === file) {
       await open.load();
@@ -2630,7 +2641,7 @@ export class Profiles {
     const editor = new ProfileEditor(
       file,
       this.#githubChecks(),
-      ownSettingsStore(this.folder.value, repository, profilesUnder),
+      ownSettingsStore(this.folder.value, repository, profilesUnder, ownerType),
     );
     editor.patterns?.runOnlyWhile(() => this.#editors.peek().includes(editor));
     this.#editors.value = [...this.#editors.value.filter((other) => other !== open), editor];

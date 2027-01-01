@@ -19,7 +19,14 @@ import type { GitHub } from '@repotted/core';
 import { render } from 'preact';
 
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
-import { answered, type FakeAccount, FakeFleet, FakeGitHub, record } from '../../../core/tests/support/fake-github.js';
+import {
+  answered,
+  type FakeAccount,
+  FakeFleet,
+  FakeGitHub,
+  type FakeRepository,
+  record,
+} from '../../../core/tests/support/fake-github.js';
 import { Account } from '../../src/app/account/account.js';
 import { Session } from '../../src/app/account/session.js';
 import { Router } from '../../src/app/navigation/router.js';
@@ -52,13 +59,14 @@ const topicsByName: Readonly<Record<string, readonly string[]>> = {
   'trae/claude-plugins': ['typescript'],
 };
 const day = 86_400_000;
-const repositories = names.map((name, index) => {
+const repositories = names.map((name, index): FakeRepository => {
   // The longest push label, on the archived row, is what sorting by last push adds to a row.
   const daysSinceLastPush = name === 'trae/claude-plugins' ? 330 : index + 1;
   return {
     full_name: name,
     private: index % 2 === 0,
     archived: name === 'trae/claude-plugins',
+    owner: { type: name.startsWith('trae/') ? 'User' : 'Organization' },
     permissions: { admin: true },
     topics: [...(markedConfigNames.has(name) ? ['repotted-config'] : []), ...(topicsByName[name] ?? [])],
     pushed_at: name === 'lunch/mobile' ? null : new Date(Date.now() - daysSinceLastPush * day).toISOString(),

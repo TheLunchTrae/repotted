@@ -26,6 +26,7 @@ function listed(...repositories: FakeGitRepository[]): Repository[] {
     full_name: repository.fullName,
     private: true,
     archived: false,
+    owner_type: null,
     topics: repository.topics,
     pushed_at: null,
   }));

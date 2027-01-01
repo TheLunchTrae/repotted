@@ -1,6 +1,7 @@
-import { resolveProfile } from '@repotted/core';
+import { type OwnerType, resolveProfile } from '@repotted/core';
 import { expect, test } from 'vitest';
 
+import { stagedStore } from '../../src/app/apply/apply.js';
 import { readFile, writeFile } from '../../src/engine/files.js';
 import { field, opened, row, write } from '../support/profile-editor.js';
 
@@ -29,16 +30,13 @@ test('a profile shows only the settings and choices owners of its type have, and
   expect(personal.ownerType.value).toBe('user');
   expect(row(personal, 'repository.allow_forking')).toBeUndefined();
   expect(row(personal, 'pages.public')).toBeUndefined();
-  expect(row(personal, 'actions.access_level')?.optionsForProfileOwnerType.map((option) => option.value)).toEqual([
-    'none',
-    'user',
-  ]);
+  expect(row(personal, 'actions.access_level')?.optionsOffered.map((option) => option.value)).toEqual(['none', 'user']);
   expect(personal.settingsHiddenForOwnerTypeCount.value).toBeGreaterThan(5);
 
   const org = await opened({ 'web.yaml': organization });
   expect(row(org, 'repository.allow_forking')).toMatchObject({ value: true, ownerTag: undefined });
   expect(row(org, 'pages.public')).toMatchObject({ ownerTag: 'Enterprise Cloud' });
-  expect(row(org, 'actions.access_level')?.optionsForProfileOwnerType.map((option) => option.value)).toEqual([
+  expect(row(org, 'actions.access_level')?.optionsOffered.map((option) => option.value)).toEqual([
     'none',
     'organization',
   ]);
@@ -48,7 +46,7 @@ test('a profile shows only the settings and choices owners of its type have, and
   expect(any.ownerType.value).toBeUndefined();
   expect(row(any, 'repository.allow_forking')).toMatchObject({ ownerTag: 'Organizations' });
   expect(row(any, 'repository.has_wiki')).toMatchObject({ ownerTag: undefined });
-  expect(row(any, 'actions.access_level')?.optionsForProfileOwnerType).toHaveLength(3);
+  expect(row(any, 'actions.access_level')?.optionsOffered).toHaveLength(3);
 });
 
 test('changing the type says what it leaves not managed, then leaves exactly that', async () => {
@@ -176,4 +174,67 @@ test('a type change stops when the draft it would act on is not the one shown', 
 
   expect(editor.saveError.value).toContain('draft changed elsewhere');
   expect(await readFile(file, 'utf8')).toBe(elsewhere);
+});
+
+function openedForRepositories(
+  files: Readonly<Record<string, string>>,
+  owner: OwnerType | undefined,
+): ReturnType<typeof opened> {
+  return opened(files, 'web.yaml', { ...stagedStore, ownerTypeOfRepositories: () => owner });
+}
+
+test('an apply to personal repositories offers nothing that only organizations have, and says nothing of it', async () => {
+  const editor = await openedForRepositories({ 'web.yaml': 'apply_to: trae/site\n' }, 'user');
+
+  expect(row(editor, 'repository.has_wiki')).toBeDefined();
+  for (const path of ['repository.allow_forking', 'pages.public', 'security.code_quality_setup.state']) {
+    expect(row(editor, path)).toBeUndefined();
+  }
+  expect(row(editor, 'actions.access_level')?.optionsOffered.map((option) => option.value)).toEqual(['none', 'user']);
+  expect(editor.offersWhatOnlyOrganizationsHave.value).toBe(false);
+  expect(editor.settingsHiddenForOwnerTypeCount.value).toBe(0);
+  editor.search('allow forking');
+  expect(editor.foundCount.value).toBe(0);
+});
+
+test('an apply to repositories of an organization, or of both kinds of owner, offers what organizations have', async () => {
+  const files = { 'web.yaml': 'apply_to: lunch/app\n' };
+  const organizations = await openedForRepositories(files, 'organization');
+  expect(row(organizations, 'repository.allow_forking')).toMatchObject({ ownerTag: undefined });
+  expect(row(organizations, 'actions.access_level')?.optionsOffered.map((option) => option.value)).toEqual([
+    'none',
+    'organization',
+  ]);
+  expect(organizations.offersWhatOnlyOrganizationsHave.value).toBe(true);
+
+  const both = await openedForRepositories(files, undefined);
+  expect(row(both, 'repository.allow_forking')).toMatchObject({ ownerTag: 'Organizations' });
+  expect(row(both, 'actions.access_level')?.optionsOffered).toHaveLength(3);
+});
+
+test('an apply to a personal repository still shows what it already sets, until that is taken out', async () => {
+  const editor = await openedForRepositories(
+    {
+      'web.yaml':
+        'apply_to: trae/site\nrepository: { allow_forking: true, has_wiki: false }\nactions: { access_level: organization }\n',
+    },
+    'user',
+  );
+  expect(row(editor, 'repository.allow_forking')).toMatchObject({ value: true, ownerTag: 'Organizations' });
+  expect(row(editor, 'actions.access_level')?.optionsOffered).toHaveLength(3);
+
+  await editor.set(field('repository.allow_forking'), undefined);
+  expect(row(editor, 'repository.allow_forking')).toMatchObject({ unsaved: true });
+  await editor.save(write);
+  expect(row(editor, 'repository.allow_forking')).toBeUndefined();
+  expect(row(editor, 'repository.has_wiki')).toMatchObject({ value: false });
+});
+
+test('an apply to a personal repository shows what its profile for any owner sets', async () => {
+  const editor = await openedForRepositories(
+    { 'web.yaml': 'apply_to: trae/site\nextends: base.yaml\n', 'base.yaml': 'repository: { allow_forking: true }\n' },
+    'user',
+  );
+  expect(row(editor, 'repository.allow_forking')).toMatchObject({ value: true, source: 'base.yaml' });
+  expect(row(editor, 'pages.public')).toBeUndefined();
 });

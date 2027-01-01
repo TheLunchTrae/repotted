@@ -4,6 +4,8 @@ import {
   GitHubError,
   type InstallationMissingPermissions,
   listRepositories,
+  type OwnerType,
+  parseRepo,
   sameName,
 } from '@repotted/core';
 
@@ -271,6 +273,12 @@ export class Repositories {
   publicRepositoryNamed(fullName: string): string | undefined {
     return this.list.value?.repositories.find((listed) => sameName(listed.full_name, fullName) && !listed.private)
       ?.full_name;
+  }
+
+  /** Undefined while the list isn't read, and for a repository it doesn't have that the user doesn't own. */
+  ownerTypeOf(fullName: string): OwnerType | undefined {
+    const listed = this.list.value?.repositories.find(({ full_name: name }) => sameName(name, fullName));
+    return listed?.owner_type ?? (sameName(parseRepo(fullName).owner, this.#user.login) ? 'user' : undefined);
   }
 
   /** What the installation on the repository's owner lacks, whether or not the owner is hidden. */

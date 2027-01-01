@@ -318,6 +318,30 @@ test("a rate limit holds Refresh until GitHub's time, or a minute when GitHub gi
   expect(repositories.refreshWait.value?.rateLimited).toBe(false);
 });
 
+test('tells what owns a repository from the list, and the user’s own from their name alone', async () => {
+  const owned = (name: string, type: 'User' | 'Organization') => ({
+    full_name: name,
+    private: false,
+    owner: { type },
+    permissions: { admin: true },
+  });
+  const github = new FakeGitHub({
+    account: {
+      login: user.login,
+      name: null,
+      repositories: [owned('acme/api', 'Organization'), owned('zeta/web', 'User')],
+    },
+  });
+  const unread = new Repositories(github, user, inBrowser(github), memory(), () => undefined);
+  expect(unread.ownerTypeOf('acme/api')).toBeUndefined();
+  expect(unread.ownerTypeOf('Trae/Dotfiles')).toBe('user');
+
+  const repositories = await opened(github);
+  expect(repositories.ownerTypeOf('Acme/API')).toBe('organization');
+  expect(repositories.ownerTypeOf('zeta/web')).toBe('user');
+  expect(repositories.ownerTypeOf('zeta/not-listed')).toBeUndefined();
+});
+
 test('a refused sign-in is reported as signed out, not as an error on the page', async () => {
   const github = new FakeGitHub({ account: account(everyone) });
   github.fail('GET /user/installations', answered(401, 'Bad credentials'));

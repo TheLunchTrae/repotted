@@ -824,6 +824,16 @@ over that file, followed by the review. An `EditorStore` gives
 or a staged apply. It reviews with `planStagedApply` and writes through the
 apply queue.
 
+Where the store names the owner type of the repositories a file applies to
+(`ownerTypeOfRepositories`), the editor leaves out the settings, choices and
+ruleset parts that owner lacks, as it does for a profile's own
+[owner type](architecture.md#owner-types). An apply and a repository's own
+settings take it from the repository list (`Repositories.ownerTypeOf`). A batch
+has one only when all of its repositories do, so a batch of both kinds offers
+everything and marks what only organizations have. What a profile or an
+imported file already sets stays on the page even when the owner lacks it,
+since the apply includes it.
+
 `apply-queue.ts` makes every write to a repository's setup, for the apply
 page and the batch page alike. An entry is one repository's reviewed plan,
 kept as a file under `/queue` so it outlasts the tab, and the engine plans

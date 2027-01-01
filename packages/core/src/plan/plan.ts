@@ -1,6 +1,6 @@
 import { type GitHub, repoPath, type RepoRef } from '../github/client.js';
 import { begin, readsAtOnceForOneRepository, withReadLimit } from '../github/reads.js';
-import { describeOwnerType, type OwnerType } from '../profiles/owner.js';
+import { describeOwnerType, type OwnerType, repositoryOwnerType } from '../profiles/owner.js';
 import { ProfileError } from '../profiles/profile-error.js';
 import type { Drafts } from '../profiles/profile.js';
 import {
@@ -30,7 +30,7 @@ import { planEnvironments, planEnvironmentSecrets, readEnvironments } from './se
 import { planLabels, readLabels } from './sections/labels.js';
 import { planPages, readPages } from './sections/pages.js';
 import { planCustomProperties, readCustomProperties } from './sections/properties.js';
-import { planRepository, readRepository, repositoryOwnerType } from './sections/repository.js';
+import { planRepository, readRepository } from './sections/repository.js';
 import { planRulesets, readRulesets } from './sections/rulesets.js';
 import { type NamedSecret, planSecrets, readSecrets, type SecretsPlan } from './sections/secrets.js';
 import { liveSecurityAndAnalysis, planSecurity, securityEndpoints } from './sections/security.js';
