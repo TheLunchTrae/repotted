@@ -15,16 +15,21 @@ async function formOf(
   list: Exclude<EntryList, 'secrets'>,
   name: string,
   text: string,
+  change: Readonly<Record<string, unknown>> = {},
 ): Promise<{ readonly body: FakeNode; readonly isSelected: (option: string) => boolean | undefined }> {
   const editor = await opened({ 'web.yaml': `apply_to: trae/site\n${text}` }, 'web.yaml', {
     ...stagedStore,
     ownerTypeOfRepositories: () => owner,
   });
+  const row = entry(editor, list, name);
+  if (Object.keys(change).length > 0) {
+    await editor.changeEntry(row, { ...row.entry, ...change });
+  }
   const { body } = draw(
     h(Entries, {
       editor,
       list,
-      goTo: { list, rowKey: entry(editor, list, name).key, field: 'entry' },
+      goTo: { list, rowKey: row.key, field: 'entry' },
       // eslint-disable-next-line typescript/no-unsafe-type-assertion -- the libraries are read only for what is in them
       shared: { profiles: { definitions: { value: [] } } } as unknown as SharedDefinitions,
     }),
@@ -57,6 +62,13 @@ test('a ruleset for a personal repository offers pushes and Evaluate only when i
   expect(imported.isSelected('Pushes')).toBe(true);
   expect(imported.isSelected('Evaluate')).toBe(true);
   expect(imported.body.text).toContain('requires GitHub Enterprise');
+
+  const changedSince = await formOf('user', 'rulesets', 'Main', ruleset('target: push, enforcement: evaluate'), {
+    target: 'branch',
+    enforcement: 'active',
+  });
+  expect(changedSince.isSelected('Pushes')).toBe(false);
+  expect(changedSince.isSelected('Evaluate')).toBe(false);
 
   const organization = await formOf('organization', 'rulesets', 'Main', ruleset('target: branch'));
   expect(organization.isSelected('Pushes')).toBe(false);
