@@ -398,18 +398,22 @@ async function plan(io: Io, args: string[]): Promise<number> {
     args,
     allowPositionals: true,
     options: {
-      profile: { type: 'string', short: 'p' },
+      profile: { type: 'string', short: 'p', multiple: true },
       staged: { type: 'string' },
       authoritative: { type: 'string', multiple: true },
       out: { type: 'string' },
       json: { type: 'boolean' },
     },
   });
+  const [profileFile, ...otherProfiles] = values.profile ?? [];
+  if (otherProfiles.length > 0) {
+    throw new UsageError('plan takes one --profile. To apply several together, give them to stage, then plan that.');
+  }
   if (values.staged !== undefined && values.authoritative !== undefined) {
     throw new UsageError('Set ownership on the staged apply with stage --authoritative, then plan it.');
   }
   if (values.staged !== undefined && (await isFolder(values.staged))) {
-    if (values.profile !== undefined || positionals.length > 0) {
+    if (profileFile !== undefined || positionals.length > 0) {
       throw new UsageError('plan --staged <folder> plans each repository of a batch, so it takes no other.');
     }
     return planBatchCommand(io, values.staged, values.out, values.json === true);
@@ -420,20 +424,20 @@ async function plan(io: Io, args: string[]): Promise<number> {
   let github: GitHub;
   if (values.staged === undefined) {
     repo = repositoryNamed(only(positionals, 'repository'));
-    if (values.profile === undefined) {
+    if (profileFile === undefined) {
       throw new UsageError('plan needs --profile or --staged.');
     }
     const authoritative = values.authoritative === undefined ? undefined : sectionsNamed(values.authoritative);
-    const desired = await resolveProfile(values.profile);
+    const desired = await resolveProfile(profileFile);
     github = await io.github();
     result = {
       ...(await createPlan(github, repo, desired.profile, skippedDrafts(desired.drafts), {
         ...(authoritative === undefined ? {} : { authoritative }),
       })),
-      source: { profile: path.resolve(values.profile) },
+      source: { profile: path.resolve(profileFile) },
     };
   } else {
-    if (values.profile !== undefined) {
+    if (profileFile !== undefined) {
       throw new UsageError('plan takes --profile or --staged, not both.');
     }
     if (positionals.length > 1) {

@@ -216,6 +216,10 @@ describe('apply', () => {
       args: ['stage', 'any-batch', '--batch'],
       message: '--batch needs --new or --join for each repository to start with.',
     },
+    {
+      args: ['plan', 'lunch/app', '--profile', 'rulesets.yaml', '--profile', 'labels.yaml'],
+      message: 'plan takes one --profile. To apply several together, give them to stage, then plan that.',
+    },
     { args: ['toString'], message: 'Unknown command: toString' },
     { args: ['__proto__'], message: 'Unknown command: __proto__' },
   ])('refuses as misuse: $message', async ({ args, message }) => {

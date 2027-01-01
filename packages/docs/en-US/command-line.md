@@ -155,8 +155,10 @@ npx repotted apply plan.json
 ```
 
 `plan` compares the repository with the profile and lists each change, with the
-value now and the value after. It writes nothing to GitHub. `--out` saves the
-plan for `apply`. If there's nothing to change, it says
+value now and the value after. It writes nothing to GitHub. It takes one
+profile. To apply several together, use [a staged
+apply](#change-something-for-one-apply-only). `--out` saves the plan for
+`apply`. If there's nothing to change, it says
 `octo-org/app matches the profile.` Otherwise, a plan looks like this:
 
 ```text
@@ -673,7 +675,7 @@ npx repotted apply plan.json --yes --json
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`       | It worked.                                                                                                                                                                                                                                                |
 | `1`       | Something failed or isn't finished: GitHub refused, the repository changed since the plan, a sync has a conflict, a repository of a batch is left, or an action pattern is wrong. Also when you answer no to `apply`, and when `status` finds no sign-in. |
-| `2`       | The command was written wrong, such as an unknown option.                                                                                                                                                                                                 |
+| `2`       | The command was written wrong: an option is unknown, missing, or in the wrong form. Nothing was changed. A name that doesn't exist, such as a setting's in `--set`, exits with 1.                                                                         |
 
 `plan` exits with 0 whether or not there's something to change. To find out,
 look at `changes` in its [JSON](json-output.md#plan). In the same way,
