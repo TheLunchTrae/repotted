@@ -174,6 +174,28 @@ test('an entry or a setting changed back to what is there is no change', async (
   ).toEqual({ settings: {}, oneTime: {} });
 });
 
+test('a ruleset whose last target is taken out covers nothing, and no longer what it did', async () => {
+  const conditions = { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } };
+  const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main', { conditions }), liveRuleset(2, 'Other')] });
+  const { profile } = await captureEverything(github, parseRepo('lunch/app'));
+  const [main, other] = profile.rulesets ?? [];
+  const { conditions: _conditions, ...withoutTargets } = { conditions: undefined, ...main };
+
+  const { settings, plan } = await planned(
+    github,
+    [
+      { list: 'rulesets', name: 'Main', entry: { ...withoutTargets, name: 'Main' } },
+      { list: 'rulesets', name: 'Other', entry: { ...other, name: 'Other' } },
+    ],
+    [],
+  );
+
+  const none = { ref_name: { include: [], exclude: [] } };
+  expect(settings).toEqual({ rulesets: [{ name: 'Main', conditions: none }] });
+  await applyPlan(github, plan);
+  expect(github.state.rulesets.find(({ name }) => name === 'Main')).toMatchObject({ conditions: none });
+});
+
 test('name patterns and the policy they apply under go together', async () => {
   const github = repositoryWithEverything();
   const policy = { protected_branches: false, custom_branch_policies: true };

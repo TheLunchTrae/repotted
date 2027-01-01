@@ -658,7 +658,8 @@ made over that into the smallest staged apply that makes them: the settings that
 differ, the changed fields of an entry there is, new entries whole, and
 `absent: true` or `deleted_secrets` for what was taken out. What was loaded and
 left alone is in none of it, so an apply never writes back a value that changed
-on GitHub since. An edit that stops setting something is no change either.
+on GitHub since. An edit that stops setting something is no change either,
+except for the targets of a ruleset: without any, it covers nothing.
 The variables and secrets of an environment are the exception: its entry holds
 all of them, so one that the edited entry leaves out is deleted, and an entry
 with neither list loses them all. An edit that gives an entry a name that another

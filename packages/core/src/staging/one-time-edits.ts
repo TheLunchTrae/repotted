@@ -101,6 +101,20 @@ function changedFields(entry: NamedEntry, existing: NamedEntry): Record<string, 
   );
 }
 
+/** Without a target a ruleset covers nothing, which its entry says by leaving the whole condition out. */
+function withTargetsTakenOut(list: EntryEdit['list'], entry: NamedEntry, existing: NamedEntry): NamedEntry {
+  const refName = (holder: NamedEntry): unknown => getIn(holder, ['conditions', 'ref_name']);
+  return list !== 'rulesets' || refName(existing) === undefined || refName(entry) !== undefined
+    ? entry
+    : {
+        ...entry,
+        conditions: {
+          ...(isRecord(entry['conditions']) ? entry['conditions'] : {}),
+          ref_name: { include: [], exclude: [] },
+        },
+      };
+}
+
 function variableChanges(
   entry: NamedEntry,
   existing: NamedEntry | undefined,
@@ -209,7 +223,8 @@ function addEntry({ list, name: before, entry: edited }: EntryEdit, existing: Pr
     return;
   }
   // A variable is its value, so one that changes at all is written whole.
-  const changed = list === 'variables' ? { value: entry['value'] } : changedFields(entry, was);
+  const changed =
+    list === 'variables' ? { value: entry['value'] } : changedFields(withTargetsTakenOut(list, entry, was), was);
   const changesItself = Object.keys(changed).some((field) => !isDeepEqual(changed[field], was[field]));
   // GitHub keeps the case of a label's name, and variables in uppercase.
   if (!changesItself && !isRenamed && (list !== 'labels' || from === name)) {
