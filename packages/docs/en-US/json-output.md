@@ -21,11 +21,11 @@ else
 fi
 ```
 
-| Exit code | Meaning                                                                                                          |
-| --------- | ---------------------------------------------------------------------------------------------------------------- |
-| `0`       | It worked.                                                                                                       |
-| `1`       | It failed, and the document is a [failure](#failures). Or it ran and something is left for you, as listed below. |
-| `2`       | The command was written wrong: an option is unknown, missing, or in the wrong form.                              |
+| Exit code | Meaning                                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `0`       | It worked.                                                                                                             |
+| `1`       | It failed, and the document is a [failure](#failures). Or it ran and something is left for you, as listed below.       |
+| `2`       | The command was written wrong, such as an unknown command or option, a missing one, or options that don't go together. |
 
 These also exit 1, with their usual document:
 

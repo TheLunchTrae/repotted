@@ -675,7 +675,7 @@ npx repotted apply plan.json --yes --json
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`       | It worked.                                                                                                                                                                                                                                                |
 | `1`       | Something failed or isn't finished: GitHub refused, the repository changed since the plan, a sync has a conflict, a repository of a batch is left, or an action pattern is wrong. Also when you answer no to `apply`, and when `status` finds no sign-in. |
-| `2`       | The command was written wrong: an option is unknown, missing, or in the wrong form. Nothing was changed. A name that doesn't exist, such as a setting's in `--set`, exits with 1.                                                                         |
+| `2`       | The command was written wrong, such as an unknown command or option, a missing one, or options that don't go together. Nothing was changed. A name that doesn't exist, such as a setting's in `--set`, exits with 1.                                      |
 
 `plan` exits with 0 whether or not there's something to change. To find out,
 look at `changes` in its [JSON](json-output.md#plan). In the same way,
