@@ -1,6 +1,6 @@
 import { type GitHub, repoPath, type RepoRef } from '../../github/client.js';
 import { begin } from '../../github/reads.js';
-import type { OwnerType } from '../../profiles/owner.js';
+import { type OwnerType, repositoryOwnerType } from '../../profiles/owner.js';
 import {
   commitPairs,
   mergeFields,
@@ -11,7 +11,7 @@ import {
   repositoryFields,
   type RepositorySettings,
 } from '../../profiles/schema.js';
-import { getIn, isRecord, pickDefined } from '../../shared/records.js';
+import { isRecord, pickDefined } from '../../shared/records.js';
 import type { Change, SectionPlan, Warning } from '../change.js';
 import { activeSettingsForPlan, type Endpoint, type EndpointValue, planEndpoint, readEndpoints } from '../endpoints.js';
 import { fieldChanges, matches } from '../match.js';
@@ -44,11 +44,6 @@ export interface LiveRepository {
   readonly securityAndAnalysis: Record<string, unknown> | undefined;
   readonly endpoints: ReadonlyMap<string, EndpointValue>;
   readonly owner: OwnerType | undefined;
-}
-
-export function repositoryOwnerType(data: unknown): OwnerType | undefined {
-  const type = getIn(data, ['owner', 'type']);
-  return type === 'User' ? 'user' : type === 'Organization' ? 'organization' : undefined;
 }
 
 /**

@@ -224,6 +224,20 @@ const enforcementOptions = [
   ['Disabled', 'disabled'],
 ] as const;
 
+function enforcementOptionsWith(evaluate: boolean): ChoiceProps<unknown>['options'] {
+  return enforcementOptions.filter(([, value]) => evaluate || value !== 'evaluate');
+}
+
+/** An entry that already has the value keeps the choice, to show it and go back to it. */
+function offersValue(
+  offered: boolean,
+  { entry, saved }: Pick<FormProps, 'entry' | 'saved'>,
+  name: string,
+  value: string,
+): boolean {
+  return offered || entry[name] === value || saved?.[name] === value;
+}
+
 const onOrOff = [
   ['On', true],
   ['Off', false],
@@ -322,7 +336,14 @@ function RefTargets({ entry, saved, change, side }: RefTargetsProps): JSX.Elemen
   );
 }
 
-function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.Element {
+function ActionPolicyForm({
+  entry,
+  saved,
+  change,
+  problemIn,
+  offersWhatOnlyOrganizationsHave,
+}: FormProps & { readonly offersWhatOnlyOrganizationsHave: boolean }): JSX.Element {
+  const offersEvaluate = offersValue(offersWhatOnlyOrganizationsHave, { entry, saved }, 'enforcement', 'evaluate');
   const include = workflowPaths(entry, 'include');
   const exclude = workflowPaths(entry, 'exclude');
   const targeting = workflowTargeting(entry);
@@ -345,9 +366,20 @@ function ActionPolicyForm({ entry, saved, change, problemIn }: FormProps): JSX.E
     <>
       <Group
         title="Enforcement"
-        description="Evaluate reports policy violations without blocking workflows and requires GitHub Enterprise."
+        {...(offersEvaluate
+          ? {
+              description:
+                'Evaluate reports policy violations without blocking workflows and requires GitHub Enterprise.',
+            }
+          : {})}
       >
-        <KeyChoice entry={entry} change={change} name="enforcement" label="Enforcement" options={enforcementOptions} />
+        <KeyChoice
+          entry={entry}
+          change={change}
+          name="enforcement"
+          label="Enforcement"
+          options={enforcementOptionsWith(offersEvaluate)}
+        />
       </Group>
       <Group
         title="Target workflows"
@@ -488,11 +520,11 @@ function RulesetForm({
   saved,
   change,
   problemIn,
-  ownerTypeHasPushRulesets,
+  offersWhatOnlyOrganizationsHave,
   appLookup,
   disabled,
 }: FormProps & {
-  readonly ownerTypeHasPushRulesets: boolean;
+  readonly offersWhatOnlyOrganizationsHave: boolean;
   readonly appLookup: GitHubAppLookup | undefined;
   readonly disabled: boolean;
 }): JSX.Element {
@@ -505,6 +537,8 @@ function RulesetForm({
   const pullParameters = isEntry(pullRequest?.['parameters']) ? pullRequest['parameters'] : {};
   const checks = ruleOf(entry, 'required_status_checks');
   const checkParameters = isEntry(checks?.['parameters']) ? checks['parameters'] : {};
+  const offersPushes = offersValue(offersWhatOnlyOrganizationsHave, { entry, saved }, 'target', 'push');
+  const offersEvaluate = offersValue(offersWhatOnlyOrganizationsHave, { entry, saved }, 'enforcement', 'evaluate');
   return (
     <>
       <Group title="Target">
@@ -513,19 +547,19 @@ function RulesetForm({
           change={change}
           name="target"
           label={entryFieldNames.target}
-          options={[
-            ['Branches', 'branch'],
-            ['Tags', 'tag'],
-            ...(ownerTypeHasPushRulesets ? [['Pushes', 'push'] as const] : []),
-          ]}
+          options={[['Branches', 'branch'], ['Tags', 'tag'], ...(offersPushes ? [['Pushes', 'push'] as const] : [])]}
         />
         <KeyChoice
           entry={entry}
           change={change}
           name="enforcement"
           label="Enforcement"
-          options={enforcementOptions}
-          note="Evaluate reports what the ruleset would block without blocking it, and requires GitHub Enterprise."
+          options={enforcementOptionsWith(offersEvaluate)}
+          note={
+            offersEvaluate
+              ? 'Evaluate reports what the ruleset would block without blocking it, and requires GitHub Enterprise.'
+              : undefined
+          }
         />
         <RefTargets entry={entry} saved={saved} change={change} side="include" />
         <RefTargets entry={entry} saved={saved} change={change} side="exclude" />
@@ -536,7 +570,7 @@ function RulesetForm({
         change={change}
         problem={problemIn('bypass-list')}
         appLookup={appLookup}
-        organizationActorsOffered={ownerTypeHasPushRulesets}
+        organizationActorsOffered={offersWhatOnlyOrganizationsHave}
         disabled={disabled}
       />
       <Group
@@ -695,7 +729,9 @@ function EnvironmentForm({
                 ]
               : []),
           ]}
-          note="Reviewers are added in the profile file, by ID. Up to six people or teams, and one approval is enough."
+          note={`Reviewers are added in the profile file, by ID. Up to six people${
+            editor.offersWhatOnlyOrganizationsHave.value ? ' or teams' : ''
+          }, and one approval is enough.`}
         />
         <KeyChoice
           entry={entry}
@@ -1088,7 +1124,13 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
           />
         </Group>
         {!absent && row.list === 'actions_policies' && (
-          <ActionPolicyForm entry={entry} saved={row.saved} change={change} problemIn={problemIn} />
+          <ActionPolicyForm
+            entry={entry}
+            saved={row.saved}
+            change={change}
+            problemIn={problemIn}
+            offersWhatOnlyOrganizationsHave={editor.offersWhatOnlyOrganizationsHave.value}
+          />
         )}
         {!absent && row.list === 'rulesets' && (
           <RulesetForm
@@ -1096,7 +1138,7 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
             saved={row.saved}
             change={change}
             problemIn={problemIn}
-            ownerTypeHasPushRulesets={editor.ownerType.value !== 'user'}
+            offersWhatOnlyOrganizationsHave={editor.offersWhatOnlyOrganizationsHave.value}
             appLookup={editor.appLookup}
             disabled={turnedOff}
           />

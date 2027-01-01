@@ -207,6 +207,9 @@ function SignedIn({
       return undefined;
     };
     const listed = new Repositories(github, user, shared, preferences, refused, reviewProfiles, assigned);
+    for (const page of [applying, batching]) {
+      page.tellOwnerTypesBy((repository) => listed.ownerTypeOf(repository));
+    }
     const updating = new VariableUpdate(github, refused, assigned, queued);
     return {
       repositories: listed,

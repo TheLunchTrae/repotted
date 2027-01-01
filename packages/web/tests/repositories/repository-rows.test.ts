@@ -25,6 +25,7 @@ function listed(name: string): Repository {
   return {
     full_name: name,
     private: false,
+    owner_type: null,
     topics: [],
     pushed_at: null,
     get archived() {

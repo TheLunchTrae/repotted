@@ -449,7 +449,11 @@ export function EditProfilesDialog({
         )}
         {inherited.length > 0 && <h3>Own profiles</h3>}
         <ProfileLayers profiles={profiles} assignments={assignments} list={list} onChange={setList} />
-        <OwnershipChoices value={authoritative} onChange={setAuthoritative} />
+        <OwnershipChoices
+          value={authoritative}
+          ownedByPersonalAccount={repository.owner_type === 'user'}
+          onChange={setAuthoritative}
+        />
         <p class="muted small">
           Ownership covers all of this repository's profiles together, including any from its folder. Turning it off
           stops further deletions, but doesn't bring back what was already deleted.

@@ -213,7 +213,8 @@ with the engine's `checkActionPatterns` and `findActions`.
 Some settings exist only for repositories that organizations own, and a few
 only for organizations on GitHub Enterprise Cloud. A profile's
 [owner type](https://docs.repotted.dev/profile-file#owner-type) refuses them on a personal
-profile, and the web app hides them there. `settingRules` and the sets
+profile, and the web app hides them there and when it edits a one-time apply or
+the own settings of a personal repository. `settingRules` and the sets
 under it in `packages/core/src/profiles/owner.ts` list them, and the web app reads
 them from there. Push rulesets and team reviewers are checked further down that
 file.
@@ -253,6 +254,9 @@ turn on more than the owner:
 - The commit metadata rules, such as `commit_message_pattern`, are Enterprise
   plan rules for organization rulesets; the docs don't say whether a
   repository ruleset takes them.
+- Evaluation enforcement needs GitHub Enterprise, so the web app doesn't offer
+  it where it hides what only organizations have, though a personal profile can
+  still set it.
 - `visibility: internal` and `actions.access_level: enterprise` are
   Enterprise Cloud only, and the schema doesn't take them.
 - `code_scanning_ai_scan` follows visibility as well as the owner.

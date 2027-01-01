@@ -46,6 +46,12 @@ const organizationOnlyBypassActors: ReadonlySet<string> = new Set([
   'EnterpriseRole',
 ]);
 
+/** `repository` is as GitHub describes it. */
+export function repositoryOwnerType(repository: unknown): OwnerType | undefined {
+  const type = getIn(repository, ['owner', 'type']);
+  return type === 'User' ? 'user' : type === 'Organization' ? 'organization' : undefined;
+}
+
 /** A profile for any owner has everything. */
 export function ownerHas(type: OwnerType | undefined, needs: OwnerNeed): boolean {
   return type === undefined || (needs === 'user' ? type === 'user' : type === 'organization');

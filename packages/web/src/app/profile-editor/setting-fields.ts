@@ -417,7 +417,7 @@ export const settingSections: readonly SettingSection[] = [
       feature('secret_scanning_push_protection', 'Push protection')
         .under()
         .explained(
-          'Blocks a push that contains a secret GitHub recognizes. Anyone who can push can give a reason and go ahead, unless an organization turns on “Delegated bypass”.',
+          'Blocks a push that contains a secret GitHub recognizes. By default, anyone who can push can give a reason and go ahead.',
         )
         .noted('Push protection for AI-detected secrets is set only in a security configuration.'),
       feature('secret_scanning_ai_detection', 'AI detection').under(),

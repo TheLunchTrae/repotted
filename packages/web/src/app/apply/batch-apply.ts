@@ -15,6 +15,7 @@ import {
   leaveOut,
   oneTimeSettings,
   type OneTimeSettings,
+  type OwnerType,
   parseRepo,
   planBatch,
   readBatch,
@@ -280,6 +281,7 @@ export class BatchApply {
   readonly #onSignedOut: () => void;
   readonly #assignments: ProfileAssignments;
   readonly #queue: ApplyQueue;
+  #ownerTypeOf: (repository: string) => OwnerType | undefined = () => undefined;
   readonly #onApplied: ((repositories: number) => void) | undefined;
   /** Its page is gone, so the queue is what can say that something wasn't written. */
   #leftWhileApplying = false;
@@ -307,6 +309,11 @@ export class BatchApply {
     this.#assignments = assignments;
     this.#onApplied = onApplied;
     this.#queue = queue;
+  }
+
+  /** Until told, nobody knows what owns a repository, and the edits offer what any owner has. */
+  tellOwnerTypesBy(ownerTypeOf: (repository: string) => OwnerType | undefined): void {
+    this.#ownerTypeOf = ownerTypeOf;
   }
 
   /** Those with a change or a secret to write, and no change GitHub would refuse. */
@@ -426,7 +433,7 @@ export class BatchApply {
       await mkdir(dirname(edits), { recursive: true });
       // Only the edits are read from it: it is never planned, so the repository it names is any of the batch's.
       await createStagedApply(edits, first, [], [], editsToStart);
-      const editor = editorOfOneOffEdits(edits, imported !== undefined);
+      const editor = editorOfOneOffEdits(edits, imported !== undefined, () => this.#ownerTypeOfEvery());
       await editor.load();
       if (!current()) {
         return { kind: 'idle' };
@@ -493,6 +500,15 @@ export class BatchApply {
         refused.map((item) => `${item.repository}: ${cleaned(item.message)}`),
       );
     });
+  }
+
+  /** Undefined when they have different ones, since a batch's edits are for all of its repositories. */
+  #ownerTypeOfEvery(): OwnerType | undefined {
+    const state = this.state.value;
+    const [first, ...others] = new Set(
+      state.kind === 'editing' ? state.repositories.map((repository) => this.#ownerTypeOf(repository)) : [],
+    );
+    return others.length === 0 ? first : undefined;
   }
 
   /** For a batch that changes settings once, as long as it holds repositories. */

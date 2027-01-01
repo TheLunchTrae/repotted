@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { type OwnerType, repositoryOwnerType } from '../profiles/owner.js';
 import {
   type GitHub,
   GitHubError,
@@ -15,6 +16,8 @@ export interface Repository {
   readonly full_name: string;
   readonly private: boolean;
   readonly archived: boolean;
+  /** Null when GitHub doesn't say what owns it. */
+  readonly owner_type: OwnerType | null;
   readonly topics: readonly string[];
   /** Null when GitHub gives no push time. */
   readonly pushed_at: string | null;
@@ -46,6 +49,7 @@ const repository = z.object({
   full_name: z.string(),
   private: z.boolean(),
   archived: z.boolean().optional(),
+  owner: z.object({ type: z.string() }).partial().nullish(),
   topics: z.array(z.string()).optional(),
   pushed_at: z.string().nullish(),
   permissions: z.object({ admin: z.boolean() }).partial().optional(),
@@ -74,6 +78,7 @@ function describe(entry: z.infer<typeof repository>): Repository {
     full_name: entry.full_name,
     private: entry.private,
     archived: entry.archived ?? false,
+    owner_type: repositoryOwnerType(entry) ?? null,
     topics: entry.topics ?? [],
     pushed_at: entry.pushed_at ?? null,
   };

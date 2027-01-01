@@ -7,10 +7,9 @@ import type { Warning } from '../plan/change.js';
 import { unloadableReason } from '../plan/endpoints.js';
 import { describeActionPolicy, readActionPolicies } from '../plan/sections/action-policies.js';
 import { describeEnvironment, readEnvironments } from '../plan/sections/environments.js';
-import { repositoryOwnerType } from '../plan/sections/repository.js';
 import { readRulesets, unreportedBypassActorsWarning } from '../plan/sections/rulesets.js';
 import { readVariable } from '../plan/sections/variables.js';
-import { withoutOwnerConflicts } from './owner.js';
+import { repositoryOwnerType, withoutOwnerConflicts } from './owner.js';
 import {
   actionPolicy,
   type DefinitionKind,

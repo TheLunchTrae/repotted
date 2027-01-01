@@ -47,7 +47,7 @@ function Control({ row, editor }: { readonly row: SettingRow; readonly editor: P
         aria-invalid={invalid !== undefined}
         aria-describedby={invalid === undefined ? undefined : `${id}-problem`}
       >
-        {row.optionsForProfileOwnerType.map((option) => (
+        {row.optionsOffered.map((option) => (
           <label key={option.label}>
             <input
               type="radio"

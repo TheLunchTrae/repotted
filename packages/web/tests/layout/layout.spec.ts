@@ -2335,6 +2335,47 @@ for (const [name, screen] of Object.entries(screens)) {
   });
 }
 
+test('what only organizations have shows for the repositories of one alone, in an apply and in own settings', async ({
+  page,
+}) => {
+  const forking = page.getByRole('radiogroup', { name: 'Allow forking', exact: true });
+  const evaluate = page.getByRole('radio', { name: 'Evaluate', exact: true });
+  const pushes = page.getByRole('radio', { name: 'Pushes', exact: true });
+  const ofOrganizations = page.getByText(/\borganizations?\b/iu);
+
+  await page.goto('/?repository=trae/dotfiles');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('radiogroup', { name: 'Wiki', exact: true })).toBeVisible();
+  await expect(forking).toHaveCount(0);
+  await expect(ofOrganizations).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Security/u }).click();
+  await expect(page.getByRole('region', { name: 'Secret scanning', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Code quality', exact: true })).toHaveCount(0);
+  await expect(ofOrganizations).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Rulesets/u }).click();
+  await page.getByRole('button', { name: 'New ruleset', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Branches', exact: true })).toBeVisible();
+  await expect(pushes).toHaveCount(0);
+  await expect(evaluate).toHaveCount(0);
+  await page.getByRole('button', { name: 'Manage the bypass list', exact: true }).click();
+  await page.getByText('Add bypass', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Deploy keys', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Team by ID…', exact: true })).toHaveCount(0);
+  await expect(ofOrganizations).toHaveCount(0);
+
+  await page.goto('/own-settings?repository=trae/dotfiles&tab=repository');
+  await expect(page.getByRole('radiogroup', { name: 'Wiki', exact: true })).toBeVisible();
+  await expect(forking).toHaveCount(0);
+
+  await page.goto('/?repository=lunch/api');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(forking).toBeVisible();
+  await page.getByRole('tab', { name: /^Rulesets/u }).click();
+  await page.getByRole('button', { name: 'New ruleset', exact: true }).click();
+  await expect(pushes).toBeVisible();
+  await expect(evaluate).toBeVisible();
+});
+
 test("a repository's own settings go over its profiles from its panel to its review", async ({ page }) => {
   await page.goto('/?repository=lunch/a_repository_name_with_no_hyphens_in_it_at_all');
   await page.getByRole('button', { name: /^Add own settings to/u }).click();

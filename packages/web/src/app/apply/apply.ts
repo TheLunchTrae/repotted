@@ -9,6 +9,7 @@ import {
   lockChanges,
   oneTimeSettings,
   type OneTimeSettings,
+  type OwnerType,
   parseRepo,
   type Plan,
   planStagedApply,
@@ -127,12 +128,16 @@ export type ApplyState =
   | ({ readonly kind: 'applied'; readonly changes: number } & Target);
 
 /** What an imported file holds was never asked about; once the apply went on from its edits, it was. */
-export function editorOfOneOffEdits(file: string, justImported: boolean): ProfileEditor {
-  return new ProfileEditor(
-    file,
-    undefined,
-    justImported ? { ...stagedStore, fileBeingAdded: { variablesBeside: [] } } : stagedStore,
-  );
+export function editorOfOneOffEdits(
+  file: string,
+  justImported: boolean,
+  ownerTypeOfRepositories: () => OwnerType | undefined,
+): ProfileEditor {
+  return new ProfileEditor(file, undefined, {
+    ...stagedStore,
+    ownerTypeOfRepositories,
+    ...(justImported ? { fileBeingAdded: { variablesBeside: [] } } : {}),
+  });
 }
 
 /** A message with its profiles by their paths among the profiles, not by where the browser keeps them. */
@@ -218,6 +223,7 @@ export class Apply {
   readonly #assignments: ProfileAssignments;
   readonly #queue: ApplyQueue;
   readonly #onApplied: () => void;
+  #ownerTypeOf: (repository: string) => OwnerType | undefined = () => undefined;
 
   /**
    * `writeProfile` gives a write to a profile's file its turn among the
@@ -239,6 +245,11 @@ export class Apply {
     this.#writeProfile = writeProfile;
     this.#assignments = assignments;
     this.#queue = queue;
+  }
+
+  /** Until told, nobody knows what owns a repository, and the edits offer what any owner has. */
+  tellOwnerTypesBy(ownerTypeOf: (repository: string) => OwnerType | undefined): void {
+    this.#ownerTypeOf = ownerTypeOf;
   }
 
   readonly counts = computed(() => {
@@ -455,7 +466,7 @@ export class Apply {
 
   async #edit(repository: string, file: string, current: () => boolean, justImported = false): Promise<ApplyState> {
     const staged = await resolveStagedApply(file);
-    const editor = editorOfOneOffEdits(file, justImported);
+    const editor = editorOfOneOffEdits(file, justImported, () => this.#ownerTypeOf(repository));
     await editor.load();
     if (!current()) {
       return { kind: 'idle' };

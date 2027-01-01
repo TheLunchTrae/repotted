@@ -33,6 +33,7 @@ describe('listRepositories', () => {
                 full_name: 'acme/site',
                 private: true,
                 archived: true,
+                owner: { type: 'Organization' },
                 topics: ['repotted-config'],
                 pushed_at: '2026-11-15T12:00:00Z',
                 permissions: { admin: true },
@@ -53,6 +54,7 @@ describe('listRepositories', () => {
       full_name: 'acme/site',
       private: true,
       archived: true,
+      owner_type: 'organization',
       topics: ['repotted-config'],
       pushed_at: '2026-11-15T12:00:00Z',
     });
@@ -104,8 +106,15 @@ describe('listRepositories', () => {
     expect(await listRepositories(github)).toEqual({
       source: 'admin',
       repositories: [
-        { full_name: 'lunch/a', private: true, archived: false, topics: [], pushed_at: null },
-        { full_name: 'lunch/b', private: false, archived: false, topics: [], pushed_at: '2026-11-14T09:30:00Z' },
+        { full_name: 'lunch/a', private: true, archived: false, owner_type: null, topics: [], pushed_at: null },
+        {
+          full_name: 'lunch/b',
+          private: false,
+          archived: false,
+          owner_type: null,
+          topics: [],
+          pushed_at: '2026-11-14T09:30:00Z',
+        },
       ],
       missing_permissions: [],
       refused_installations: [],
