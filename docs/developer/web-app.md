@@ -52,7 +52,7 @@ browser.
 - `static/`: the HTML, the CSS, the fonts, the tab icon, and `_headers`, the
   headers Cloudflare adds to every static file. `favicon.ico` is `favicon.svg`
   drawn at 16, 32, and 48 pixels, for browsers that don't take an SVG icon.
-- `build.ts`: copies `static/` into `dist/`, bundles the page into
+- `build.ts`: copies `static/` into `dist/` and bundles the page into
   `dist/app.js`. Wrangler runs it before every deploy and dev session.
 - `wrangler.jsonc`: the Worker's config. `assets.run_worker_first` sends only
   `/api/*` to the Worker; Cloudflare serves every other path from `dist/`, and a
@@ -1308,23 +1308,24 @@ release in the release workflow:
 
 A preview deploys a Preview named for the run's branch, one of Cloudflare's
 [Worker Previews](https://developers.cloudflare.com/workers/previews/), under
-the same Worker. Deploy Web runs only on main, so today that is the
+each site's own Worker. Deploy Web runs only on main, so today that is the
 `main` Preview. Previews of other branches would need the branch rule loosened
-in the workflow and the environment, a branch name that is a valid DNS label,
-and each Preview's callback URL added to the Repotted App.
+in the workflow and the environments, a branch name that is a valid DNS label,
+and each of the app's Preview callback URLs added to the Repotted App.
 
-repotted.dev keeps serving its own version, and
-each preview replaces the last one at the same address, which the run's
-summary and its environment link give. The Preview keeps its earlier
-deployments, each at its own `<deployment id>-main.preview.repotted.dev`
-address, until it reaches Cloudflare's limit of 100 and drops the oldest.
+The production sites keep serving their own versions, and each preview replaces
+the last one at the same address, which the run's summary and its environment
+links give. A Preview keeps its earlier deployments, each at its own address,
+such as `<deployment id>-main.preview.repotted.dev`, until it reaches
+Cloudflare's limit of 100 and drops the oldest.
 
-Previews take their address from the custom domain `preview.repotted.dev`,
-attached to the Worker for Previews only, as
-`<preview name>.preview.repotted.dev`. Cloudflare adds a wildcard DNS record
-and certificate for `*.preview.repotted.dev`; the first certificate can take a
-while to issue. The preview is public, as repotted.dev is, unless Cloudflare
-Access is put in front of it.
+The app's Previews take their address from the custom domain
+`preview.repotted.dev`, attached to its Worker for Previews only, as
+`<preview name>.preview.repotted.dev`. The docs' do the same under
+`docs-preview.repotted.dev`. Cloudflare adds a wildcard DNS record and
+certificate for each, such as `*.preview.repotted.dev`; the first certificate
+can take a while to issue. The previews are public, as the sites are, unless
+Cloudflare Access is put in front of them.
 
 The client ID is public, so it is a variable in `wrangler.jsonc`, the same ID
 as `repottedGitHubApp.clientId` in `packages/cli/src/auth/sign-in.ts`; a CLI

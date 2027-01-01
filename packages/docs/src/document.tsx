@@ -70,7 +70,7 @@ export function GuideDocument({
         <meta name="color-scheme" content="light dark" />
         <title>{`${page.title} - Repotted docs`}</title>
         <meta name="description" content={page.summary} />
-        <link rel="canonical" href={`${site}${page.address}`} />
+        {position !== -1 && <link rel="canonical" href={`${site}${page.address}`} />}
         <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
         <link rel="stylesheet" href="/app.css" />
@@ -120,10 +120,12 @@ export function GuideDocument({
             {page.sections.map(({ anchor, html }) => (
               <section key={anchor} aria-labelledby={anchor} dangerouslySetInnerHTML={{ __html: html }} />
             ))}
-            <nav class="guide-neighbors" aria-label="Previous and next">
-              <Neighbor page={pages[position - 1]} direction="Previous" />
-              <Neighbor page={position === -1 ? undefined : pages[position + 1]} direction="Next" />
-            </nav>
+            {position !== -1 && (
+              <nav class="guide-neighbors" aria-label="Previous and next">
+                <Neighbor page={pages[position - 1]} direction="Previous" />
+                <Neighbor page={pages[position + 1]} direction="Next" />
+              </nav>
+            )}
           </main>
           {page.sections.length > 1 && (
             <nav class="guide-on-this-page" aria-label="On this page">

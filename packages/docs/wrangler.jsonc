@@ -5,6 +5,7 @@
   "compatibility_date": "2026-11-01",
   "build": {
     "command": "node build.ts",
+    "watch_dir": ["en-US", "src", "static", "../web/static"],
   },
   "assets": {
     "directory": "dist",
