@@ -101,8 +101,8 @@ where you use the file:
 - The web app skips the key, and the review has a note about it. Saving the
   profile in the editor removes it. With [full section
   ownership](#full-section-ownership), the web app refuses the apply if the key
-  is at the top level, is inside a section you own, or looks like that section's
-  name. The apply could delete what the key was meant to list.
+  is at the top level, is inside a section you own, or holds a list. The apply
+  could delete what the key was meant to list.
 
 Both refuse a key they don't know in [a secret](#secrets) and in
 [references](#reusable-definitions).

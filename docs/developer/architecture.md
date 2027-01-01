@@ -82,8 +82,8 @@ resolved profile records which file sets each value, which
 ### Unknown keys
 
 `profileFields` in `profiles/profile-fields.ts` walks a file with the schema and
-says which keys it doesn't know, each with the closest key it does. What happens
-to them is a constant that the build picks, in the module
+says which keys it doesn't know, each with the key or the place it may have been
+meant for. What happens to them is a constant that the build picks, in the module
 `#unknown-key-handling`:
 
 - `refused`, in the CLI, the MCP server, and the core tests. `parseLayer`
@@ -95,9 +95,9 @@ to them is a constant that the build picks, in the module
 
 A skipped key may have been meant to list entries, which full ownership would
 then delete as unlisted. So `planStagedApply` refuses a plan that owns the
-section the key is in or is close to the name of, or any section when the key is
-at the top level. This
-covers the repository's other profiles too, when the apply names them.
+section that holds the key. A key at the top level, or one that holds a list,
+refuses any ownership. This covers the repository's other profiles too, when the
+apply names them.
 
 A key that only another kind of the same entry uses, such as the `target` of a
 ruleset with `absent: true`, isn't a mistake. It is left unused in both, and the

@@ -887,7 +887,7 @@ export function placeOfUnknownKey({ file, path: at }: UnknownKey): string {
 /** For a plan that skips the key. */
 export function unknownKeyWarning(key: UnknownKey): string {
   return visibleText(
-    [`Skipped ${placeOfUnknownKey(key)}, a key Repotted doesn't know.`, key.suggestion ?? []].flat().join(' '),
+    `Skipped ${placeOfUnknownKey(key)}, a key Repotted doesn't know.${key.suggestion === undefined ? '' : ` ${key.suggestion}`}`,
   );
 }
 

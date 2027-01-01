@@ -8,7 +8,7 @@ import { type GitHub, parseRepo, repoPattern } from '../github/client.js';
 import { type OneTimeChanges, oneTimeChanges } from '../plan/one-time.js';
 import { authoritativeSchema, type AuthoritativeSection } from '../plan/ownership.js';
 import { createPlan, OwnerMismatchError, type Plan, skippedDrafts } from '../plan/plan.js';
-import { closestKnownKey, suggestingKnownKeys } from '../profiles/closest-known-key.js';
+import { suggestingKnownKeys } from '../profiles/closest-known-key.js';
 import {
   layerSettings,
   type OverriddenSetting,
@@ -851,21 +851,15 @@ function planExclusions(plan: Plan, own: StagedFile): PlanExclusion[] {
  */
 function refuseToOwnWithUnknownKeys(authoritative: readonly AuthoritativeSection[], keys: readonly UnknownKey[]): void {
   for (const key of keys) {
-    const named = closestKnownKey(key.key, authoritative);
-    const owned =
-      key.path.length === 1
+    const affected =
+      key.path.length === 1 || key.holdsList
         ? authoritative
-        : authoritative.filter((section) => section === key.path[0] || section === named);
-    if (owned.length > 0) {
+        : authoritative.filter((section) => section === key.path[0]);
+    if (affected.length > 0) {
+      const problem = `Full ownership of ${affected.join(', ')} deletes what no profile lists, and Repotted doesn't know the key ${placeOfUnknownKey(key)}.`;
       throw new ProfileError(
         visibleText(
-          [
-            `Full ownership of ${owned.join(', ')} deletes what no profile lists, and Repotted doesn't know the key ${placeOfUnknownKey(key)}.`,
-            key.suggestion ?? [],
-            'Correct or remove it first.',
-          ]
-            .flat()
-            .join(' '),
+          `${problem} ${key.suggestion ?? 'The key may have been meant to list something.'} Correct or remove it first.`,
         ),
       );
     }

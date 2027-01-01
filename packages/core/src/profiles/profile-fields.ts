@@ -6,7 +6,7 @@ import { unknownKeyHandling } from '#unknown-key-handling';
 import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
 import { closestKnownKey, didYouMean } from './closest-known-key.js';
-import { listSectionEntries, isListSection, profileFile } from './schema.js';
+import { draftSettings, listSectionEntries, isListSection, profileFile } from './schema.js';
 import { yamlDocument, yamlValue } from './yaml-text.js';
 
 type FieldPath = readonly (string | number)[];
@@ -14,6 +14,7 @@ type FieldPath = readonly (string | number)[];
 export interface UnknownField {
   readonly path: FieldPath;
   readonly key: string;
+  readonly holdsList: boolean;
   /** A question that names the key it may have been meant as, or where the key goes. */
   readonly suggestion?: string;
 }
@@ -53,7 +54,7 @@ function schemaForValue(schema: z.core.$ZodType, value: unknown): z.core.$ZodTyp
   return schema;
 }
 
-function keysOfEveryBranch(schema: z.core.$ZodType): readonly string[] {
+function keysOfEveryBranch(schema: z.core.$ZodType | undefined): readonly string[] {
   if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
     return keysOfEveryBranch(schema.unwrap());
   }
@@ -68,17 +69,50 @@ function keysToSuggest(schema: z.ZodObject): readonly string[] {
   return Object.keys(schema.shape).filter((key) => key !== 'extends');
 }
 
-/** For a key that is right, in the wrong section, as GitHub's API has `allow_squash_merge` among the repository's settings. */
-function placeOfKey(key: string, path: FieldPath): string | undefined {
-  if (keysToSuggest(profileFile).includes(key)) {
+const settingsSections = Object.keys(draftSettings.shape).filter((key) => key !== 'unset');
+
+function placesOfKey(schema: z.core.$ZodType | undefined, key: string): number {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
+    return placesOfKey(schema.unwrap(), key);
+  }
+  if (schema instanceof z.ZodArray) {
+    return placesOfKey(schema.element, key);
+  }
+  const inside =
+    schema instanceof z.ZodDiscriminatedUnion
+      ? schema.options
+      : schema instanceof z.ZodObject
+        ? Object.values<z.core.$ZodType>(schema.shape)
+        : [];
+  const own = schema instanceof z.ZodObject && Object.hasOwn(schema.shape, key) ? 1 : 0;
+  return inside.reduce((count, part) => count + placesOfKey(part, key), own);
+}
+
+/**
+ * For a key that is right, in the wrong section, as GitHub's API has
+ * `allow_squash_merge` among the repository's settings. One that has several
+ * places, such as `enabled`, says too little about which was meant.
+ */
+function suggestedPlace(key: string, parent: FieldPath): string | undefined {
+  if (settingsSections.includes(key) || isListSection(key)) {
     return `Did you mean "${key}" at the top level?`;
   }
-  const section = Object.entries(profileFile.shape).find(
-    ([name, schema]) => name !== 'drafts' && keysOfEveryBranch(schema).includes(key),
-  )?.[0];
-  return section === undefined
-    ? undefined
-    : didYouMean([...(path[0] === 'drafts' ? ['drafts'] : []), section, key].join('.'));
+  const inDrafts = parent[0] === 'drafts';
+  const [parentSection, ...deeper] = inDrafts ? parent.slice(1) : parent;
+  if (
+    deeper.length > 0 ||
+    (parentSection !== undefined && !settingsSections.includes(String(parentSection))) ||
+    placesOfKey(profileFile, key) !== 1
+  ) {
+    return undefined;
+  }
+  const schemas: Readonly<Record<string, z.core.$ZodType>> = profileFile.shape;
+  const section = settingsSections.find((name) => keysOfEveryBranch(schemas[name]).includes(key));
+  return section === undefined ? undefined : didYouMean(`${inDrafts ? 'drafts.' : ''}${section}.${key}`);
+}
+
+function holdsList(value: unknown): boolean {
+  return Array.isArray(value) || (isRecord(value) && Object.values(value).some(holdsList));
 }
 
 export function holdsSecrets(value: unknown): boolean {
@@ -139,8 +173,13 @@ export function profileFields(
             unused.push(at);
             return [];
           }
-          const suggestion = placeOfKey(key, path) ?? didYouMean(closestKnownKey(key, keysToSuggest(field)));
-          unknown.push({ path: at, key, ...(suggestion === undefined ? {} : { suggestion }) });
+          const suggestion = suggestedPlace(key, path) ?? didYouMean(closestKnownKey(key, keysToSuggest(field)));
+          unknown.push({
+            path: at,
+            key,
+            holdsList: holdsList(item),
+            ...(suggestion === undefined ? {} : { suggestion }),
+          });
           return [];
         }),
       );

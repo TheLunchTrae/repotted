@@ -77,6 +77,15 @@ describe('a file with an unknown key is refused', () => {
     await expect(parseProfile(text, directory)).rejects.toThrow(`. ${suggestion}\n`);
   });
 
+  test.each([
+    ['pages: { enabled: false }', 'pages.enabled'],
+    ['rulesets: [{ name: Main, source: lunch/app }]', 'rulesets[0].source'],
+    ['rulesets: [{ name: Main, kind: branch }]', 'rulesets[0].kind'],
+    ["variables: [{ name: A, value: '1', visibility: all }]", 'variables[0].visibility'],
+  ])('%s, without suggesting an unrelated setting', async (text, at) => {
+    await expect(parseProfile(text, directory)).rejects.toThrow(`"\n  → at ${at}`);
+  });
+
   test('without suggesting a key that is refused too', async () => {
     await expect(parseProfile('extend: base.yaml', directory)).rejects.toThrow('Unrecognized key: "extend"\n');
   });

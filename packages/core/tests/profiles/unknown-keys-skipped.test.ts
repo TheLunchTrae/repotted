@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { parse } from 'yaml';
 
 import { editProfile, resolveProfile } from '../../src/profiles/profile.js';
+import { batchMemberFile, createBatch, planBatch } from '../../src/staging/batch.js';
 import { createStagedApply, editStagedApply, planStagedApply } from '../../src/staging/staged.js';
 import { FakeGitHub, liveRuleset } from '../support/fake-github.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
@@ -23,6 +24,7 @@ test('a profile leaves out the value of an unknown key, and says which it was', 
         file,
         path: ['repository', 'delete_branch_on_marge'],
         key: 'delete_branch_on_marge',
+        holdsList: false,
         suggestion: 'Did you mean "delete_branch_on_merge"?',
       },
     ],
@@ -104,10 +106,15 @@ describe('a plan', () => {
       'repository.rulesets in owned.yaml. Did you mean "rulesets" at the top level?',
     ],
     ['the section under drafts', 'drafts: { rulesets: [{ name: Main }] }\n', 'drafts.rulesets in owned.yaml.'],
+    [
+      'a list under a name of its own',
+      'repository: { settings: { branch_rules: [{ name: Main }] } }\n',
+      'repository.settings in owned.yaml.',
+    ],
     ['a misspelled section in an entry', 'labels: [{ name: bug, rulset: [] }]\n', 'labels[0].rulset in owned.yaml.'],
-  ])('refuses full ownership with %s', async (_, text, named) => {
+  ])('refuses full ownership with %s', async (what, text, named) => {
     const profile = await write('owned.yaml', text);
-    const staged = path.join(directory, `owned-${named.length}.yaml`);
+    const staged = path.join(directory, `owned with ${what}.yaml`);
     await createStagedApply(staged, 'lunch/app', [profile], ['rulesets']);
     const github = new FakeGitHub(live);
     const read = vi.spyOn(github, 'request');
@@ -138,5 +145,26 @@ describe('a plan', () => {
     await expect(planStagedApply(new FakeGitHub(live), staged)).rejects.toThrow(
       `Repotted doesn't know the key rulset in left-out.yaml`,
     );
+  });
+
+  test('is made again for a batch once a profile that is left out of its apply gets such a key', async () => {
+    const applied = await write('batch/applied.yaml', 'rulesets: [{ name: Other }]\n');
+    const leftOut = await write('batch/left-out.yaml', 'rulesets: [{ name: Another }]\n');
+    const folder = path.join(directory, 'batch/applies');
+    await createBatch(folder, { repositories: ['lunch/app'], profiles: [applied] });
+    await editStagedApply(await batchMemberFile(folder, 'lunch/app'), [
+      { authoritative: ['rulesets'] },
+      { assignedProfiles: [applied, leftOut] },
+    ]);
+    const github = new FakeGitHub(live);
+    const earlier = await planBatch(github, folder);
+    expect(earlier.failures).toEqual([]);
+
+    await writeFile(leftOut, 'rulesets: [{ name: Another }]\nrulset: [{ name: Main }]\n');
+
+    const again = await planBatch(github, folder, earlier);
+
+    expect(again.plans).toEqual([]);
+    expect(again.failures[0]?.error.message).toContain('the key rulset in left-out.yaml');
   });
 });
