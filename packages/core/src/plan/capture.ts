@@ -10,6 +10,7 @@ import {
 } from '../profiles/owner.js';
 import {
   actionsSettings,
+  type ActionsSettings,
   actionPolicy,
   autolink,
   commitPairs,
@@ -51,7 +52,7 @@ import { actionsEndpoints, readActions } from './sections/actions.js';
 import { describeAutolink, readAutolinks } from './sections/autolinks.js';
 import { describeEnvironment, type LiveEnvironment, readEnvironments } from './sections/environments.js';
 import { describeLabel, readLabels } from './sections/labels.js';
-import { describePages, readPages } from './sections/pages.js';
+import { describePages, describeWholePages, readPages } from './sections/pages.js';
 import { captureCustomProperties, readCustomProperties } from './sections/properties.js';
 import { readRepository, repositoryEndpoints } from './sections/repository.js';
 import { readRulesets, unreportedBypassActorsWarning } from './sections/rulesets.js';
@@ -108,7 +109,7 @@ export function ownerConflictWarning(conflict: OwnerConflict): Warning {
 
 /** GitHub answers for these settings together, and leaves one that it doesn't report out without a word. */
 function unreportedSettingWarnings(
-  path: readonly ['repository' | 'merge' | 'security', ...string[]],
+  path: readonly ['repository' | 'merge' | 'security' | 'actions' | 'pages', ...string[]],
   settings: readonly string[],
   reported: Readonly<Record<string, unknown>>,
   owner: OwnerType | undefined,
@@ -125,6 +126,23 @@ function unreportedSettingWarnings(
         message: 'GitHub does not report it for this repository',
       };
     });
+}
+
+/** What GitHub holds back while another setting is off may have a value all the same. */
+function unreportedActionsSettingWarnings(actions: ActionsSettings, owner: OwnerType | undefined): Warning[] {
+  const reportedWhileOn = ['allowed_actions', 'sha_pinning_required'] as const;
+  return [
+    ...(actions.enabled === false
+      ? reportedWhileOn
+          .filter((key) => actions[key] === undefined)
+          .map((key) => ({ key, message: 'GitHub reports it only while Actions is on' }))
+      : []),
+    ...(actions.allowed_actions === 'selected'
+      ? []
+      : [{ key: 'selected_actions', message: 'GitHub reports it only while selected actions are allowed' }]),
+  ]
+    .map((place): Warning => ({ section: 'actions', cause: 'not_applicable', ...place }))
+    .concat(actions.enabled === false ? [] : unreportedSettingWarnings(['actions'], reportedWhileOn, actions, owner));
 }
 
 function nameOnly({ name }: { readonly name: string }): { readonly name: string } {
@@ -328,15 +346,29 @@ async function captureRepository(
     warnings,
     scope,
   );
+  const liveActions = await reads.actions();
+  if (takesEverything) {
+    warnings.push(...unreportedActionsSettingWarnings(liveActions, live.owner));
+  }
   const actions = loadable(
     { section: 'actions' },
     actionsSettings,
-    { ...(await reads.actions()), ...actionsEndpointSettings },
+    { ...liveActions, ...actionsEndpointSettings },
     warnings,
   );
 
   const properties = await reads.properties();
   const pages = await reads.pages();
+  if (takesEverything && pages.available && pages.site !== null) {
+    warnings.push(
+      ...unreportedSettingWarnings(
+        ['pages'],
+        ['build_type', 'https_enforced', 'public'],
+        describeWholePages(pages.site),
+        live.owner,
+      ),
+    );
+  }
   const autolinks = await reads.autolinks();
   const policies = await reads.policies();
   const rulesets = await reads.rulesets();
@@ -415,7 +447,7 @@ async function captureRepository(
     ...(!pages.available
       ? {}
       : pages.site !== null
-        ? { pages: describePages(pages.site) }
+        ? { pages: takesEverything ? describeWholePages(pages.site) : describePages(pages.site) }
         : takesEverything
           ? { pages: { absent: true as const } }
           : {}),

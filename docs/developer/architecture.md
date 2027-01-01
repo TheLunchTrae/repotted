@@ -651,7 +651,8 @@ secrets, no Pages site as `absent: true`, and a setting that does nothing while
 another is off. GitHub can hold what a profile refuses, such as two rulesets of
 one name, so what can't stand in one profile is left out. Everything left out
 has a warning, whatever the cause, so that what couldn't be read never looks
-like what isn't there.
+like what isn't there. The cause is `not_applicable` for what GitHub reports only
+while another setting is on, such as the selected actions.
 
 `oneTimeEdits` (`packages/core/src/staging/one-time-edits.ts`) then turns edits
 made over that into the smallest staged apply that makes them: the settings that
@@ -664,7 +665,7 @@ The variables and secrets of an environment are the exception: its entry holds
 all of them, so one that the edited entry leaves out is deleted, and an entry
 with neither list loses them all. An edit that gives an entry a name that another
 one gives up in the same apply is refused, since the order of the writes would
-decide which has it.
+decide which has it, and so is one that gives it the name of an entry that stays.
 
 A changed name is a rename when the edit says which entry it was made on. An
 environment is edited whole, so an edited variable of one carries its name on

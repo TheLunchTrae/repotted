@@ -262,6 +262,11 @@ test.each<[string, readonly ProfileEdit[], string]>([
     ],
     'This apply renames variable "URL"',
   ],
+  [
+    'a label there is keeps',
+    [{ list: 'labels', name: 'bug', entry: { name: 'docs', color: 'ffffff' } }],
+    'Another label is already named "docs"',
+  ],
 ])('a name that %s is refused', async (_which, edits, message) => {
   const { profile } = await captureEverything(repositoryWithEverything(), parseRepo('lunch/app'));
 

@@ -74,9 +74,18 @@ interface NamesOfEdit {
 /**
  * A name that one entry gives up and another takes would leave it to the order
  * of the writes which of the two has it, so the first has to be applied first.
+ * One that another entry keeps would change that entry instead.
  */
-function refuseNamesGivenUpAndTaken(list: EntryEdit['list'], edits: readonly NamesOfEdit[]): void {
+function refuseNamesTakenFromOthers(
+  list: EntryEdit['list'],
+  existing: readonly NamedEntry[],
+  edits: readonly NamesOfEdit[],
+): void {
   const { key, noun } = listSectionEntries[list];
+  const edited = new Set(edits.flatMap(({ from }) => (from === undefined ? [] : [key(from)])));
+  const taken = new Set(
+    existing.map((entry) => key(entryName(list, entry))).filter((existingName) => !edited.has(existingName)),
+  );
   const givenUp = new Map(
     edits.flatMap(({ from, to }) =>
       from === undefined || (to !== undefined && key(from) === key(to))
@@ -84,9 +93,13 @@ function refuseNamesGivenUpAndTaken(list: EntryEdit['list'], edits: readonly Nam
         : [[key(from), to === undefined ? 'deletes' : 'renames'] as const],
     ),
   );
-  for (const { to } of edits) {
-    const how = to === undefined ? undefined : givenUp.get(key(to));
-    if (to !== undefined && how !== undefined) {
+  for (const to of edits.flatMap((edit) => edit.to ?? [])) {
+    if (taken.has(key(to))) {
+      throw new ProfileError(`Another ${noun} is already named "${to}"`);
+    }
+    taken.add(key(to));
+    const how = givenUp.get(key(to));
+    if (how !== undefined) {
       throw new ProfileError(
         `This apply ${how} ${noun} "${to}", so nothing else can have that name until it is applied`,
       );
@@ -144,7 +157,7 @@ function variableChanges(
     return isDeepEqual(was['value'], wanted['value']) ? [] : [wanted];
   });
   const gone = before.filter((variable) => !kept.has(variable));
-  refuseNamesGivenUpAndTaken('variables', [
+  refuseNamesTakenFromOthers('variables', before, [
     ...names,
     ...gone.map((variable) => ({ from: entryName('variables', variable), to: undefined })),
   ]);
@@ -276,8 +289,9 @@ export function oneTimeEdits(
 ): OneTimeEdits {
   const collected: Collected = { settings: {}, renames: [], deletedSecrets: [] };
   for (const list of new Set(edits.flatMap((edit) => ('list' in edit ? [edit.list] : [])))) {
-    refuseNamesGivenUpAndTaken(
+    refuseNamesTakenFromOthers(
       list,
+      existing[list] ?? [],
       edits.flatMap((edit) => {
         if (!('list' in edit) || edit.list !== list) {
           return [];

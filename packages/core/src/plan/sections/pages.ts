@@ -93,15 +93,28 @@ export function planPages(input: PagesEntry, live: LivePages, repo: RepoRef): Se
   return { changes, warnings };
 }
 
+function settingsNotOfOneRepository(site: LiveSite) {
+  return {
+    ...(site.build_type === undefined ? {} : { build_type: site.build_type }),
+    ...(site.source === undefined || site.build_type === 'workflow' ? {} : { source: site.source }),
+    ...(site.https_enforced === undefined ? {} : { https_enforced: site.https_enforced }),
+  };
+}
+
 /**
  * A site built by a workflow has no source to keep, the custom domain belongs
  * to one repository, and who may see the site follows the repository's
  * visibility.
  */
 export function describePages(site: LiveSite): PagesEntry {
+  return settingsNotOfOneRepository(site);
+}
+
+/** Also what belongs to the one repository. */
+export function describeWholePages(site: LiveSite): PagesEntry {
   return {
-    ...(site.build_type === undefined ? {} : { build_type: site.build_type }),
-    ...(site.source === undefined || site.build_type === 'workflow' ? {} : { source: site.source }),
-    ...(site.https_enforced === undefined ? {} : { https_enforced: site.https_enforced }),
+    ...settingsNotOfOneRepository(site),
+    cname: site.cname,
+    ...(site.public === undefined ? {} : { public: site.public }),
   };
 }

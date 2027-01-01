@@ -177,3 +177,41 @@ test('a setting that GitHub leaves out of its answer is a warning of its own', a
   );
   expect(places(warnings)).not.toContainEqual(['security', 'security_and_analysis', 'secret_scanning', 'unavailable']);
 });
+
+test('a Pages site is loaded with its custom domain and who may see it, which a profile leaves out', async () => {
+  const site = {
+    build_type: 'legacy',
+    source: { branch: 'main', path: '/' },
+    cname: 'lunch.example.com',
+    https_enforced: true,
+    public: true,
+  };
+  const github = new FakeGitHub({ settings: { '/pages': site } });
+
+  const { profile, warnings } = await captureEverything(github, repo);
+
+  expect(profile.pages).toEqual(site);
+  expect(places(warnings).filter(([section]) => section === 'pages')).toEqual([]);
+  expect((await captureProfile(github, repo)).profile.pages).toEqual({
+    build_type: 'legacy',
+    source: site.source,
+    https_enforced: true,
+  });
+});
+
+test('what GitHub reports only while another setting is on is said to be that, and not left out without a word', async () => {
+  const github = new FakeGitHub({
+    settings: { '/actions/permissions': { enabled: false }, '/pages': { build_type: 'workflow', cname: null } },
+  });
+
+  const { profile, warnings } = await captureEverything(github, repo);
+
+  expect(profile.actions).toMatchObject({ enabled: false });
+  expect(places(warnings).filter(([section, , , cause]) => section === 'pages' || cause === 'not_applicable')).toEqual([
+    ['actions', 'allowed_actions', undefined, 'not_applicable'],
+    ['actions', 'sha_pinning_required', undefined, 'not_applicable'],
+    ['actions', 'selected_actions', undefined, 'not_applicable'],
+    ['pages', 'https_enforced', undefined, 'unavailable'],
+    ['pages', 'public', undefined, 'unavailable'],
+  ]);
+});
