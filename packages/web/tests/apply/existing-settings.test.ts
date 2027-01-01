@@ -107,6 +107,7 @@ test('what GitHub sends as null or an empty string opens as empty, and can be fi
         ),
       ),
     ).toEqual(['actions.access_level']);
+    expect(editor.notRead.value.filter(({ cause }) => cause === 'refused' || cause === 'unloadable')).toEqual([]);
     expect(row(editor, 'repository.description')?.value).toBe('');
     expect(row(editor, 'repository.homepage')?.value).toBe('');
     expect(row(editor, 'repository.default_branch')?.value).toBe('main');
