@@ -54,8 +54,8 @@ Some lines need more than a look:
   site down** deletes the Pages site, and an autolink that changes is deleted and
   created again. A list that a profile sets, such as an environment's branch
   patterns, loses what isn't in it. **Apply now** on one repository first names
-  each whole entry, variable, and secret it deletes, with what goes along with an
-  environment.
+  each whole entry, variable, and secret it deletes, and the Pages site, with what
+  goes along with an environment.
 - **Secrets** that are missing have [a field for their
   value](secrets.md#when-you-enter-the-values).
 - **Skipped** in a note names something the apply leaves out, and says why.
