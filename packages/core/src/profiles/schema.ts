@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { fitsInPath, repoPattern } from '../github/client.js';
 import { relativePathPattern } from '../shared/file-paths.js';
 import { hiddenCharacterIn, visibleText } from '../shared/visible-text.js';
+import { suggestingKnownKeys } from './closest-known-key.js';
 import { ownerConflicts, ownerTypes } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
 import { activeSettings } from './setting-dependencies.js';
@@ -691,7 +692,11 @@ const referencePaths = z.array(referencedFile);
 /** Resolving a file replaces the references with the variables they bring. */
 export const environmentEntryInFile = entryOf(
   absentEnvironment,
-  environment.extend({ references: z.strictObject({ variables: referencePaths.optional() }).optional() }),
+  environment.extend({
+    references: z
+      .strictObject({ variables: referencePaths.optional() }, { error: suggestingKnownKeys(['variables']) })
+      .optional(),
+  }),
 );
 
 /** GitHub treats environment names as case-insensitive, so entries pair by this key. */
@@ -962,14 +967,15 @@ export function definitionSectionOf(
 ): (typeof definitionSections)[DefinitionKind] | undefined {
   return kind === undefined || kind === 'repository' ? undefined : definitionSections[kind];
 }
-export const profileReferences = z
-  .object({
+export const profileReferences = z.strictObject(
+  {
     actions_policies: referencePaths.optional(),
     rulesets: referencePaths.optional(),
     environments: referencePaths.optional(),
     variables: referencePaths.optional(),
-  })
-  .strict();
+  },
+  { error: suggestingKnownKeys(Object.values(definitionSections)) },
+);
 export type ProfileReferences = z.infer<typeof profileReferences>;
 
 export const profileFile = z.object({

@@ -67,6 +67,20 @@ describe('a file with an unknown key is refused', () => {
     await expect(parseProfile(text, directory)).rejects.toThrow(`Did you mean "${closest}"?`);
   });
 
+  test.each([
+    ['repository: { allow_squash_merge: true }', 'Did you mean "merge.allow_squash_merge"?'],
+    ['drafts: { repository: { allow_squash_merge: true } }', 'Did you mean "drafts.merge.allow_squash_merge"?'],
+    ['repository: { rulesets: [{ name: Main }] }', 'Did you mean "rulesets" at the top level?'],
+    ['references: { ruleset: [main.yaml] }', 'Did you mean "rulesets"?'],
+    ['environments: [{ name: npm, references: { varaibles: [a.yaml] } }]', 'Did you mean "variables"?'],
+  ])('%s, with where the key goes', async (text, suggestion) => {
+    await expect(parseProfile(text, directory)).rejects.toThrow(`. ${suggestion}\n`);
+  });
+
+  test('without suggesting a key that is refused too', async () => {
+    await expect(parseProfile('extend: base.yaml', directory)).rejects.toThrow('Unrecognized key: "extend"\n');
+  });
+
   test('beside the other problems it has', async () => {
     const file = await write('two-problems.yaml', 'rulesets: [{ nmae: Main }]\nmystery: 1\n');
 
@@ -117,7 +131,7 @@ describe('a file with an unknown key is refused', () => {
     const text = 'apply_to: lunch/app\nrulesets: [{ name: Main, enforcment: active }]\n';
     const nested = await write('staged-nested.yaml', text);
 
-    await expect(resolveStagedApply(section)).rejects.toThrow('Unrecognized key: "rulset"');
+    await expect(resolveStagedApply(section)).rejects.toThrow('Unrecognized key: "rulset". Did you mean "rulesets"?');
     await expect(planStagedApply(new FakeGitHub(), nested)).rejects.toThrow('Did you mean "enforcement"?');
     await expect(editStagedApply(nested, [{ path: ['repository', 'has_wiki'], value: false }])).rejects.toThrow(
       'Did you mean "enforcement"?',
@@ -155,5 +169,4 @@ test('the JSON Schema refuses an unknown key where the profile does', () => {
   expect(closed(['additionalProperties'])).toBe(false);
   expect(closed(['properties', 'repository', 'additionalProperties'])).toBe(false);
   expect(closed(['properties', 'custom_properties', 'additionalProperties'])).not.toBe(false);
-  expect(JSON.stringify(closed(['properties', 'rulesets']))).toContain('"additionalProperties":{}');
 });

@@ -8,6 +8,7 @@ import { type GitHub, parseRepo, repoPattern } from '../github/client.js';
 import { type OneTimeChanges, oneTimeChanges } from '../plan/one-time.js';
 import { authoritativeSchema, type AuthoritativeSection } from '../plan/ownership.js';
 import { createPlan, OwnerMismatchError, type Plan, skippedDrafts } from '../plan/plan.js';
+import { closestKnownKey, suggestingKnownKeys } from '../profiles/closest-known-key.js';
 import {
   layerSettings,
   type OverriddenSetting,
@@ -26,6 +27,7 @@ import {
   flattenSettings,
   type Layer,
   parseUnset,
+  placeOfUnknownKey,
   previewLayer,
   type ProfileEdit,
   type ProfileSources,
@@ -37,7 +39,6 @@ import {
   settingPath,
   settingsSections,
   setsWhatUnsetNames,
-  suggestionFor,
   type UnknownKey,
   unknownKeyWarning,
   type Unset,
@@ -165,9 +166,10 @@ const stagedFields = {
   one_time: oneTimeChanges.optional(),
 };
 
-const stagedFile = profileFile
-  .extend(stagedFields)
-  .strict()
+const stagedShape = { ...profileFile.shape, ...stagedFields };
+
+const stagedFile = z
+  .strictObject(stagedShape, { error: suggestingKnownKeys(Object.keys(stagedShape)) })
   .superRefine((value, context) => {
     // Everything a staged apply sets is applied; drafts belong in a profile.
     if (value.drafts !== undefined) {
@@ -844,16 +846,26 @@ function planExclusions(plan: Plan, own: StagedFile): PlanExclusion[] {
 }
 
 /**
- * A skipped key can be a misspelled section, or in an entry of one, and full
- * ownership would delete what it was meant to list.
+ * A skipped key can be a section that is misspelled or in the wrong place, or
+ * in an entry of one, and full ownership would delete what it was meant to list.
  */
 function refuseToOwnWithUnknownKeys(authoritative: readonly AuthoritativeSection[], keys: readonly UnknownKey[]): void {
   for (const key of keys) {
-    const owned = key.path.length === 1 ? authoritative : authoritative.filter((section) => section === key.path[0]);
+    const named = closestKnownKey(key.key, authoritative);
+    const owned =
+      key.path.length === 1
+        ? authoritative
+        : authoritative.filter((section) => section === key.path[0] || section === named);
     if (owned.length > 0) {
       throw new ProfileError(
         visibleText(
-          `Full ownership of ${owned.join(', ')} deletes what no profile lists, and ${path.basename(key.file)} has a key Repotted doesn't know: ${z.core.toDotPath([...key.path])}.${suggestionFor(key)} Correct or remove it first.`,
+          [
+            `Full ownership of ${owned.join(', ')} deletes what no profile lists, and Repotted doesn't know the key ${placeOfUnknownKey(key)}.`,
+            key.suggestion ?? [],
+            'Correct or remove it first.',
+          ]
+            .flat()
+            .join(' '),
         ),
       );
     }
@@ -872,8 +884,8 @@ export async function planStagedApply(
   const read = await resolveLayer(file, stagedLayer);
   const resolved = staged(read);
   accept(resolved);
-  const unknownKeys = resolved.unknown_keys ?? [];
-  refuseToOwnWithUnknownKeys(resolved.authoritative, [...unknownKeys, ...read.head.unknownKeysOfAssigned]);
+  const skippedKeys = resolved.unknown_keys ?? [];
+  refuseToOwnWithUnknownKeys(resolved.authoritative, [...skippedKeys, ...read.head.unknownKeysOfAssigned]);
   const keptFromOwnership = [
     ...new Set([...resolved.exclude, ...read.head.aliases, ...suppliedByOtherProfiles(read.head, resolved)]),
   ];
@@ -916,7 +928,7 @@ export async function planStagedApply(
     source: { staged: resolved.file },
     warnings: [
       ...created.warnings,
-      ...unknownKeys.map((key) => ({ message: unknownKeyWarning(key) })),
+      ...skippedKeys.map((key) => ({ message: unknownKeyWarning(key) })),
       ...read.overrideWarnings,
       ...read.unmatched.map((exclusion) => ({ exclusion, message: unmatchedWarning(exclusion) })),
     ],
@@ -938,6 +950,7 @@ export async function planInputsBesidesGitHub(file: string): Promise<string> {
     text,
     resolved,
     read.head.aliases,
+    read.head.unknownKeysOfAssigned,
     suppliedByOtherProfiles(read.head, resolved),
     await overriddenInApply(resolved, read.head, read.overrideWarnings),
   ]);

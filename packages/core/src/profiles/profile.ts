@@ -16,7 +16,7 @@ import {
 } from 'yaml';
 import { z } from 'zod';
 
-import { unknownKeys } from '#unknown-key-handling';
+import { unknownKeyHandling } from '#unknown-key-handling';
 
 import { repoPattern } from '../github/client.js';
 import { isDeepEqual } from '../shared/equal.js';
@@ -25,6 +25,7 @@ import { errorCode, replaceFile } from '../shared/files.js';
 import { deepFrozen, RecentResults } from '../shared/recent-results.js';
 import { getIn, isRecord } from '../shared/records.js';
 import { visibleText } from '../shared/visible-text.js';
+import { unrecognizedKeyMessage } from './closest-known-key.js';
 import type { ConfigurationProblem } from './editing.js';
 import { variableReferencesOf, withLinkedVariables, withRewrittenVariableReferences } from './environment-variables.js';
 import { describeOwnerType, draftOwnerConflicts, type OwnerConflict, ownerConflicts, type OwnerType } from './owner.js';
@@ -36,7 +37,6 @@ import {
   removeTopLevelKey,
   tidyEditedDocument,
   type UnknownField,
-  unknownFieldMessage,
 } from './profile-fields.js';
 import { assertProfileTextSize, readProfileFile } from './profile-size.js';
 import {
@@ -407,13 +407,13 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
   const data = parsedText(text, source) ?? {};
   const unknownFields = kind.unknownFields(data);
   const result = kind.schema.safeParse(data);
-  const refused = unknownKeys === 'refused' ? unknownFields : [];
+  const refused = unknownKeyHandling === 'refused' ? unknownFields : [];
   if (!result.success || refused.length > 0) {
     throw schemaError(source, kind.noun, [
       ...refused.map((field) => ({
         code: 'custom' as const,
         path: [...field.path],
-        message: unknownFieldMessage(field),
+        message: unrecognizedKeyMessage(field.key, field.suggestion),
         input: undefined,
       })),
       ...(result.error?.issues ?? []),
@@ -786,10 +786,8 @@ export type ProfileSources = Readonly<
   }
 >;
 
-export interface UnknownKey {
+export interface UnknownKey extends UnknownField {
   readonly file: string;
-  readonly path: readonly (string | number)[];
-  readonly closest_known_key?: string;
 }
 
 export interface ResolvedProfile {
@@ -881,27 +879,22 @@ function linksWithEnvironmentVariables(links: readonly Link[]): Link[] {
   return links.flatMap((link) => [link, ...link.environmentVariables]);
 }
 
-export function suggestionFor({ closest_known_key: closest }: UnknownKey): string {
-  return closest === undefined ? '' : ` Did you mean "${closest}"?`;
+/** As `repository.has_wikii in app.yaml`. */
+export function placeOfUnknownKey({ file, path: at }: UnknownKey): string {
+  return `${z.core.toDotPath([...at])} in ${path.basename(file)}`;
 }
 
 /** For a plan that skips the key. */
 export function unknownKeyWarning(key: UnknownKey): string {
   return visibleText(
-    `Skipped ${z.core.toDotPath([...key.path])} in ${path.basename(key.file)}, a key Repotted doesn't know.${suggestionFor(key)}`,
+    [`Skipped ${placeOfUnknownKey(key)}, a key Repotted doesn't know.`, key.suggestion ?? []].flat().join(' '),
   );
 }
 
 /** A file can be in the chain more than once, as when two environments reference it. */
 function unknownKeysIn(chain: readonly Link[]): UnknownKey[] {
   const fieldsByFile = new Map(linksWithEnvironmentVariables(chain).map((link) => [link.file, link.unknownFields]));
-  return [...fieldsByFile].flatMap(([file, fields]) =>
-    fields.map(({ path: at, closestKnownKey }) => ({
-      file,
-      path: at,
-      ...(closestKnownKey === undefined ? {} : { closest_known_key: closestKnownKey }),
-    })),
-  );
+  return [...fieldsByFile].flatMap(([file, fields]) => fields.map((field) => ({ file, ...field })));
 }
 
 /** The entry as a file in `to` would write it, when a file in `from` has it. */

@@ -9,7 +9,7 @@ import { createStagedApply, editStagedApply, planStagedApply } from '../../src/s
 import { FakeGitHub, liveRuleset } from '../support/fake-github.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
-vi.mock('#unknown-key-handling', () => ({ unknownKeys: 'skipped' }));
+vi.mock('#unknown-key-handling', () => ({ unknownKeyHandling: 'skipped' }));
 
 const { directory, write } = await temporaryFolder();
 
@@ -19,7 +19,12 @@ test('a profile leaves out the value of an unknown key, and says which it was', 
   expect(await resolveProfile(file)).toMatchObject({
     profile: { repository: {} },
     unknown_keys: [
-      { file, path: ['repository', 'delete_branch_on_marge'], closest_known_key: 'delete_branch_on_merge' },
+      {
+        file,
+        path: ['repository', 'delete_branch_on_marge'],
+        key: 'delete_branch_on_marge',
+        suggestion: 'Did you mean "delete_branch_on_merge"?',
+      },
     ],
   });
 });
@@ -87,8 +92,19 @@ describe('a plan', () => {
   });
 
   test.each([
-    ['an unknown section', 'rulset: [{ name: Main }]\n', 'rulset. Did you mean "rulesets"?'],
-    ['an unknown key in an owned section', 'rulesets: [{ name: Main, mystery: 1 }]\n', 'rulesets[0].mystery.'],
+    ['an unknown section', 'rulset: [{ name: Main }]\n', 'rulset in owned.yaml. Did you mean "rulesets"?'],
+    [
+      'an unknown key in an owned section',
+      'rulesets: [{ name: Main, mystery: 1 }]\n',
+      'rulesets[0].mystery in owned.yaml.',
+    ],
+    [
+      'the section in the wrong place',
+      'repository:\n  has_wiki: false\n  rulesets: [{ name: Main }]\n',
+      'repository.rulesets in owned.yaml. Did you mean "rulesets" at the top level?',
+    ],
+    ['the section under drafts', 'drafts: { rulesets: [{ name: Main }] }\n', 'drafts.rulesets in owned.yaml.'],
+    ['a misspelled section in an entry', 'labels: [{ name: bug, rulset: [] }]\n', 'labels[0].rulset in owned.yaml.'],
   ])('refuses full ownership with %s', async (_, text, named) => {
     const profile = await write('owned.yaml', text);
     const staged = path.join(directory, `owned-${named.length}.yaml`);
@@ -97,7 +113,7 @@ describe('a plan', () => {
     const read = vi.spyOn(github, 'request');
 
     await expect(planStagedApply(github, staged)).rejects.toThrow(
-      `Full ownership of rulesets deletes what no profile lists, and owned.yaml has a key Repotted doesn't know: ${named}`,
+      `Full ownership of rulesets deletes what no profile lists, and Repotted doesn't know the key ${named}`,
     );
     expect(read).not.toHaveBeenCalled();
   });
@@ -120,7 +136,7 @@ describe('a plan', () => {
     await editStagedApply(staged, [{ assignedProfiles: [applied, leftOut] }]);
 
     await expect(planStagedApply(new FakeGitHub(live), staged)).rejects.toThrow(
-      `left-out.yaml has a key Repotted doesn't know`,
+      `Repotted doesn't know the key rulset in left-out.yaml`,
     );
   });
 });

@@ -658,7 +658,7 @@ test('a misspelled section is skipped with a note, and refuses full ownership, w
   await apply.review();
   const state = apply.state.value;
   expect(state.kind === 'failed' ? state.message : '').toContain(
-    `web.yaml has a key Repotted doesn't know: lables. Did you mean "labels"?`,
+    `Repotted doesn't know the key lables in web.yaml. Did you mean "labels"?`,
   );
 
   await apply.backToEdits();

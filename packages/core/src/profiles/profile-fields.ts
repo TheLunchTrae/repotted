@@ -1,11 +1,11 @@
 import { type Document, isAlias, isMap, isNode, isScalar, isSeq, type Node, Pair, visit, YAMLMap, YAMLSeq } from 'yaml';
 import { z } from 'zod';
 
-import { unknownKeys } from '#unknown-key-handling';
+import { unknownKeyHandling } from '#unknown-key-handling';
 
 import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
-import { closestKnownKey } from './closest-known-key.js';
+import { closestKnownKey, didYouMean } from './closest-known-key.js';
 import { listSectionEntries, isListSection, profileFile } from './schema.js';
 import { yamlDocument, yamlValue } from './yaml-text.js';
 
@@ -14,11 +14,8 @@ type FieldPath = readonly (string | number)[];
 export interface UnknownField {
   readonly path: FieldPath;
   readonly key: string;
-  readonly closestKnownKey: string | undefined;
-}
-
-export function unknownFieldMessage({ key, closestKnownKey: closest }: UnknownField): string {
-  return `Unrecognized key: ${JSON.stringify(key)}${closest === undefined ? '' : `. Did you mean "${closest}"?`}`;
+  /** A question that names the key it may have been meant as, or where the key goes. */
+  readonly suggestion?: string;
 }
 
 function acceptsDiscriminator(schema: z.core.$ZodType, key: string, value: unknown): boolean {
@@ -64,6 +61,24 @@ function keysOfEveryBranch(schema: z.core.$ZodType): readonly string[] {
     return schema.options.flatMap(keysOfEveryBranch);
   }
   return schema instanceof z.ZodObject ? Object.keys(schema.shape) : [];
+}
+
+/** Without `extends`, which the schema knows only to refuse. */
+function keysToSuggest(schema: z.ZodObject): readonly string[] {
+  return Object.keys(schema.shape).filter((key) => key !== 'extends');
+}
+
+/** For a key that is right, in the wrong section, as GitHub's API has `allow_squash_merge` among the repository's settings. */
+function placeOfKey(key: string, path: FieldPath): string | undefined {
+  if (keysToSuggest(profileFile).includes(key)) {
+    return `Did you mean "${key}" at the top level?`;
+  }
+  const section = Object.entries(profileFile.shape).find(
+    ([name, schema]) => name !== 'drafts' && keysOfEveryBranch(schema).includes(key),
+  )?.[0];
+  return section === undefined
+    ? undefined
+    : didYouMean([...(path[0] === 'drafts' ? ['drafts'] : []), section, key].join('.'));
 }
 
 export function holdsSecrets(value: unknown): boolean {
@@ -124,7 +139,8 @@ export function profileFields(
             unused.push(at);
             return [];
           }
-          unknown.push({ path: at, key, closestKnownKey: closestKnownKey(key, Object.keys(field.shape)) });
+          const suggestion = placeOfKey(key, path) ?? didYouMean(closestKnownKey(key, keysToSuggest(field)));
+          unknown.push({ path: at, key, ...(suggestion === undefined ? {} : { suggestion }) });
           return [];
         }),
       );
@@ -279,7 +295,7 @@ export function tidyProfileDocument(document: Document, options?: ProfileFieldsO
 
 /** Where unknown keys are refused, they stay for the check of the edited file to refuse. */
 export function tidyEditedDocument(document: Document, options?: ProfileFieldsOptions): void {
-  if (unknownKeys === 'refused') {
+  if (unknownKeyHandling === 'refused') {
     settleIgnoredBypassActorIds(document);
   } else {
     tidyProfileDocument(document, options);

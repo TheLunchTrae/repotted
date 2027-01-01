@@ -19,8 +19,8 @@ sections capture the API's response as it is.
 Environments are the exception: `plan/sections/environments.ts` turns GitHub's
 protection rules into `wait_timer`, `reviewers`, and `prevent_self_review`,
 reads `can_admins_bypass` from the environment itself, and reads
-`branch_policies` from a separate endpoint. The schema's objects strip unknown
-keys on load, except a [secret's](#secret-names). A rule's `parameters` and a ruleset's `conditions` are open records
+`branch_policies` from a separate endpoint. [Unknown keys](#unknown-keys) are
+refused, or skipped in the web app. A rule's `parameters` and a ruleset's `conditions` are open records
 passed to GitHub as they are. A branch name, as `default_branch` or a Pages site's branch, and an
 environment's deployment pattern are checked by git's rules for a ref name in
 `ref-names.ts`, in words the web app shows as they are; a pattern may also
@@ -95,7 +95,8 @@ to them is a constant that the build picks, in the module
 
 A skipped key may have been meant to list entries, which full ownership would
 then delete as unlisted. So `planStagedApply` refuses a plan that owns the
-section the key is in, or any section when the key is at the top level. This
+section the key is in or is close to the name of, or any section when the key is
+at the top level. This
 covers the repository's other profiles too, when the apply names them.
 
 A key that only another kind of the same entry uses, such as the `target` of a

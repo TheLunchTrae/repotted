@@ -4,4 +4,4 @@
  * this module to its own (packages/web/aliases.ts), which skips those keys:
  * plans warn about them, and the editor shows them and removes them on save.
  */
-export const unknownKeys: 'refused' | 'skipped' = 'refused';
+export const unknownKeyHandling: 'refused' | 'skipped' = 'refused';

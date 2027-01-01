@@ -1,1 +1,1 @@
-export const unknownKeys: 'refused' | 'skipped' = 'skipped';
+export const unknownKeyHandling: 'refused' | 'skipped' = 'skipped';
