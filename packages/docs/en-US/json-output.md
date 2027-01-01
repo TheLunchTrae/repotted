@@ -308,6 +308,7 @@ give it. With a folder, it prints a [batch](#batches).
 | `authoritative`              | The sections it fully owns, or an empty list.                                                                                                               |
 | `profiles`                   | The real paths of the profiles it starts from, in the order they apply. Empty when it starts from the repository as it is.                                  |
 | `exclude`                    | What it leaves out, as the file holds it.                                                                                                                   |
+| `one_time`                   | Its `renames` and `deleted_secrets`, as in the [plan](#plan). There only when it has some.                                                                  |
 | `profile`                    | What its plan brings the repository to: the profiles with the one-off edits over them, without what it excludes.                                            |
 | `drafts`                     | The drafts of the profiles it starts from, which its plan leaves out. A staged apply has none of its own.                                                   |
 | `warnings`                   | Sentences, as for [profile](#profile). They also name each exclusion that leaves nothing out, and each later profile that removes what an earlier one adds. |

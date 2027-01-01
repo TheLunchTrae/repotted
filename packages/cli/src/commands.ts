@@ -161,7 +161,9 @@ the GitHub CLI (gh auth token).
 Options:
   --json         Print JSON for programs; see https://docs.repotted.dev/json-output
   -h, --help     Show this help
-  -v, --version  Show the version`;
+  -v, --version  Show the version
+
+-o, -p, -y, and -m are short for --output, --profile, --yes, and --message.`;
 
 class UsageError extends Error {}
 
