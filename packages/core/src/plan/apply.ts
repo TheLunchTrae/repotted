@@ -56,6 +56,7 @@ async function replan(github: GitHub, reviewed: Plan): Promise<Plan> {
     resolved?.profile ?? reviewed.desired,
     resolved === undefined ? reviewed.skipped : skippedDrafts(resolved.drafts),
     reviewed,
+    reviewed.one_time,
   );
   const latest = await resolveSource?.();
   if (resolved !== undefined && !isDeepEqual(resolved.profile, latest?.profile)) {

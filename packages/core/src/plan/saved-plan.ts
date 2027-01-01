@@ -5,6 +5,7 @@ import { listSections, profile, secretName, writtenListSection } from '../profil
 import { isRecord } from '../shared/records.js';
 import { sections, skipCauses } from './change.js';
 import { bodyChanges } from './match.js';
+import { oneTimeChanges } from './one-time.js';
 import { authoritativeSchema } from './ownership.js';
 import type { Plan } from './plan.js';
 
@@ -37,8 +38,18 @@ const savedChange = z.union([
       name: z.string(),
       branch_policy: z.object({ name: z.string(), type: z.enum(['branch', 'tag']) }).exactOptional(),
       variable: z.object({ name: z.string() }).exactOptional(),
+      secret: z.object({ name: z.string() }).exactOptional(),
     }),
+    also_deletes: z
+      .object({ variables: z.array(z.string()).exactOptional(), secrets: z.array(z.string()).exactOptional() })
+      .exactOptional(),
     ...savedWrite,
+  }),
+  z.object({
+    section: z.literal('secrets'),
+    entry: z.object({ name: z.string() }),
+    ...savedWrite,
+    action: z.literal('delete'),
   }),
   z.object({ section: z.enum(sections).exclude(listSections), ...savedWrite }),
 ]);
@@ -49,6 +60,7 @@ const savedPlan = z.object({
   source: planSource.optional(),
   authoritative: authoritativeSchema.exactOptional(),
   exclude: z.array(z.string()).exactOptional(),
+  one_time: oneTimeChanges.exactOptional(),
   repository: z.string().regex(repoPattern),
   desired: profile,
   changes: z.array(savedChange),

@@ -821,6 +821,11 @@ export class FakeGitHub implements GitHub {
     if (method === 'GET' && name === 'public-key') {
       return { key_id: keyForSecrets.id, key: keyForSecrets.sealsValuesTo };
     }
+    const index = stored.findIndex((item) => item.name.toUpperCase() === name?.toUpperCase());
+    if (method === 'DELETE' && index !== -1) {
+      stored.splice(index, 1);
+      return undefined;
+    }
     if (method !== 'PUT' || name === undefined) {
       throw answered(404, 'Not Found');
     }
@@ -828,7 +833,7 @@ export class FakeGitHub implements GitHub {
     if (typeof encrypted_value !== 'string' || key_id !== keyForSecrets.id) {
       throw answered(422, 'Bad request - the value is not sealed with the current key');
     }
-    const found = stored.find((item) => item.name.toUpperCase() === name.toUpperCase());
+    const found = stored[index];
     const updated_at = new Date(Date.UTC(2026, 11, 1) + this.nextId++ * 1000).toISOString();
     if (found === undefined) {
       stored.push({ name: name.toUpperCase(), updated_at, encrypted_value });
@@ -874,7 +879,12 @@ export class FakeGitHub implements GitHub {
       throw answered(404, `Not Found: ${method} variable ${wanted}`);
     }
     if (method === 'PATCH') {
-      current.value = String(record(body)['value']);
+      const { name: renamed = current.name, value = current.value } = record(body);
+      const newName = String(renamed).toUpperCase();
+      if (newName !== current.name && stored.some((item) => item.name === newName)) {
+        throw answered(409, 'Already exists - Variable already exists');
+      }
+      Object.assign(current, { name: newName, value: String(value) });
       return undefined;
     }
     if (method === 'DELETE') {

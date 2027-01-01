@@ -121,20 +121,22 @@ saves the same document, for `apply`.
 | `locks`         | The changes that this access [doesn't allow](#access-and-locks).                                                                  |
 | `authoritative` | The sections it owns. There only with [full section ownership](profile-file.md#full-section-ownership).                           |
 | `exclude`       | The keys of what it leaves alone. There only for a staged apply that leaves something out.                                        |
+| `one_time`      | The `renames` and `deleted_secrets` of a staged apply, which a profile can't hold. There only for one that has some.              |
 
 `apply` reads the source and its references again. If you move or delete one,
 make a new plan.
 
 ### Changes
 
-| Member    | What it holds                                                                                                                                                                                                    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `section` | The section of the profile, such as `merge` or `rulesets`.                                                                                                                                                       |
-| `action`  | `create`, `update`, or `delete`.                                                                                                                                                                                 |
-| `target`  | What it writes, for people to read. Two targets can read the same, so find a list's entry by `entry`.                                                                                                            |
-| `entry`   | The entry of a list that it acts on. There only for an autolink, Actions policy, ruleset, environment, variable, or label.                                                                                       |
-| `fields`  | What it changes, each with `field`, `from`, and `to`. A side with no value is left out. A `create` lists what the new entry or site holds. The list is empty for a delete, and for a new label with only a name. |
-| `request` | The write to GitHub: `method`, `path`, and, when it sends one, `body`.                                                                                                                                           |
+| Member         | What it holds                                                                                                                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `section`      | The section of the profile, such as `merge` or `rulesets`.                                                                                                                                                       |
+| `action`       | `create`, `update`, or `delete`.                                                                                                                                                                                 |
+| `target`       | What it writes, for people to read. Two targets can read the same, so find a list's entry by `entry`.                                                                                                            |
+| `entry`        | The entry of a list that it acts on. There only for an autolink, Actions policy, ruleset, environment, variable, label, or secret.                                                                               |
+| `fields`       | What it changes, each with `field`, `from`, and `to`. A side with no value is left out. A `create` lists what the new entry or site holds. The list is empty for a delete, and for a new label with only a name. |
+| `request`      | The write to GitHub: `method`, `path`, and, when it sends one, `body`.                                                                                                                                           |
+| `also_deletes` | The names of the `variables` and `secrets` that go with an environment. There only for its delete. A list that GitHub wouldn't show is left out, and a warning says so.                                          |
 
 `entry.name` is the name as the profile writes it, or an autolink's key prefix.
 A change to part of an environment names the environment there, and the part
@@ -143,6 +145,7 @@ beside it:
 ```json
 { "name": "production", "branch_policy": { "name": "main", "type": "branch" } }
 { "name": "production", "variable": { "name": "REGION" } }
+{ "name": "production", "secret": { "name": "NPM_TOKEN" } }
 ```
 
 A branch policy's `type` is `branch` or `tag`.

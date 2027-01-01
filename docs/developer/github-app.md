@@ -78,7 +78,8 @@ settings, GitHub Apps, New GitHub App, uses too:
   Metadata, read, which GitHub requires. No other permissions and no events.
   [Settings coverage](settings-coverage.md#permissions-the-repotted-app-needs)
   says what needs each one. Plans use Secrets only to read names, since GitHub
-  never gives out a value. Only the web app writes secrets, when someone
+  never gives out a value, and to delete what a one-time apply names. Only the web
+  app sets secrets, when someone
   [enters a value](web-app.md#the-values-of-secrets) in a review.
 - Where it can be installed: any account.
 

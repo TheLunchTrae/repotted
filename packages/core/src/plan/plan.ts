@@ -15,10 +15,18 @@ import { variablesLikeSecrets } from '../profiles/variable-values.js';
 import { type Change, changesWholeEntry, type Section, sections, type Warning } from './change.js';
 import { planEndpoint, readEndpoints } from './endpoints.js';
 import {
+  checkRenames,
+  oldNames,
+  type OneTimeChanges,
+  type PreviousNames,
+  previousNamesIn,
+  secretsDeletedFrom,
+} from './one-time.js';
+import {
   type AuthoritativeSection,
   authoritativeSchema,
-  type Ownership,
   excludedEntry,
+  type Ownership,
   owns,
   ownershipWarnings,
   pruneEntries,
@@ -52,11 +60,13 @@ export interface Plan extends Ownership {
     | undefined;
   readonly repository: string;
   readonly desired: Profile;
+  readonly one_time?: OneTimeChanges;
   readonly changes: readonly Change[];
   /**
    * Each secret the profile names, the repository's before its environments',
    * less those GitHub wouldn't list. None is a change, so what they say never
-   * makes a repository differ from its profile.
+   * makes a repository differ from its profile. One that an apply deletes is a
+   * change instead.
    */
   readonly secrets: readonly NamedSecret[];
   /** The profile's drafts, which the plan leaves out. */
@@ -117,7 +127,9 @@ async function planRepositoryChanges(
   desired: Profile,
   skipped: readonly Skipped[],
   ownership: Ownership,
+  oneTime: OneTimeChanges,
 ): Promise<Plan> {
+  checkRenames(desired, oneTime);
   authoritativeSchema.parse(ownership.authoritative ?? []);
   if (desired.apply_to !== undefined && desired.apply_to.toLowerCase() !== `${repo.owner}/${repo.name}`.toLowerCase()) {
     throw new ProfileError(
@@ -135,13 +147,13 @@ async function planRepositoryChanges(
   const changes: Change[] = [];
   const warnings: Warning[] = [];
   const secrets: NamedSecret[] = [];
-  const addSecrets = (plan: SecretsPlan): void => {
-    secrets.push(...plan.secrets);
-    warnings.push(...plan.warnings);
-  };
   const add = (plan: { changes: readonly Change[]; warnings: readonly Warning[] }): void => {
     changes.push(...plan.changes);
     warnings.push(...plan.warnings);
+  };
+  const addSecrets = (plan: SecretsPlan): void => {
+    secrets.push(...plan.secrets);
+    add(plan);
   };
 
   const { security, actions } = desired;
@@ -153,6 +165,8 @@ async function planRepositoryChanges(
       (endpoint.key === 'vulnerability_alerts' && security?.automated_security_fixes !== undefined),
   );
   const namedActionsEndpoints = actionsEndpoints.filter((endpoint) => Object.hasOwn(actions ?? {}, endpoint.key));
+  const environmentsLosingSecrets = (oneTime.deleted_secrets ?? []).flatMap(({ environment }) => environment ?? []);
+  const secretsToDelete = secretsDeletedFrom(oneTime, undefined);
   const manages = (section: AuthoritativeSection): boolean =>
     desired[section] !== undefined || owns(ownership, section);
   // Full ownership deletes what the profile leaves out, so only then does the plan look at entries it does not name.
@@ -160,13 +174,29 @@ async function planRepositoryChanges(
     section: 'rulesets' | 'environments',
     keyOf: (name: string) => string,
   ): ReadonlySet<string> | undefined =>
-    owns(ownership, section) ? undefined : new Set((desired[section] ?? []).map((entry) => keyOf(entry.name)));
-  const keysOfEnvironmentsThatList = (list: 'variables' | 'secrets'): ReadonlySet<string> =>
-    new Set(
-      (desired.environments ?? [])
-        .filter((entry) => entry.absent !== true && (entry[list] ?? []).length > 0)
-        .map((entry) => environmentKey(entry.name)),
-    );
+    owns(ownership, section)
+      ? undefined
+      : new Set(
+          [
+            ...(desired[section] ?? []).map((entry) => entry.name),
+            ...(section === 'rulesets' ? oldNames(oneTime, section) : environmentsLosingSecrets),
+          ].map(keyOf),
+        );
+  const environmentsByKey = new Map((desired.environments ?? []).map((entry) => [environmentKey(entry.name), entry]));
+  // One that is deleted takes its variables and secrets with it, and the plan names them.
+  const isEnvironmentDeleted = (key: string): boolean =>
+    environmentsByKey.get(key)?.absent === true ||
+    (!environmentsByKey.has(key) && owns(ownership, 'environments') && !excludedEntry(ownership, 'environments', key));
+  const needsListOfEnvironment =
+    (list: 'variables' | 'secrets', alsoNamed: readonly string[] = []) =>
+    (key: string): boolean => {
+      const entry = environmentsByKey.get(key);
+      return (
+        isEnvironmentDeleted(key) ||
+        (entry !== undefined && entry.absent !== true && (entry[list] ?? []).length > 0) ||
+        alsoNamed.some((name) => environmentKey(name) === key)
+      );
+    };
   const reads = {
     actions: actions !== undefined ? begin(github, () => readActions(github, repo)) : undefined,
     repository: readsRepository
@@ -188,19 +218,28 @@ async function planRepositoryChanges(
           ),
         )
       : undefined,
-    environments: manages('environments')
-      ? begin(github, () =>
-          readEnvironments(github, repo, {
-            onlyNamed: keysOfNamedEntriesUnlessOwned('environments', environmentKey),
-            withVariables: keysOfEnvironmentsThatList('variables'),
-            withSecrets: keysOfEnvironmentsThatList('secrets'),
-          }),
-        )
-      : undefined,
+    environments:
+      manages('environments') || environmentsLosingSecrets.length > 0
+        ? begin(github, () =>
+            readEnvironments(github, repo, {
+              onlyNamed: keysOfNamedEntriesUnlessOwned('environments', environmentKey),
+              withVariables: needsListOfEnvironment('variables'),
+              withSecrets: needsListOfEnvironment('secrets', environmentsLosingSecrets),
+            }),
+          )
+        : undefined,
     variables: manages('variables') ? begin(github, () => readRepositoryVariables(github, repo)) : undefined,
-    secrets: (desired.secrets ?? []).length > 0 ? begin(github, () => readSecrets(github, repo)) : undefined,
+    secrets:
+      (desired.secrets ?? []).length + secretsToDelete.length > 0
+        ? begin(github, () => readSecrets(github, repo))
+        : undefined,
     labels: manages('labels') ? begin(github, () => readLabels(github, repo)) : undefined,
   };
+  const previousNames = (
+    section: Parameters<typeof previousNamesIn>[1],
+    { available }: { readonly available: boolean },
+    liveNames: readonly string[],
+  ): PreviousNames => (available ? previousNamesIn(oneTime, section, liveNames) : new Map());
   const liveActions = await reads.actions?.();
   const enabled = desired.actions?.enabled ?? liveActions?.enabled;
   const needsActions = [security?.code_scanning_default_setup, security?.code_quality_setup].some(
@@ -254,30 +293,51 @@ async function planRepositoryChanges(
   if (reads.policies !== undefined) {
     const live = await reads.policies();
     const liveNames = live.available ? live.policies.map((entry) => entry.policy.name) : [];
-    const entries = pruneEntries('actions_policies', ownership, desired.actions_policies ?? [], liveNames, byName);
-    add(planActionPolicies(entries, live, repo));
+    const entries = pruneEntries(
+      'actions_policies',
+      ownership,
+      desired.actions_policies ?? [],
+      liveNames,
+      byName,
+      oldNames(oneTime, 'actions_policies'),
+    );
+    add(planActionPolicies(entries, live, repo, previousNames('actions_policies', live, liveNames)));
   }
   if (reads.rulesets !== undefined) {
     const live = await reads.rulesets();
     const liveNames = live.available ? live.rulesets.map((entry) => entry.ruleset.name) : [];
-    const entries = pruneEntries('rulesets', ownership, desired.rulesets ?? [], liveNames, byName);
-    add(planRulesets(entries, live, repo));
+    const entries = pruneEntries(
+      'rulesets',
+      ownership,
+      desired.rulesets ?? [],
+      liveNames,
+      byName,
+      oldNames(oneTime, 'rulesets'),
+    );
+    add(planRulesets(entries, live, repo, previousNames('rulesets', live, liveNames)));
   }
   if (reads.secrets !== undefined) {
-    addSecrets(planSecrets(desired.secrets ?? [], await reads.secrets()));
+    addSecrets(planSecrets(desired.secrets ?? [], await reads.secrets(), repo, secretsToDelete));
   }
   if (reads.environments !== undefined) {
     const live = await reads.environments();
     const liveNames = live.available ? live.environments.map((entry) => entry.name) : [];
     const entries = pruneEntries('environments', ownership, desired.environments ?? [], liveNames, byName);
-    add(planEnvironments(entries, live, repo));
-    addSecrets(planEnvironmentSecrets(entries, live));
+    add(planEnvironments(entries, live, repo, oneTime));
+    addSecrets(planEnvironmentSecrets(entries, live, repo, oneTime));
   }
   if (reads.variables !== undefined) {
     const live = await reads.variables();
     const liveNames = live.available ? live.variables.map((entry) => entry.name) : [];
-    const entries = pruneEntries('variables', ownership, desired.variables ?? [], liveNames, byName);
-    add(planVariables(entries, live, repo));
+    const entries = pruneEntries(
+      'variables',
+      ownership,
+      desired.variables ?? [],
+      liveNames,
+      byName,
+      oldNames(oneTime, 'variables'),
+    );
+    add(planVariables(entries, live, repo, previousNames('variables', live, liveNames)));
   }
   if (reads.labels !== undefined) {
     const live = await reads.labels();
@@ -347,6 +407,7 @@ async function planRepositoryChanges(
     warnings,
     ...(ownership.authoritative === undefined ? {} : { authoritative: ownership.authoritative }),
     ...(ownership.exclude === undefined ? {} : { exclude: ownership.exclude }),
+    ...(Object.keys(oneTime).length === 0 ? {} : { one_time: oneTime }),
   };
 }
 
@@ -357,8 +418,9 @@ export async function createPlan(
   desired: Profile,
   skipped: readonly Skipped[] = [],
   ownership: Ownership = {},
+  oneTime: OneTimeChanges = {},
 ): Promise<Plan> {
   return withReadLimit(github, readsAtOnceForOneRepository, (limited) =>
-    planRepositoryChanges(limited, repo, desired, skipped, ownership),
+    planRepositoryChanges(limited, repo, desired, skipped, ownership, oneTime),
   );
 }

@@ -17,7 +17,7 @@ import {
   resolveStagedApply,
   saveStagedEdits,
 } from '../../src/staging/staged.js';
-import { FakeGitHub } from '../support/fake-github.js';
+import { FakeGitHub, liveRuleset } from '../support/fake-github.js';
 import { temporaryFolder } from '../support/temporary-folder.js';
 
 // By name rather than by import, since a typed mock takes only one signature of the overloaded readFile.
@@ -318,6 +318,57 @@ merge: { allow_rebase_merge: false }
     await expect(saving).rejects.toThrow('not cleared');
     expect(await readFile(files.profile, 'utf8')).toContain('has_wiki: true');
     expect(await readFile(files.staged, 'utf8')).toBe(changed);
+  });
+
+  test('renames an entry and deletes a secret as its own edits, which no profile can take', async () => {
+    const { profile, staged } = await freshFolderWithProfile('repository: { has_wiki: false }\n');
+    const github = new FakeGitHub({
+      rulesets: [liveRuleset(1, 'Main')],
+      secrets: [{ name: 'KEY', updated_at: '2026-12-01T00:00:00Z' }],
+    });
+    await createStagedApply(
+      staged,
+      'lunch/app',
+      [profile],
+      [],
+      { rulesets: [{ name: 'Primary' }] },
+      {
+        renames: [{ section: 'rulesets', from: 'Main', to: 'Primary' }],
+        deleted_secrets: [{ name: 'KEY' }],
+      },
+    );
+
+    const { plan, exclusions } = await planStagedApply(github, staged);
+
+    expect(plan.changes.map(({ action, target }) => [action, target])).toEqual([
+      ['update', 'repository settings'],
+      ['update', 'Primary'],
+      ['delete', 'KEY'],
+    ]);
+    expect(exclusions.map(({ key, edited }) => [key, edited])).toEqual([
+      ['repository.has_wiki', false],
+      ['rulesets/Primary', true],
+      ['secrets/KEY', true],
+    ]);
+    await expect(saveStagedEdits(staged)).rejects.toThrow(
+      'renames entries or deletes secrets, which a profile cannot do',
+    );
+    await applyPlan(github, plan);
+    expect(github.state.rulesets.map(({ name }) => name)).toEqual(['Primary']);
+    expect(github.state.secrets).toEqual([]);
+  });
+
+  test.each([
+    ['secrets/key', { name: 'KEY' }],
+    ['secrets', { name: 'KEY' }],
+    ['environments/PRODUCTION', { name: 'KEY', environment: 'production' }],
+  ])('cannot leave out %s when it deletes a secret of it', async (exclude, secret) => {
+    const files = await freshFolderWithProfile(base);
+    await createStagedApply(files.staged, 'lunch/app', [files.profile], [], {}, { deleted_secrets: [secret] });
+
+    await expect(editStagedApply(files.staged, [{ exclude, excluded: true }])).rejects.toThrow(
+      `${exclude} is both excluded and edited`,
+    );
   });
 
   test('has no profile to save edits to when it starts from the repository', async () => {

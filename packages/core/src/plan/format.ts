@@ -79,6 +79,12 @@ export function formatPlan(plan: Plan, locks: readonly Lock[] = []): string {
     for (const field of change.fields) {
       lines.push(`      ${field.field}: ${show(field.from)} -> ${show(field.to)}`);
     }
+    for (const list of ['variables', 'secrets'] as const) {
+      const names = change.also_deletes?.[list] ?? [];
+      if (names.length > 0) {
+        lines.push(`      with its ${list}: ${names.join(', ')}`);
+      }
+    }
   }
   lines.push(...missingSecretLines(plan));
   for (const draft of plan.skipped) {

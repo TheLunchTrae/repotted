@@ -135,16 +135,21 @@ environment write sends it.
 less than `readAllPages` asks for otherwise. GitHub stores names in uppercase.
 Its docs don't say whether a value can be empty, so the schema takes one and
 GitHub decides. An environment's variables are read only when the profile lists
-some for it. `capture` reads none, and `captureDefinition` one by name.
+some for it, or deletes it. A `PATCH` takes a new `name` as well as a value, which
+only a [staged apply](architecture.md#what-only-one-apply-can-do) sends. `capture`
+reads none, and `captureDefinition` one by name.
 
 ### `secrets`
 
 `/actions/secrets` lists the repository's secrets and
 `/environments/{name}/secrets` an environment's, each with its name and dates.
 GitHub never gives out a value. The lists give 100 at once, as others do.
-`plan/sections/secrets.ts` reads them, only for a place whose entries name some
-and, for an environment, only once it exists. A profile holds names alone, and a plan
-says which are set but never changes one. `capture` reads none.
+`plan/sections/secrets.ts` reads them, only for a place whose entries name some,
+or that loses one, and, for an environment, only once it exists. A profile holds names
+alone, and a plan says which are set but never sets one. `capture` reads none.
+
+A `DELETE` of `/secrets/{name}` of either place is planned only for a
+[staged apply](architecture.md#what-only-one-apply-can-do) that names the secret.
 
 A write is a `PUT` to `/secrets/{name}` of either place. It takes the value only
 sealed with the place's own key, from `/secrets/public-key`, and the key's ID.
@@ -275,10 +280,10 @@ permission the App doesn't have yet needs it added to the App and to
 - Actions: read, to list environments, read the cache storage limit, and read
   the OIDC subject claim; write, to set the OIDC subject claim.
 - Variables: read and write, for a repository's variables.
-- Environments: read and write, for an environment's variables and to list and
-  set its secrets. Listing the environments stays on Actions.
+- Environments: read and write, for an environment's variables and to list, set and
+  delete its secrets. Listing the environments stays on Actions.
 - Secrets: read, to list a repository's secrets; write, to set one whose value is
-  entered in the web app. See [The GitHub App](github-app.md#register-the-app).
+  entered in the web app, or to delete one. See [The GitHub App](github-app.md#register-the-app).
 - Contents: read and write, to sync profiles with a config repository.
 - Pages: read and write.
 - Custom properties: read and write.

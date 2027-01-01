@@ -11,10 +11,19 @@ import {
 } from '../../github/client.js';
 import { begin, readInOrder } from '../../github/reads.js';
 import { type Environment, type EnvironmentEntry, environmentKey } from '../../profiles/schema.js';
+import { holdsSecretInName } from '../../profiles/variable-values.js';
 import { type Change, nameNotInPathWarning, type SectionPlan, type Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches } from '../match.js';
-import { type LiveSecrets, type NamedSecret, namedSecrets, readSecrets, type SecretsPlan } from './secrets.js';
+import { type OneTimeChanges, previousNamesIn, secretsDeletedFrom } from '../one-time.js';
+import {
+  type LiveSecrets,
+  type NamedSecret,
+  namedSecrets,
+  readSecrets,
+  secretDeletes,
+  type SecretsPlan,
+} from './secrets.js';
 import { type LiveVariables, readVariables, variableWrites } from './variables.js';
 
 type Reviewer = NonNullable<Environment['reviewers']>[number];
@@ -86,6 +95,15 @@ function environmentPath(repo: RepoRef, name: string): string {
   return `${repoPath(repo)}/environments/${pathSegment(name)}`;
 }
 
+function namesOf(entries: readonly { readonly name: string }[]): readonly string[] {
+  return entries.map(({ name }) => name);
+}
+
+function nameUnlessToken(name: string): string {
+  const format = holdsSecretInName(name);
+  return format === undefined ? name : `a secret whose name looks like ${format}`;
+}
+
 function settingsFrom(listed: z.infer<typeof environmentList>['environments'][number]): EnvironmentSettings {
   const rules = listed.protection_rules ?? [];
   const reviewers = rules.find((rule) => rule.type === 'required_reviewers');
@@ -101,8 +119,8 @@ function settingsFrom(listed: z.infer<typeof environmentList>['environments'][nu
 interface EnvironmentReads {
   /** Leaves the other environments unread and out of the result, for a caller that looks at none of them. */
   readonly onlyNamed?: ReadonlySet<string> | undefined;
-  readonly withVariables?: ReadonlySet<string> | undefined;
-  readonly withSecrets?: ReadonlySet<string> | undefined;
+  readonly withVariables?: (key: string) => boolean;
+  readonly withSecrets?: (key: string) => boolean;
 }
 
 async function readAll(
@@ -117,16 +135,17 @@ async function readAll(
   const wanted = onlyNamed === undefined ? listed : listed.filter((entry) => onlyNamed.has(environmentKey(entry.name)));
   return readInOrder(github, wanted, async (entry) => {
     const settings = settingsFrom(entry);
+    const hasAddress = fitsInPath(entry.name);
     const variables =
-      withVariables?.has(environmentKey(entry.name)) === true
+      hasAddress && withVariables?.(environmentKey(entry.name)) === true
         ? begin(github, () => readVariables(github, environmentPath(repo, entry.name), 'its variables'))
         : undefined;
     const secrets =
-      withSecrets?.has(environmentKey(entry.name)) === true
+      hasAddress && withSecrets?.(environmentKey(entry.name)) === true
         ? begin(github, () => readSecrets(github, repo, entry.name))
         : undefined;
     const branchPolicies =
-      settings.deployment_branch_policy?.custom_branch_policies === true && fitsInPath(entry.name)
+      settings.deployment_branch_policy?.custom_branch_policies === true && hasAddress
         ? await readAllPages(`${environmentPath(repo, entry.name)}/deployment-branch-policies`, async (url) => {
             const page = policyList.parse(await github.request('GET', url));
             return {
@@ -141,7 +160,7 @@ async function readAll(
 
 /**
  * An environment's name patterns, its variables and its secrets each take a
- * read of their own. The sets hold `environmentKey`s.
+ * read of their own. What asks for them goes by `environmentKey`.
  */
 export async function readEnvironments(
   github: GitHub,
@@ -209,6 +228,7 @@ export function planEnvironments(
   desired: readonly EnvironmentEntry[],
   live: LiveEnvironments,
   repo: RepoRef,
+  oneTime: OneTimeChanges = {},
 ): SectionPlan {
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'environments', ...warningForUnavailable(live) }] };
@@ -239,7 +259,25 @@ export function planEnvironments(
           entry: { name: entry.name },
           fields: [],
           request: { method: 'DELETE', path },
+          also_deletes: {
+            ...(current.variables?.available === true ? { variables: namesOf(current.variables.variables) } : {}),
+            ...(current.secrets?.available === true
+              ? { secrets: namesOf(current.secrets.secrets).map(nameUnlessToken) }
+              : {}),
+          },
         });
+        for (const [list, read] of [
+          ['variables', current.variables],
+          ['secrets', current.secrets],
+        ] as const) {
+          if (read?.available === false) {
+            warnings.push({
+              section: 'environments',
+              key: entry.name,
+              message: `Deleting environment "${name}" also deletes its ${list}, which this plan can't name: ${read.reason}`,
+            });
+          }
+        }
       }
       continue;
     }
@@ -265,10 +303,12 @@ export function planEnvironments(
         ...warningForUnavailable(current.variables),
       });
     } else {
+      const liveVariables = current?.variables?.variables ?? [];
       for (const { name: variable, ...write } of variableWrites(
         entry.variables ?? [],
-        current?.variables?.variables ?? [],
+        liveVariables,
         path,
+        previousNamesIn(oneTime, 'variables', namesOf(liveVariables), entry.name),
       )) {
         variables.push({
           section: 'environments',
@@ -317,9 +357,14 @@ export function planEnvironments(
 }
 
 /** Every secret named for an environment that the repository doesn't have yet is missing. */
-export function planEnvironmentSecrets(desired: readonly EnvironmentEntry[], live: LiveEnvironments): SecretsPlan {
+export function planEnvironmentSecrets(
+  desired: readonly EnvironmentEntry[],
+  live: LiveEnvironments,
+  repo: RepoRef,
+  oneTime: OneTimeChanges = {},
+): SecretsPlan {
   if (!live.available) {
-    return { secrets: [], warnings: [] };
+    return { secrets: [], changes: [], warnings: [] };
   }
   const byName = new Map(live.environments.map((entry) => [environmentKey(entry.name), entry]));
   const secrets: NamedSecret[] = [];
@@ -335,5 +380,33 @@ export function planEnvironmentSecrets(desired: readonly EnvironmentEntry[], liv
       secrets.push(...namedSecrets(entry.secrets, read?.secrets ?? [], name));
     }
   }
-  return { secrets, warnings };
+  const goesWhole = new Set(desired.filter((entry) => entry.absent === true).map(({ name }) => environmentKey(name)));
+  const changes: Change[] = [];
+  for (const { name: environment, secrets: read } of live.environments) {
+    const deleted = secretsDeletedFrom(oneTime, environment).map(({ name }) => ({ name, environment }));
+    if (deleted.length === 0 || goesWhole.has(environmentKey(environment))) {
+      continue;
+    }
+    if (read?.available === true) {
+      changes.push(
+        ...secretDeletes(deleted, read.secrets, repo).map(({ name, ...write }): Change => ({
+          section: 'environments',
+          target: `${environment}: secret ${name}`,
+          entry: { name: environment, secret: { name } },
+          ...write,
+        })),
+      );
+    } else if (read === undefined) {
+      warnings.push({
+        section: 'environments',
+        key: environment,
+        field: 'secrets',
+        cause: 'not_applicable',
+        message: "GitHub's API has no address for this environment, so delete its secrets on GitHub",
+      });
+    } else if (!warnings.some(({ key }) => key !== undefined && environmentKey(key) === environmentKey(environment))) {
+      warnings.push({ section: 'environments', key: environment, field: 'secrets', ...warningForUnavailable(read) });
+    }
+  }
+  return { secrets, changes, warnings };
 }

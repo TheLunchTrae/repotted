@@ -4,6 +4,8 @@ import { type GitHub, GitHubError, pathSegment, readAllPages, repoPath, type Rep
 import { type Variable, type VariableEntry, variableOrSecretKey } from '../../profiles/schema.js';
 import { type Change, entryChange, type SectionPlan } from '../change.js';
 import { type Unavailable, unavailableFrom, warningForUnavailable } from '../endpoints.js';
+import { bodyChanges } from '../match.js';
+import type { PreviousNames } from '../one-time.js';
 
 const liveVariable = z.object({ name: z.string(), value: z.string() });
 
@@ -61,6 +63,7 @@ export function variableWrites(
   desired: readonly VariableEntry[],
   live: readonly Variable[],
   owner: string,
+  previousNames: PreviousNames = new Map(),
 ): VariableWrite[] {
   const path = `${owner}/variables`;
   const byKey = new Map(live.map((item) => [variableOrSecretKey(item.name), item]));
@@ -69,7 +72,8 @@ export function variableWrites(
   const deletes: VariableWrite[] = [];
   for (const entry of desired) {
     const { name } = entry;
-    const current = byKey.get(variableOrSecretKey(name));
+    const previousName = previousNames.get(variableOrSecretKey(name));
+    const current = byKey.get(variableOrSecretKey(previousName ?? name));
     const currentPath = `${path}/${pathSegment(current?.name ?? name)}`;
     if (entry.absent === true) {
       if (current !== undefined) {
@@ -85,24 +89,35 @@ export function variableWrites(
         fields: [{ field: 'value', to: value }],
         request: { method: 'POST', path, body: { name, value } },
       });
-    } else if (current.value !== value) {
-      updates.push({
-        name,
-        action: 'update',
-        fields: [{ field: 'value', from: current.value, to: value }],
-        request: { method: 'PATCH', path: currentPath, body: { value } },
-      });
+    } else {
+      const body = {
+        ...(previousName === undefined ? {} : { name }),
+        ...(current.value === value ? {} : { value }),
+      };
+      if (Object.keys(body).length > 0) {
+        updates.push({
+          name,
+          action: 'update',
+          fields: bodyChanges(body, current),
+          request: { method: 'PATCH', path: currentPath, body },
+        });
+      }
     }
   }
   return [...creates, ...updates, ...deletes];
 }
 
-export function planVariables(desired: readonly VariableEntry[], live: LiveVariables, repo: RepoRef): SectionPlan {
+export function planVariables(
+  desired: readonly VariableEntry[],
+  live: LiveVariables,
+  repo: RepoRef,
+  previousNames?: PreviousNames,
+): SectionPlan {
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'variables', ...warningForUnavailable(live) }] };
   }
   return {
-    changes: variableWrites(desired, live.variables, repositoryVariablesOwner(repo)).map(
+    changes: variableWrites(desired, live.variables, repositoryVariablesOwner(repo), previousNames).map(
       ({ name, action, fields, request }) => entryChange('variables', action, name, fields, request),
     ),
     warnings: [],

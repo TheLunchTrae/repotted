@@ -1,6 +1,7 @@
 import type { WrittenListSection } from '../profiles/schema.js';
 import { type Change, entryChange } from './change.js';
 import { bodyChanges, matches } from './match.js';
+import type { PreviousNames } from './one-time.js';
 
 /**
  * Entries pair with the repository's by name. Creates and updates come before
@@ -15,19 +16,21 @@ export function planEntriesById<
   base,
   desired,
   live,
+  previousNames = new Map(),
   write,
 }: {
   readonly section: WrittenListSection;
   readonly base: string;
   readonly desired: readonly (Entry | { readonly name: string; readonly absent: true })[];
   readonly live: ReadonlyMap<string, { readonly id: number; readonly stored: Stored }>;
+  readonly previousNames?: PreviousNames;
   readonly write: (entry: Entry, current: Stored | undefined) => Stored;
 }): Change[] {
   const creates: Change[] = [];
   const updates: Change[] = [];
   const deletes: Change[] = [];
   for (const entry of desired) {
-    const current = live.get(entry.name);
+    const current = live.get(previousNames.get(entry.name) ?? entry.name);
     if (entry.absent === true) {
       if (current !== undefined) {
         const request = { method: 'DELETE', path: `${base}/${current.id}` } as const;
