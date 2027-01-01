@@ -55,8 +55,8 @@ around: whatever the profiles don't list is deleted.
 
 Saving a profile changes no repository's settings. If the change gives
 repositories something new, Repotted offers to review an apply to them. After
-**Not now**, their rows say **Profile changed**, or **Not applied** if nothing
-was ever applied to them.
+**Not now**, their rows say **Profile changed**, or **Not applied** if no
+complete apply was made yet.
 
 Deleting a profile takes it off the repositories and folders that use it. What
 was already applied stays on GitHub.

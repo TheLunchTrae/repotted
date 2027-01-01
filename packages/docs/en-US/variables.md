@@ -37,8 +37,8 @@ When you save a new value for a shared variable, Repotted reads it in each
 repository and environment that gets it, and shows the value there now beside
 the new one. **Update N repositories** writes that variable alone, in the places
 you select, without an apply of the profiles. Hidden repositories aren't
-included unless **Show hidden** is on, and neither are those of owners you don't
-show.
+included unless **Show hidden** is on in the **Repositories** list, and neither
+are those of owners you don't show.
 
 A place that has another value than Repotted last knew starts deselected, and so
 does one that doesn't have the variable yet.

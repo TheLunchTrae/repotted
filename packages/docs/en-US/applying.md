@@ -67,8 +67,8 @@ edits, what you left out, and the values of secrets are gone.
 
 One-off edits are changes on top of the profiles for a single apply. They come
 before the review when you start an apply from a repository's panel. In other
-applies to one repository, **Back to edits** opens them. An apply to
-repositories that you selected in the list has none.
+applies to one repository, **Back to edits** opens them. An apply of profiles to
+several repositories, or to ones you select in the list, has none.
 
 **Change settings once** applies settings with no profile at all, to one
 repository or several. **Edit** opens the same editor as for a profile, and
