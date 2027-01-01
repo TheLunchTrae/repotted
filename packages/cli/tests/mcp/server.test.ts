@@ -319,6 +319,22 @@ test('MCP re-resolves a shared policy supplied through inline YAML before applyi
   await client.close();
 });
 
+test('a plan refuses a misspelled key in profile text or a file, rather than deleting what it lists', async () => {
+  const github = new FakeGitHub();
+  const client = await connect(github);
+  const profile = 'lables: [{ name: legacy }]\n';
+  const { write } = await temporaryFolder(onTestFinished);
+  const file = await write('misspelled.yaml', profile);
+
+  for (const source of [{ profile }, { profile_path: path.relative(examples, file) }]) {
+    const planned = await call(client, 'plan', { repository: 'lunch/app', authoritative: ['labels'], ...source });
+    expect(planned.isError).toBe(true);
+    expect(planned.text).toContain('Unrecognized key: "lables". Did you mean "labels"?');
+  }
+  expect(github.calls).toEqual([]);
+  await client.close();
+});
+
 test('MCP ownership explicitly reviews pruning and refuses new live drift', async () => {
   const github = new FakeGitHub({
     labels: [{ id: 1, name: 'legacy', color: 'ffffff', description: null, default: false }],

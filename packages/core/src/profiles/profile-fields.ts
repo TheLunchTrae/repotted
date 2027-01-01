@@ -1,12 +1,25 @@
 import { type Document, isAlias, isMap, isNode, isScalar, isSeq, type Node, Pair, visit, YAMLMap, YAMLSeq } from 'yaml';
 import { z } from 'zod';
 
+import { unknownKeys } from '#unknown-key-handling';
+
 import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
+import { closestKnownKey } from './closest-known-key.js';
 import { listSectionEntries, isListSection, profileFile } from './schema.js';
 import { yamlDocument, yamlValue } from './yaml-text.js';
 
 type FieldPath = readonly (string | number)[];
+
+export interface UnknownField {
+  readonly path: FieldPath;
+  readonly key: string;
+  readonly closestKnownKey: string | undefined;
+}
+
+export function unknownFieldMessage({ key, closestKnownKey: closest }: UnknownField): string {
+  return `Unrecognized key: ${JSON.stringify(key)}${closest === undefined ? '' : `. Did you mean "${closest}"?`}`;
+}
 
 function acceptsDiscriminator(schema: z.core.$ZodType, key: string, value: unknown): boolean {
   if (schema instanceof z.ZodDiscriminatedUnion) {
@@ -43,6 +56,16 @@ function schemaForValue(schema: z.core.$ZodType, value: unknown): z.core.$ZodTyp
   return schema;
 }
 
+function keysOfEveryBranch(schema: z.core.$ZodType): readonly string[] {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
+    return keysOfEveryBranch(schema.unwrap());
+  }
+  if (schema instanceof z.ZodDiscriminatedUnion) {
+    return schema.options.flatMap(keysOfEveryBranch);
+  }
+  return schema instanceof z.ZodObject ? Object.keys(schema.shape) : [];
+}
+
 export function holdsSecrets(value: unknown): boolean {
   return (
     typeof value === 'object' &&
@@ -72,10 +95,17 @@ export interface ProfileFieldsOptions {
 export function profileFields(
   value: unknown,
   { keepsUnknownSections = false }: ProfileFieldsOptions = {},
-): { readonly known: unknown; readonly unknown: readonly FieldPath[] } {
-  const unknown: FieldPath[] = [];
+): {
+  readonly known: unknown;
+  readonly unknown: readonly UnknownField[];
+  /** Left out of `known` too, as the target of a ruleset with `absent: true`, which needs only its name. */
+  readonly unused: readonly FieldPath[];
+} {
+  const unknown: UnknownField[] = [];
+  const unused: FieldPath[] = [];
   const read = (schema: z.core.$ZodType, value: unknown, path: FieldPath): unknown => {
-    const field = schemaForValue(schemaAt(schema, path), value);
+    const anyBranch = schemaAt(schema, path);
+    const field = schemaForValue(anyBranch, value);
     if (field instanceof z.ZodObject && isRecord(value)) {
       return Object.fromEntries(
         Object.entries(value).flatMap(([key, item]) => {
@@ -90,7 +120,11 @@ export function profileFields(
           if (field.def.catchall instanceof z.ZodUnknown || (keepsUnknownSections && path.length === 0)) {
             return [[key, item]];
           }
-          unknown.push(at);
+          if (keysOfEveryBranch(anyBranch).includes(key)) {
+            unused.push(at);
+            return [];
+          }
+          unknown.push({ path: at, key, closestKnownKey: closestKnownKey(key, Object.keys(field.shape)) });
           return [];
         }),
       );
@@ -100,7 +134,7 @@ export function profileFields(
     }
     return value;
   };
-  return { known: read(profileFile, value, []), unknown };
+  return { known: read(profileFile, value, []), unknown, unused };
 }
 
 export function moveLeadingCommentAndBlankLine(from: Node, to: Node): void {
@@ -139,8 +173,8 @@ export function removeTopLevelKey(document: Document, name: string): void {
 
 /** Only keys go; known values, their comments, and list positions stay. Returns whether any went. */
 export function removeUnknownProfileFields(document: Document, options?: ProfileFieldsOptions): boolean {
-  const { known, unknown } = profileFields(yamlValue(document), options);
-  if (unknown.length === 0) {
+  const { known, unknown, unused } = profileFields(yamlValue(document), options);
+  if (unknown.length === 0 && unused.length === 0) {
     return false;
   }
   const pairs: Pair[] = [];
@@ -241,6 +275,15 @@ export function tidyProfileDocument(document: Document, options?: ProfileFieldsO
   const removedAny = removeUnknownProfileFields(document, options);
   const settledAny = settleIgnoredBypassActorIds(document);
   return removedAny || settledAny;
+}
+
+/** Where unknown keys are refused, they stay for the check of the edited file to refuse. */
+export function tidyEditedDocument(document: Document, options?: ProfileFieldsOptions): void {
+  if (unknownKeys === 'refused') {
+    settleIgnoredBypassActorIds(document);
+  } else {
+    tidyProfileDocument(document, options);
+  }
 }
 
 export function tidiedProfileText(text: string): string {

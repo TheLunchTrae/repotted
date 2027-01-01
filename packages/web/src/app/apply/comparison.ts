@@ -16,6 +16,7 @@ import {
   settingCondition,
   skippedDrafts,
   type StagedApply,
+  unknownKeyWarning,
   visibleText,
 } from '@repotted/core';
 
@@ -939,7 +940,7 @@ export class Comparison {
               ? { settings: access.app.settings_url }
               : undefined,
         skippedDrafts: plan.skipped.map(draftNote),
-        warnings: plan.warnings.map(reviewNote),
+        warnings: [...(resolved.unknown_keys ?? []).map(unknownKeyWarning), ...plan.warnings.map(reviewNote)],
       };
     } catch (error) {
       const message = failureMessage(error, this.#onSignedOut);

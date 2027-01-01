@@ -16,6 +16,7 @@ import {
   gitHubAnswering,
   installedAccount,
   liveEnvironment,
+  liveRuleset,
 } from '../../core/tests/support/fake-github.js';
 import { temporaryFolder } from '../../core/tests/support/temporary-folder.js';
 import { installUrl, NotSignedInError } from '../src/auth/sign-in.js';
@@ -1231,6 +1232,34 @@ describe('profile commands', () => {
     expect(await readFile(file, 'utf8')).toBe('repository: { has_wiki: false }\n');
   });
 
+  test('refuses a misspelled key in every command that reads the file, before it reads or deletes anything', async () => {
+    const file = path.join(directory, 'misspelled.yaml');
+    const text = 'rulset: [{ name: Main }]\nrepository: { has_wiki: false }\n';
+    await writeFile(file, text);
+    const github = new FakeGitHub({ rulesets: [liveRuleset(1, 'Main')] });
+    const staged = path.join(directory, 'misspelled-apply.yaml');
+
+    for (const args of [
+      ['plan', 'lunch/app', '--profile', file, '--authoritative', 'rulesets'],
+      ['profile', file],
+      ['profile', file, '--set', 'repository.has_wiki=true'],
+      ['profile', file, '--set', 'repository.has_wiki=true', '--preview'],
+      ['stage', staged, '--new', 'lunch/app', '--profile', file],
+      ['stage', path.join(directory, 'misspelled-batch'), '--batch', '--new', 'lunch/app', '--profile', file],
+    ]) {
+      const result = await cli(github, ...args, '--json');
+      expect(result.code, args.join(' ')).toBe(1);
+      expect(JSON.stringify(document(result)), args.join(' ')).toContain(
+        JSON.stringify(
+          `${file} is not a valid profile:\n✖ Unrecognized key: "rulset". Did you mean "rulesets"?\n  → at rulset`,
+        ),
+      );
+    }
+    expect(github.calls).toEqual([]);
+    expect(await readFile(file, 'utf8')).toBe(text);
+    await expect(stat(staged)).rejects.toThrow('ENOENT');
+  });
+
   test('plan refuses a profile for the other kind of owner', async () => {
     const file = path.join(directory, 'for-orgs.yaml');
     await writeFile(file, 'owner_type: organization\nrepository: { has_wiki: false }\n');
@@ -1306,6 +1335,10 @@ describe('schema', () => {
     ).toBe(true);
     expect(accepts({ rulesets: [{ name: 'Old', absent: true, enforcement: 'active' }] })).toBe(true);
     expect(accepts({ pages: { absent: true, cname: 'docs.example.com' } })).toBe(true);
+    expect(accepts({ rulset: [{ name: 'Main' }] })).toBe(false);
+    expect(accepts({ repository: { has_wikii: true } })).toBe(false);
+    expect(accepts({ rulesets: [{ name: 'Main', enforcment: 'active' }] })).toBe(false);
+    expect(accepts({ rulesets: [{ name: 'Old', absent: true, enforcment: 'active' }] })).toBe(false);
     expect(accepts({ environments: [{ name: 'npm', draft: false }] })).toBe(false);
     expect(accepts({ secrets: [{ name: 'NPM_TOKEN' }, { name: 'LATER', draft: true }] })).toBe(true);
     expect(accepts({ secrets: [{ name: 'NPM_TOKEN', value: 'x' }] })).toBe(false);

@@ -1,7 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 
 import { describe, expect, test } from 'vitest';
-import { parse } from 'yaml';
 
 import { parseRepo } from '../../src/github/client.js';
 import { createPlan } from '../../src/plan/plan.js';
@@ -183,28 +182,15 @@ describe("a secret's value", () => {
     expect(message).not.toContain(pasted);
   });
 
-  test('under a misspelled key of an environment leaves a one-off apply when it starts and when it is edited', async () => {
+  test('under a misspelled key is refused in a one-off apply, which leaves nothing behind and does not repeat it', async () => {
     const file = `${folder}/misspelled.yaml`;
-    const environments = [{ name: 'production', wait_timer: 5, secret: [{ name: 'NPM_TOKEN', value: pasted }] }];
+    const environments = [{ name: 'production', secret: [{ name: 'NPM_TOKEN', value: pasted }] }];
 
-    await createStagedApply(file, 'lunch/app', [], ['labels'], { environments });
+    const message = await messageOf(createStagedApply(file, 'lunch/app', [], [], { environments }));
 
-    const created = await readFile(file, 'utf8');
-    expect(created).not.toContain(pasted);
-    expect(parse(created)).toEqual({
-      apply_to: 'lunch/app',
-      authoritative: ['labels'],
-      environments: [{ name: 'production', wait_timer: 5 }],
-    });
-    await writeFile(file, `${created}variables: [{ name: REGION, value: eu, secret: ${pasted} }]\n`);
-    await editStagedApply(file, [{ path: ['repository', 'has_wiki'], value: false }]);
-    expect(parse(await readFile(file, 'utf8'))).toEqual({
-      apply_to: 'lunch/app',
-      authoritative: ['labels'],
-      environments: [{ name: 'production', wait_timer: 5 }],
-      variables: [{ name: 'REGION', value: 'eu' }],
-      repository: { has_wiki: false },
-    });
+    expect(message).toContain('Unrecognized key: "secret". Did you mean "secrets"?');
+    expect(message).not.toContain(pasted);
+    await expect(readFile(file)).rejects.toThrow('ENOENT');
   });
 
   test.each([

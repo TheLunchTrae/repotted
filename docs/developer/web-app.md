@@ -73,13 +73,16 @@ The page bundles `packages/core` and calls it directly, as the CLI does, so
 the rules about what Repotted may write stay in one place. The only Node
 modules the engine runs are `node:fs/promises` and `node:path`; everything else it uses,
 such as hashing and base64, is on the web platform, which Node has too.
-`aliases.ts` maps those two modules for the page's bundle:
+`aliases.ts` maps those two modules, and one of the engine's own, for the page's bundle:
 
 - `node:fs/promises` to `src/engine/files.ts`, a tree of files in memory. It
   has the functions the engine calls, with Node's error codes, and no links
   or permissions. `watchFiles` reports each file written or removed, which is
   how a store keeps what the engine writes.
 - `node:path` to `src/engine/path.ts`, POSIX paths under `/`.
+- `#unknown-key-handling` to `src/engine/unknown-key-handling.ts`, which has
+  [unknown keys](architecture.md#unknown-keys) in a profile skipped rather than
+  refused.
 
 So a profile, a staged apply, and a batch are files at absolute paths in the
 page too, and the engine's functions take the same arguments there as under

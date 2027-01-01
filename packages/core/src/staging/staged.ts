@@ -15,7 +15,7 @@ import {
   settingsByKey,
 } from '../profiles/layered-settings.js';
 import { ProfileError, problemsOnLines } from '../profiles/profile-error.js';
-import { tidyProfileDocument } from '../profiles/profile-fields.js';
+import { profileFields, tidyEditedDocument } from '../profiles/profile-fields.js';
 import {
   type Adjust,
   type Drafts,
@@ -37,6 +37,9 @@ import {
   settingPath,
   settingsSections,
   setsWhatUnsetNames,
+  suggestionFor,
+  type UnknownKey,
+  unknownKeyWarning,
   type Unset,
   unsetKey,
 } from '../profiles/profile.js';
@@ -272,6 +275,7 @@ interface StagedRead {
   readonly assignedSettings: SettingsByKey | undefined;
   /** Those profiles by their real paths, in order, when this apply's own profiles are all among them. */
   readonly assignedProfiles: readonly string[] | undefined;
+  readonly unknownKeysOfAssigned: readonly UnknownKey[];
   /** The keys of what this apply's profiles set and the repository gets from another of its profiles instead. */
   readonly leftToOtherProfiles: readonly string[];
 }
@@ -293,9 +297,9 @@ async function withoutWhatOthersOverride(
   if (assigned === undefined || listedProfiles.length === 0) {
     return read;
   }
-  const { settings: assignedSettings, layers } = await layerSettings(assigned);
+  const { settings: assignedSettings, layers, unknownKeys: unknownKeysOfAssigned } = await layerSettings(assigned);
   if (!listedProfiles.every((profile) => layers.has(profile))) {
-    return { ...read, assignedSettings };
+    return { ...read, assignedSettings, unknownKeysOfAssigned };
   }
   const applied = settingsByKey((await resolveProfilesTogether(listedProfiles)).profile);
   const leftToOtherProfiles = [...applied].flatMap(([key, value]) => {
@@ -308,14 +312,17 @@ async function withoutWhatOthersOverride(
     ...read,
     assignedSettings,
     assignedProfiles: [...layers.keys()],
+    unknownKeysOfAssigned,
     leftToOtherProfiles,
     adjust: (data) => read.adjust(sameWithout(leftToOtherProfiles, data)),
   };
 }
 
-/** Its schema refuses a section it doesn't know, where a profile's goes. */
+/** Its schema refuses a section it doesn't know. */
+const leavesSectionsToSchema = { keepsUnknownSections: true };
+
 function tidyStagedDocument(document: Document): void {
-  tidyProfileDocument(document, { keepsUnknownSections: true });
+  tidyEditedDocument(document, leavesSectionsToSchema);
 }
 
 const stagedLayer: Layer<StagedRead> = {
@@ -339,9 +346,11 @@ const stagedLayer: Layer<StagedRead> = {
       listedProfiles: listed === undefined ? [] : typeof listed === 'string' ? [listed] : listed,
       assignedSettings: undefined,
       assignedProfiles: undefined,
+      unknownKeysOfAssigned: [],
       leftToOtherProfiles: [],
     };
   }),
+  unknownFields: (data) => profileFields(data, leavesSectionsToSchema).unknown,
   settle: withoutWhatOthersOverride,
   ownTopLevelKeys: new Set(['exclude', 'authoritative', 'assigned_profiles', 'one_time']),
   tidyBeforeSave: tidyStagedDocument,
@@ -395,6 +404,7 @@ export interface StagedApply {
   readonly drafts: Drafts;
   /** What stops each of those drafts from applying as it stands, and each variable that looks like a secret. */
   readonly warnings: readonly string[];
+  readonly unknown_keys?: ResolvedProfile['unknown_keys'];
   readonly sources: ProfileSources;
 }
 
@@ -438,6 +448,7 @@ function staged({
       ...overrideWarnings.map((warning) => warning.message),
       ...unmatched.map(unmatchedWarning),
     ],
+    ...(resolved.unknown_keys === undefined ? {} : { unknown_keys: resolved.unknown_keys }),
     sources: { ...sourcesWithoutExclusions(settled, exclusions), drafts },
   };
 }
@@ -833,6 +844,23 @@ function planExclusions(plan: Plan, own: StagedFile): PlanExclusion[] {
 }
 
 /**
+ * A skipped key can be a misspelled section, or in an entry of one, and full
+ * ownership would delete what it was meant to list.
+ */
+function refuseToOwnWithUnknownKeys(authoritative: readonly AuthoritativeSection[], keys: readonly UnknownKey[]): void {
+  for (const key of keys) {
+    const owned = key.path.length === 1 ? authoritative : authoritative.filter((section) => section === key.path[0]);
+    if (owned.length > 0) {
+      throw new ProfileError(
+        visibleText(
+          `Full ownership of ${owned.join(', ')} deletes what no profile lists, and ${path.basename(key.file)} has a key Repotted doesn't know: ${z.core.toDotPath([...key.path])}.${suggestionFor(key)} Correct or remove it first.`,
+        ),
+      );
+    }
+  }
+}
+
+/**
  * `accept` sees the staged apply as the plan's one read of its file finds it,
  * before GitHub is read, and throws to refuse it.
  */
@@ -844,6 +872,8 @@ export async function planStagedApply(
   const read = await resolveLayer(file, stagedLayer);
   const resolved = staged(read);
   accept(resolved);
+  const unknownKeys = resolved.unknown_keys ?? [];
+  refuseToOwnWithUnknownKeys(resolved.authoritative, [...unknownKeys, ...read.head.unknownKeysOfAssigned]);
   const keptFromOwnership = [
     ...new Set([...resolved.exclude, ...read.head.aliases, ...suppliedByOtherProfiles(read.head, resolved)]),
   ];
@@ -886,6 +916,7 @@ export async function planStagedApply(
     source: { staged: resolved.file },
     warnings: [
       ...created.warnings,
+      ...unknownKeys.map((key) => ({ message: unknownKeyWarning(key) })),
       ...read.overrideWarnings,
       ...read.unmatched.map((exclusion) => ({ exclusion, message: unmatchedWarning(exclusion) })),
     ],

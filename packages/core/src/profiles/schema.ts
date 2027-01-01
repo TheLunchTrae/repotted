@@ -1007,6 +1007,15 @@ export const profileFile = z.object({
   drafts: draftSettings.optional(),
 });
 
+/** A key that only another kind of the entry uses, as the target of a ruleset to delete, is left unused rather than refused. */
+function takeKeysOfOtherBranches(union: z.core.JSONSchema.BaseSchema): void {
+  const branches = (union.oneOf ?? []).flatMap((branch) => branch.oneOf ?? [branch]);
+  const keys = branches.flatMap((branch) => Object.keys(branch.properties ?? {}));
+  for (const branch of branches) {
+    branch.properties = { ...Object.fromEntries(keys.map((key) => [key, {}])), ...branch.properties };
+  }
+}
+
 /**
  * It holds each key and the values it takes, but not the checks that span
  * keys, such as merge commit pairs and repeated names, which only Repotted
@@ -1018,6 +1027,14 @@ export function profileFileJsonSchema(): Record<string, unknown> {
     io: 'input',
     // `undefined` is `unmarked`: an entry branch that leaves a marking key out.
     unrepresentable: ({ zodSchema }) => (zodSchema._zod.def.type === 'undefined' ? { not: {} } : 'throw'),
+    override: ({ zodSchema, jsonSchema }) => {
+      if (zodSchema instanceof z.ZodObject && zodSchema.def.catchall === undefined) {
+        jsonSchema.additionalProperties = false;
+      }
+      if (zodSchema instanceof z.ZodDiscriminatedUnion) {
+        takeKeysOfOtherBranches(jsonSchema);
+      }
+    },
   });
 }
 

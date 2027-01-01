@@ -100,6 +100,9 @@ a repository beside its profiles, or for a single apply of profiles.
 - In an apply of a profile that the repository doesn't use yet, the repository's
   other profiles don't count as part of the list.
 - **Change settings once** doesn't have it, since no profiles apply there.
+- A profile with a [key that Repotted doesn't
+  know](profile-file.md#keys-that-repotted-doesnt-know), such as a misspelled
+  section, can't be applied with it.
 
 The review shows each deletion, and **Leave out** keeps an entry.
 

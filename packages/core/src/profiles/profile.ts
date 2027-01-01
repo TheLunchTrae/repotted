@@ -16,6 +16,8 @@ import {
 } from 'yaml';
 import { z } from 'zod';
 
+import { unknownKeys } from '#unknown-key-handling';
+
 import { repoPattern } from '../github/client.js';
 import { isDeepEqual } from '../shared/equal.js';
 import { pathFromFolder } from '../shared/file-paths.js';
@@ -32,7 +34,9 @@ import {
   moveLeadingCommentAndBlankLine,
   profileFields,
   removeTopLevelKey,
-  tidyProfileDocument,
+  tidyEditedDocument,
+  type UnknownField,
+  unknownFieldMessage,
 } from './profile-fields.js';
 import { assertProfileTextSize, readProfileFile } from './profile-size.js';
 import {
@@ -79,10 +83,13 @@ import { activeProfileSettings, activeSettings } from './setting-dependencies.js
 import { variablesLikeSecrets } from './variable-values.js';
 import { parseYaml, yamlDocument, yamlDocumentIfValid } from './yaml-text.js';
 
-function schemaError(source: string, noun: string, error: z.ZodError): ProfileError {
-  return new ProfileError(`${visibleText(source)} is not a valid ${noun}:\n${problemsOnLines(error)}`, {
-    problems: error.issues.map((issue) => ({ file: source, path: issue.path, message: issue.message })),
-  });
+function schemaError(source: string, noun: string, issues: z.core.$ZodIssue[]): ProfileError {
+  return new ProfileError(
+    `${visibleText(source)} is not a valid ${noun}:\n${problemsOnLines(new z.ZodError(issues))}`,
+    {
+      problems: issues.map((issue) => ({ file: source, path: issue.path, message: issue.message })),
+    },
+  );
 }
 
 /** For a profile merged from several files, whose problems can each be in another one. */
@@ -171,6 +178,8 @@ export interface Layer<Read extends LayerRead> {
   readonly noun: string;
   /** Checks the whole file and yields its layer, its adjust, and anything else the file says, from one parse. */
   readonly schema: z.ZodType<Read>;
+  /** The keys in a file that `schema` would drop without a word. */
+  readonly unknownFields: (data: unknown) => readonly UnknownField[];
   readonly ownTopLevelKeys: ReadonlySet<string>;
   /** Finishes a read that depends on files it doesn't build on, named from the file's folder. */
   readonly settle?: (read: Read, folder: string, listedProfiles: readonly string[]) => Promise<Read>;
@@ -221,8 +230,9 @@ const profileLayer: Layer<LayerRead> = {
       }
     })
     .transform((layer) => ({ layer })),
+  unknownFields: (data) => profileFields(data).unknown,
   ownTopLevelKeys: new Set(['references', ...Object.keys(profileReferences.shape).map((key) => `references.${key}`)]),
-  tidyBeforeSave: tidyProfileDocument,
+  tidyBeforeSave: tidyEditedDocument,
   check: () => undefined,
 };
 
@@ -381,6 +391,7 @@ interface ParsedLayer<Read extends LayerRead> {
   readonly own: OwnProfile;
   readonly drafts: Drafts;
   readonly listedProfiles: readonly string[];
+  readonly unknownFields: readonly UnknownField[];
 }
 
 const parsedTexts = new RecentResults<{ readonly data: unknown }>();
@@ -393,9 +404,20 @@ function parsedText(text: string, source?: string): unknown {
 }
 
 function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, kind: Layer<Read>): ParsedLayer<Read> {
-  const result = kind.schema.safeParse(parsedText(text, source) ?? {});
-  if (!result.success) {
-    throw schemaError(source, kind.noun, result.error);
+  const data = parsedText(text, source) ?? {};
+  const unknownFields = kind.unknownFields(data);
+  const result = kind.schema.safeParse(data);
+  const refused = unknownKeys === 'refused' ? unknownFields : [];
+  if (!result.success || refused.length > 0) {
+    throw schemaError(source, kind.noun, [
+      ...refused.map((field) => ({
+        code: 'custom' as const,
+        path: [...field.path],
+        message: unknownFieldMessage(field),
+        input: undefined,
+      })),
+      ...(result.error?.issues ?? []),
+    ]);
   }
   const layer = result.data.layer;
   const section = definitionSectionOf(layer.kind);
@@ -464,6 +486,7 @@ function parseLayerAfresh<Read extends LayerRead>(text: string, source: string, 
     own: { ...settings, ...own },
     drafts: ownDrafts,
     listedProfiles: result.data.listedProfiles ?? [],
+    unknownFields,
   };
 }
 
@@ -763,6 +786,12 @@ export type ProfileSources = Readonly<
   }
 >;
 
+export interface UnknownKey {
+  readonly file: string;
+  readonly path: readonly (string | number)[];
+  readonly closest_known_key?: string;
+}
+
 export interface ResolvedProfile {
   readonly kind?: ProfileFileKind | undefined;
   readonly references?: ProfileFile['references'];
@@ -778,6 +807,8 @@ export interface ResolvedProfile {
   readonly linked_environments?: Readonly<Record<string, EnvironmentEntryInFile>> | undefined;
   /** What stops each draft from applying as it stands, and each variable that looks like a secret. */
   readonly warnings: readonly string[];
+  /** Only when unknown keys are skipped, and a file has one. */
+  readonly unknown_keys?: readonly UnknownKey[];
   readonly sources: ProfileSources;
   /** Null when no file in the chain sets the owner type. */
   readonly owner_source: string | null;
@@ -819,6 +850,7 @@ interface Link {
   /** The definitions those variables come from. They set nothing outside their environments. */
   readonly environmentVariables: readonly Link[];
   readonly drafts: Drafts;
+  readonly unknownFields: readonly UnknownField[];
   /**
    * The place, in the first file's list, of the profile that brings this file,
    * as itself or as a reference. Undefined for the first file and its references.
@@ -828,15 +860,48 @@ interface Link {
 
 function linkWithoutReferences(
   file: string,
-  { read, own, drafts }: ParsedLayer<LayerRead>,
+  { read, own, drafts, unknownFields }: ParsedLayer<LayerRead>,
   listedAt?: number,
   directory = path.dirname(file),
 ): Link {
-  return { file, directory, layer: read.layer, parsed: own, applied: own, environmentVariables: [], drafts, listedAt };
+  return {
+    file,
+    directory,
+    layer: read.layer,
+    parsed: own,
+    applied: own,
+    environmentVariables: [],
+    drafts,
+    unknownFields,
+    listedAt,
+  };
 }
 
 function linksWithEnvironmentVariables(links: readonly Link[]): Link[] {
   return links.flatMap((link) => [link, ...link.environmentVariables]);
+}
+
+export function suggestionFor({ closest_known_key: closest }: UnknownKey): string {
+  return closest === undefined ? '' : ` Did you mean "${closest}"?`;
+}
+
+/** For a plan that skips the key. */
+export function unknownKeyWarning(key: UnknownKey): string {
+  return visibleText(
+    `Skipped ${z.core.toDotPath([...key.path])} in ${path.basename(key.file)}, a key Repotted doesn't know.${suggestionFor(key)}`,
+  );
+}
+
+/** A file can be in the chain more than once, as when two environments reference it. */
+function unknownKeysIn(chain: readonly Link[]): UnknownKey[] {
+  const fieldsByFile = new Map(linksWithEnvironmentVariables(chain).map((link) => [link.file, link.unknownFields]));
+  return [...fieldsByFile].flatMap(([file, fields]) =>
+    fields.map(({ path: at, closestKnownKey }) => ({
+      file,
+      path: at,
+      ...(closestKnownKey === undefined ? {} : { closest_known_key: closestKnownKey }),
+    })),
+  );
 }
 
 /** The entry as a file in `to` would write it, when a file in `from` has it. */
@@ -1326,6 +1391,7 @@ function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adj
     );
   }
   const applied = checked.data;
+  const skippedKeys = unknownKeysIn(chain);
   const appliedEnvironments = new Set((applied.environments ?? []).map((entry) => environmentKey(entry.name)));
   const linked = Object.fromEntries(
     Object.entries(linkedEnvironments(chain)).filter(([key]) => appliedEnvironments.has(key)),
@@ -1356,6 +1422,7 @@ function resolveChainAfresh(chain: readonly Link[], source: string, adjust?: Adj
           ({ message }) => message,
         ),
       ],
+      ...(skippedKeys.length === 0 ? {} : { unknown_keys: skippedKeys }),
       sources: {
         ...sourcesOf(merged),
         drafts: {

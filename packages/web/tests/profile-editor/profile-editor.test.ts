@@ -536,8 +536,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Every setting under a node of the profile's JSON Schema, by path: the properties that have none of their own. */
+/**
+ * Every setting under a node of the profile's JSON Schema, by path: the properties that have none of their own.
+ * An empty node is a key that only another branch uses.
+ */
 function schemaSettings(node: unknown, path: string): string[] {
+  if (isRecord(node) && Object.keys(node).length === 0) {
+    return [];
+  }
   const branches = isRecord(node) ? [node, ...['anyOf', 'oneOf', 'allOf'].flatMap((key) => node[key] ?? [])] : [];
   const properties = branches.flatMap((branch) =>
     isRecord(branch) && isRecord(branch['properties']) ? Object.entries(branch['properties']) : [],
