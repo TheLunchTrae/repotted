@@ -109,6 +109,8 @@ export type ApplyState =
   | ({
       readonly kind: 'editing';
       readonly fromProfile: boolean;
+      /** False for edits alone, unless the repository's saved ownership came with them. */
+      readonly offersOwnership: boolean;
       /** False when it starts from the repository's own settings or shared variables alone, or from the repository as it is. */
       readonly hasProfileToSaveTo: boolean;
       /** Edits can't be saved to a profile built into Repotted. */
@@ -213,6 +215,7 @@ export class Apply {
   #assignmentKey: string | undefined;
   /** Whether it applies all of the repository's profiles, with its saved ownership. */
   #appliesWholeAssignment = false;
+  #startedWithOwnership = false;
   #file: string | undefined;
   /** Its page is gone, so the queue is what can say that something wasn't written. */
   #leftWhileApplying = false;
@@ -363,6 +366,7 @@ export class Apply {
     this.#appliesWholeAssignment = usesAssignment;
     this.#assignmentKey = usesAssignment ? assignmentKey(this.#assignments, repository) : undefined;
     const owned = authoritative ?? (usesAssignment ? this.#assignments.authoritativeOf(repository) : []);
+    this.#startedWithOwnership = owned.length > 0;
     const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
     this.#file = file;
     this.addToRepositoryProfiles.value = true;
@@ -485,6 +489,7 @@ export class Apply {
       repository,
       profileNames: shownNamesOf(this.#assignments, staged.profiles),
       fromProfile: staged.profiles.length > 0,
+      offersOwnership: staged.profiles.length > 0 || this.#startedWithOwnership,
       hasProfileToSaveTo: staged.profiles.some(
         (profile) =>
           !ownSettings.includes(profile) && !this.#assignments.isVariable(this.#assignments.pathOf(profile) ?? profile),

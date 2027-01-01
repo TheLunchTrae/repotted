@@ -1471,6 +1471,18 @@ test('full ownership waits while a one-off edit is not valid', async ({ page }) 
   await expect(labels).toBeEnabled();
 });
 
+test('full ownership is a choice only in an apply of profiles', async ({ page }) => {
+  const ownership = page.getByRole('group', { name: 'Full section ownership', exact: true });
+  await page.goto('/?repository=lunch/api');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('radiogroup', { name: 'Wiki', exact: true })).toBeVisible();
+  await expect(ownership).toHaveCount(0);
+
+  await page.goto('/?repository=lunch/api');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(ownership).toBeVisible();
+});
+
 test('Escape clears the search of a comparison', async ({ page }) => {
   await page.goto('/?repository=lunch/api');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();

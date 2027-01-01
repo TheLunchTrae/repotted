@@ -1066,7 +1066,9 @@ recorded in the meantime counts, and anything else still to be applied keeps the
 repository as changed.
 
 `Apply` uses saved ownership when its source list matches the assignment;
-an explicit ownership argument overrides it for that apply. `BatchApply`
+an explicit ownership argument overrides it for that apply. The editor offers
+the choice only where profiles apply, since it makes them the whole list for a
+section, which a one-time apply's edits never are. `BatchApply`
 writes each assignment's ownership to its own staged file before planning.
 Both carry a snapshot of effective profile order and ownership through the
 review and check it after engine revalidation, before writes begin. A changed

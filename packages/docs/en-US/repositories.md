@@ -89,7 +89,7 @@ Normally, rulesets, environments, variables, labels, and Actions policies that
 no profile lists stay as they are. With **Full section ownership** on for one of
 these sections, the profiles are the complete list: an apply of all the
 repository's profiles deletes everything else in the section. You turn it on for
-a repository beside its profiles, or for a single apply.
+a repository beside its profiles, or for a single apply of profiles.
 
 - Deleting an environment deletes its secrets and variables, and deleting a
   label takes it off issues and pull requests.
@@ -97,9 +97,9 @@ a repository beside its profiles, or for a single apply.
   deleted.
 - It never deletes a repository's secrets, the variables inside an environment
   that stays, or rulesets that the organization set.
-- In an apply of settings without a profile, or of a profile that the repository
-  doesn't use yet, the repository's other profiles don't count as part of the
-  list.
+- In an apply of a profile that the repository doesn't use yet, the repository's
+  other profiles don't count as part of the list.
+- **Change settings once** doesn't have it, since no profiles apply there.
 
 The review shows each deletion, and **Leave out** keeps an entry.
 
