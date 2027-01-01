@@ -1,5 +1,5 @@
 import type { GuidePage } from '../page.js';
-import { CodeBlock, GuideLink, Note, Steps, Table } from '../parts.js';
+import { CodeBlock, GuideLink, Note, Table } from '../parts.js';
 
 export const commandLine: GuidePage = {
   slug: 'command-line',
@@ -983,7 +983,7 @@ docker/build-push-action@v6: docker/build-push-action, tag v6
             mistakes. It works in editors that use the YAML language server, such as Visual Studio Code with the Red Hat
             YAML extension.
           </p>
-          <Steps>
+          <ol>
             <li>
               Save the schema beside your profiles: <code>npx repotted schema &gt; profile.schema.json</code>
             </li>
@@ -991,7 +991,7 @@ docker/build-push-action@v6: docker/build-push-action, tag v6
               Put this comment on the first line of each profile, with a blank line after it. For a profile in a folder
               below, write the path from there, such as <code>../profile.schema.json</code>.
             </li>
-          </Steps>
+          </ol>
           <CodeBlock label="A profile that names its schema">{`
 # yaml-language-server: $schema=profile.schema.json
 

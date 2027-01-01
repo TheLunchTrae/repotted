@@ -24,10 +24,6 @@ export function Note({ children }: { readonly children: ComponentChildren }): JS
   return <div class="guide-note">{children}</div>;
 }
 
-export function Steps({ children }: { readonly children: ComponentChildren }): JSX.Element {
-  return <ol class="guide-steps">{children}</ol>;
-}
-
 /** A block of code that scrolls sideways on its own, so it takes the keyboard's focus to be scrolled with. */
 export function CodeBlock({ label, children }: { readonly label: string; readonly children: string }): JSX.Element {
   return (

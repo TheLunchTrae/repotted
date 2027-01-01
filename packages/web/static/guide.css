@@ -160,19 +160,12 @@
   font-size: 17px;
 }
 
-.guide-content section :is(ul, ol):not([class]),
-.guide-steps {
+.guide-content section :is(ul, ol):not([class]) {
   padding-inline-start: 24px;
 }
 
-.guide-content section :is(ul, ol):not([class]) > li + li,
-.guide-steps > li + li {
+.guide-content section :is(ul, ol):not([class]) > li + li {
   margin-top: 8px;
-}
-
-.guide-steps > li::marker {
-  color: var(--link);
-  font-weight: 700;
 }
 
 .guide-content li > ul {
