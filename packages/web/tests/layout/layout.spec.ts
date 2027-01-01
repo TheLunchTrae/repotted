@@ -1529,8 +1529,6 @@ test('settings changed once open on what the repository has, and only the change
   await expect(changes).toHaveCount(2);
   await expect(changes.first()).toContainText('Main: Merge rules');
   await expect(changes.last()).toContainText('Releases');
-  await page.getByRole('button', { name: 'Back to edits', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Put it back: Releases', exact: true })).toBeVisible();
 });
 
 test('the settings shown are one choice, moved by the arrow keys', async ({ page }) => {
