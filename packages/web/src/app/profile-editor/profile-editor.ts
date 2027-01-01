@@ -1344,7 +1344,8 @@ export class ProfileEditor {
       return changed.some(
         (row) =>
           row.list === section &&
-          (key === undefined || (row.savedName === key && (field === undefined || cause !== 'unloadable'))),
+          (key === undefined ||
+            ((row.savedName ?? row.nameNowOrBefore) === key && (field === undefined || cause !== 'unloadable'))),
       );
     });
   }

@@ -605,10 +605,19 @@ export class Apply {
   async #edit(repository: string, file: string, current: () => boolean, justImported = false): Promise<ApplyState> {
     const open = this.editor.value;
     if (open?.startsFromGitHub === true) {
+      let problem: string | undefined;
       if (this.#existingSettingsAreOutOfDate) {
-        await this.#readExistingSettings(repository, file, open);
+        try {
+          await this.#readExistingSettings(repository, file, open);
+        } catch (error) {
+          if (isSignedOut(error)) {
+            throw error;
+          }
+          // Every review reads again, and an edit that stands in the way of that can only be undone here.
+          problem = cleaned(messageOf(error), file);
+        }
       }
-      return current() ? this.#openOn(open, repository) : { kind: 'idle' };
+      return current() ? this.#openOn(open, repository, problem) : { kind: 'idle' };
     }
     const staged = await resolveStagedApply(file);
     const editor = editorOfOneOffEdits(file, justImported, () => this.#ownerTypeOf(repository));

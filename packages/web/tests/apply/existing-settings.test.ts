@@ -737,3 +737,36 @@ test('a new secret that someone else added first still gets the value typed here
   await apply.apply();
   expect(apply.state.value.kind).toBe('applied');
 });
+
+test('the edits open after an apply though they can no longer be read, so the one in the way can be undone', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  await editor.choose(field('repository.has_wiki'), false);
+  await editor.addEntry('labels', { name: 'idea', color: '00ff00' });
+  await editor.takeOut(entry(editor, 'environments', 'staging'));
+  await apply.review();
+  github.fail('DELETE /repos/lunch/app/environments/staging', answered(500, 'Server Error'), 1);
+  github.fail('GET /repos/lunch/app/labels', answered(403, 'Resource not accessible by integration'));
+  Object.assign(github.state.repository, { has_wiki: false });
+
+  await apply.apply();
+  expect(describeState(apply.state.value)).toContain("can't be now");
+  await apply.backToEdits();
+
+  expect(apply.state.value.kind).toBe('editing');
+  expect(apply.editError.value).toContain("could be read when this apply started, and can't be now");
+  await editor.resetEntry(entry(editor, 'labels', 'idea'));
+  await apply.review();
+  expect(changesIn(apply)).toEqual(['delete staging']);
+});
+
+test('a new ruleset stops the review while GitHub has two of its name', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  await editor.addEntry('rulesets', { name: 'New', target: 'branch', enforcement: 'active' });
+  github.state.rulesets.push(liveRuleset(8, 'New'), liveRuleset(9, 'New'));
+
+  await apply.review();
+
+  expect(describeState(apply.state.value)).toContain("can't be now");
+});
