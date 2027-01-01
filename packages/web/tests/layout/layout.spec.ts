@@ -2380,7 +2380,7 @@ test('what only organizations have shows for the repositories of one alone, in a
   await expect(page.getByRole('radio', { name: 'Branches', exact: true })).toBeVisible();
   await expect(pushes).toHaveCount(0);
   await expect(evaluate).toHaveCount(0);
-  await page.getByRole('button', { name: 'Manage the bypass list', exact: true }).click();
+  await page.getByRole('button', { name: 'Set the bypass list', exact: true }).click();
   await page.getByText('Add bypass', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Deploy keys', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Team by ID…', exact: true })).toHaveCount(0);
