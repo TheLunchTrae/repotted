@@ -24,7 +24,9 @@ Everything after that is ordinary Markdown, with these few rules:
 - Link to another page by its file, and to a section by its heading, as in
   `[the review](applying.md#read-the-review)`. GitHub and editors follow these
   links too. The anchor is the heading in lowercase, with hyphens for its
-  spaces, so when a heading changes, the links to it change too.
+  spaces, so when a heading changes, the links to it change too. No two
+  headings on a page can have the same words. A link to anything outside the
+  guide is a whole `https` address.
 - Write the words on a control in bold, as the app shows them.
 - A quote (`>`) is a note, which stands out from the text.
 - HTML isn't allowed, and stops the build.

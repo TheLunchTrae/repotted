@@ -37,11 +37,18 @@ function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 }
 
-const linkToPage = /^([\w-]+)\.md(#.*)?$/u;
+const linkToPage = /^(?:\.\/)?([\w-]+)\.md(#.*)?$/u;
+const linkToSectionOrSite = /^(?:#|https:\/\/)/u;
 
-/** Turns Markdown into the page's HTML. `addressOf` gives the address of another page, by its file's name. */
-export function renderMarkdown(markdown: string, addressOf: (page: string) => string): PageBody {
-  let lastHeading = '';
+interface MarkdownPage {
+  readonly title: string;
+  readonly markdown: string;
+  /** The address of a page, by the name of its file. */
+  readonly addressOf: (name: string) => string;
+}
+
+export function renderMarkdown({ title, markdown, addressOf }: MarkdownPage): PageBody {
+  let lastHeading = title;
   const marked = new Marked({
     renderer: {
       heading(token) {
@@ -50,13 +57,16 @@ export function renderMarkdown(markdown: string, addressOf: (page: string) => st
       },
       link({ href, tokens }) {
         const [, page, section = ''] = linkToPage.exec(href) ?? [];
+        if (page === undefined && !linkToSectionOrSite.test(href)) {
+          throw new Error(`Link to a page of the guide by its file, or to anything else by its https address: ${href}`);
+        }
         const address = page === undefined ? href : `${addressOf(page)}${section}`;
         return `<a href="${escapeHtml(address)}">${this.parser.parseInline(tokens)}</a>`;
       },
       // A block of code scrolls sideways on its own, so it takes the keyboard's focus to be scrolled with.
       code({ text }) {
         const label = escapeHtml(`Example: ${lastHeading}`);
-        return `<pre class="guide-code" tabindex="0" role="region" aria-label="${label}"><code>${escapeHtml(text)}</code></pre>`;
+        return `<pre class="guide-code" tabindex="0" role="group" aria-label="${label}"><code>${escapeHtml(text)}</code></pre>`;
       },
       blockquote({ tokens }) {
         return `<div class="guide-note">${this.parser.parse(tokens)}</div>`;

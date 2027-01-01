@@ -169,7 +169,7 @@ function textsInMarkdown(file) {
   const finish = () => {
     const text = (paragraph?.text ?? '')
       .replaceAll(/`[^`]*?([.!?:…]?)`/gu, 'code$1')
-      .replaceAll(/\*\*[^*]*[^*.]\*\*/gu, 'control')
+      .replaceAll(/\*\*[^*]*[^*.:]\*\*/gu, 'control')
       .replaceAll('**', '')
       .replaceAll(/\[([^\]]*)\]\([^)]*\)/gu, '$1');
     if (/\p{L}/u.test(text)) {

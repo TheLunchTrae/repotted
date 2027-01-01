@@ -134,13 +134,16 @@
 }
 
 .guide-summary {
-  margin-top: 8px;
   font-size: 18px;
   line-height: 1.5;
 }
 
-.guide-introduction > * {
+.guide-content :is(.guide-summary, .guide-introduction > *) {
   margin-top: 16px;
+}
+
+:is(.guide-note, .guide-content li) > * + * {
+  margin-top: 8px;
 }
 
 .guide-content section {
@@ -165,10 +168,6 @@
 }
 
 .guide-content section :is(ul, ol):not([class]) > li + li {
-  margin-top: 8px;
-}
-
-.guide-content li > ul {
   margin-top: 8px;
 }
 

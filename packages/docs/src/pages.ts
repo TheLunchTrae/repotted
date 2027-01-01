@@ -33,29 +33,30 @@ const pageFile = /^---\n(.*?\n)---\n(.*)$/su;
 export async function readGuide(folder: URL): Promise<readonly GuideGroup[]> {
   const groups = contentsSchema.parse(parse(await readFile(new URL(contentsFile, folder), 'utf8')));
   const names = groups.flatMap(({ pages }) => pages);
-  const unlisted = (await readdir(folder)).filter((file) => !names.some((name) => file === `${name}.md`));
-  if (unlisted.some((file) => file !== contentsFile)) {
-    throw new Error(
-      `${contentsFile} lists no page for ${unlisted.filter((file) => file !== contentsFile).join(', ')}.`,
-    );
+  const files = (await readdir(folder)).filter((file) => file.endsWith('.md'));
+  const unlisted = files.filter((file) => !names.includes(file.replace('.md', '')));
+  if (unlisted.length > 0) {
+    throw new Error(`${contentsFile} doesn't list ${unlisted.join(', ')}.`);
   }
 
   const addressOf = (name: string): string => {
     if (!names.includes(name)) {
-      throw new Error(`A link leads to ${name}.md, and ${contentsFile} lists no such page.`);
+      throw new Error(`${contentsFile} lists no page for the link to ${name}.md.`);
     }
     return name === names[0] ? guideHome : `${guideHome}/${name}`;
   };
   const readPage = async (name: string): Promise<GuidePage> => {
-    const [, frontmatter, markdown] = pageFile.exec(await readFile(new URL(`${name}.md`, folder), 'utf8')) ?? [];
-    if (frontmatter === undefined || markdown === undefined) {
-      throw new Error(`${name}.md has to start with its title and summary, between two lines of ---.`);
+    const source = await readFile(new URL(`${name}.md`, folder), 'utf8');
+    try {
+      const [, frontmatter, markdown] = pageFile.exec(source) ?? [];
+      if (frontmatter === undefined || markdown === undefined) {
+        throw new Error('A page starts with its title and summary, between two lines of ---.');
+      }
+      const { title, summary } = frontmatterSchema.parse(parse(frontmatter));
+      return { address: addressOf(name), title, summary, ...renderMarkdown({ title, markdown, addressOf }) };
+    } catch (error) {
+      throw new Error(`${name}.md: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
-    return {
-      address: addressOf(name),
-      ...frontmatterSchema.parse(parse(frontmatter)),
-      ...renderMarkdown(markdown, addressOf),
-    };
   };
   return Promise.all(
     groups.map(async ({ title, pages }) => ({ title, pages: await Promise.all(pages.map(readPage)) })),

@@ -59,10 +59,17 @@ test('the pages hold nothing that the Content Security Policy refuses', () => {
   }
 });
 
+const addressOf = (name: string): string => `/guide/${name}`;
+
 test('Markdown becomes the HTML that the style sheet expects', () => {
-  const { introduction, sections } = renderMarkdown(
-    [
-      'See [applying](applying.md#the-review) and [GitHub](https://github.com/?a=1&b=2).',
+  const { introduction, sections } = renderMarkdown({
+    title: 'The plan',
+    markdown: [
+      'See [applying](./applying.md#review) and [GitHub](https://github.com/?a=1&b=2).',
+      '',
+      '```sh',
+      'repotted plan',
+      '```',
       '',
       '## What `plan` prints',
       '',
@@ -76,11 +83,14 @@ test('Markdown becomes the HTML that the style sheet expects', () => {
       'name: "<app>"',
       '```',
     ].join('\n'),
-    (page) => `/guide/${page}`,
-  );
+    addressOf,
+  });
 
   expect(introduction).toBe(
-    '<p>See <a href="/guide/applying#the-review">applying</a> and <a href="https://github.com/?a=1&amp;b=2">GitHub</a>.</p>\n',
+    [
+      '<p>See <a href="/guide/applying#review">applying</a> and <a href="https://github.com/?a=1&amp;b=2">GitHub</a>.</p>\n',
+      '<pre class="guide-code" tabindex="0" role="group" aria-label="Example: The plan"><code>repotted plan</code></pre>',
+    ].join(''),
   );
   expect(sections).toEqual([
     {
@@ -91,18 +101,16 @@ test('Markdown becomes the HTML that the style sheet expects', () => {
         '<div class="guide-note"><p>A note.</p>\n</div>',
         '<div class="guide-table"><table><thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>',
         '<tbody><tr><td><code>a|b</code></td><td>1 &lt; 2</td></tr></tbody></table></div>',
-        '<pre class="guide-code" tabindex="0" role="region" aria-label="Example: What plan prints">',
+        '<pre class="guide-code" tabindex="0" role="group" aria-label="Example: What plan prints">',
         '<code>name: &quot;&lt;app>&quot;</code></pre>',
       ].join(''),
     },
   ]);
 });
 
-test('a page with HTML in it, or a link to a page that the guide lacks, stops the build', () => {
-  expect(() => renderMarkdown('<br>', (page) => page)).toThrow('Write this in Markdown, not HTML: <br>');
-  expect(() =>
-    renderMarkdown('[Gone](gone.md)', (page) => {
-      throw new Error(`no ${page}`);
-    }),
-  ).toThrow('no gone');
+test.each([
+  ['<br>', 'Write this in Markdown, not HTML: <br>'],
+  ['[README](../../../README.md)', 'by its https address: ../../../README.md'],
+])('the build stops on %s', (markdown, message) => {
+  expect(() => renderMarkdown({ title: 'Page', markdown, addressOf })).toThrow(message);
 });
