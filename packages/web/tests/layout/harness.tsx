@@ -13,11 +13,14 @@
 // `?secrets-to-enter` adds a profile that lists secrets, one of them set in every
 // repository, gives it to lunch/infra, and has an earlier visit that closed before it set the longest-named one.
 // With `&filler-values`, the one that is set holds the filler value in lunch/infra and lunch/app.
+// `?existing-settings` has every repository hold rulesets, environments, variables, and secrets on GitHub, and
+// lets the App change them.
 // `?archived-hidden` leaves its archived repository out of the list, as it is until someone shows it.
 
 import type { GitHub } from '@repotted/core';
 import { render } from 'preact';
 
+import { documentedSettings } from '../../../core/tests/support/documented-repository.js';
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import {
   answered,
@@ -25,6 +28,9 @@ import {
   FakeFleet,
   FakeGitHub,
   type FakeRepository,
+  type FakeState,
+  liveEnvironment,
+  liveRuleset,
   record,
 } from '../../../core/tests/support/fake-github.js';
 import { Account } from '../../src/app/account/account.js';
@@ -76,6 +82,7 @@ const longSecretName = 'APP_STORE_CONNECT_DISTRIBUTION_CERTIFICATE_PASSWORD';
 const npmTokenSetAt = '2026-10-04T12:00:00Z';
 const assignsVariables = new URLSearchParams(location.search).has('assigned-variables');
 const asksForSecrets = new URLSearchParams(location.search).has('secrets-to-enter');
+const hasExistingSettings = new URLSearchParams(location.search).has('existing-settings');
 const holdsFiller = new URLSearchParams(location.search).has('filler-values');
 const account: FakeAccount = {
   login: 'trae',
@@ -92,8 +99,8 @@ const account: FakeAccount = {
         actions: 'write',
         contents: 'write',
         metadata: 'read',
-        ...(assignsVariables ? { actions_variables: 'write' } : {}),
-        ...(asksForSecrets ? { secrets: 'write', environments: 'write' } : {}),
+        ...(assignsVariables || hasExistingSettings ? { actions_variables: 'write' } : {}),
+        ...(asksForSecrets || hasExistingSettings ? { secrets: 'write', environments: 'write' } : {}),
       },
       repositories: repositories.filter((item) => item.full_name.startsWith('lunch/')),
     },
@@ -110,6 +117,29 @@ const paymentMethodMissing = answered(
   402,
   'Please ensure your account has a valid payment method on file to access this service.',
 );
+function existingEntries(): Pick<FakeState, 'rulesets' | 'environments'> {
+  return {
+    rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Releases', { target: 'tag' })],
+    environments: [
+      liveEnvironment('a-production-environment-with-a-long-name', {
+        wait_timer: 15,
+        variables: [
+          { name: 'LOG_LEVEL', value: 'info' },
+          { name: 'A_VARIABLE_SOMEONE_ADDED_ON_GITHUB_ITSELF', value: `sha256-${'0123456789abcdef'.repeat(20)}` },
+        ],
+        secrets: [
+          { name: 'NPM_TOKEN', updated_at: npmTokenSetAt },
+          { name: longSecretName, updated_at: npmTokenSetAt },
+        ],
+      }),
+      liveEnvironment('staging', {
+        variables: [{ name: 'LOG_LEVEL', value: 'debug' }],
+        secrets: [{ name: 'NPM_TOKEN', updated_at: npmTokenSetAt }],
+      }),
+    ],
+  };
+}
+
 const fakes = names.map((name) => {
   const labels =
     name === 'lunch/infra' ? [{ id: 1, name: 'question', color: 'd876e3', description: null, default: true }] : [];
@@ -117,7 +147,8 @@ const fakes = names.map((name) => {
     {
       account,
       labels,
-      secrets: asksForSecrets ? [{ name: 'NPM_TOKEN', updated_at: npmTokenSetAt }] : [],
+      secrets: asksForSecrets || hasExistingSettings ? [{ name: 'NPM_TOKEN', updated_at: npmTokenSetAt }] : [],
+      ...(hasExistingSettings ? { ...existingEntries(), settings: documentedSettings() } : {}),
       ownerType: name.startsWith('trae/') ? 'User' : 'Organization',
       variables: assignsVariables
         ? [

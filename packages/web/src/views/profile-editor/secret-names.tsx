@@ -5,6 +5,7 @@ import { canBePutBack, canBeTakenOut, type EntryRow } from '../../app/profile-ed
 import type { Entry } from '../../app/profile-editor/entry-forms.js';
 import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import {
+  isSameSecretName,
   placeOfSecretLikeValue,
   problemOfTypedSecretNames,
   readPastedSecretNames,
@@ -12,12 +13,15 @@ import {
   secretNamesIn,
   withSecretNames,
 } from '../../app/profile-editor/secret-names.js';
+import { focusFirstButtonIn } from '../layout/focus-first-button.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import type { EntryGoTo } from './entries.js';
 import { EntryRowState, EntrySelectionBar, ReferenceChangeNote } from './entry-list.js';
+import { ExistingSecretRow, WhatExistingSecretsAre } from './existing-secrets.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
 import { useWordsForOneApply } from './one-time-editing.js';
+import { asSentence } from './what-was-not-read.js';
 
 /** Who can see the names, where the editor knows which repository they are for. */
 export const SecretNamesNotice = createContext<JSX.Element | null>(null);
@@ -37,11 +41,6 @@ function WhatStaysOnGitHub({
       doesn't delete its secret.
     </p>
   );
-}
-
-/** For a button that goes as it is pressed: the last row's hands the keyboard to Add. */
-function focusFirstButtonIn(row: Element | null | undefined): void {
-  row?.querySelector('button')?.focus();
 }
 
 function AddSecretNames({
@@ -195,6 +194,40 @@ function SecretNameRow({ editor, row, disabled }: SecretNameRowProps): JSX.Eleme
   );
 }
 
+function ExistingSecretOfRepository({ editor, row, disabled }: SecretNameRowProps): JSX.Element {
+  const shownName = row.placeInsteadOfName ?? row.nameNowOrBefore;
+  return (
+    <ExistingSecretRow
+      editor={editor}
+      place={{ name: row.nameNowOrBefore }}
+      shownName={shownName}
+      isOnGitHub={row.savedName !== undefined}
+      isDeleted={row.entry === undefined}
+      disabled={disabled}
+      onDelete={() => {
+        run(editor.takeOut(row));
+      }}
+      onPutBack={() => {
+        run(editor.putBack(row));
+      }}
+      selectBox={
+        <input
+          class="select-box"
+          type="checkbox"
+          aria-label={`Select ${shownName}`}
+          checked={editor.isEntrySelected(row)}
+          disabled={disabled}
+          onChange={(event) => {
+            editor.selectEntry(row, event.currentTarget.checked);
+          }}
+        />
+      }
+    >
+      {row.applyProblem !== undefined && <p class="problem small">{row.applyProblem}</p>}
+    </ExistingSecretRow>
+  );
+}
+
 /** The names a profile lists. One is only a name, so it is added and removed in the list, without a form. */
 export function SecretNames({
   editor,
@@ -208,6 +241,8 @@ export function SecretNames({
   const notice = useContext(SecretNamesNotice);
   const rows = editor.entries.value.secrets;
   const missingPermissions = editor.entryListMissingPermissions.value.secrets;
+  const reasonNotRead = editor.reasonListNotRead('secrets');
+  const turnedOff = missingPermissions.length > 0 || reasonNotRead !== undefined;
   const previewingReferences = editor.previewingReferences.value;
   useEffect(() => {
     if (goTo === undefined) {
@@ -224,25 +259,77 @@ export function SecretNames({
   return (
     <div class="groups">
       <ReferenceChangeNote editor={editor} />
-      <WhatSecretNamesAre />
+      {editor.startsFromGitHub ? <WhatExistingSecretsAre /> : <WhatSecretNamesAre />}
       {notice}
       {missingPermissions.length > 0 && (
         <MissingPermissionsNote permissions={missingPermissions} settingsUrl={editor.installationSettingsUrl.value} />
       )}
+      {reasonNotRead !== undefined && (
+        <p class="muted small">The repository's secrets can't be changed here. {asSentence(reasonNotRead)}</p>
+      )}
       {!previewingReferences && <EntrySelectionBar editor={editor} list="secrets" />}
       <ul class="rows" ref={list}>
-        {rows.map((row) => (
-          <SecretNameRow key={row.key} editor={editor} row={row} disabled={previewingReferences} />
-        ))}
+        {rows.map((row) =>
+          editor.startsFromGitHub && !row.outOfDate ? (
+            <ExistingSecretOfRepository key={row.key} editor={editor} row={row} disabled={turnedOff} />
+          ) : (
+            <SecretNameRow key={row.key} editor={editor} row={row} disabled={previewingReferences} />
+          ),
+        )}
         <AddSecretNames
           editor={editor}
           listed={secretNamesIn({ secrets: rows.map((row) => row.entry) })}
           field={field}
-          disabled={previewingReferences || missingPermissions.length > 0}
+          disabled={previewingReferences || turnedOff}
         />
       </ul>
-      <WhatStaysOnGitHub place={editor.ownSettingsOf === undefined ? undefined : 'this repository'} />
+      {!editor.startsFromGitHub && (
+        <WhatStaysOnGitHub place={editor.ownSettingsOf === undefined ? undefined : 'this repository'} />
+      )}
     </div>
+  );
+}
+
+function ExistingSecretsOfEnvironment({
+  editor,
+  row,
+  entry,
+}: {
+  readonly editor: ProfileEditor;
+  readonly row: EntryRow;
+  readonly entry: Entry;
+}): JSX.Element {
+  const names = secretNamesIn(entry);
+  const existing = secretNamesIn(row.saved);
+  const isIn = (list: readonly string[], name: string): boolean =>
+    list.some((listed) => isSameSecretName(listed, name));
+  const change = (next: readonly string[]): void => {
+    run(editor.changeEntry(row, withSecretNames(entry, next)));
+  };
+  // Back in the order GitHub has them, so one that is put back leaves no change behind.
+  const inOrder = (next: readonly string[]): readonly string[] => [
+    ...existing.filter((name) => isIn(next, name)),
+    ...next.filter((name) => !isIn(existing, name)),
+  ];
+  return (
+    <>
+      {[...existing, ...names.filter((name) => !isIn(existing, name))].map((name, index) => (
+        <ExistingSecretRow
+          key={name}
+          editor={editor}
+          place={{ name, environment: row.savedName ?? row.nameNowOrBefore }}
+          shownName={placeOfSecretLikeValue(name, index) ?? name}
+          isOnGitHub={isIn(existing, name)}
+          isDeleted={!isIn(names, name)}
+          onDelete={() => {
+            change(names.filter((other) => !isSameSecretName(other, name)));
+          }}
+          onPutBack={() => {
+            change(inOrder([...names, name]));
+          }}
+        />
+      ))}
+    </>
   );
 }
 
@@ -263,7 +350,7 @@ export function EnvironmentSecrets({
     <section class="settings-group" aria-label="Secrets">
       <div>
         <h2>Secrets</h2>
-        <WhatSecretNamesAre />
+        {editor.startsFromGitHub ? <WhatExistingSecretsAre /> : <WhatSecretNamesAre />}
       </div>
       {notice}
       {missingPermissions.length > 0 && (
@@ -272,7 +359,8 @@ export function EnvironmentSecrets({
       <fieldset class="environment-part" disabled={missingPermissions.length > 0}>
         <legend class="visually-hidden">Secrets of the environment</legend>
         <ul class="rows">
-          {names.map((name, index) => {
+          {editor.startsFromGitHub && <ExistingSecretsOfEnvironment editor={editor} row={row} entry={entry} />}
+          {(editor.startsFromGitHub ? [] : names).map((name, index) => {
             const shownName = placeOfSecretLikeValue(name, index) ?? name;
             return (
               <li key={name} class="entry-row secret-name-row">
@@ -303,7 +391,7 @@ export function EnvironmentSecrets({
           />
         </ul>
       </fieldset>
-      <WhatStaysOnGitHub place="this environment" />
+      {!editor.startsFromGitHub && <WhatStaysOnGitHub place="this environment" />}
     </section>
   );
 }

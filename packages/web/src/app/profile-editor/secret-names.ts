@@ -1,5 +1,12 @@
-import { entryValueProblems, holdsSecretInName, variableOrSecretKey } from '@repotted/core';
+import {
+  entryValueProblems,
+  environmentKey,
+  holdsSecretInName,
+  type SecretPlace,
+  variableOrSecretKey,
+} from '@repotted/core';
 
+import { secretPlaceKey } from '../apply/secret-values.js';
 import { ordinal } from '../counted.js';
 import { type Entry, withKey } from './entry-forms.js';
 import { entriesAt } from './variables.js';
@@ -8,12 +15,24 @@ export function secretNamesIn(holder: unknown): readonly string[] {
   return entriesAt(holder, 'secrets').flatMap(({ name }) => (typeof name === 'string' ? [name] : []));
 }
 
+export function dateOfSecret(updatedAt: string): string {
+  return new Date(updatedAt).toLocaleDateString([], { dateStyle: 'medium' });
+}
+
 export function withSecretNames(environment: Entry, names: readonly string[]): Entry {
   return withKey(environment, 'secrets', names.length === 0 ? undefined : names.map((name) => ({ name })));
 }
 
 export function isSameSecretName(left: string, right: string): boolean {
   return variableOrSecretKey(left.trim()) === variableOrSecretKey(right.trim());
+}
+
+export function isSameEnvironment(left: string, right: string): boolean {
+  return environmentKey(left) === environmentKey(right);
+}
+
+export function isSameSecret(left: SecretPlace, right: SecretPlace): boolean {
+  return secretPlaceKey(left) === secretPlaceKey(right);
 }
 
 /** What to call a listed name that looks like a secret's value, which is never repeated. Undefined for any other. */

@@ -14,7 +14,7 @@ function entryBatchActions(editor: ProfileEditor, list: EntryList): readonly Bat
   const batch = editor.entryListBatches.value[list];
   const { one, many } = entryNouns[list];
   const selecting = batch.selected > 0;
-  const takeOut = list === 'secrets' ? 'Remove' : 'Take out';
+  const takeOut = editor.startsFromGitHub ? 'Delete' : list === 'secrets' ? 'Remove' : 'Take out';
   const counted = (count: number): string => `${selecting ? 'selected ' : ''}${count === 1 ? one : many}`;
   return [
     {
@@ -42,7 +42,7 @@ export function EntrySelectionBar({ editor, list }: EntryListProps): JSX.Element
   const { many } = entryNouns[list];
   const { selected } = editor.entryListBatches.value[list];
   const listed = editor.entries.value[list].length;
-  if (listed === 0) {
+  if (listed === 0 || (editor.startsFromGitHub && editor.listCannotBeChanged(list))) {
     return null;
   }
   return (
@@ -100,13 +100,20 @@ export function EntryRowState({
   return (
     <>
       {row.outOfDate ? (
-        <span class="pill pill-remove">Changed elsewhere</span>
+        <span class="pill pill-remove">{editor.startsFromGitHub ? 'Changed on GitHub' : 'Changed elsewhere'}</span>
       ) : (
         row.applyProblem !== undefined && <span class="pill pill-remove">Not finished</span>
       )}
-      {editor.isEntryChanged(row) && (
-        <span class="pill pill-drift">{editor.changesOneApply ? 'Changed' : 'Not saved'}</span>
-      )}
+      {editor.isEntryChanged(row) &&
+        (!editor.startsFromGitHub || row.entry !== undefined ? (
+          row.savedName === undefined && editor.startsFromGitHub ? (
+            <span class="pill pill-new">New</span>
+          ) : (
+            <span class="pill pill-drift">{editor.changesOneApply ? 'Changed' : 'Not saved'}</span>
+          )
+        ) : (
+          <span class="pill pill-remove">Deleted</span>
+        ))}
       {row.inDraft !== undefined && (
         <span class="pill pill-draft">{row.inDraft === 'taken-out' ? 'Taken out in the draft' : 'Draft'}</span>
       )}

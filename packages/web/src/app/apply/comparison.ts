@@ -413,14 +413,16 @@ function fieldsOfCreate({ section, fields: made }: Change): readonly NewEntryFie
 
 function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
   if (change.entry !== undefined) {
-    const { branch_policy: policy, variable } = change.entry;
+    const { branch_policy: policy, variable, secret } = change.entry;
     const noun =
       policy !== undefined
         ? `${policy.type} policy`
         : variable !== undefined
           ? 'variable'
-          : (entryNounByList[change.section] ?? 'entry');
-    const partOfEntry = policy ?? variable;
+          : secret !== undefined
+            ? 'secret'
+            : (entryNounByList[change.section] ?? 'entry');
+    const partOfEntry = policy ?? variable ?? secret;
     const name = partOfEntry === undefined ? change.entry.name : `${change.entry.name}: ${partOfEntry.name}`;
     if (change.action === 'create') {
       const wanted =
@@ -441,7 +443,17 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
     }
     if (change.action === 'delete') {
       return [
-        { kind: 'removes', label: name, key: `${noun} removed`, now: 'On GitHub', wanted: 'Removed', lockReason: lock },
+        {
+          kind: 'removes',
+          label: name,
+          key: `${noun} deleted`,
+          now:
+            noun === 'secret'
+              ? 'Set'
+              : valueInFewWords(change.fields.find(({ field }) => field === 'value')?.from, 'On GitHub'),
+          wanted: 'Deleted',
+          lockReason: lock,
+        },
       ];
     }
     return change.fields

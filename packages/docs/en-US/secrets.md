@@ -58,5 +58,7 @@ A workflow that checks only whether the secret is empty runs with the filler.
 
 ## When a name is removed
 
-Taking a name off the list leaves the secret on GitHub. Repotted never deletes a
-secret, except along with an environment that you delete.
+Taking a name off a profile's list leaves the secret on GitHub. Repotted deletes
+a secret only when you delete it, or its environment, in [Change settings
+once](applying.md#changes-for-one-apply), or along with an environment that an
+apply of profiles deletes.

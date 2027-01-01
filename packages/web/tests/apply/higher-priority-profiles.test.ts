@@ -322,7 +322,7 @@ test('an apply of all the profiles a repository uses says that it started over w
     'repository.has_issues',
     'repository.has_projects',
     'repository.has_wiki',
-    'label removed',
+    'label deleted',
   ]);
   expect(apply.state.value).toMatchObject({
     leftOut: [],

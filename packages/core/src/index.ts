@@ -10,7 +10,9 @@ export { findGitHubApp, gitHubAppSlug } from './github/apps.js';
 export type { FoundGitHubApp } from './github/apps.js';
 export { withReadLimit } from './github/reads.js';
 export { applyPlan, ApplyError, resumeApply, StalePlanError } from './plan/apply.js';
-export { captureProfile } from './plan/capture.js';
+export { captureEverything, captureProfile } from './plan/capture.js';
+export type { ExistingSecret, ExistingSettings } from './plan/capture.js';
+export type { Warning } from './plan/change.js';
 export { changesWholeEntry, sections as sectionsInShownOrder } from './plan/change.js';
 export { createPlan, OwnerMismatchError, skippedDrafts } from './plan/plan.js';
 export { describeFailure, describeSkipped, describeWarning, failureReason, formatPlan } from './plan/format.js';
@@ -108,6 +110,7 @@ export {
   saveStagedEdits,
 } from './staging/staged.js';
 export type { StagedApply, StagedEdit, StagedPlan } from './staging/staged.js';
+export { oneTimeEdits, previousNameKey } from './staging/one-time-edits.js';
 export {
   addToBatch,
   applyBatch,

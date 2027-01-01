@@ -1034,6 +1034,7 @@ function RepositoryPanel({
         Capture as a new profile
       </button>
       <ChangeOnce
+        repositories="one"
         onEdit={() => {
           handlers.onApply(repository.full_name, 'once');
         }}
@@ -1311,6 +1312,7 @@ function SelectedPanel({
         )}
       </ProfileForm>
       <ChangeOnce
+        repositories="several"
         onEdit={() => {
           handlers.onBatch(
             selected.map((repository) => repository.full_name),

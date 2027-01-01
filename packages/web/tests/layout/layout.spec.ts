@@ -159,6 +159,11 @@ async function enterSecretAgain(page: Page): Promise<void> {
   await page.getByRole('textbox', { name: longestSecret, exact: true }).fill('a made-up value\nof two lines');
 }
 
+async function changeExistingSettings(page: Page, tab: string): Promise<void> {
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('tab', { name: new RegExp(`^${tab}`, 'u') }).click();
+}
+
 const longestRepository = 'lunch/a_repository_name_with_no_hyphens_in_it_at_all';
 
 /** A batch of three repositories that lack the longest-named secret and have the other. */
@@ -212,6 +217,29 @@ const screens: Readonly<Record<string, Screen>> = {
       await page.getByRole('button', { name: /^Use filler values for \d+ missing secrets?$/u }).click();
     },
     visibleOnceDrawn: (page) => page.getByText('Filler value in 1', { exact: true }),
+  },
+  'environments a repository has, in an apply that deletes one': {
+    path: '/?repository=lunch/api&existing-settings',
+    reachFromPath: async (page) => {
+      await changeExistingSettings(page, 'Environments');
+      await page.getByRole('button', { name: 'Delete staging', exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Put it back: staging', exact: true }),
+  },
+  'an environment a repository has, with one of its variables deleted and one of its secrets replaced': {
+    path: '/?repository=lunch/api&existing-settings',
+    reachFromPath: async (page) => {
+      await changeExistingSettings(page, 'Environments');
+      await page.getByRole('button', { name: /^a-production-environment-with-a-long-name/u }).click();
+      await page.getByRole('button', { name: /^Delete.*A_VARIABLE_SOMEONE_ADDED_ON_GITHUB_ITSELF/u }).click();
+      await page.getByRole('button', { name: `Replace: ${longestSecretName}`, exact: true }).click();
+    },
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: `Keep as it is: ${longestSecretName}`, exact: true }),
+  },
+  'secrets a repository has': {
+    path: '/?repository=lunch/api&existing-settings',
+    reachFromPath: (page) => changeExistingSettings(page, 'Secrets'),
+    visibleOnceDrawn: (page) => page.getByRole('button', { name: 'Replace: NPM_TOKEN', exact: true }),
   },
   'queued applies waiting to continue': {
     path: '/?queued-applies',
@@ -1481,6 +1509,26 @@ test('full ownership is a choice only in an apply of profiles', async ({ page })
   await page.goto('/?repository=lunch/api');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(ownership).toBeVisible();
+});
+
+test('settings changed once open on what the repository has, and only the changes are reviewed', async ({ page }) => {
+  await page.goto('/?repository=lunch/api&existing-settings');
+  await changeExistingSettings(page, 'Rulesets');
+  const review = page.getByRole('button', { name: 'Review changes', exact: true });
+  await expect(review).toBeDisabled();
+  await page.getByRole('button', { name: /^Main/u }).click();
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await expect(name).toHaveValue('Main');
+  await name.fill('Main: Merge rules');
+  await expect(page.getByText('On GitHub now: Main.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to rulesets', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete Releases', exact: true }).click();
+  await review.click();
+
+  const changes = page.locator('.compare-row');
+  await expect(changes).toHaveCount(2);
+  await expect(changes.first()).toContainText('Main: Merge rules');
+  await expect(changes.last()).toContainText('Releases');
 });
 
 test('the settings shown are one choice, moved by the arrow keys', async ({ page }) => {

@@ -103,19 +103,19 @@ those that the token can't change.
 
 The Repotted App asks for these, for the web app and the command line alike:
 
-| Permission                        | What Repotted uses it for                                                                                                      |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Administration, read and write    | Read and change repository settings and rulesets. Create a repository for your profiles, only when you ask.                    |
-| Contents, read and write          | Keep your profiles in a GitHub repository. Repotted reads and writes only its own files there, never your code.                |
-| Actions, read and write           | Read environments and Actions limits, and set how workflows identify themselves to other services.                             |
-| Variables, read and write         | Manage a repository's Actions variables.                                                                                       |
-| Environments, read and write      | Manage the variables of environments, see the names of their secrets, and set a secret when you enter its value.               |
-| Secrets, read and write           | See which secrets a repository has, by name, and set one when you enter its value. GitHub never shows an app a secret's value. |
-| Pages, read and write             | Manage GitHub Pages.                                                                                                           |
-| Custom properties, read and write | Set a repository's custom property values.                                                                                     |
-| Issues, read and write            | Manage labels.                                                                                                                 |
-| Code scanning alerts, read        | Read one code scanning setting.                                                                                                |
-| Metadata, read                    | GitHub requires it for every app.                                                                                              |
+| Permission                        | What Repotted uses it for                                                                                                                          |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Administration, read and write    | Read and change repository settings and rulesets. Create a repository for your profiles, only when you ask.                                        |
+| Contents, read and write          | Keep your profiles in a GitHub repository. Repotted reads and writes only its own files there, never your code.                                    |
+| Actions, read and write           | Read environments and Actions limits, and set how workflows identify themselves to other services.                                                 |
+| Variables, read and write         | Manage a repository's Actions variables.                                                                                                           |
+| Environments, read and write      | Manage the variables of environments, see the names of their secrets, and set or delete a secret when you ask for it in the web app.               |
+| Secrets, read and write           | See which secrets a repository has, by name, and set or delete one when you ask for it in the web app. GitHub never shows an app a secret's value. |
+| Pages, read and write             | Manage GitHub Pages.                                                                                                                               |
+| Custom properties, read and write | Set a repository's custom property values.                                                                                                         |
+| Issues, read and write            | Manage labels.                                                                                                                                     |
+| Code scanning alerts, read        | Read one code scanning setting.                                                                                                                    |
+| Metadata, read                    | GitHub requires it for every app.                                                                                                                  |
 
 ## Capture a repository
 

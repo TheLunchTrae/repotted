@@ -162,7 +162,7 @@ export function ApplyPage({
   const missingSecrets = secretGroups.flatMap(({ secrets }) => secrets.filter(canGetFiller));
   const firstWithMissing = secretGroups.find(({ secrets }) => secrets.some(canGetFiller));
   const secretsToSet = apply.secretsToSet.value;
-  const working = state.kind === 'reviewing' || state.kind === 'applying';
+  const working = state.kind === 'reading' || state.kind === 'reviewing' || state.kind === 'applying';
   const discard = (
     <button
       class="button button-quiet"
@@ -190,20 +190,25 @@ export function ApplyPage({
             </h1>
             <AppliedProfiles names={state.profileNames} variables={assignments.shownVariablesOf(state.repository)} />
             <p class="muted" role="status">
-              {(state.kind === 'reviewing' || state.kind === 'applying') && <Spinner />}
+              {working && <Spinner />}
+              {state.kind === 'reading' && <LoadingLine {...loadingTexts.existingSettings} />}
               {state.kind === 'reviewing' && <LoadingLine {...loadingTexts.applyReview} />}
               {state.kind === 'editing'
                 ? state.fromProfile
                   ? 'Step 1 of 2: one-off edits. They apply on top of the profile for this apply only.'
-                  : 'Step 1 of 2: the settings to change, this once. Nothing else on the repository is touched.'
-                : state.kind === 'reviewing'
+                  : state.startsFromGitHub
+                    ? 'Step 1 of 2: change or delete anything the repository has now. Only your changes are written.'
+                    : 'Step 1 of 2: the settings to change, this once. Nothing else on the repository is touched.'
+                : state.kind === 'reading' || state.kind === 'reviewing'
                   ? null
                   : state.kind === 'applying'
                     ? earlierApplies > 0
                       ? waitingForEarlier(earlierApplies)
                       : 'Writing to GitHub…'
                     : state.kind === 'failed'
-                      ? "The apply couldn't be reviewed. Review again once that is put right, or discard the apply."
+                      ? apply.editor.value === undefined && !state.hasEditsToGoBackTo
+                        ? "The apply couldn't start. Try again once that is put right, or discard the apply."
+                        : "The apply couldn't be reviewed. Review again once that is put right, or discard the apply."
                       : counts.changes + secretsToSet.length === 0
                         ? [
                             nothingToApply(state.kind === 'reviewed' ? state.secretGroups : []),
@@ -295,7 +300,13 @@ export function ApplyPage({
                     pending={reviewing}
                     class="button button-primary"
                     type="button"
-                    disabled={savingProfile || reviewing || editor.saving.value || apply.holdsInvalidEdits.value}
+                    disabled={
+                      savingProfile ||
+                      reviewing ||
+                      editor.saving.value ||
+                      apply.holdsInvalidEdits.value ||
+                      (state.startsFromGitHub && !editor.holdsChanges.value)
+                    }
                     onClick={() => {
                       run(review(() => apply.review()));
                     }}
@@ -587,7 +598,7 @@ export function ApplyPage({
                       run(reviewAgain(() => apply.reviewAgain()));
                     }}
                   >
-                    Review again
+                    {state.kind === 'failed' && !state.hasEditsToGoBackTo ? 'Try again' : 'Review again'}
                   </PendingButton>
                 </>
               }

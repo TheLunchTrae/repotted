@@ -6,6 +6,7 @@ import { counted } from '../../app/counted.js';
 import type { GitHubAppLookup } from '../../app/profile-editor/bypass-actors.js';
 import {
   canBePutBack,
+  canBeTakenOut,
   type EntryField,
   type EntryList,
   entryNouns,
@@ -59,10 +60,11 @@ import { BypassList } from './bypass-list.js';
 import { Group, TextBox, type TextProps, text } from './entry-fields.js';
 import { EntryRowState, EntrySelectionBar, ReferenceChangeNote } from './entry-list.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
-import { useWordsForOneApply } from './one-time-editing.js';
+import { ExistsOnGitHub, useExistsOnGitHub, useWordsForOneApply } from './one-time-editing.js';
 import { ReusableDefinitionOption } from './reusable-definition.js';
 import { EnvironmentSecrets } from './secret-names.js';
 import { EntryStateChoice, EnvironmentVariables, VariableNameNote, VariableValue } from './variables.js';
+import { asSentence, WhatWasNotRead } from './what-was-not-read.js';
 
 /** GitHub's own label colors, as its color picker offers them. */
 const palette: readonly (readonly [string, string])[] = [
@@ -118,6 +120,7 @@ interface ChoiceProps<Value> {
 function Choice<Value>({ label, options, value, onChoose, note, tooltip }: ChoiceProps<Value>): JSX.Element {
   const id = useId();
   const words = useWordsForOneApply();
+  const existsOnGitHub = useExistsOnGitHub();
   return (
     <div class="setting">
       <div class="setting-head">
@@ -153,7 +156,7 @@ function Choice<Value>({ label, options, value, onChoose, note, tooltip }: Choic
           ))}
         </div>
         <div class="setting-actions">
-          {value !== undefined && (
+          {value !== undefined && !existsOnGitHub && (
             <button
               class="button button-quiet button-small"
               type="button"
@@ -349,6 +352,8 @@ function ActionPolicyForm({
   problemIn,
   offersWhatOnlyOrganizationsHave,
 }: FormProps & { readonly offersWhatOnlyOrganizationsHave: boolean }): JSX.Element {
+  const words = useWordsForOneApply();
+  const existsOnGitHub = useExistsOnGitHub();
   const offersEvaluate = offersValue(offersWhatOnlyOrganizationsHave, { entry, saved }, 'enforcement', 'evaluate');
   const include = workflowPaths(entry, 'include');
   const exclude = workflowPaths(entry, 'exclude');
@@ -389,7 +394,11 @@ function ActionPolicyForm({
       </Group>
       <Group
         title="Target workflows"
-        description="New policies without workflow targets apply to all workflows. Updates preserve targets left unset."
+        description={
+          existsOnGitHub
+            ? 'The workflows the policy covers.'
+            : 'New policies without workflow targets apply to all workflows. Updates preserve targets left unset.'
+        }
       >
         <Choice<WorkflowTargeting>
           label="Workflow targeting"
@@ -512,7 +521,8 @@ function ActionPolicyForm({
           )}
           {otherRules.length > 0 && (
             <p class="muted small">
-              Additional rules are kept as configured: {otherRules.join(', ')}. Edit them in the YAML file.
+              Additional rules are kept as configured: {otherRules.join(', ')}.{' '}
+              {words('Edit them in the YAML file.', "They can't be changed here.")}
             </p>
           )}
         </div>
@@ -535,6 +545,7 @@ function RulesetForm({
   readonly disabled: boolean;
 }): JSX.Element {
   const words = useWordsForOneApply();
+  const existsOnGitHub = useExistsOnGitHub();
   const known = new Set(ruleKinds.map(([type]) => type));
   const others = items(entry['rules'])
     .filter(isEntry)
@@ -588,10 +599,12 @@ function RulesetForm({
                 'The profile sets no rules for it, so each repository keeps the rules its ruleset has.',
                 'Its rules are not changed, so GitHub keeps those it has.',
               )
-            : 'The ruleset has exactly these rules on each repository. Applying removes every other rule it has there.'
+            : existsOnGitHub
+              ? 'The rules it enforces.'
+              : 'The ruleset has exactly these rules on each repository. Applying removes every other rule it has there.'
         }
       >
-        {entry['rules'] !== undefined && (
+        {entry['rules'] !== undefined && !existsOnGitHub && (
           <div class="setting">
             <button
               class="button button-quiet button-small"
@@ -620,13 +633,20 @@ function RulesetForm({
                   label={entryFieldNames.required_approving_review_count}
                   tooltip="With 0, a change still needs a pull request, but nobody has to approve it."
                   value={text(pullParameters['required_approving_review_count'])}
-                  placeholder={words("Each repository's own", 'Not changed')}
+                  placeholder={existsOnGitHub ? '0' : words("Each repository's own", 'Not changed')}
                   onText={(typed) => {
                     const approvals = parseWholeNumberUpTo(typed, 10, 'Required approvals');
                     if (typeof approvals === 'string') {
                       return approvals;
                     }
-                    change(withRuleParameter(entry, type, 'required_approving_review_count', approvals.value));
+                    change(
+                      withRuleParameter(
+                        entry,
+                        type,
+                        'required_approving_review_count',
+                        approvals.value ?? (existsOnGitHub ? 0 : undefined),
+                      ),
+                    );
                     return undefined;
                   }}
                 />
@@ -698,6 +718,7 @@ function EnvironmentForm({
   readonly shared: SharedDefinitions;
 }): JSX.Element {
   const words = useWordsForOneApply();
+  const existsOnGitHub = useExistsOnGitHub();
   const branches = deploymentBranches(entry);
   const savedReviewers = items(saved?.['reviewers']);
   const patterns = (type: 'branch' | 'tag'): JSX.Element => (
@@ -717,13 +738,13 @@ function EnvironmentForm({
         <TextBox
           label={entryFieldNames.wait_timer}
           value={text(entry['wait_timer'])}
-          placeholder={words("Each repository's own", 'Not changed')}
+          placeholder={existsOnGitHub ? '0' : words("Each repository's own", 'Not changed')}
           onText={(typed) => {
             const minutes = parseWholeNumberUpTo(typed, 43_200, 'The wait timer');
             if (typeof minutes === 'string') {
               return minutes;
             }
-            change(withKey(entry, 'wait_timer', minutes.value));
+            change(withKey(entry, 'wait_timer', minutes.value ?? (existsOnGitHub ? 0 : undefined)));
             return undefined;
           }}
         />
@@ -801,6 +822,7 @@ function LabelForm({
   savedName,
 }: FormProps & { readonly savedName: string | undefined }): JSX.Element {
   const words = useWordsForOneApply();
+  const existsOnGitHub = useExistsOnGitHub();
   const id = useId();
   const color = hexColor(entry);
   const typedColor = typeof entry['color'] === 'string' ? entry['color'] : '';
@@ -878,7 +900,7 @@ function LabelForm({
             return undefined;
           }}
         />
-        {description !== undefined && (
+        {description !== undefined && !existsOnGitHub && (
           <div class="setting">
             <button
               class="button button-quiet button-small"
@@ -892,43 +914,69 @@ function LabelForm({
           </div>
         )}
       </Group>
-      <Group
-        title="Renames"
-        description="A repository that has one of these names and not the label has it renamed, so issues and pull requests keep the label."
-      >
-        <LinesBox
-          label={entryFieldNames.renamed_from}
-          field="renamed-from"
-          problem={problemIn('renamed-from')}
-          lines={renamedFrom}
-          note="One old name a line."
-          onLines={(names) => change(withKey(entry, 'renamed_from', names.length > 0 ? names : undefined))}
-        />
-        {renamed && !renamedFrom.some((old) => old.toLowerCase() === savedName.toLowerCase()) && (
-          <div class="setting">
-            <p class="muted small">
-              Applying creates {name} and leaves {savedName} on each repository, unless Renamed from lists {savedName}.
-            </p>
-            <button
-              class="button button-small"
-              type="button"
-              onClick={() => {
-                change(withKey(entry, 'renamed_from', [...renamedFrom, savedName]));
-              }}
-            >
-              Rename it on GitHub too
-            </button>
-          </div>
-        )}
-      </Group>
+      {!existsOnGitHub && (
+        <Group
+          title="Renames"
+          description="A repository that has one of these names and not the label has it renamed, so issues and pull requests keep the label."
+        >
+          <LinesBox
+            label={entryFieldNames.renamed_from}
+            field="renamed-from"
+            problem={problemIn('renamed-from')}
+            lines={renamedFrom}
+            note="One old name a line."
+            onLines={(names) => change(withKey(entry, 'renamed_from', names.length > 0 ? names : undefined))}
+          />
+          {renamed && !renamedFrom.some((old) => old.toLowerCase() === savedName.toLowerCase()) && (
+            <div class="setting">
+              <p class="muted small">
+                Applying creates {name} and leaves {savedName} on each repository, unless Renamed from lists {savedName}
+                .
+              </p>
+              <button
+                class="button button-small"
+                type="button"
+                onClick={() => {
+                  change(withKey(entry, 'renamed_from', [...renamedFrom, savedName]));
+                }}
+              >
+                Rename it on GitHub too
+              </button>
+            </div>
+          )}
+        </Group>
+      )}
     </>
   );
 }
 
-function summary(row: EntryRow, changesOneApply: boolean): string {
+function contentsInWords(environment: Entry): readonly string[] {
+  return (
+    [
+      ['variables', 'variable'],
+      ['secrets', 'secret'],
+    ] as const
+  ).flatMap(([list, one]) => {
+    const listed = items(environment[list]).length;
+    return listed === 0 ? [] : [counted(listed, one)];
+  });
+}
+
+function summaryOfDeleted({ list, saved }: EntryRow): string {
+  const contents = list === 'environments' && saved !== undefined ? contentsInWords(saved) : [];
+  return contents.length === 0
+    ? 'Applying deletes it from GitHub.'
+    : `Deleted with its ${new Intl.ListFormat('en').format(contents)}.`;
+}
+
+function summary(row: EntryRow, editor: ProfileEditor): string {
   const entry = row.entry;
   if (entry === undefined) {
-    return changesOneApply ? 'Taken out of this apply.' : 'Taken out of the profile.';
+    return editor.startsFromGitHub
+      ? summaryOfDeleted(row)
+      : editor.changesOneApply
+        ? 'Taken out of this apply.'
+        : 'Taken out of the profile.';
   }
   if (entry['absent'] === true) {
     return 'Removed from each repository.';
@@ -949,7 +997,17 @@ function summary(row: EntryRow, changesOneApply: boolean): string {
   if (row.list === 'variables') {
     return text(entry['value']);
   }
-  return typeof entry['wait_timer'] === 'number' ? `Waits ${counted(entry['wait_timer'], 'minute')}` : '';
+  const waits =
+    typeof entry['wait_timer'] === 'number' && (entry['wait_timer'] > 0 || !editor.startsFromGitHub)
+      ? [`Waits ${counted(entry['wait_timer'], 'minute')}`]
+      : [];
+  if (!editor.startsFromGitHub) {
+    return waits.join('');
+  }
+  const contents = contentsInWords(entry);
+  return contents.length === 0 && waits.length === 0 && editor.notReadIn(row.list, row.savedName).length === 0
+    ? 'No variables or secrets'
+    : [...waits, ...contents].join(', ');
 }
 
 interface EntryFormProps {
@@ -995,6 +1053,8 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
   const turnedOff = missingPermissions.length > 0;
   const absent = entry['absent'] === true;
   const renamable = row.source === 'here' || row.source === undefined;
+  const existsOnGitHub = editor.startsFromGitHub && row.savedName !== undefined;
+  const cannotBeRenamed = existsOnGitHub && row.list === 'environments';
   const name = typeof entry['name'] === 'string' ? entry['name'] : '';
   // GitHub knows an environment by its name in any case, and a ruleset by its name as written.
   // A name only this profile's draft has is on no repository yet, so changing it leaves nothing behind.
@@ -1022,7 +1082,15 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
           </button>
         )}
         <span class="muted small">
-          {row.source === undefined ? (
+          {editor.startsFromGitHub ? (
+            row.savedName === undefined ? (
+              'New. Applying adds it on GitHub.'
+            ) : editor.isEntryChanged(row) ? (
+              'Changed. The rest stays as it is on GitHub.'
+            ) : (
+              'As it is on GitHub.'
+            )
+          ) : row.source === undefined ? (
             editor.changesOneApply ? (
               'Set in this apply.'
             ) : (
@@ -1044,7 +1112,7 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
             </>
           )}
         </span>
-        {row.unsaved && row.savedName !== undefined && (
+        {(row.unsaved || (editor.startsFromGitHub && editor.isEntryChanged(row))) && row.savedName !== undefined && (
           <button
             class="button button-quiet button-small"
             type="button"
@@ -1064,12 +1132,15 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
               onBack();
             }}
           >
-            Take out of{' '}
-            {editor.changesOneApply
-              ? 'this apply'
-              : editor.ownSettingsOf === undefined
-                ? 'profile'
-                : 'its own settings'}
+            {editor.startsFromGitHub
+              ? `${row.savedName === undefined ? 'Remove' : 'Delete'} ${noun.one}`
+              : `Take out of ${
+                  editor.changesOneApply
+                    ? 'this apply'
+                    : editor.ownSettingsOf === undefined
+                      ? 'profile'
+                      : 'its own settings'
+                }`}
           </button>
         )}
       </div>
@@ -1108,88 +1179,97 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
       {turnedOff && (
         <MissingPermissionsNote permissions={missingPermissions} settingsUrl={editor.installationSettingsUrl.value} />
       )}
-      <fieldset class="entry-fields" disabled={turnedOff}>
-        <Group title={noun.title}>
-          <TextBox
-            label="Name"
-            field="name"
-            value={name}
-            disabled={!renamable}
-            problem={problemIn('name')}
-            mono={row.list === 'variables'}
-            uppercase={row.list === 'variables'}
-            note={
-              !renamable ? (
-                `It comes from ${row.source}, so it keeps its name.`
-              ) : renamed && row.list !== 'labels' ? (
-                `GitHub knows each ${noun.one} by its name, so ${words('applying this profile', 'this apply')} creates ${name.trim()} and leaves ${appliedName} ${words('on each repository', 'on GitHub')} as it is.`
-              ) : row.list === 'variables' && name.trim() !== '' ? (
-                <VariableNameNote name={name} />
-              ) : undefined
-            }
-            onText={(typed) => {
-              change({ ...entry, name: row.list === 'variables' ? asVariableName(typed) : typed });
-              return undefined;
-            }}
-          />
-          {!absent && row.list === 'variables' && (
-            <VariableValue
-              editor={editor}
-              row={row}
-              variable={entry}
+      <WhatWasNotRead warnings={existsOnGitHub ? editor.notReadIn(row.list, row.savedName) : []} />
+      <ExistsOnGitHub.Provider value={existsOnGitHub}>
+        <fieldset class="entry-fields" disabled={turnedOff}>
+          <Group title={noun.title}>
+            <TextBox
+              label="Name"
+              field="name"
+              value={name}
+              disabled={!renamable || cannotBeRenamed}
+              problem={problemIn('name')}
+              mono={row.list === 'variables'}
+              uppercase={row.list === 'variables'}
+              note={
+                cannotBeRenamed ? (
+                  `GitHub can't rename ${noun.article} ${noun.one}. To use another name, add a new one and delete this one.`
+                ) : renamed && existsOnGitHub ? (
+                  `Renamed. On GitHub now: ${appliedName}. GitHub renames the ${noun.one} in place, so it stays the same ${noun.one}.`
+                ) : !renamable ? (
+                  `It comes from ${row.source}, so it keeps its name.`
+                ) : renamed && row.list !== 'labels' ? (
+                  `GitHub knows each ${noun.one} by its name, so ${words('applying this profile', 'this apply')} creates ${name.trim()} and leaves ${appliedName} ${words('on each repository', 'on GitHub')} as it is.`
+                ) : row.list === 'variables' && name.trim() !== '' ? (
+                  <VariableNameNote name={name} />
+                ) : undefined
+              }
+              onText={(typed) => {
+                change({ ...entry, name: row.list === 'variables' ? asVariableName(typed) : typed });
+                return undefined;
+              }}
+            />
+            {!absent && row.list === 'variables' && (
+              <VariableValue
+                editor={editor}
+                row={row}
+                variable={entry}
+                change={change}
+                field="value"
+                problem={problemIn('value')}
+              />
+            )}
+            {!editor.startsFromGitHub && (
+              <EntryStateChoice
+                subject={noun.one}
+                removeLabel="Remove it from the repository"
+                absent={absent}
+                whenAbsent={words(
+                  'Applying deletes it from each repository that follows the profile.',
+                  'Applying deletes it from GitHub.',
+                )}
+                onAbsent={(removes) => {
+                  run(editor.setAbsent(row, removes));
+                }}
+              />
+            )}
+          </Group>
+          {!absent && row.list === 'actions_policies' && (
+            <ActionPolicyForm
+              entry={entry}
+              saved={row.saved}
               change={change}
-              field="value"
-              problem={problemIn('value')}
+              problemIn={problemIn}
+              offersWhatOnlyOrganizationsHave={editor.offersWhatOnlyOrganizationsHave.value}
             />
           )}
-          <EntryStateChoice
-            subject={noun.one}
-            removeLabel="Remove it from the repository"
-            absent={absent}
-            whenAbsent={words(
-              'Applying deletes it from each repository that follows the profile.',
-              'Applying deletes it from GitHub.',
-            )}
-            onAbsent={(removes) => {
-              run(editor.setAbsent(row, removes));
-            }}
-          />
-        </Group>
-        {!absent && row.list === 'actions_policies' && (
-          <ActionPolicyForm
-            entry={entry}
-            saved={row.saved}
-            change={change}
-            problemIn={problemIn}
-            offersWhatOnlyOrganizationsHave={editor.offersWhatOnlyOrganizationsHave.value}
-          />
-        )}
-        {!absent && row.list === 'rulesets' && (
-          <RulesetForm
-            entry={entry}
-            saved={row.saved}
-            change={change}
-            problemIn={problemIn}
-            offersWhatOnlyOrganizationsHave={editor.offersWhatOnlyOrganizationsHave.value}
-            appLookup={editor.appLookup}
-            disabled={turnedOff}
-          />
-        )}
-        {!absent && row.list === 'environments' && (
-          <EnvironmentForm
-            entry={entry}
-            saved={row.saved}
-            change={change}
-            problemIn={problemIn}
-            editor={editor}
-            row={row}
-            shared={shared}
-          />
-        )}
-        {!absent && row.list === 'labels' && (
-          <LabelForm entry={entry} saved={row.saved} change={change} problemIn={problemIn} savedName={appliedName} />
-        )}
-      </fieldset>
+          {!absent && row.list === 'rulesets' && (
+            <RulesetForm
+              entry={entry}
+              saved={row.saved}
+              change={change}
+              problemIn={problemIn}
+              offersWhatOnlyOrganizationsHave={editor.offersWhatOnlyOrganizationsHave.value}
+              appLookup={editor.appLookup}
+              disabled={turnedOff}
+            />
+          )}
+          {!absent && row.list === 'environments' && (
+            <EnvironmentForm
+              entry={entry}
+              saved={row.saved}
+              change={change}
+              problemIn={problemIn}
+              editor={editor}
+              row={row}
+              shared={shared}
+            />
+          )}
+          {!absent && row.list === 'labels' && (
+            <LabelForm entry={entry} saved={row.saved} change={change} problemIn={problemIn} savedName={appliedName} />
+          )}
+        </fieldset>
+      </ExistsOnGitHub.Provider>
       {single !== true && row.source === undefined && !absent && row.list !== 'labels' && row.list !== 'secrets' && (
         <ReusableDefinitionOption editor={editor} section={row.list} entryKey={row.key} defaultName={name} />
       )}
@@ -1221,7 +1301,14 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
   const rows = editor.entries.value[kind];
   const noun = entryNouns[kind];
   const missingPermissions = editor.entryListMissingPermissions.value[kind];
-  const turnedOff = missingPermissions.length > 0;
+  const reasonNotRead = editor.reasonListNotRead(kind);
+  const turnedOff = missingPermissions.length > 0 || reasonNotRead !== undefined;
+  const existingInWords =
+    reasonNotRead !== undefined
+      ? `The repository's ${noun.many} can't be changed here. ${asSentence(reasonNotRead)}`
+      : rows.length === 0
+        ? `The repository has no ${noun.many} on GitHub.`
+        : `Every ${noun.one} the repository has on GitHub${editor.notReadIn(kind).length === 0 ? '' : ', but those named above'}.`;
   const previewingReferences = editor.previewingReferences.value;
   const open = single === true ? rows[0] : openKey === undefined ? undefined : editor.entryOpenedAs(kind, openKey);
   const add = useRef<HTMLButtonElement>(null);
@@ -1270,20 +1357,22 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
   return (
     <div class="groups">
       <ReferenceChangeNote editor={editor} />
-      {turnedOff && (
+      {missingPermissions.length > 0 && (
         <MissingPermissionsNote permissions={missingPermissions} settingsUrl={editor.installationSettingsUrl.value} />
       )}
       <div class="entry-bar">
         <p class="muted small">
-          {rows.length === 0
-            ? words(
-                `The profile manages no ${noun.many}, so each repository keeps its own.`,
-                `No ${noun.many} are changed, so GitHub keeps what it has.`,
-              )
-            : words(
-                `The profile manages only the ${noun.many} it names. Each repository keeps its others.`,
-                `Only these ${noun.many} are changed. GitHub keeps the others.`,
-              )}
+          {editor.startsFromGitHub
+            ? existingInWords
+            : rows.length === 0
+              ? words(
+                  `The profile manages no ${noun.many}, so each repository keeps its own.`,
+                  `No ${noun.many} are changed, so GitHub keeps what it has.`,
+                )
+              : words(
+                  `The profile manages only the ${noun.many} it names. Each repository keeps its others.`,
+                  `Only these ${noun.many} are changed. GitHub keeps the others.`,
+                )}
         </p>
         <button
           class="button"
@@ -1334,7 +1423,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   ) : kind === 'variables' ? (
                     <VariableSummary
                       name={name === '' ? `New ${noun.one}` : name}
-                      value={summary(row, editor.changesOneApply)}
+                      value={summary(row, editor)}
                       struck={entry === undefined}
                     />
                   ) : (
@@ -1345,15 +1434,15 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   {kind === 'rulesets' && entry !== undefined && entry['absent'] !== true && (
                     <RulesetTypePill target={rulesetTarget(entry)} />
                   )}
-                  {kind !== 'variables' && (
-                    <span class="muted small entry-summary">{summary(row, editor.changesOneApply)}</span>
-                  )}
+                  {kind !== 'variables' && <span class="muted small entry-summary">{summary(row, editor)}</span>}
                   <EntryRowState editor={editor} row={row} />
                 </button>
-                {canBePutBack(row) && (
+                {canBePutBack(row) ? (
                   <button
+                    key="change"
                     class="button button-quiet button-small"
                     type="button"
+                    aria-label={`Put it back: ${name}`}
                     disabled={previewingReferences}
                     onClick={() => {
                       run(editor.putBack(row));
@@ -1361,6 +1450,25 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   >
                     Put it back
                   </button>
+                ) : (
+                  editor.startsFromGitHub &&
+                  canBeTakenOut(row) && (
+                    <button
+                      key="change"
+                      class="button button-quiet button-small"
+                      type="button"
+                      aria-label={`${row.savedName === undefined ? 'Remove' : 'Delete'} ${name === '' ? `new ${noun.one}` : name}`}
+                      disabled={turnedOff}
+                      onClick={() => {
+                        if (row.savedName === undefined) {
+                          add.current?.focus();
+                        }
+                        run(editor.takeOut(row));
+                      }}
+                    >
+                      {row.savedName === undefined ? 'Remove' : 'Delete'}
+                    </button>
+                  )
                 )}
               </li>
             );

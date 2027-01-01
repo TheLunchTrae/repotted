@@ -29,7 +29,7 @@ import type { Entry } from '../../app/profile-editor/entry-forms.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { run } from '../layout/run.js';
 import { useDismissibleMenu } from '../layout/shell.js';
-import { useWordsForOneApply } from './one-time-editing.js';
+import { useExistsOnGitHub, useWordsForOneApply } from './one-time-editing.js';
 
 type AddForm = 'app' | 'team' | 'custom-role';
 
@@ -340,6 +340,7 @@ export function BypassList({
   disabled,
 }: BypassListProps): JSX.Element {
   const words = useWordsForOneApply();
+  const existsOnGitHub = useExistsOnGitHub();
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(new Set());
   const [openForm, setOpenForm] = useState<AddForm | undefined>(undefined);
   const section = useRef<HTMLElement>(null);
@@ -415,8 +416,10 @@ export function BypassList({
           {!managed
             ? words('Not set here, so each repository keeps its own.', 'Not changed, so GitHub keeps what it has.')
             : actors.length === 0
-              ? 'Nobody bypasses it. Applying removes every bypass each repository has.'
-              : 'Exactly these bypass it on each repository. Applying removes every other bypass.'}
+              ? `Nobody bypasses it.${existsOnGitHub ? '' : ' Applying removes every bypass each repository has.'}`
+              : existsOnGitHub
+                ? 'Everyone who bypasses it.'
+                : 'Exactly these bypass it on each repository. Applying removes every other bypass.'}
         </p>
         {managed && (
           <p class="muted small">
@@ -596,21 +599,23 @@ export function BypassList({
                   Remove all
                 </button>
               )}
-              <button
-                class="button button-quiet button-small bypass-leave"
-                type="button"
-                onClick={() => {
-                  focusAfterEntryChange((element) =>
-                    element.querySelector<HTMLElement>('[data-bypass-focus="manage"]'),
-                  );
-                  setSelectedKeys(new Set());
-                  setOpenForm(undefined);
-                  appLookup?.reset();
-                  change(withBypassListManaged(entry, false, saved));
-                }}
-              >
-                Leave it to GitHub
-              </button>
+              {!existsOnGitHub && (
+                <button
+                  class="button button-quiet button-small bypass-leave"
+                  type="button"
+                  onClick={() => {
+                    focusAfterEntryChange((element) =>
+                      element.querySelector<HTMLElement>('[data-bypass-focus="manage"]'),
+                    );
+                    setSelectedKeys(new Set());
+                    setOpenForm(undefined);
+                    appLookup?.reset();
+                    change(withBypassListManaged(entry, false, saved));
+                  }}
+                >
+                  Leave it to GitHub
+                </button>
+              )}
             </div>
           </>
         )}

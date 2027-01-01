@@ -128,15 +128,15 @@ make a new plan.
 
 ### Changes
 
-| Member         | What it holds                                                                                                                                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `section`      | The section of the profile, such as `merge` or `rulesets`.                                                                                                                                                       |
-| `action`       | `create`, `update`, or `delete`.                                                                                                                                                                                 |
-| `target`       | What it writes, for people to read. Two targets can read the same, so find a list's entry by `entry`.                                                                                                            |
-| `entry`        | The entry of a list that it acts on. There only for an autolink, Actions policy, ruleset, environment, variable, label, or secret.                                                                               |
-| `fields`       | What it changes, each with `field`, `from`, and `to`. A side with no value is left out. A `create` lists what the new entry or site holds. The list is empty for a delete, and for a new label with only a name. |
-| `request`      | The write to GitHub: `method`, `path`, and, when it sends one, `body`.                                                                                                                                           |
-| `also_deletes` | The names of the `variables` and `secrets` that go with an environment. There only for its delete. A list that GitHub wouldn't show is left out, and a warning says so.                                          |
+| Member         | What it holds                                                                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `section`      | The section of the profile, such as `merge` or `rulesets`.                                                                                                                                                                             |
+| `action`       | `create`, `update`, or `delete`.                                                                                                                                                                                                       |
+| `target`       | What it writes, for people to read. Two targets can read the same, so find a list's entry by `entry`.                                                                                                                                  |
+| `entry`        | The entry of a list that it acts on. There only for an autolink, Actions policy, ruleset, environment, variable, label, or secret.                                                                                                     |
+| `fields`       | What it changes, each with `field`, `from`, and `to`. A side with no value is left out. A `create` lists what the new entry or site holds. The list is empty for a delete, except of a variable, and for a new label with only a name. |
+| `request`      | The write to GitHub: `method`, `path`, and, when it sends one, `body`.                                                                                                                                                                 |
+| `also_deletes` | The names of the `variables` and `secrets` that go with an environment. There only for its delete. A list that GitHub wouldn't show is left out, and a warning says so.                                                                |
 
 `entry.name` is the name as the profile writes it, or an autolink's key prefix.
 A change to part of an environment names the environment there, and the part

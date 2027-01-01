@@ -25,7 +25,11 @@ interface BatchActionsProps {
 
 export function describeBatchDone(
   { scope, action, count, hiddenByGitHub }: BatchDone,
-  { changesOneApply, placeInProse }: Pick<ProfileEditor, 'changesOneApply' | 'placeInProse'>,
+  {
+    changesOneApply,
+    placeInProse,
+    startsFromGitHub,
+  }: Pick<ProfileEditor, 'changesOneApply' | 'placeInProse' | 'startsFromGitHub'>,
 ): string {
   if (changesOneApply && action === 'reset') {
     return `${counted(count, 'change is', 'changes are')} undone.`;
@@ -47,6 +51,9 @@ export function describeBatchDone(
   const entriesCounted = counted(count, `${one} is`, `${many} are`);
   if (action === 'reset') {
     return `${entriesCounted} back to what is saved.`;
+  }
+  if (startsFromGitHub) {
+    return `${entriesCounted} ${action === 'put-back' ? 'kept' : 'deleted'} by this apply.`;
   }
   return `${entriesCounted} ${action === 'put-back' ? 'back in' : 'out of'} ${placeInProse}.`;
 }
