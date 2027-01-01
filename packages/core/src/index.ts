@@ -40,6 +40,7 @@ export {
   settingsSections,
   settingValueProblems,
   stringifyProfile,
+  unknownKeyWarning,
 } from './profiles/profile.js';
 export { ProfileError, problemsOnLines } from './profiles/profile-error.js';
 export { profileSizeProblem } from './profiles/profile-size.js';

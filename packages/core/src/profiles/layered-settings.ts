@@ -1,5 +1,11 @@
 import { isDeepEqual } from '../shared/equal.js';
-import { flattenSettings, resolveProfile, resolveProfilesTogether, settingsSections } from './profile.js';
+import {
+  flattenSettings,
+  resolveProfile,
+  resolveProfilesTogether,
+  settingsSections,
+  type UnknownKey,
+} from './profile.js';
 import { entryName, listSectionEntries, listSections, type Profile } from './schema.js';
 
 /**
@@ -41,14 +47,16 @@ export interface LayeredSettings {
   readonly overridden: readonly OverriddenSetting[];
   /** What each profile sets by itself, by its real path, in the order they apply. */
   readonly layers: ReadonlyMap<string, SettingsByKey>;
+  readonly unknownKeys: readonly UnknownKey[];
 }
 
 /** `profiles` are all of a repository's, in the order they apply, later ones overriding earlier ones. */
 export async function layerSettings(profiles: readonly string[]): Promise<LayeredSettings> {
   if (profiles.length === 0) {
-    return { settings: new Map(), overridden: [], layers: new Map() };
+    return { settings: new Map(), overridden: [], layers: new Map(), unknownKeys: [] };
   }
-  const settings = settingsByKey((await resolveProfilesTogether(profiles)).profile);
+  const together = await resolveProfilesTogether(profiles);
+  const settings = settingsByKey(together.profile);
   const layers = await Promise.all(
     profiles.map(async (profile) => {
       const resolved = await resolveProfile(profile);
@@ -72,5 +80,10 @@ export async function layerSettings(profiles: readonly string[]): Promise<Layere
       return overriding === undefined ? [] : [{ key, value, profile: layer.file, overridden_by: overriding.file }];
     });
   });
-  return { settings, overridden, layers: new Map(layers.map((layer) => [layer.file, layer.settings])) };
+  return {
+    settings,
+    overridden,
+    layers: new Map(layers.map((layer) => [layer.file, layer.settings])),
+    unknownKeys: together.unknown_keys ?? [],
+  };
 }

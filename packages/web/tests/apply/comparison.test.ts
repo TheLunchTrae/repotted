@@ -86,6 +86,18 @@ test('a comparison says what the profile would change, by section, and leaves ou
   expect(github.calls.every((call) => call.method === 'GET')).toBe(true);
 });
 
+test('a comparison skips a key Repotted does not know, and says so', async () => {
+  await saved('repository: { has_wikki: true, has_issues: false }\n');
+  const comparison = new Comparison(new FakeGitHub(), () => undefined);
+
+  await comparison.compare('lunch/app', profile);
+
+  expect(rows(comparison)).toEqual(['Repository | Issues | repository.has_issues | On -> Off']);
+  expect(comparison.state.value).toMatchObject({
+    warnings: [`Skipped repository.has_wikki in web.yaml, a key Repotted doesn't know. Did you mean "has_wiki"?`],
+  });
+});
+
 test('the search and the filter narrow the differences, and a new comparison clears them', async () => {
   await saved(text);
   const github = new FakeGitHub({

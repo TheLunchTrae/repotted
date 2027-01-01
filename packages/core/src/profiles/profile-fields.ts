@@ -1,12 +1,24 @@
 import { type Document, isAlias, isMap, isNode, isScalar, isSeq, type Node, Pair, visit, YAMLMap, YAMLSeq } from 'yaml';
 import { z } from 'zod';
 
+import { unknownKeyHandling } from '#unknown-key-handling';
+
 import { isRecord } from '../shared/records.js';
 import { settleIgnoredBypassActorIds } from './bypass-actors.js';
-import { listSectionEntries, isListSection, profileFile } from './schema.js';
+import { closestKnownKey, didYouMean } from './closest-known-key.js';
+import { draftSettings, listSectionEntries, isListSection, profileFile } from './schema.js';
 import { yamlDocument, yamlValue } from './yaml-text.js';
 
 type FieldPath = readonly (string | number)[];
+
+export interface UnknownField {
+  readonly path: FieldPath;
+  readonly key: string;
+  /** As `has_wikii: true` does, where a section or an entry holds a list, a map, or nothing yet. */
+  readonly holdsSingleValue: boolean;
+  /** A question that names the key it may have been meant as, or where the key goes. */
+  readonly suggestion?: string;
+}
 
 function acceptsDiscriminator(schema: z.core.$ZodType, key: string, value: unknown): boolean {
   if (schema instanceof z.ZodDiscriminatedUnion) {
@@ -43,6 +55,66 @@ function schemaForValue(schema: z.core.$ZodType, value: unknown): z.core.$ZodTyp
   return schema;
 }
 
+function keysOfEveryBranch(schema: z.core.$ZodType | undefined): readonly string[] {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
+    return keysOfEveryBranch(schema.unwrap());
+  }
+  if (schema instanceof z.ZodDiscriminatedUnion) {
+    return schema.options.flatMap(keysOfEveryBranch);
+  }
+  return schema instanceof z.ZodObject ? Object.keys(schema.shape) : [];
+}
+
+/** Without `extends`, which the schema knows only to refuse. */
+function keysToSuggest(schema: z.ZodObject): readonly string[] {
+  return Object.keys(schema.shape).filter((key) => key !== 'extends');
+}
+
+const settingsSections = Object.keys(draftSettings.shape).filter((key) => key !== 'unset');
+
+function placesOfKey(schema: z.core.$ZodType | undefined, key: string): number {
+  if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
+    return placesOfKey(schema.unwrap(), key);
+  }
+  if (schema instanceof z.ZodArray) {
+    return placesOfKey(schema.element, key);
+  }
+  const inside =
+    schema instanceof z.ZodDiscriminatedUnion
+      ? schema.options
+      : schema instanceof z.ZodObject
+        ? Object.values<z.core.$ZodType>(schema.shape)
+        : [];
+  const own = schema instanceof z.ZodObject && Object.hasOwn(schema.shape, key) ? 1 : 0;
+  return inside.reduce((count, part) => count + placesOfKey(part, key), own);
+}
+
+/**
+ * For a key that is right, in the wrong section, as GitHub's API has
+ * `allow_squash_merge` among the repository's settings. One that has several
+ * places, such as `enabled`, says too little about which was meant.
+ */
+function suggestedPlace(key: string, parent: FieldPath): string | undefined {
+  const inDrafts = parent[0] === 'drafts';
+  if (inDrafts && settingsSections.includes(key)) {
+    return didYouMean(`drafts.${key}`);
+  }
+  if (settingsSections.includes(key) || isListSection(key)) {
+    return `Did you mean "${key}" at the top level?`;
+  }
+  const [parentSection, ...deeper] = inDrafts ? parent.slice(1) : parent;
+  if (
+    deeper.length > 0 ||
+    (parentSection !== undefined && !settingsSections.includes(String(parentSection))) ||
+    placesOfKey(profileFile, key) !== 1
+  ) {
+    return undefined;
+  }
+  const schemas: Readonly<Record<string, z.core.$ZodType>> = profileFile.shape;
+  const section = settingsSections.find((name) => keysOfEveryBranch(schemas[name]).includes(key));
+  return section === undefined ? undefined : didYouMean(`${inDrafts ? 'drafts.' : ''}${section}.${key}`);
+}
+
 export function holdsSecrets(value: unknown): boolean {
   return (
     typeof value === 'object' &&
@@ -72,10 +144,17 @@ export interface ProfileFieldsOptions {
 export function profileFields(
   value: unknown,
   { keepsUnknownSections = false }: ProfileFieldsOptions = {},
-): { readonly known: unknown; readonly unknown: readonly FieldPath[] } {
-  const unknown: FieldPath[] = [];
+): {
+  readonly known: unknown;
+  readonly unknown: readonly UnknownField[];
+  /** Left out of `known` too, as the target of a ruleset with `absent: true`, which needs only its name. */
+  readonly unused: readonly FieldPath[];
+} {
+  const unknown: UnknownField[] = [];
+  const unused: FieldPath[] = [];
   const read = (schema: z.core.$ZodType, value: unknown, path: FieldPath): unknown => {
-    const field = schemaForValue(schemaAt(schema, path), value);
+    const anyBranch = schemaAt(schema, path);
+    const field = schemaForValue(anyBranch, value);
     if (field instanceof z.ZodObject && isRecord(value)) {
       return Object.fromEntries(
         Object.entries(value).flatMap(([key, item]) => {
@@ -90,7 +169,17 @@ export function profileFields(
           if (field.def.catchall instanceof z.ZodUnknown || (keepsUnknownSections && path.length === 0)) {
             return [[key, item]];
           }
-          unknown.push(at);
+          if (keysOfEveryBranch(anyBranch).includes(key)) {
+            unused.push(at);
+            return [];
+          }
+          const suggestion = suggestedPlace(key, path) ?? didYouMean(closestKnownKey(key, keysToSuggest(field)));
+          unknown.push({
+            path: at,
+            key,
+            holdsSingleValue: item !== null && typeof item !== 'object',
+            ...(suggestion === undefined ? {} : { suggestion }),
+          });
           return [];
         }),
       );
@@ -100,7 +189,7 @@ export function profileFields(
     }
     return value;
   };
-  return { known: read(profileFile, value, []), unknown };
+  return { known: read(profileFile, value, []), unknown, unused };
 }
 
 export function moveLeadingCommentAndBlankLine(from: Node, to: Node): void {
@@ -139,8 +228,8 @@ export function removeTopLevelKey(document: Document, name: string): void {
 
 /** Only keys go; known values, their comments, and list positions stay. Returns whether any went. */
 export function removeUnknownProfileFields(document: Document, options?: ProfileFieldsOptions): boolean {
-  const { known, unknown } = profileFields(yamlValue(document), options);
-  if (unknown.length === 0) {
+  const { known, unknown, unused } = profileFields(yamlValue(document), options);
+  if (unknown.length === 0 && unused.length === 0) {
     return false;
   }
   const pairs: Pair[] = [];
@@ -241,6 +330,15 @@ export function tidyProfileDocument(document: Document, options?: ProfileFieldsO
   const removedAny = removeUnknownProfileFields(document, options);
   const settledAny = settleIgnoredBypassActorIds(document);
   return removedAny || settledAny;
+}
+
+/** Where unknown keys are refused, they stay for the check of the edited file to refuse. */
+export function tidyEditedDocument(document: Document, options?: ProfileFieldsOptions): void {
+  if (unknownKeyHandling === 'refused') {
+    settleIgnoredBypassActorIds(document);
+  } else {
+    tidyProfileDocument(document, options);
+  }
 }
 
 export function tidiedProfileText(text: string): string {

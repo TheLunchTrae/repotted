@@ -116,12 +116,6 @@ rulesets:
     );
   });
 
-  test('ignores unknown keys without managing their values', async () => {
-    const file = await write('typo.yaml', 'repository: { delete_branch_on_marge: true }\n');
-
-    expect((await loadProfile(file)).repository).toEqual({});
-  });
-
   test.each([
     {
       section: 'autolinks',
@@ -898,7 +892,7 @@ environments:
     draft: true
     wait_timer: 5
 drafts:
-  repository: { has_wiki: true, has_wikis: true }
+  repository: { has_wiki: true }
   actions: { allowed_actions: none }
 `,
     );
@@ -1085,16 +1079,6 @@ drafts:
     expect(resolved.sources.drafts.security).toEqual({});
   });
 
-  test('ignore unknown draft keys, including names with dots, and retain known invalid values', async () => {
-    const file = await write('drafts-dot.yaml', 'drafts:\n  repository: { "has.wiki": true, has_wiki: false }\n');
-    expect((await resolveProfile(file)).drafts.repository).toEqual({ has_wiki: false });
-    const inner = await write(
-      'drafts-dot-inner.yaml',
-      'drafts:\n  actions: { selected_actions: { "a.b": true, verified_allowed: invalid } }\n',
-    );
-    expect((await resolveProfile(inner)).drafts.actions).toEqual({ selected_actions: { verified_allowed: 'invalid' } });
-  });
-
   test('ignore draft keys that are not used when a Pages draft turns the site off', async () => {
     const file = await write('drafts-pages-absent.yaml', 'drafts:\n  pages: { absent: true, build_type: nope }\n');
     const resolved = await resolveProfile(file);
@@ -1154,7 +1138,7 @@ drafts:
     const listed = await write('draft-list.yaml', 'drafts: { rulesets: [{ name: Main }] }\n');
 
     await expect(resolveProfile(nameless)).rejects.toBeInstanceOf(ProfileError);
-    expect((await resolveProfile(listed)).drafts.rulesets).toBeUndefined();
+    await expect(resolveProfile(listed)).rejects.toThrow('Unrecognized key: "rulesets"');
   });
 
   test('cover every settings section', () => {

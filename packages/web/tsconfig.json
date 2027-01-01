@@ -13,7 +13,8 @@
     "paths": {
       "node:fs": ["./src/engine/files.ts"],
       "node:fs/promises": ["./src/engine/files.ts"],
-      "node:path": ["./src/engine/path.ts"]
+      "node:path": ["./src/engine/path.ts"],
+      "#unknown-key-handling": ["./src/engine/unknown-key-handling.ts"]
     }
   },
   "include": ["src/**/*", "tests/**/*"],

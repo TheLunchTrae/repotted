@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { fitsInPath, repoPattern } from '../github/client.js';
 import { relativePathPattern } from '../shared/file-paths.js';
 import { hiddenCharacterIn, visibleText } from '../shared/visible-text.js';
+import { suggestingKnownKeys } from './closest-known-key.js';
 import { ownerConflicts, ownerTypes } from './owner.js';
 import { branchNameProblem, branchPatternProblem } from './ref-names.js';
 import { activeSettings } from './setting-dependencies.js';
@@ -691,7 +692,11 @@ const referencePaths = z.array(referencedFile);
 /** Resolving a file replaces the references with the variables they bring. */
 export const environmentEntryInFile = entryOf(
   absentEnvironment,
-  environment.extend({ references: z.strictObject({ variables: referencePaths.optional() }).optional() }),
+  environment.extend({
+    references: z
+      .strictObject({ variables: referencePaths.optional() }, { error: suggestingKnownKeys(['variables']) })
+      .optional(),
+  }),
 );
 
 /** GitHub treats environment names as case-insensitive, so entries pair by this key. */
@@ -962,14 +967,15 @@ export function definitionSectionOf(
 ): (typeof definitionSections)[DefinitionKind] | undefined {
   return kind === undefined || kind === 'repository' ? undefined : definitionSections[kind];
 }
-export const profileReferences = z
-  .object({
+export const profileReferences = z.strictObject(
+  {
     actions_policies: referencePaths.optional(),
     rulesets: referencePaths.optional(),
     environments: referencePaths.optional(),
     variables: referencePaths.optional(),
-  })
-  .strict();
+  },
+  { error: suggestingKnownKeys(Object.values(definitionSections)) },
+);
 export type ProfileReferences = z.infer<typeof profileReferences>;
 
 export const profileFile = z.object({
@@ -1007,6 +1013,15 @@ export const profileFile = z.object({
   drafts: draftSettings.optional(),
 });
 
+/** A key that only another kind of the entry uses, as the target of a ruleset to delete, is left unused rather than refused. */
+function takeKeysOfOtherBranches(union: z.core.JSONSchema.BaseSchema): void {
+  const branches = (union.oneOf ?? []).flatMap((branch) => branch.oneOf ?? [branch]);
+  const keys = branches.flatMap((branch) => Object.keys(branch.properties ?? {}));
+  for (const branch of branches) {
+    branch.properties = { ...Object.fromEntries(keys.map((key) => [key, {}])), ...branch.properties };
+  }
+}
+
 /**
  * It holds each key and the values it takes, but not the checks that span
  * keys, such as merge commit pairs and repeated names, which only Repotted
@@ -1018,6 +1033,14 @@ export function profileFileJsonSchema(): Record<string, unknown> {
     io: 'input',
     // `undefined` is `unmarked`: an entry branch that leaves a marking key out.
     unrepresentable: ({ zodSchema }) => (zodSchema._zod.def.type === 'undefined' ? { not: {} } : 'throw'),
+    override: ({ zodSchema, jsonSchema }) => {
+      if (zodSchema instanceof z.ZodObject && zodSchema.def.catchall === undefined) {
+        jsonSchema.additionalProperties = false;
+      }
+      if (zodSchema instanceof z.ZodDiscriminatedUnion) {
+        takeKeysOfOtherBranches(jsonSchema);
+      }
+    },
   });
 }
 

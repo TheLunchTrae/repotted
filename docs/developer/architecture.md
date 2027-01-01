@@ -19,8 +19,8 @@ sections capture the API's response as it is.
 Environments are the exception: `plan/sections/environments.ts` turns GitHub's
 protection rules into `wait_timer`, `reviewers`, and `prevent_self_review`,
 reads `can_admins_bypass` from the environment itself, and reads
-`branch_policies` from a separate endpoint. The schema's objects strip unknown
-keys on load, except a [secret's](#secret-names). A rule's `parameters` and a ruleset's `conditions` are open records
+`branch_policies` from a separate endpoint. [Unknown keys](#unknown-keys) are
+refused, or skipped in the web app. A rule's `parameters` and a ruleset's `conditions` are open records
 passed to GitHub as they are. A branch name, as `default_branch` or a Pages site's branch, and an
 environment's deployment pattern are checked by git's rules for a ref name in
 `ref-names.ts`, in words the web app shows as they are; a pattern may also
@@ -79,20 +79,44 @@ name or prefix whole, and `pages: { absent: true }` replaces an earlier layer's 
 resolved profile records which file sets each value, which
 `repotted profile --json` reports and the web app shows.
 
+### Unknown keys
+
+`profileFields` in `profiles/profile-fields.ts` walks a file with the schema and
+says which keys it doesn't know, each with the key or the place it may have been
+meant for. What happens to them is a constant that the build picks, in the module
+`#unknown-key-handling`:
+
+- `refused`, in the CLI, the MCP server, and the core tests. `parseLayer`
+  refuses the file, and a save leaves the key for the check of the result to
+  refuse.
+- `skipped`, in the web app, whose `aliases.ts` maps the module to its own. Its
+  editor has to open such a file, and removes the keys on save. The resolved
+  profile lists them in `unknown_keys`, and a plan warns about each.
+
+A skipped key may have been meant to list entries, which full ownership would
+then delete as unlisted. So `planStagedApply` refuses a plan that owns the
+section that holds the key, or one whose name the key resembles. A key at the
+top level, or one that holds anything but a single value, refuses any ownership. This covers the repository's other profiles too, when the
+apply names them.
+
+A key that only another kind of the same entry uses, such as the `target` of a
+ruleset with `absent: true`, isn't a mistake. It is left unused in both, and the
+JSON Schema accepts it.
+
 ### Secret names
 
 `secrets`, in a profile and in an environment's entry, holds names and nothing
 else, so that a value can't reach a file, a plan or a message. `secretEntry` in
 `schema.ts` is a strict object, and so is a draft of one, and a draft
-environment's `secrets` can hold only names too. Elsewhere `profileFields` drops
-an unknown key before the schema sees it and a save tidies it out. It hands
-`secrets` over as written instead, so the schema refuses a `value`, or any key
-misspelled in its place, and the file stays as it was. The messages say what is wrong
+environment's `secrets` can hold only names too. Where [unknown
+keys](#unknown-keys) are skipped, `profileFields` still hands `secrets` over as
+written, so the schema refuses a `value`, or any key misspelled in its place,
+and the file stays as it was. The messages say what is wrong
 and never what was written, and a name in a well-known token's format is
 refused too. `profileFields` also hands over secrets written where none can be,
 as under `drafts` or in an environment with `absent: true`, for the schema to
-refuse. A staged apply is tidied as a profile is, so no unknown key inside a
-section stays in its file.
+refuse. In the web app, a staged apply is tidied as a profile is, so no unknown
+key inside a section stays in its file.
 
 The YAML library's errors and warnings quote the line they are about, so the
 engine and the web app read profiles through `yaml-text.ts` alone, which says
@@ -270,9 +294,9 @@ list that shares parts through YAML anchors and aliases, which an edit could
 leave dangling or expand. It refuses a setting for the same reason when another
 part of the file copies it, or when the section around it is shared.
 
-Every save runs `tidyProfileDocument` in `profiles/profile-fields.ts`, which
-removes unknown fields, including in drafts, keeps known invalid values and
-comments, and sets bypass actor IDs GitHub ignores to the ones it keeps through
+Every save runs `tidyEditedDocument` in `profiles/profile-fields.ts`, which
+keeps known invalid values and comments, removes [unknown keys](#unknown-keys),
+including in drafts, where they are skipped, and sets bypass actor IDs GitHub ignores to the ones it keeps through
 `settleIgnoredBypassActorIds`. The ruleset planner applies the same
 `bypassActorIdGitHubKeeps` from `profiles/bypass-actors.ts` to both sides of
 its comparison. The web app's repair editor saves raw text through
@@ -602,7 +626,7 @@ apply plans again from, so a later profile that changes makes the plan stale.
 A profile goes by names and says what a repository should have, so it can't
 rename what has a name already, and it never holds that a secret is to go. A
 staged apply's `one_time` key can say both (`plan/one-time.ts`). In a profile
-file it is an unknown key, so it does nothing:
+file it is an [unknown key](#unknown-keys):
 
 ```yaml
 apply_to: lunch/app

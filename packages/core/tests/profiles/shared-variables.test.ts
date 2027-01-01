@@ -204,7 +204,7 @@ describe('the references of environments', () => {
   });
 
   test('are kept by an edit of anything else and by the read for editing', async () => {
-    const copy = await write('apps/tidied.yaml', `${await readFile(service, 'utf8')}unknown: 1\n`);
+    const copy = await write('apps/tidied.yaml', await readFile(service, 'utf8'));
     await editProfile(copy, [{ path: ['repository', 'has_wiki'], value: false }]);
     expect(declaredReferences(await readFile(copy, 'utf8'))).toEqual(
       declaredReferences(await readFile(service, 'utf8')),

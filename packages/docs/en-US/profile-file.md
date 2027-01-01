@@ -84,15 +84,35 @@ its issues to everyone. Making it private detaches its public forks, and drops
 the stars and watchers of people who can't see it anymore.
 
 An editor can complete keys and mark mistakes as you type: [set up
-completion](command-line.md#get-completion-in-your-editor). Repotted ignores
-keys it doesn't know, and removes them when it saves the file. In [a
-secret](#secrets) and in [references](#reusable-definitions), it refuses them
-instead.
+completion](command-line.md#get-completion-in-your-editor).
 
 Repotted can't set everything on GitHub's settings pages, since GitHub's API
 lacks a few options. [Settings with no
 API](https://github.com/TheLunchTrae/repotted/blob/main/docs/developer/settings-coverage.md#settings-with-no-api)
 lists them. It also doesn't rename or archive a repository.
+
+### Keys that Repotted doesn't know
+
+A misspelled key, such as `rulset`, sets nothing. What happens to it depends on
+where you use the file:
+
+- The command line and the [MCP server](agents.md) refuse the file. The message
+  names the file and the key, and often the key you may have meant.
+- The web app skips the key, and the review has a note about it. Saving the
+  profile in the editor removes it. With [full section
+  ownership](#full-section-ownership), the web app refuses the apply if the key
+  could be meant for a section you own, since the apply could delete what the
+  key was meant to list. A single setting in another section, such as
+  `has_wikii: true` under `repository`, doesn't stop it.
+
+Both refuse a key they don't know in [a secret](#secrets) and in
+[references](#reusable-definitions).
+
+The keys inside a rule's `parameters` and a ruleset's `conditions` go to GitHub
+as you write them, so check those in the plan.
+
+An older version of the command refuses keys that profiles gained after it.
+Update it if it doesn't know a key that's on this page.
 
 ## What it leaves out stays
 

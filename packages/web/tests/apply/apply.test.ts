@@ -640,6 +640,33 @@ test('one-time ownership is reviewed, can exclude pruning, and stays out of the 
   expect(github.writes).toEqual([]);
 });
 
+test('a misspelled section is skipped with a note, and refuses full ownership, which would delete what it lists', async () => {
+  await saved('lables: [{ name: legacy }]\nrepository: { has_wiki: false }\n');
+  const github = new FakeGitHub({
+    labels: [{ id: 1, name: 'legacy', color: 'ffffff', description: null, default: false }],
+  });
+  const apply = new Apply(github, () => undefined);
+  await apply.start('lunch/app', profile);
+  await apply.review();
+  expect(rows(apply)).toEqual(['repository.has_wiki']);
+  expect(apply.state.value).toMatchObject({
+    warnings: [{ text: `Skipped lables in web.yaml, a key Repotted doesn't know. Did you mean "labels"?` }],
+  });
+
+  await apply.backToEdits();
+  await apply.setAuthoritative(['labels']);
+  await apply.review();
+  const state = apply.state.value;
+  expect(state.kind === 'failed' ? state.message : '').toContain(
+    `Repotted doesn't know the key lables in web.yaml. Did you mean "labels"?`,
+  );
+
+  await apply.backToEdits();
+  await apply.setAuthoritative([]);
+  await apply.review();
+  expect(rows(apply)).toEqual(['repository.has_wiki']);
+});
+
 test('saved ownership with no profile can be turned off for one apply, and on again', async () => {
   const apply = new Apply(new FakeGitHub(), () => undefined, undefined, {
     ...noAssignments,

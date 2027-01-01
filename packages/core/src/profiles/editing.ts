@@ -101,8 +101,8 @@ export async function readProfileForEditing(file: string, replacementText?: stri
   const original = replacementText ?? (await readProfileFile(file));
   const resolved = await realpath(file);
   assertProfileTextSize(resolved, original);
-  const { known, unknown } = profileFields(parseYaml(original, resolved) ?? {});
-  const unknownFields = unknown.map((path) => z.core.toDotPath([...path]));
+  const { known, unknown, unused } = profileFields(parseYaml(original, resolved) ?? {});
+  const unknownFields = [...unknown.map(({ path }) => path), ...unused].map((path) => z.core.toDotPath([...path]));
   let failure: unknown;
   try {
     return { ...(await resolveProfile(file, original)), rawText: original, unknownFields };
