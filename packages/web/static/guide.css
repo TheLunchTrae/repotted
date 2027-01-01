@@ -142,7 +142,8 @@
   margin-top: 16px;
 }
 
-:is(.guide-note, .guide-content li) > * + * {
+:is(.guide-note, .guide-content li) > * + *,
+.guide-content li > :is(ul, ol) {
   margin-top: 8px;
 }
 
