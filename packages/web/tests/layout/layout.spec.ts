@@ -4097,7 +4097,7 @@ test("a repository's link to GitHub is clear of its name and tags, and leaves th
     await expect(link).toHaveAttribute('href', `https://github.com/${name}`);
     await expectTapsAcross44px(page, link);
     const textUnderLink = await row.evaluate((element) => {
-      const target = element.querySelector('.row-github-link')?.getBoundingClientRect() ?? new DOMRect();
+      const target = element.querySelector('.github-link')?.getBoundingClientRect() ?? new DOMRect();
       return [...element.querySelectorAll('.row-name > *, .tag, .pill')]
         .filter((text) =>
           [...text.getClientRects()].some(
@@ -4171,6 +4171,34 @@ test('a batch shows labels and the affected repositories, keeping the confirmati
   expect(await page.evaluate(elementsPastViewportEdges), 'the confirmation fits').toEqual([]);
   await confirmation.getByRole('button', { name: 'Apply now', exact: true }).click();
   await expect(page.getByText('1 repository is still in the batch.', { exact: true })).toBeVisible();
+});
+
+test('a batch links each repository to GitHub, in the review and beside how it ended', async ({ page }) => {
+  await page.goto('/');
+  for (const name of ['lunch/api', longestRepository]) {
+    await page.getByRole('checkbox', { name: `Select ${name}`, exact: true }).check();
+  }
+  const selected = page.getByRole('complementary', { name: 'Selected repositories' });
+  await selected.getByRole('combobox', { name: 'Apply a profile to them' }).selectOption({ label: 'base' });
+  await selected.getByRole('button', { name: 'Review apply' }).click();
+  const linkTo = (name: string): Locator =>
+    page.getByRole('link', { name: `Open ${name} on GitHub in a new tab`, exact: true });
+  for (const name of ['lunch/api', longestRepository]) {
+    await expect(page.getByRole('region', { name, exact: true }).locator(linkTo(name))).toHaveAttribute(
+      'href',
+      `https://github.com/${name}`,
+    );
+    await expectTapsAcross44px(page, linkTo(name));
+  }
+
+  await page.getByRole('checkbox', { name: `Apply to ${longestRepository} in this batch`, exact: true }).uncheck();
+  await page.getByRole('button', { name: 'Apply to 1 repository', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply now', exact: true }).click();
+  const results = page.getByRole('list', { name: 'How each repository ended', exact: true });
+  await expect(results.getByText('lunch/api', { exact: true })).toBeVisible();
+  await expect(results.locator(linkTo('lunch/api'))).toBeVisible();
+  await expectTapsAcross44px(page, results.locator(linkTo('lunch/api')));
+  expect(await page.evaluate(elementsPastViewportEdges), 'the results fit').toEqual([]);
 });
 
 test('Go to it focuses the ruleset pattern that holds Save back', async ({ page }) => {
