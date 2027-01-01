@@ -186,14 +186,6 @@
   }
 }
 
-.guide-content kbd {
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  font: 400 0.9em var(--mono);
-}
-
 .guide-code {
   margin: 0;
   padding: 14px 16px;

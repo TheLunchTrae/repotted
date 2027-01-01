@@ -154,7 +154,8 @@ export const introduction: GuidePage = {
             </li>
             <li>
               <strong>The app runs in your browser.</strong> It calls the GitHub API directly. Repotted's own server
-              handles only sign-in, and stores none of your profiles or settings.
+              handles only sign-in, and stores none of your profiles, settings, or tokens. Your sign-in stays in your
+              browser, in a cookie that scripts can't read.
             </li>
           </ul>
           <p>

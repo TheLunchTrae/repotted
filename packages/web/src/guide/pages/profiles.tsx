@@ -19,9 +19,14 @@ export const profiles: GuidePage = {
             says so.
           </p>
           <p>
-            A captured profile manages everything else the repository had, down to the name of its default branch, its
-            custom properties, and its autolinks. Before you apply it elsewhere, use <Ui>Stop managing</Ui> and{' '}
-            <Ui>Take out</Ui> for what each repository should decide for itself.
+            A captured profile manages everything else the repository had, down to the name of its default branch.
+            Before you apply it elsewhere, use <Ui>Stop managing</Ui> and <Ui>Take out</Ui> for what each repository
+            should decide for itself. Custom properties and autolinks are captured too, but the editor doesn't show
+            them:{' '}
+            <GuideLink to="profiles" part="only-in-the-file">
+              take those out in the file
+            </GuideLink>
+            .
           </p>
         </>
       ),

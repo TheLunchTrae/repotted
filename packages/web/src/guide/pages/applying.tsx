@@ -31,8 +31,8 @@ export const applying: GuidePage = {
           </p>
           <ul>
             <li>
-              <Ui>Review apply</Ui> in a repository's panel covers all of its profiles, in order. <Ui>Apply</Ui> beside
-              one profile covers only that one.
+              <Ui>Review apply</Ui> in a repository's panel covers all of its profiles, in order. <Ui>Apply</Ui>, beside{' '}
+              <Ui>Compare</Ui>, covers only the profile you pick there.
             </li>
             <li>
               With several repositories selected, <Ui>Review apply</Ui> covers the one profile you pick, in each of
@@ -143,8 +143,8 @@ export const applying: GuidePage = {
       body: (
         <>
           <p>
-            <Ui>Change settings once</Ui>, in the panel of one or several repositories, opens the same editor. What you
-            set there is reviewed and applied, and nothing is saved to a profile.
+            Under <Ui>Change settings once</Ui>, in the panel of one or several repositories, <Ui>Edit</Ui> opens the
+            same editor as for a profile. What you set there is reviewed and applied, and nothing is saved to a profile.
           </p>
           <p>
             <Ui>Import</Ui> there starts from a file instead. See{' '}

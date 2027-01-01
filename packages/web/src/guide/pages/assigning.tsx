@@ -5,7 +5,7 @@ export const assigning: GuidePage = {
   slug: 'assigning',
   title: 'Assign profiles to repositories',
   summary:
-    'Assign profiles to a repository or its folder, set the order they apply in, and add settings for one repository.',
+    "Assign profiles to a folder, see which value wins, add settings for one repository, and delete what the profiles don't list.",
   introduction: (
     <p>
       Nothing on this page changes a repository on GitHub. You choose what each one should use, and then{' '}

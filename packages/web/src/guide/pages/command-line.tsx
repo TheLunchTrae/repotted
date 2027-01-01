@@ -4,7 +4,8 @@ import { CodeBlock, GuideLink, Note, Table } from '../parts.js';
 export const commandLine: GuidePage = {
   slug: 'command-line',
   title: 'The command line',
-  summary: 'Capture, plan, and apply from a terminal or a script, with profiles stored as local files.',
+  summary:
+    'Capture, plan, and apply from a terminal or a script, with profiles stored as local files, and the permissions that the Repotted App asks for.',
   introduction: (
     <>
       <p>
@@ -951,7 +952,6 @@ actions/*: any repository from actions, an organization
 docker/build-push-action@v6: docker/build-push-action, tag v6
 !octo-org/old-deploy@*: blocks octo-org/old-deploy, archived
 `}</CodeBlock>
-
           <ul>
             <li>
               The command looks up every part that has no *. If the repository has one, it checks only the owner. If the

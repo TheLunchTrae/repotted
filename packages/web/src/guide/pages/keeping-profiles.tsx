@@ -50,7 +50,7 @@ export const keepingProfiles: GuidePage = {
           <p>
             <Ui>Create a repository…</Ui> in <Ui>Settings</Ui> creates one in your own account and starts using it. The
             Repotted App has to be installed on your account for this, on any of its repositories. GitHub then gives it
-            access to the new one.
+            access to the new one. The profiles you have now are added to it, unless you deselect the box.
           </p>
           <p>
             The repository is private unless you choose otherwise. On GitHub's free plan, a private repository can't
@@ -251,7 +251,8 @@ export const keepingProfiles: GuidePage = {
         <>
           <p>
             Pick a folder that holds only profiles, since Repotted reads every <code>.yaml</code> and <code>.yml</code>{' '}
-            file in it and its subfolders as one. It leaves hidden files, and all others, alone.
+            file in it and its subfolders as one. It leaves hidden files, and all others, alone. The profiles you have
+            now are added only if you select the box for it first.
           </p>
           <p>
             Repotted syncs with the folder when it opens, when you click <Ui>Sync</Ui>, and each time you save. If a

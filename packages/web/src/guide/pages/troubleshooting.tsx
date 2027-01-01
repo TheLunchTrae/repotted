@@ -183,14 +183,5 @@ export const troubleshooting: GuidePage = {
         </p>
       ),
     },
-    {
-      id: 'report',
-      title: 'Report another problem',
-      body: (
-        <p>
-          Open an <a href="https://github.com/TheLunchTrae/repotted/issues">issue on GitHub</a>.
-        </p>
-      ),
-    },
   ],
 };
