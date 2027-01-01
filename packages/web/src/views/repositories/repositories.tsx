@@ -1562,7 +1562,7 @@ export function RepositoriesPage({
             )}
             <p>
               New to Repotted? See{' '}
-              <GuideLink class="link link-in-text" page="how-it-works">
+              <GuideLink class="link link-in-text" href="/guide/how-it-works">
                 how it works
               </GuideLink>
               .

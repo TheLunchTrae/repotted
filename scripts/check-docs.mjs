@@ -10,9 +10,10 @@ const repositoryPath = /^(?:packages|scripts|docs|examples|types|\.config|\.gith
 const sourceFileName = /^[\w./-]+\.(?:ts|tsx|mjs)$/u;
 const camelCase = /^[a-z]+[A-Z][A-Za-z\d]*$/u;
 const pascalCompound = /^[A-Z][a-z\d]+[A-Z][A-Za-z\d]*$/u;
-const guidePage = /^packages\/web\/src\/guide\/pages\/.+\.tsx$/u;
+const guideFolder = 'packages/docs/en-US';
+const guideHome = 'introduction';
 const linkToGuide = /https:\/\/repotted\.dev\/guide(?:\/([\w-]+))?(?:#([\w-]+))?/gu;
-const guideLinkToRepository = /https:\/\/github\.com\/TheLunchTrae\/repotted\/blob\/main\/([^"#]+)(?:#([^"]+))?/gu;
+const guideLinkToRepository = /https:\/\/github\.com\/TheLunchTrae\/repotted\/blob\/main\/([^)#]+)(?:#([^)]+))?/gu;
 const member = /^[A-Za-z_$][\w$]*\.([a-z_$][\w$]*)(?:\(\))?$/u;
 
 function git(...arguments_) {
@@ -114,30 +115,18 @@ function checkLink(file, lineNumber, target) {
   }
 }
 
-const guideSections = new Map(
-  files
-    .filter((file) => guidePage.test(file))
-    .map((file) => {
-      const source = readFileSync(file, 'utf8');
-      return [
-        /^ {2}slug: '([^']*)'/mu.exec(source)?.[1],
-        new Set([...source.matchAll(/^ {6}id: '([^']+)'/gmu)].map(([, id]) => id)),
-      ];
-    }),
-);
-
 function checkLinksBetweenGuideAndRepository(file) {
   const text = readFileSync(file, 'utf8');
   const lineAt = (index) => text.slice(0, index).split('\n').length;
-  for (const { 0: link, 1: slug = '', 2: section, index } of text.matchAll(linkToGuide)) {
-    const sections = guideSections.get(slug);
-    if (sections === undefined) {
+  for (const { 0: link, 1: page = guideHome, 2: section, index } of text.matchAll(linkToGuide)) {
+    const target = `${guideFolder}/${page}.md`;
+    if (!fileSet.has(target)) {
       report(file, lineAt(index), `link to ${link}: the guide has no such page`);
-    } else if (section !== undefined && !sections.has(section)) {
+    } else if (section !== undefined && !hasAnchor(target, section)) {
       report(file, lineAt(index), `link to ${link}: the page has no such section`);
     }
   }
-  if (guidePage.test(file)) {
+  if (file.startsWith(`${guideFolder}/`)) {
     for (const { 0: link, 1: target, 2: anchor, index } of text.matchAll(guideLinkToRepository)) {
       if (!fileSet.has(target)) {
         report(file, lineAt(index), `link to ${link}: no such file`);

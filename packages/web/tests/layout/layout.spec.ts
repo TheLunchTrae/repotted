@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import { build } from 'esbuild';
 
+import { renderGuide } from '../../../docs/render-guide.ts';
 import { pageEsbuildOptions } from '../../aliases.ts';
-import { renderGuide } from '../../render-guide.ts';
 import { loadingTexts } from '../../src/views/layout/loading-lines.ts';
 
 interface Screen {
@@ -742,7 +742,7 @@ const test = base.extend<object, { bundle: string; guide: ReadonlyMap<string, st
     // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its first parameter, and this one has none
     async ({}, use) => {
       const files = await renderGuide();
-      await use(new Map(files.map(({ path, html }) => [`/${path.replace('.html', '')}`, html])));
+      await use(new Map(files.map(({ address, html }) => [address, html])));
     },
     { scope: 'worker' },
   ],
@@ -885,8 +885,8 @@ test("the guide's header stays in view, and a link to a section leaves its headi
   await page.goto('/guide/applying');
   await expectHeaderInViewOnceScrolled(page);
 
-  await page.goto('/guide/applying#review');
-  const heading = page.locator('#review');
+  await page.goto('/guide/applying#read-the-review');
+  const heading = page.locator('#read-the-review');
   await expect(heading).toBeInViewport({ ratio: 1 });
   const headerBottom = await page.getByRole('banner').evaluate((header) => header.getBoundingClientRect().bottom);
   await expect

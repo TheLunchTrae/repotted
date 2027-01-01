@@ -1,0 +1,23 @@
+# The guide's pages in reading order, in the groups that its menu shows. Each
+# name is a file in this folder, and the first page is the guide's home.
+- title: Start here
+  pages:
+    - introduction
+    - how-it-works
+- title: Use Repotted
+  pages:
+    - keeping-profiles
+    - repositories
+    - profiles
+    - assigning
+    - applying
+    - shared-definitions
+    - variables-and-secrets
+    - import-and-export
+    - troubleshooting
+- title: Reference
+  pages:
+    - profile-file
+    - command-line
+    - agents
+    - json-output

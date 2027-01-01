@@ -13,7 +13,7 @@ const webTestAliases = {
 export default defineConfig({
   test: {
     projects: [
-      { test: { name: 'node', include: ['packages/{core,cli}/tests/**/*.test.ts', 'scripts/**/*.test.mjs'] } },
+      { test: { name: 'node', include: ['packages/{core,cli,docs}/tests/**/*.test.ts', 'scripts/**/*.test.mjs'] } },
       // The web app's tests run the engine as the page does, on its in-memory
       // files, and the Worker on a stand-in for the runtime's sockets.
       {

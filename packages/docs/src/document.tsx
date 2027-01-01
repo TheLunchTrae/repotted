@@ -1,9 +1,8 @@
+import { returnToTopClass, returnToTopLabel, UpArrow } from '@repotted/web/return-to-top';
+import { stickyHeaderClass } from '@repotted/web/sticky-header';
 import type { JSX } from 'preact';
 
-import { returnToTopClass, returnToTopLabel, UpArrow } from '../views/layout/return-to-top.js';
-import { stickyHeaderClass } from '../views/layout/sticky-header.js';
-import type { GuideGroup } from './contents.js';
-import { guideAddress, type GuidePage } from './page.js';
+import { type GuideGroup, guideHome, type GuidePage } from './pages.js';
 
 const site = 'https://repotted.dev';
 const menuId = 'all-pages';
@@ -17,8 +16,8 @@ function PageList({ groups, current }: { readonly groups: readonly GuideGroup[];
           <p class="section-label">{title}</p>
           <ul>
             {pages.map((page) => (
-              <li key={page.slug}>
-                <a href={guideAddress(page.slug)} aria-current={page === current ? 'page' : undefined}>
+              <li key={page.address}>
+                <a href={page.address} aria-current={page === current ? 'page' : undefined}>
                   {page.title}
                 </a>
               </li>
@@ -33,9 +32,9 @@ function PageList({ groups, current }: { readonly groups: readonly GuideGroup[];
 function OnThisPage({ page }: { readonly page: GuidePage }): JSX.Element {
   return (
     <ul>
-      {page.sections.map(({ id, title }) => (
-        <li key={id}>
-          <a href={`#${id}`}>{title}</a>
+      {page.sections.map(({ anchor, title }) => (
+        <li key={anchor}>
+          <a href={`#${anchor}`}>{title}</a>
         </li>
       ))}
     </ul>
@@ -46,7 +45,7 @@ function Neighbor({ page, direction }: { readonly page: GuidePage | undefined; r
   return page === undefined ? (
     <span />
   ) : (
-    <a class="guide-neighbor" href={guideAddress(page.slug)}>
+    <a class="guide-neighbor" href={page.address}>
       <span class="muted small">{direction}</span>
       <span>{page.title}</span>
     </a>
@@ -70,7 +69,7 @@ export function GuideDocument({
         <meta name="color-scheme" content="light dark" />
         <title>{`${page.title} - Repotted guide`}</title>
         <meta name="description" content={page.summary} />
-        <link rel="canonical" href={`${site}${guideAddress(page.slug)}`} />
+        <link rel="canonical" href={`${site}${page.address}`} />
         <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
         <link rel="stylesheet" href="/app.css" />
@@ -85,7 +84,7 @@ export function GuideDocument({
             <a class="wordmark" href="/">
               Repotted
             </a>
-            <a href={guideAddress('')}>Guide</a>
+            <a href={guideHome}>Guide</a>
           </p>
           <a class="button guide-open-app" href="/">
             Open Repotted
@@ -114,12 +113,11 @@ export function GuideDocument({
                 </nav>
               </details>
             )}
-            {page.introduction}
-            {page.sections.map(({ id, title, body }) => (
-              <section key={id} aria-labelledby={id}>
-                <h2 id={id}>{title}</h2>
-                {body}
-              </section>
+            {page.introduction !== '' && (
+              <div class="guide-introduction" dangerouslySetInnerHTML={{ __html: page.introduction }} />
+            )}
+            {page.sections.map(({ anchor, html }) => (
+              <section key={anchor} aria-labelledby={anchor} dangerouslySetInnerHTML={{ __html: html }} />
             ))}
             <nav class="guide-neighbors" aria-label="Previous and next">
               <Neighbor page={pages[position - 1]} direction="Previous" />

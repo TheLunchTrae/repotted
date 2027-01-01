@@ -1,0 +1,13 @@
+{
+  // The pages are rendered under Node, with parts that the web app also draws
+  // in the browser, so this keeps the root config's Node types and adds the DOM
+  // library.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact"
+  },
+  "include": ["*.ts", "src/**/*", "tests/**/*"],
+  "exclude": []
+}

@@ -24,6 +24,11 @@
       // published package needs it although no file in cli imports it.
       "ignoreDependencies": ["@octokit/core"],
     },
+    "packages/docs": {
+      // render-guide.ts bundles render.tsx by path, not by import.
+      "entry": ["src/render.tsx", "tests/**/*.test.ts"],
+      "project": ["*.ts", "src/**/*.{ts,tsx}", "tests/**/*.ts"],
+    },
     "packages/web": {
       // The layout test bundles its harness by path, not by import.
       "entry": ["src/worker.ts", "src/main.tsx", "build.ts", "tests/**/*.test.ts", "tests/layout/harness.tsx"],

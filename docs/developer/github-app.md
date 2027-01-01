@@ -33,7 +33,7 @@ ID.
 ## Where the token comes from
 
 `resolveToken` in `auth/sign-in.ts` takes the first token it finds, in the order
-[the guide](https://repotted.dev/guide/command-line#use-a-token) lists. The environment
+[the guide](https://repotted.dev/guide/command-line#use-a-token-instead) lists. The environment
 variables come first so CI and scripts can override a sign-in. The GitHub CLI's
 token is read with `gh auth token --hostname github.com`, since requests go to
 api.github.com. `findExecutableOnPath` finds `gh` in the absolute folders on

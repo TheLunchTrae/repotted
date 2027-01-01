@@ -2,7 +2,7 @@
 
 These pages explain how Repotted works and why, for anyone changing it. To
 use Repotted, see the [user guide](https://repotted.dev/guide), which is
-part of the site. [The guide](web-app.md#the-guide) says how to change it.
+part of the site. [The user guide](user-guide.md) says how to change it.
 [CONTEXT.md](../../CONTEXT.md) defines the domain vocabulary these pages use.
 
 - [Architecture](architecture.md): the packages, how a profile becomes a
@@ -15,6 +15,8 @@ part of the site. [The guide](web-app.md#the-guide) says how to change it.
   App's registration settings.
 - [The web app](web-app.md): the Cloudflare Worker that serves repotted.dev
   and its GitHub sign-in, running it locally, and deploying it.
+- [The user guide](user-guide.md): where its text is, how to change it, and how
+  it becomes pages.
 - [Releasing](releasing.md): publishing the CLI to npm.
 
 ## Layout
@@ -45,6 +47,8 @@ part of the site. [The guide](web-app.md#the-guide) says how to change it.
 - `packages/web`: the web app at repotted.dev: a Cloudflare Worker that serves
   the site and its GitHub sign-in, and the page. Private to the workspace.
   [The web app](web-app.md#layout) lists its folders.
+- `packages/docs`: the user guide, as Markdown, and the code that renders its
+  pages. Private to the workspace. [The user guide](user-guide.md) describes it.
 - `examples/`: example profiles that the tests also load.
 - `.config/mise/`: the pinned tools, the tasks, and the lockfile.
 - `.github/workflows/`: Quality, the gate on every pull request; Release

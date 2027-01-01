@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { build } from 'esbuild';
 
+import { renderGuide } from '../docs/render-guide.ts';
 import { pageEsbuildOptions } from './aliases.ts';
-import { renderGuide } from './render-guide.ts';
 
 const dist = new URL('dist/', import.meta.url);
 await rm(dist, { recursive: true, force: true });
@@ -17,6 +17,6 @@ await build({
 });
 
 await mkdir(new URL('guide/', dist));
-for (const { path, html } of await renderGuide()) {
-  await writeFile(new URL(path, dist), html);
+for (const { address, html } of await renderGuide()) {
+  await writeFile(new URL(`${address.slice(1)}.html`, dist), html);
 }

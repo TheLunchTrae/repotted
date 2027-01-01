@@ -22,7 +22,7 @@
     "standards": "pnpm run lint:fix && pnpm run format",
     "test": "vitest run",
     "text:check": "node scripts/check-text-casing.mjs",
-    "typecheck": "tsc --pretty -p tsconfig.json && tsc --pretty -p packages/web/tsconfig.json && tsc --pretty -p packages/web/tests/layout/tsconfig.json"
+    "typecheck": "tsc --pretty -p tsconfig.json && tsc --pretty -p packages/web/tsconfig.json && tsc --pretty -p packages/web/tests/layout/tsconfig.json && tsc --pretty -p packages/docs/tsconfig.json"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

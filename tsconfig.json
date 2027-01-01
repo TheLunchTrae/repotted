@@ -24,6 +24,7 @@
     "types": ["node"]
   },
   "include": ["*.ts", "packages/*/*.ts", "packages/*/src/**/*", "packages/*/tests/**/*", "types/**/*.d.ts"],
-  // packages/web/tsconfig.json checks the web app's browser and Worker code.
-  "exclude": ["packages/web/src", "packages/web/tests"]
+  // packages/web/tsconfig.json checks the web app's browser and Worker code,
+  // and packages/docs/tsconfig.json the guide's.
+  "exclude": ["packages/web/src", "packages/web/tests", "packages/docs"]
 }

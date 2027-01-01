@@ -3,7 +3,6 @@ import { loadingTexts } from '../layout/loading-lines.js';
 import { Loading, LoadingLine } from '../layout/loading.js';
 
 import type { Account, SignInCheckFailure } from '../../app/account/account.js';
-import { guideAddress } from '../../guide/page.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
 
@@ -77,7 +76,7 @@ export function SignIn({ account }: { readonly account: Account }): JSX.Element 
               <a class="button button-primary" href="/api/auth/sign-in">
                 Sign in with GitHub
               </a>
-              <a class="button button-quiet" href={guideAddress('')}>
+              <a class="button button-quiet" href="/guide">
                 Read the guide
               </a>
             </div>
