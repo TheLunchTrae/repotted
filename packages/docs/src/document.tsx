@@ -2,10 +2,10 @@ import { returnToTopClass, returnToTopLabel, UpArrow } from '@repotted/web/retur
 import { stickyHeaderClass } from '@repotted/web/sticky-header';
 import type { JSX } from 'preact';
 
+import { docsSite, webApp } from './addresses.js';
+import { markdownAddress } from './crawler-files.js';
 import type { GuideGroup, GuidePage } from './pages.js';
 
-const webApp = 'https://repotted.dev';
-const site = 'https://docs.repotted.dev';
 const menuId = 'all-pages';
 const topId = 'top';
 
@@ -70,7 +70,17 @@ export function GuideDocument({
         <meta name="color-scheme" content="light dark" />
         <title>{`${page.title} - Repotted docs`}</title>
         <meta name="description" content={page.summary} />
-        {position !== -1 && <link rel="canonical" href={`${site}${page.address}`} />}
+        {position !== -1 && (
+          <>
+            <link rel="canonical" href={`${docsSite}${page.address}`} />
+            <link rel="alternate" type="text/markdown" href={markdownAddress(page)} />
+            <meta property="og:type" content="website" />
+            <meta property="og:site_name" content="Repotted docs" />
+            <meta property="og:title" content={page.title} />
+            <meta property="og:description" content={page.summary} />
+            <meta property="og:url" content={`${docsSite}${page.address}`} />
+          </>
+        )}
         <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
         <link rel="stylesheet" href="/app.css" />

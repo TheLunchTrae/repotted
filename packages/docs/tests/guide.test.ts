@@ -2,10 +2,16 @@ import { profileFileJsonSchema } from '@repotted/core';
 import { expect, test } from 'vitest';
 
 import { renderMarkdown } from '../src/markdown.js';
-import { renderGuideFolder } from '../src/render.js';
+import { renderSite } from '../src/render.js';
 
-const files = await renderGuideFolder(new URL('../en-US/', import.meta.url));
-const pages = new Map(files.map(({ address, html }) => [address, html]));
+const files = new Map(
+  (await renderSite(new URL('../en-US/', import.meta.url))).map(({ path, content }) => [`/${path}`, content]),
+);
+const pages = new Map(
+  [...files]
+    .filter(([path]) => path.endsWith('.html'))
+    .map(([path, html]) => [path === '/index.html' ? '/' : path.replace('.html', ''), html]),
+);
 
 function attributes(html: string, name: string): string[] {
   return [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'gu'))].map((match) => match[1] ?? '');
@@ -56,6 +62,26 @@ test('the page on the profile file names every section that a profile can hold, 
 test('the pages hold nothing that the Content Security Policy refuses', () => {
   for (const [address, html] of pages) {
     expect(html, address).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/u);
+  }
+});
+
+const docsSite = 'https://docs.repotted.dev';
+
+test('the sitemap lists every page at its canonical address, and robots.txt names the sitemap', () => {
+  const listed = [...(files.get('/sitemap.xml') ?? '').matchAll(/<loc>([^<]*)<\/loc>/gu)].map(([, address]) => address);
+  const canonical = [...pages.values()].flatMap((html) => /rel="canonical" href="([^"]*)"/u.exec(html)?.[1] ?? []);
+
+  expect(listed).toHaveLength(pages.size - 1);
+  expect(listed.toSorted()).toEqual(canonical.toSorted());
+  expect(files.get('/robots.txt')).toContain(`Sitemap: ${docsSite}/sitemap.xml`);
+});
+
+test('llms.txt lists the Markdown of every page', () => {
+  const listed = [...(files.get('/llms.txt') ?? '').matchAll(/\]\(([^)]*)\)/gu)].map(([, address = '']) => address);
+
+  expect(listed).toHaveLength(pages.size - 1);
+  for (const address of listed) {
+    expect(files.get(address.replace(docsSite, '')), address).toMatch(/^# .+\n\n.+\n\n/u);
   }
 });
 

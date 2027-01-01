@@ -5,3 +5,7 @@
   Referrer-Policy: no-referrer
   Strict-Transport-Security: max-age=63072000
   X-Content-Type-Options: nosniff
+
+# Search engines list only the production site.
+https://:preview.preview.repotted.dev/*
+  X-Robots-Tag: noindex

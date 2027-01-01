@@ -52,6 +52,8 @@ browser.
 - `static/`: the HTML, the CSS, the fonts, the tab icon, and `_headers`, the
   headers Cloudflare adds to every static file. `favicon.ico` is `favicon.svg`
   drawn at 16, 32, and 48 pixels, for browsers that don't take an SVG icon.
+  `index.html` says what Repotted is without scripts too, and `robots.txt`,
+  `sitemap.xml`, and `llms.txt` tell search engines and agents where to look.
 - `build.ts`: copies `static/` into `dist/` and bundles the page into
   `dist/app.js`. Wrangler runs it before every deploy and dev session.
 - `wrangler.jsonc`: the Worker's config. `assets.run_worker_first` sends only
@@ -1260,6 +1262,7 @@ styles, fonts, and requests come only from the site, plus requests to
 `api.github.com` and images from `avatars.githubusercontent.com`. The page
 loads no third-party script, and nothing may frame it. It also sends no
 referrer, and tells browsers to use only HTTPS for repotted.dev for two years.
+The previews also ask search engines to leave them out.
 
 ## Run it locally
 

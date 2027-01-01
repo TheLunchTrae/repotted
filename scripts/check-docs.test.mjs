@@ -94,6 +94,10 @@ test('reports links between the guide and the repository that lead nowhere', asy
       'See [a page](https://docs.repotted.dev/gone) and [a section](https://docs.repotted.dev/access#gone).',
     ].join('\n'),
     'examples/use.md': '# Use\n',
+    'packages/web/static/llms.txt': [
+      '[Sign in](https://docs.repotted.dev/access.md), [all](https://docs.repotted.dev/llms.txt),',
+      '[gone](https://docs.repotted.dev/gone.md)',
+    ].join('\n'),
     'packages/docs/en-US/introduction.md': 'Start here.\n',
     'packages/docs/en-US/access.md': [
       '## Sign in',
@@ -111,5 +115,6 @@ test('reports links between the guide and the repository that lead nowhere', asy
     'packages/docs/en-US/access.md:4: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#gone: no such heading',
     'packages/docs/en-US/access.md:5: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/gone.yaml: no such file',
     'packages/docs/en-US/access.md:6: link to introduction.md#gone: no such heading',
+    'packages/web/static/llms.txt:2: link to https://docs.repotted.dev/gone.md: the guide has no such page',
   ]);
 });

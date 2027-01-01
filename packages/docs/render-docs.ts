@@ -5,11 +5,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { build } from 'esbuild';
 
-import type { GuideFile } from './src/pages.ts';
+import type { SiteFile } from './src/pages.ts';
 
-/** Node can't run TSX as it is, so the code that renders the pages is bundled first. */
-export async function renderGuide(): Promise<GuideFile[]> {
-  const folder = await mkdtemp(path.join(tmpdir(), 'repotted-guide-'));
+/** Node can't run TSX as it is, so the code that renders the site is bundled first. */
+export async function renderDocs(): Promise<SiteFile[]> {
+  const folder = await mkdtemp(path.join(tmpdir(), 'repotted-docs-'));
   const bundle = path.join(folder, 'render.mjs');
   try {
     await build({
@@ -23,10 +23,10 @@ export async function renderGuide(): Promise<GuideFile[]> {
       logLevel: 'warning',
     });
     // eslint-disable-next-line typescript/no-unsafe-type-assertion -- the bundle is of render.tsx, which exports it
-    const { renderGuideFolder } = (await import(pathToFileURL(bundle).href)) as {
-      renderGuideFolder: (folder: URL) => Promise<GuideFile[]>;
+    const { renderSite } = (await import(pathToFileURL(bundle).href)) as {
+      renderSite: (folder: URL) => Promise<SiteFile[]>;
     };
-    return await renderGuideFolder(new URL('en-US/', import.meta.url));
+    return await renderSite(new URL('en-US/', import.meta.url));
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

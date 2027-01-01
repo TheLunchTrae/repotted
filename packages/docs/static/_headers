@@ -4,3 +4,11 @@
   Referrer-Policy: no-referrer
   Strict-Transport-Security: max-age=63072000
   X-Content-Type-Options: nosniff
+
+# Search engines list the pages, not their Markdown.
+/*.md
+  X-Robots-Tag: noindex
+
+# Search engines list only the production site.
+https://:preview.docs-preview.repotted.dev/*
+  X-Robots-Tag: noindex
