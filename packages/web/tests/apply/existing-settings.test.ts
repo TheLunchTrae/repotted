@@ -754,6 +754,7 @@ test('the edits open after an apply though they can no longer be read, so the on
   await apply.backToEdits();
 
   expect(apply.state.value.kind).toBe('editing');
+  expect(apply.editError.value).toContain('these edits are from before the apply');
   expect(apply.editError.value).toContain("could be read when this apply started, and can't be now");
   await editor.resetEntry(entry(editor, 'labels', 'idea'));
   await apply.review();

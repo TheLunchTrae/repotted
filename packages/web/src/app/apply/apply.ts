@@ -614,7 +614,7 @@ export class Apply {
             throw error;
           }
           // Every review reads again, and an edit that stands in the way of that can only be undone here.
-          problem = cleaned(messageOf(error), file);
+          problem = `${repository} couldn't be read again, so these edits are from before the apply, which may have written some of them. ${cleaned(messageOf(error), file)}`;
         }
       }
       return current() ? this.#openOn(open, repository, problem) : { kind: 'idle' };
