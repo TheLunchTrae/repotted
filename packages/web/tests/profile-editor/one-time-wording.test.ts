@@ -5,7 +5,7 @@ import type { ProfileEditor } from '../../src/app/profile-editor/profile-editor.
 import { ProfileSettings } from '../../src/views/profile-editor/profile-editor.js';
 import type { SharedDefinitions } from '../../src/views/profiles/shared-definitions.js';
 import { draw, pageDrawn } from '../support/drawn-page.js';
-import { field, opened, write } from '../support/profile-editor.js';
+import { entry, field, opened, write } from '../support/profile-editor.js';
 
 function drawEditor(editor: ProfileEditor) {
   return draw(
@@ -129,6 +129,21 @@ test('no tab or entry of a one-time apply speaks of a profile, managing, or savi
       (text) => text.match(/.{0,60}\b(?:profile|manage|save\b|saved|saving|not set here).{0,40}/giu) ?? [],
     ),
   ).toEqual([]);
+});
+
+test('the problems of a one-time apply speak of no profile and no save', async () => {
+  const editor = await opened({ 'web.yaml': everyKindOfEntry });
+  const main = entry(editor, 'rulesets', 'Main');
+  await editor.changeEntry(main, { ...main.entry, name: 'Main: Merge rules' });
+  await editor.addEntry('rulesets', { ...main.entry });
+  const region = entry(editor, 'variables', 'REGION');
+  await editor.changeEntry(region, { name: 'REGION', value: `ghp_${'a1B2'.repeat(9)}` });
+
+  const problems = [...editor.entries.value.rulesets, ...editor.entries.value.variables].flatMap(
+    ({ applyProblem }) => applyProblem ?? [],
+  );
+  expect(problems).toHaveLength(2);
+  expect(problems.join(' ')).not.toMatch(/profile|save/iu);
 });
 
 test('a change that is taken back is no change, before a review and after one', async () => {

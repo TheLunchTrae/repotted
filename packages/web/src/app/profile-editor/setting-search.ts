@@ -53,11 +53,11 @@ export function searchableText(text: string): string {
   return ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, ' ')} `;
 }
 
-/** On and Off are left out, since every switch has them. */
 function everyWording(text: EditorText = ''): string {
   return typeof text === 'string' ? text : Object.values(text).join(' ');
 }
 
+/** On and Off are left out, since every switch has them. */
 function ownSearchText(field: SettingField): string {
   return [
     field.label,

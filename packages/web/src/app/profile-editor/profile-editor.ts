@@ -561,11 +561,14 @@ export class ProfileEditor {
   ) {
     this.file = file;
     this.#store = store;
-    this.#entryEdits = new EntryEdits({ fileIsBeingAdded: store.fileBeingAdded !== undefined });
     this.sharedDefinitions = store.sharedDefinitions;
     this.canHoldDrafts = store.canHoldDrafts;
     this.ownSettingsOf = store.ownSettingsOf;
     this.changesOneApply = !store.canHoldDrafts && store.ownSettingsOf === undefined;
+    this.#entryEdits = new EntryEdits({
+      fileIsBeingAdded: store.fileBeingAdded !== undefined,
+      changesOneApply: this.changesOneApply,
+    });
     this.placeInProse =
       store.ownSettingsOf !== undefined ? 'its own settings' : store.canHoldDrafts ? 'this profile' : 'this apply';
     this.patternsPath = store.ownSettingsOf === undefined ? allowedPatternsPath : addedPatternsPath;
