@@ -49,8 +49,8 @@ Some lines need more than a look:
 - **Grayed out** settings aren't applied. Another setting turns them off, or
   another profile wins, and the review says which.
 - **Deletions** of a whole entry, such as a ruleset or a label, come only from
-  one set to be removed, or from [full section
-  ownership](repositories.md#full-section-ownership). **Take the site down**
+  one set to be removed, from one you delete in **Change settings once**, or from
+  [full section ownership](repositories.md#full-section-ownership). **Take the site down**
   deletes the Pages site, and an autolink that changes is deleted and created
   again. A list that a profile sets, such as an environment's branch patterns,
   loses what isn't in it.
@@ -70,9 +70,25 @@ before the review when you start an apply from a repository's panel. In other
 applies to one repository, **Back to edits** opens them. An apply of profiles to
 several repositories, or to ones you select in the list, has none.
 
-**Change settings once** applies settings with no profile at all, to one
-repository or several. **Edit** opens the same editor as for a profile, and
-**Import** starts from a file. Nothing is saved to your profiles.
+**Change settings once** applies settings with no profile at all, and saves
+nothing to your profiles.
+
+For one repository, **Edit** opens on everything it has on GitHub: its settings,
+rulesets, Actions policies, environments, variables, labels, and the names of its
+secrets. You can change or delete any of it, and the apply writes only that. What
+you leave alone stays as it is, even if someone changes it on GitHub meanwhile.
+
+- **Secrets** stay unless you replace or delete them. The review asks for the new
+  value.
+- **Names** of rulesets, Actions policies, variables, and labels can change.
+  GitHub can't rename environments or secrets.
+- **Topics**, custom properties, autolinks, and the reviewers of environments
+  can't be changed here.
+- **What GitHub wouldn't show** Repotted is listed at the top, and can't be
+  changed either.
+
+For several repositories, **Edit** starts empty. **Import** starts from a file
+instead, for one or several.
 
 ## What an apply does
 
