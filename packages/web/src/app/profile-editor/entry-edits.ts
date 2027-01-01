@@ -18,6 +18,7 @@ import {
   type Entry,
   hexColor,
   isEntry,
+  items,
   labelProblem,
   namedRefTargetsProblem,
   refPatternsProblem,
@@ -524,7 +525,10 @@ export class EntryEdits {
     const changes = new Map(this.#changes.value);
     for (const [key, change] of changes) {
       const takesOutWhatIsGone =
-        change.entry === undefined && change.name !== undefined && this.#slot(change.list, key) === undefined;
+        change.entry === undefined &&
+        change.name !== undefined &&
+        this.#slot(change.list, key) === undefined &&
+        !(this.#startsFromGitHub && this.#slotNamed(change.list, change.name) !== undefined);
       // A secret is a name and nothing else, so one that is listed by now is the one that was added.
       const addsSecretNameThatIsListed =
         change.list === 'secrets' &&
@@ -550,18 +554,26 @@ export class EntryEdits {
    */
   #makeChangesOnWhatGitHubHasNow(changes: Map<string, EntryChange>): void {
     for (const [key, change] of changes) {
-      const { list, entry, savedEntryChangeWasMadeOn } = change;
-      const slot = this.#slot(list, key) ?? (entry === undefined ? undefined : this.#slotNamed(list, nameOf(entry)));
-      if (entry === undefined || slot?.applied === undefined || (slot.key !== key && changes.has(slot.key))) {
+      const { list, name, entry, savedEntryChangeWasMadeOn } = change;
+      const slot =
+        this.#slot(list, key) ??
+        // GitHub may have it in another case by now, or under its new name.
+        (name === undefined ? undefined : this.#slotNamed(list, name)) ??
+        (entry === undefined ? undefined : this.#slotNamed(list, nameOf(entry)));
+      if (slot?.applied === undefined || (slot.key !== key && changes.has(slot.key))) {
+        continue;
+      }
+      if (slot.key !== key) {
+        changes.delete(key);
+        changes.set(slot.key, change);
+        this.#followTo(key, slot.key);
+      }
+      if (entry === undefined) {
         continue;
       }
       const overNewer = entryOverNewer(savedEntryChangeWasMadeOn, entry, slot.applied);
       if (overNewer.conflicts) {
         continue;
-      }
-      if (slot.key !== key) {
-        changes.delete(key);
-        this.#followTo(key, slot.key);
       }
       if (same(overNewer.entry, slot.applied)) {
         changes.delete(slot.key);
@@ -1167,6 +1179,18 @@ export class EntryEdits {
     }
     if (this.#startsFromGitHub && list === 'labels' && row.applied !== undefined && entry['color'] === undefined) {
       return { field: 'color', message: `A label always has a color. ${colorProblem}` };
+    }
+    if (
+      this.#startsFromGitHub &&
+      row.unsaved &&
+      list === 'environments' &&
+      entry['prevent_self_review'] === true &&
+      items(entry['reviewers']).length === 0
+    ) {
+      return {
+        field: 'entry',
+        message: "Prevent self-review needs a required reviewer, and reviewers can't be added here. Turn it off.",
+      };
     }
     const conflict = row.unsaved && invalid === undefined ? this.#conflictWithGitHub(row) : undefined;
     if (conflict !== undefined) {

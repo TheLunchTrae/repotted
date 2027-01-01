@@ -217,8 +217,8 @@ test('what changed on GitHub since is never written back, whatever it is beside'
   expect(github.state.rulesets.find(({ id }) => id === 1)).toMatchObject({ enforcement: 'disabled' });
   expect(github.state.rulesets.find(({ id }) => id === 1)?.rules).toEqual([
     { type: 'deletion' },
-    { type: 'required_signatures' },
     { type: 'non_fast_forward' },
+    { type: 'required_signatures' },
   ]);
   const production = github.state.environments.find(({ name }) => name === 'production');
   expect(production?.variables).toHaveLength(4);
@@ -307,7 +307,7 @@ test('a list setting keeps what was added to it on GitHub since', async () => {
 
   await apply.review();
 
-  expect(row(editor, 'actions.selected_actions.patterns_allowed')?.value).toEqual(['a/b@*', 'mine/x@*', 'theirs/y@*']);
+  expect(row(editor, 'actions.selected_actions.patterns_allowed')?.value).toEqual(['a/b@*', 'theirs/y@*', 'mine/x@*']);
 });
 
 test('a change that GitHub has by now is none, and with none left there is nothing to review', async () => {
@@ -321,7 +321,7 @@ test('a change that GitHub has by now is none, and with none left there is nothi
   await apply.review();
 
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
-  expect(apply.editError.value).toBe('lunch/app has every change by now, so there is nothing to review.');
+  expect(apply.editError.value).toContain('lunch/app has every change by now');
   expect(editor.holdsChanges.value).toBe(false);
 });
 
@@ -329,6 +329,7 @@ test('a list that can no longer be read stops the review, since it would look li
   const github = repositoryWithEverything();
   const { apply, editor } = await openedOn(github);
   await editor.choose(field('repository.has_wiki'), false);
+  await editor.takeOut(entry(editor, 'variables', 'REGION'));
   github.fail('GET /repos/lunch/app/actions/variables', answered(403, 'Resource not accessible by integration'));
 
   await apply.review();
@@ -570,4 +571,101 @@ test('what GitHub reports only while another setting is on says so, and can be c
   await apply.review();
 
   expect(changesIn(apply)).toHaveLength(1);
+});
+
+test('what can no longer be read stops nothing when no change is about it', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  await editor.choose(field('repository.has_wiki'), false);
+  github.fail('GET /repos/lunch/app/actions/variables', answered(403, 'Resource not accessible by integration'));
+  github.state.rulesets.push(liveRuleset(8, 'Twice'), liveRuleset(9, 'Twice'));
+  github.state.environments.push(liveEnvironment('theirs', { secrets: [{ name: 'KEY', updated_at }] }));
+  github.fail(
+    'GET /repos/lunch/app/environments/theirs/secrets',
+    answered(403, 'Resource not accessible by integration'),
+  );
+
+  await apply.review();
+
+  expect(changesIn(apply)).toEqual(['update repository settings']);
+});
+
+test('what was typed another way than GitHub answers is no conflict once it is written', async () => {
+  const github = repositoryWithEverything();
+  github.state.labels.push({ id: 1, default: false, name: 'bug', color: 'd73a4a', description: '' });
+  const { apply, editor } = await openedOn(github);
+  const main = entry(editor, 'rulesets', 'Protect main');
+  await editor.changeEntry(main, { ...main.entry, name: 'Main rules ' });
+  const production = entry(editor, 'environments', 'production');
+  await editor.changeEntry(production, {
+    ...production.entry,
+    deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+    branch_policies: [{ name: 'release/*' }],
+  });
+  const bug = entry(editor, 'labels', 'bug');
+  await editor.changeEntry(bug, { ...bug.entry, name: 'defect', color: '#ABCDEF' });
+  await editor.addEntry('labels', { name: 'idea ', color: '#00FF00' });
+  await editor.takeOut(entry(editor, 'environments', 'staging'));
+  await apply.review();
+  const last = apply.state.value.kind === 'reviewed' ? apply.state.value.plan.changes.at(-1) : undefined;
+  github.fail(`${last?.request.method} ${last?.request.path}`, answered(500, 'Server Error'), 1);
+
+  await apply.apply();
+
+  expect(changesIn(apply)).toEqual([`${last?.action} ${last?.target}`]);
+  await apply.backToEdits();
+  expect(editor.problemsBlockingSave.value).toEqual([]);
+  await apply.review();
+  await apply.apply();
+  expect(apply.state.value.kind).toBe('applied');
+});
+
+test('a deletion waits for a yes when someone wrote the name in another case, and a renamed label stays renamed', async () => {
+  const github = repositoryWithEverything();
+  github.state.labels.push(
+    { id: 1, default: false, name: 'bug', color: 'd73a4a', description: '' },
+    { id: 2, default: false, name: 'docs', color: '0075ca', description: '' },
+  );
+  const { apply, editor } = await openedOn(github);
+  await editor.takeOut(entry(editor, 'labels', 'bug'));
+  const docs = entry(editor, 'labels', 'docs');
+  await editor.changeEntry(docs, { ...docs.entry, name: 'words' });
+  Object.assign(github.state.labels[0] ?? {}, { name: 'Bug' });
+  Object.assign(github.state.labels[1] ?? {}, { description: 'Words' });
+
+  await apply.review();
+
+  expect(entry(editor, 'labels', 'Bug').applyProblem).toContain('changed on GitHub since you deleted it');
+  await editor.keepEntry(entry(editor, 'labels', 'Bug'));
+  await apply.review();
+  await apply.apply();
+  expect(github.state.labels).toMatchObject([{ id: 2, name: 'words', description: 'Words' }]);
+});
+
+test('a secret to replace that someone deleted is set as a new one', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  editor.setSecretToReplace({ name: 'NPM_TOKEN' }, true);
+  editor.setSecretToReplace({ name: 'DEPLOY_KEY', environment: 'production' }, true);
+  github.state.secrets.shift();
+  github.state.environments[0]?.secrets?.shift();
+
+  await apply.review();
+
+  const state = apply.state.value;
+  expect(
+    state.kind === 'reviewed'
+      ? state.secretGroups.flatMap(({ secrets }) => secrets.map(({ name, state: found }) => `${name} ${found}`))
+      : [describeState(state)],
+  ).toEqual(['DEPLOY_KEY missing', 'NPM_TOKEN missing']);
+  expect(editor.secretsToReplace.value).toEqual([]);
+});
+
+test('self-review can be prevented only where there are reviewers', async () => {
+  const { apply, editor } = await openedOn(repositoryWithEverything());
+
+  await editor.addEntry('environments', { name: 'preview', prevent_self_review: true });
+
+  expect(entry(editor, 'environments', 'preview').applyProblem).toContain("reviewers can't be added here");
+  expect(apply.holdsInvalidEdits.value).toBe(true);
 });

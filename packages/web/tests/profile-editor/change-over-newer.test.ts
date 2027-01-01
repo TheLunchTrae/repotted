@@ -101,6 +101,45 @@ test.each<[string, Entry, Entry, Entry]>([
   expect(entryOverNewer(before, changed, now)).toEqual({ entry: expected, conflicts: true });
 });
 
+test('removing a status check conflicts with a change to where it comes from', () => {
+  const checks = (...items: readonly Entry[]): Entry => ({
+    name: 'Main',
+    rules: [{ type: 'required_status_checks', parameters: { required_status_checks: items } }],
+  });
+
+  expect(
+    entryOverNewer(
+      checks({ context: 'ci' }, { context: 'lint' }),
+      checks({ context: 'lint' }),
+      checks({ context: 'ci', integration_id: 15368 }, { context: 'lint' }),
+    ),
+  ).toEqual({ entry: checks({ context: 'lint' }), conflicts: true });
+});
+
+test('name patterns take the policy they were made for with them', () => {
+  const chosen = { protected_branches: false, custom_branch_policies: true };
+  const environment: Entry = {
+    name: 'production',
+    deployment_branch_policy: chosen,
+    branch_policies: [{ name: 'main', type: 'branch' }],
+  };
+  const patterns = [
+    { name: 'main', type: 'branch' },
+    { name: 'v*', type: 'branch' },
+  ];
+
+  expect(
+    entryOverNewer(
+      environment,
+      { ...environment, branch_policies: patterns },
+      { name: 'production', deployment_branch_policy: null },
+    ),
+  ).toEqual({
+    entry: { name: 'production', deployment_branch_policy: chosen, branch_policies: patterns },
+    conflicts: true,
+  });
+});
+
 const production: Entry = {
   name: 'production',
   variables: [
@@ -136,8 +175,8 @@ test('a renamed variable keeps a value that changed since, and its rename is don
     entry: {
       name: 'production',
       variables: [
-        { name: 'ADDRESS', value: 'a' },
         { name: 'LOG', value: 'info' },
+        { name: 'ADDRESS', value: 'a' },
       ],
     },
     conflicts: false,
@@ -170,7 +209,7 @@ test('a value that is null is one like any other', () => {
 test('a list setting keeps what each side added and leaves out what either removed', () => {
   expect(listedSettingOverNewer(['a', 'b', 'c'], ['b', 'c', 'mine'], ['a', 'b', 'theirs'])).toEqual([
     'b',
-    'mine',
     'theirs',
+    'mine',
   ]);
 });

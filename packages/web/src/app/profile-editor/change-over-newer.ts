@@ -1,9 +1,9 @@
-import { isDeepEqual, previousNameKey } from '@repotted/core';
+import { isDeepEqual, previousNameKey, variableOrSecretKey } from '@repotted/core';
 
-import { type Entry, isEntry } from './entry-forms.js';
+import { type Entry, hexColor, isEntry } from './entry-forms.js';
 
 /** The keys that tell one item of a list from another, where the rest of it is what it sets. */
-const identifyingKeys = ['name', 'type', 'actor_type', 'actor_id', 'id', 'context', 'integration_id', 'tool', 'path'];
+const identifyingKeys = ['name', 'type', 'actor_type', 'actor_id', 'id', 'context', 'tool', 'path'];
 
 /** Lists that an entry leaves out while they are empty. */
 const listsLeftOutWhileEmpty: ReadonlySet<string> = new Set(['variables', 'secrets']);
@@ -17,6 +17,43 @@ interface Versions<Value = unknown> {
 }
 
 type ItemsById = ReadonlyMap<string, unknown>;
+
+function mapItems(list: unknown, change: (item: Entry) => Entry): unknown {
+  return Array.isArray(list) ? list.map((item: unknown) => (isEntry(item) ? change(item) : item)) : list;
+}
+
+function trimmed(name: unknown): unknown {
+  return typeof name === 'string' ? name.trim() : name;
+}
+
+function asSecretOrVariable(item: Entry): Entry {
+  return typeof item['name'] === 'string' ? { ...item, name: variableOrSecretKey(item['name'].trim()) } : item;
+}
+
+/** An entry as GitHub answers with it once it is written, so that what an apply wrote is no change to what was typed. */
+function asGitHubHasIt(entry: Entry): Entry {
+  const { variables, secrets, branch_policies: policies } = entry;
+  const color = hexColor(entry);
+  return {
+    ...entry,
+    name: trimmed(entry['name']),
+    ...(color === undefined ? {} : { color }),
+    ...(variables === undefined ? {} : { variables: mapItems(variables, asSecretOrVariable) }),
+    ...(secrets === undefined ? {} : { secrets: mapItems(secrets, asSecretOrVariable) }),
+    ...(policies === undefined
+      ? {}
+      : { branch_policies: mapItems(policies, (policy) => ({ ...policy, type: policy['type'] ?? 'branch' })) }),
+  };
+}
+
+/** GitHub takes name patterns only with the policy that they apply under, so they go with the one they were made for. */
+function withPolicyOfItsPatterns(entry: Entry, changed: Entry): Entry {
+  const policy = entry['deployment_branch_policy'];
+  const takesPatterns = isEntry(policy) && policy['custom_branch_policies'] === true;
+  return entry['branch_policies'] === undefined || takesPatterns
+    ? entry
+    : { ...entry, deployment_branch_policy: changed['deployment_branch_policy'] };
+}
 
 function identifiedBy(item: unknown): string {
   const known = isEntry(item) ? identifyingKeys.filter((key) => key in item) : [];
@@ -75,23 +112,26 @@ class ChangeOverNewer {
     return changed;
   }
 
+  /** In GitHub's order, so that a list which ends up with the same items is the same list. */
   list(lists: Versions<readonly unknown[]>): readonly unknown[] {
     const { before, changed, now } = itemsById(lists);
-    const kept = [...changed].flatMap(([id, item]) => {
+    const fromNow = [...now].flatMap(([id, item]) => {
       const earlier = before.get(id);
-      if (now.has(id)) {
-        return [withoutRenameThatIsDone(this.value({ before: earlier, changed: item, now: now.get(id) }), now.get(id))];
+      if (changed.has(id)) {
+        return [withoutRenameThatIsDone(this.value({ before: earlier, changed: changed.get(id), now: item }), item)];
       }
-      const isGoneWithoutAChangeHere = earlier !== undefined && isDeepEqual(item, earlier);
-      this.conflicts ||= earlier !== undefined && !isGoneWithoutAChangeHere;
-      return isGoneWithoutAChangeHere ? [] : [item];
+      this.conflicts ||= earlier !== undefined && !isDeepEqual(item, earlier);
+      return earlier === undefined ? [item] : [];
     });
-    const added = [...now].flatMap(([id, item]) => {
+    const onlyHere = [...changed].flatMap(([id, item]) => {
       const earlier = before.get(id);
-      this.conflicts ||= !changed.has(id) && earlier !== undefined && !isDeepEqual(item, earlier);
-      return changed.has(id) || earlier !== undefined ? [] : [item];
+      if (now.has(id) || (earlier !== undefined && isDeepEqual(item, earlier))) {
+        return [];
+      }
+      this.conflicts ||= earlier !== undefined;
+      return [item];
     });
-    return [...kept, ...added];
+    return [...fromNow, ...onlyHere];
   }
 
   record({ before, changed, now }: Versions<Entry>): Entry {
@@ -121,8 +161,8 @@ export function entryOverNewer(
   now: Entry,
 ): { readonly entry: Entry; readonly conflicts: boolean } {
   const merge = new ChangeOverNewer();
-  const entry = merge.record({ before: before ?? {}, changed, now });
-  return { entry, conflicts: merge.conflicts };
+  const entry = merge.record({ before: before ?? {}, changed: asGitHubHasIt(changed), now });
+  return { entry: withPolicyOfItsPatterns(entry, changed), conflicts: merge.conflicts };
 }
 
 /** As `entryOverNewer`, for a setting that is a list. */

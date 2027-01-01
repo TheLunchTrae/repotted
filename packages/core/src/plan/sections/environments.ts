@@ -212,7 +212,7 @@ function desiredSettings(entry: Environment): Omit<Environment, 'name' | 'branch
 
 export class EnvironmentSettingsError extends Error {
   constructor(name: string) {
-    super(`Environment "${name}" sets prevent_self_review but would have no reviewers; add reviewers to the profile`);
+    super(`Environment "${name}" sets prevent_self_review but would have no reviewers; add one, or leave it off`);
     this.name = 'EnvironmentSettingsError';
   }
 }

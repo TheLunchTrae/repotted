@@ -1294,6 +1294,35 @@ export class ProfileEditor {
     this.#existingSecrets.value = secrets;
   }
 
+  /**
+   * What a change is about that could be read before and can't be now, which
+   * would look as if the repository no longer had it. An entry that couldn't be
+   * loaded says nothing about the rest of its list.
+   */
+  changeThatCanNoLongerBeRead(now: readonly Warning[]): Warning | undefined {
+    const placeOf = ({ section, key, field, cause }: Warning): string =>
+      JSON.stringify([section, key, field, cause === 'unloadable']);
+    const known = new Set(this.notRead.value.map(placeOf));
+    const changed = Object.values(this.entries.value)
+      .flat()
+      .filter((row) => row.savedName !== undefined && this.isEntryChanged(row));
+    return now.find((warning) => {
+      const { section, key, field, cause } = warning;
+      if (
+        cause === undefined ||
+        known.has(placeOf(warning)) ||
+        (cause === 'unloadable' && (key ?? field) === undefined)
+      ) {
+        return false;
+      }
+      return changed.some(
+        (row) =>
+          row.list === section &&
+          (key === undefined || (row.savedName === key && (field === undefined || cause !== 'unloadable'))),
+      );
+    });
+  }
+
   /** What the changes make of the settings GitHub has, as edits over them. */
   changesOverGitHub(): readonly ProfileEdit[] {
     return [
@@ -1500,17 +1529,37 @@ export class ProfileEditor {
     }
     this.#carryReferencesChangeOver(result.saved);
     const before = this.#saved.value?.profile;
+    const secretsToReplace = this.secretsToReplace.value;
     this.#saved.value = result.saved;
     if (this.startsFromGitHub) {
       this.#makeSettingChangesOnWhatGitHubHasNow(before);
     }
     this.configurationProblems.value = result.saved.problems ?? [];
     this.#entryEdits.setSaved(result.saved);
+    this.#addSecretsToReplaceThatAreGone(secretsToReplace);
     this.repair.value = undefined;
     this.loadError.value = undefined;
     await this.#readBaseOwner();
     await this.#previewEdits();
     this.#findAgain();
+  }
+
+  /** A secret that someone deleted is set all the same, as a new one. */
+  #addSecretsToReplaceThatAreGone(before: readonly SecretPlace[]): void {
+    const gone = before.filter((place) => !this.isSecretToReplace(place));
+    for (const place of gone) {
+      this.setSecretToReplace(place, false);
+    }
+    for (const { name, environment } of gone) {
+      const holder = this.#entryEdits.rows.value.environments.find(
+        (row) => environment !== undefined && isSameEnvironment(row.savedName ?? '', environment),
+      );
+      if (environment === undefined) {
+        this.#entryEdits.add('secrets', { name });
+      } else if (holder?.entry !== undefined) {
+        this.#entryEdits.change(holder, withSecretNames(holder.entry, [...secretNamesIn(holder.entry), name]));
+      }
+    }
   }
 
   /** A list keeps what was added to it on GitHub since, and a setting that GitHub has as it was changed is no change. */

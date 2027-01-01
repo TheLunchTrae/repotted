@@ -24,14 +24,12 @@ import {
   secretLockReason,
   type SecretPlace,
   StalePlanError,
-  type Warning,
 } from '@repotted/core';
 
 import { mkdir, rm, stat } from '../../engine/files.js';
 import { dirname, join } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { failureMessage, messageOf, succeeds } from '../failure.js';
-import { entryLists } from '../profile-editor/entry-edits.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder, isBuiltIn } from '../profiles/built-in-profile.js';
 import {
@@ -182,23 +180,6 @@ export function holdsOneOffEdits(kind: ApplyState['kind'], editor: ProfileEditor
 /** The settings an apply that starts from what the repository has is edited over, beside the changes it makes of them. */
 function existingSettingsFileBeside(file: string): string {
   return join(dirname(file), 'existing.yaml');
-}
-
-/**
- * What could be read of the lists before and can't be now, which would look
- * as if the repository no longer had it. An entry that couldn't be loaded says
- * nothing about the rest of its list.
- */
-function newlyNotRead(before: readonly Warning[], now: readonly Warning[]): Warning | undefined {
-  const placeOf = ({ section, key, field, cause }: Warning): string =>
-    JSON.stringify([section, key, field, cause === 'unloadable']);
-  const known = new Set(before.map(placeOf));
-  return now.find(
-    (warning) =>
-      warning.cause !== undefined &&
-      entryLists.some((list) => list === warning.section) &&
-      !known.has(placeOf(warning)),
-  );
 }
 
 /** Why an apply that was reviewed is reviewed again by itself. */
@@ -382,8 +363,7 @@ export class Apply {
 
   async #readExistingSettings(repository: string, file: string, editor: ProfileEditor): Promise<void> {
     const existing = await captureEverything(this.#github, parseRepo(repository));
-    const isFirstRead = !editor.loaded.value;
-    const lost = isFirstRead ? undefined : newlyNotRead(editor.notRead.value, existing.warnings);
+    const lost = editor.changeThatCanNoLongerBeRead(existing.warnings);
     if (lost !== undefined) {
       throw new Error(
         `Some of what ${repository} has could be read when this apply started, and can't be now: ${lost.message}`,
@@ -437,7 +417,10 @@ export class Apply {
         repository,
         editor.cannotGoOnToReview.value
           ? `${since?.whatHappened ?? `${repository} changed on GitHub since this apply read it.`} See what holds the review back below.`
-          : [since?.whatHappened, `${repository} has every change by now, so there is nothing to review.`]
+          : [
+              since?.whatHappened,
+              `${repository} has every change by now, or no longer has what it was about, so there is nothing to review.`,
+            ]
               .filter(Boolean)
               .join(' '),
       );

@@ -834,9 +834,9 @@ since is shown as it is by then, and an edit that GitHub has by then is none. An
 edit holds its entry whole, so `entryOverNewer` makes it on the entry there is by
 then, which keeps what changed there. Where both changed the same part, the edit
 waits for **Keep mine** or a reset. Then `oneTimeEdits` writes `apply.yaml` with
-the edits alone. When something that
-could be read before can't be now, the review fails instead of taking it for
-deleted. What couldn't be read at the start is named, and can't be changed.
+the edits alone. When an edit is about something that could be read before and
+can't be now, the review fails instead of taking it for deleted. What couldn't be
+read at the start is named, and can't be changed.
 
 A secret there is shown by name and stays as it is. To replace one is a mark in
 the editor (`secretsToReplace`), which has the review ask for the value, so no
