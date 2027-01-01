@@ -50,11 +50,12 @@ Some lines need more than a look:
   another profile wins, and the review says which.
 - **Deletions** of a whole entry, such as a ruleset or a label, come only from
   one set to be removed, from one you delete in **Change settings once**, or from
-  [full section ownership](repositories.md#full-section-ownership). **Take the site down**
-  deletes the Pages site, and an autolink that changes is deleted and created
-  again. A list that a profile sets, such as an environment's branch patterns,
-  loses what isn't in it. **Apply now** on one repository names everything it
-  deletes before you confirm, with what goes along with an environment.
+  [full section ownership](repositories.md#full-section-ownership). **Take the
+  site down** deletes the Pages site, and an autolink that changes is deleted and
+  created again. A list that a profile sets, such as an environment's branch
+  patterns, loses what isn't in it. **Apply now** on one repository first names
+  each whole entry, variable, and secret it deletes, with what goes along with an
+  environment.
 - **Secrets** that are missing have [a field for their
   value](secrets.md#when-you-enter-the-values).
 - **Skipped** in a note names something the apply leaves out, and says why.
