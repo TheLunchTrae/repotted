@@ -12,3 +12,8 @@ minimumReleaseAge: 4320
 allowBuilds:
   esbuild: false
   workerd: false
+
+# miniflare pins an exact ws that has published advisories; drop this once a
+# miniflare release moves past them.
+overrides:
+  miniflare>ws: ^8.23.4
