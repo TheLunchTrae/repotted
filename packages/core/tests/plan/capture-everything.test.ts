@@ -1,0 +1,179 @@
+import { expect, test } from 'vitest';
+
+import { GitHubError, parseRepo } from '../../src/github/client.js';
+import { captureEverything, captureProfile } from '../../src/plan/capture.js';
+import { createPlan } from '../../src/plan/plan.js';
+import { parseProfile, stringifyProfile } from '../../src/profiles/profile.js';
+import { FakeGitHub, liveEnvironment, liveRuleset } from '../support/fake-github.js';
+
+const repo = parseRepo('lunch/app');
+const updated_at = '2026-12-01T00:00:00Z';
+const refused = new GitHubError(403, 'Resource not accessible by integration');
+
+function places(warnings: Awaited<ReturnType<typeof captureEverything>>['warnings']) {
+  return warnings.map(({ section, key, field, cause }) => [section, key, field, cause]);
+}
+
+test('everything a repository has is loaded, and planning it back changes nothing', async () => {
+  const github = new FakeGitHub({
+    repository: { description: 'Lunch', homepage: null, visibility: 'private', has_wiki: true, topics: ['food'] },
+    rulesets: [liveRuleset(1, 'Main')],
+    variables: [{ name: 'REGION', value: 'us' }],
+    secrets: [{ name: 'NPM_TOKEN', updated_at }],
+    environments: [
+      liveEnvironment('production', {
+        variables: [{ name: 'URL', value: 'https://example.com' }],
+        secrets: [{ name: 'KEY', updated_at }],
+      }),
+      liveEnvironment('empty'),
+    ],
+    settings: { '/pages': null },
+  });
+
+  const { profile } = await captureEverything(github, repo);
+
+  expect(profile.repository).toMatchObject({
+    description: 'Lunch',
+    homepage: '',
+    visibility: 'private',
+    topics: ['food'],
+  });
+  expect(profile.variables).toEqual([{ name: 'REGION', value: 'us' }]);
+  expect(profile.secrets).toEqual([{ name: 'NPM_TOKEN' }]);
+  expect(profile.pages).toEqual({ absent: true });
+  expect(profile.environments).toMatchObject([
+    {
+      name: 'production',
+      variables: [{ name: 'URL', value: 'https://example.com' }],
+      secrets: [{ name: 'KEY' }],
+    },
+    { name: 'empty' },
+  ]);
+  expect(
+    (await createPlan(github, repo, (await parseProfile(stringifyProfile(profile), '.')).profile)).changes,
+  ).toEqual([]);
+});
+
+test('a setting that is off for another one is loaded too, where a profile leaves it out', async () => {
+  const github = new FakeGitHub();
+  Object.assign(github.state.repository, { allow_merge_commit: false });
+
+  expect((await captureEverything(github, repo)).profile.merge).toHaveProperty('merge_commit_title', 'MERGE_MESSAGE');
+  expect((await captureProfile(github, repo)).profile.merge).not.toHaveProperty('merge_commit_title');
+});
+
+test('what could not be read is a warning, and never looks like something that is not there', async () => {
+  const github = new FakeGitHub({
+    environments: [liveEnvironment('production', { secrets: [{ name: 'KEY', updated_at }] })],
+  })
+    .fail('GET /repos/lunch/app/actions/variables', refused)
+    .fail('GET /repos/lunch/app/actions/secrets', refused)
+    .fail('GET /repos/lunch/app/environments/production/variables', refused)
+    .fail('GET /repos/lunch/app/pages', new GitHubError(409, 'Not here'));
+
+  const { profile, warnings } = await captureEverything(github, repo);
+
+  expect(profile).not.toHaveProperty('variables');
+  expect(profile).not.toHaveProperty('secrets');
+  expect(profile).not.toHaveProperty('pages');
+  expect(places(warnings)).toEqual(
+    expect.arrayContaining([
+      ['variables', undefined, undefined, 'refused'],
+      ['secrets', undefined, undefined, 'refused'],
+      ['environments', 'production', 'variables', 'refused'],
+      ['pages', undefined, undefined, 'unavailable'],
+    ]),
+  );
+});
+
+test('one value that no profile takes leaves out only itself, and the name of a secret is never repeated', async () => {
+  const token = `ghp_${'a1B2'.repeat(9)}`;
+  const github = new FakeGitHub({
+    variables: [
+      { name: 'FINE', value: 'x' },
+      { name: '9LIVES', value: 'y' },
+    ],
+    secrets: [{ name: token, updated_at }],
+    environments: [
+      liveEnvironment('production', {
+        variables: [
+          { name: '9LIVES', value: 'y' },
+          { name: 'FINE', value: 'x' },
+        ],
+        secrets: [{ name: token, updated_at }],
+      }),
+    ],
+  });
+
+  const { profile, warnings } = await captureEverything(github, repo);
+
+  expect(profile.variables).toEqual([{ name: 'FINE', value: 'x' }]);
+  expect(profile.secrets).toEqual([]);
+  expect(profile.environments).toMatchObject([{ name: 'production', variables: [{ name: 'FINE', value: 'x' }] }]);
+  expect(places(warnings)).toEqual(
+    expect.arrayContaining([
+      ['variables', '9LIVES', undefined, 'unloadable'],
+      ['secrets', undefined, undefined, 'unloadable'],
+      ['environments', 'production', 'variables', 'unloadable'],
+      ['environments', 'production', 'secrets', 'unloadable'],
+    ]),
+  );
+  expect(JSON.stringify(warnings)).not.toContain(token);
+});
+
+test('two rulesets of one name are both left out, since neither could be told from the other', async () => {
+  const github = new FakeGitHub({
+    rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Main', { enforcement: 'disabled' }), liveRuleset(3, 'Tags')],
+  });
+
+  const { profile, warnings } = await captureEverything(github, repo);
+
+  expect(profile.rulesets?.map(({ name }) => name)).toEqual(['Tags']);
+  expect(warnings).toContainEqual({
+    section: 'rulesets',
+    key: 'Main',
+    cause: 'unloadable',
+    message: 'Ruleset "Main" appears more than once',
+  });
+});
+
+test('a personal repository keeps its security features but those only an organization has', async () => {
+  const github = new FakeGitHub();
+  Object.assign(github.state.repository, {
+    owner: { type: 'User' },
+    security_and_analysis: {
+      secret_scanning: { status: 'enabled' },
+      secret_scanning_non_provider_patterns: { status: 'disabled' },
+    },
+  });
+
+  const { profile, warnings } = await captureEverything(github, repo);
+
+  expect(profile.owner_type).toBe('user');
+  expect(profile.security?.security_and_analysis).toEqual({ secret_scanning: { status: 'enabled' } });
+  expect(warnings).toContainEqual(
+    expect.objectContaining({
+      section: 'security',
+      key: 'security_and_analysis',
+      field: 'secret_scanning_non_provider_patterns',
+    }),
+  );
+});
+
+test('a setting that GitHub leaves out of its answer is a warning of its own', async () => {
+  const github = new FakeGitHub();
+  Reflect.deleteProperty(github.state.repository, 'allow_auto_merge');
+  Reflect.deleteProperty(github.state.repository, 'allow_squash_merge');
+  Object.assign(github.state.repository, { security_and_analysis: { secret_scanning: { status: 'enabled' } } });
+
+  const { warnings } = await captureEverything(github, repo);
+
+  expect(places(warnings)).toEqual(
+    expect.arrayContaining([
+      ['repository', 'allow_auto_merge', undefined, 'unavailable'],
+      ['merge', 'allow_squash_merge', undefined, 'unavailable'],
+      ['security', 'security_and_analysis', 'secret_scanning_push_protection', 'unavailable'],
+    ]),
+  );
+  expect(places(warnings)).not.toContainEqual(['security', 'security_and_analysis', 'secret_scanning', 'unavailable']);
+});

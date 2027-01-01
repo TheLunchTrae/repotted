@@ -642,6 +642,33 @@ GitHub refuses to show is left out of it, and a warning says so. A secret whose
 name looks like a token is counted but not named. `exclude` can't name a secret
 that the same file deletes, or its environment.
 
+### Changing what a repository already has
+
+`captureEverything` reads all of a repository that a profile could set, for an
+editor to open on. It differs from `captureProfile` in what it keeps: also what
+names the one repository, its variables and its environments' own, the names of
+secrets, no Pages site as `absent: true`, and a setting that does nothing while
+another is off. GitHub can hold what a profile refuses, such as two rulesets of
+one name, so what can't stand in one profile is left out. Everything left out
+has a warning, whatever the cause, so that what couldn't be read never looks
+like what isn't there.
+
+`oneTimeEdits` (`packages/core/src/staging/one-time-edits.ts`) then turns edits
+made over that into the smallest staged apply that makes them: the settings that
+differ, the changed fields of an entry there is, new entries whole, and
+`absent: true` or `deleted_secrets` for what was taken out. What was loaded and
+left alone is in none of it, so an apply never writes back a value that changed
+on GitHub since. An edit that stops setting something is no change either.
+The variables and secrets of an environment are the exception: its entry holds
+all of them, so one that the edited entry leaves out is deleted, and an entry
+with neither list loses them all. An edit that gives an entry a name that another
+one gives up in the same apply is refused, since the order of the writes would
+decide which has it.
+
+A changed name is a rename when the edit says which entry it was made on. An
+environment is edited whole, so an edited variable of one carries its name on
+GitHub in `previous_name`, which goes no further than this.
+
 `planStagedApply` also names the exclusion that leaves out each change of the
 plan, so a program can offer to leave out a row without knowing how plan
 fields map to profile keys. A change to a list entry maps to the entry its
