@@ -8,7 +8,7 @@ import {
   elementsPastViewportEdges,
   expectHeaderInViewOnceScrolled,
 } from '../../../web/tests/layout/page-fit.ts';
-import { renderGuide } from '../../render-guide.ts';
+import { renderDocs } from '../../render-docs.ts';
 
 const origin = 'https://repotted.test';
 const docsStatic = new URL('../../static/', import.meta.url);
@@ -18,8 +18,12 @@ const test = base.extend<object, { pages: ReadonlyMap<string, string> }>({
   pages: [
     // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its first parameter, and this one has none
     async ({}, use) => {
-      const files = await renderGuide();
-      await use(new Map(files.map(({ address, html }) => [address, html])));
+      const pages = (await renderDocs()).filter(({ path }) => path.endsWith('.html'));
+      await use(
+        new Map(
+          pages.map(({ path, content }) => [path === 'index.html' ? '/' : `/${path.replace('.html', '')}`, content]),
+        ),
+      );
     },
     { scope: 'worker' },
   ],

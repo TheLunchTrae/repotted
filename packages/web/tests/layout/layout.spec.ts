@@ -756,6 +756,20 @@ const test = base.extend<object, { bundle: string }>({
   },
 });
 
+test.describe('without scripts', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the home page says what Repotted is, and leads to the docs', async ({ page }) => {
+    await page.goto('/');
+    const heading = page.getByRole('heading', {
+      name: 'Configuration management for GitHub repositories',
+      exact: true,
+    });
+    await expect(heading).toBeInViewport();
+    await expect(page.getByRole('link', { name: 'The docs' })).toHaveAttribute('href', 'https://docs.repotted.dev');
+  });
+});
+
 test('creation confirms across navigation and closes after five seconds', async ({ page }) => {
   await page.clock.install();
   await page.goto('/profiles/new');

@@ -6,10 +6,13 @@ import { z } from 'zod';
 import { type PageBody, renderMarkdown } from './markdown.js';
 
 export interface GuidePage extends PageBody {
+  /** The name of its file, without the ending. */
+  readonly name: string;
   readonly address: string;
   readonly title: string;
   /** What the page is for, under its title and in search results. */
   readonly summary: string;
+  readonly markdown: string;
 }
 
 export interface GuideGroup {
@@ -17,9 +20,9 @@ export interface GuideGroup {
   readonly pages: readonly GuidePage[];
 }
 
-export interface GuideFile {
-  readonly address: string;
-  readonly html: string;
+export interface SiteFile {
+  readonly path: string;
+  readonly content: string;
 }
 
 const contentsFile = 'contents.yaml';
@@ -51,7 +54,14 @@ export async function readGuide(folder: URL): Promise<readonly GuideGroup[]> {
         throw new Error('A page starts with its title and summary, between two lines of ---.');
       }
       const { title, summary } = frontmatterSchema.parse(parse(frontmatter));
-      return { address: addressOf(name), title, summary, ...renderMarkdown({ title, markdown, addressOf }) };
+      return {
+        name,
+        address: addressOf(name),
+        title,
+        summary,
+        markdown,
+        ...renderMarkdown({ title, markdown, addressOf }),
+      };
     } catch (error) {
       throw new Error(`${name}.md: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }

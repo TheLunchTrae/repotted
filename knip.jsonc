@@ -25,7 +25,7 @@
       "ignoreDependencies": ["@octokit/core"],
     },
     "packages/docs": {
-      // render-guide.ts bundles render.tsx by path, not by import.
+      // render-docs.ts bundles render.tsx by path, not by import.
       "entry": ["src/render.tsx", "build.ts", "tests/**/*.test.ts", "tests/layout/docs.spec.ts"],
       "project": ["*.ts", "src/**/*.{ts,tsx}", "tests/**/*.ts"],
     },

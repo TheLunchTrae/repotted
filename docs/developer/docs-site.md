@@ -80,6 +80,25 @@ change to a color, a font, or a button reaches both. `packages/docs/static/docs.
 holds only the pages' own layout, where the text is a step larger than the
 app's, since it's there to be read.
 
+## Search engines and agents
+
+`crawler-files.ts` writes these from the same Markdown, so they always match the
+pages:
+
+- `robots.txt`, which lets every crawler in, AI ones included, and names the
+  sitemap.
+- `sitemap.xml`, with the address of each page.
+- `llms.txt`, an index for agents in the form that
+  [llmstxt.org](https://llmstxt.org/) describes. It leads to a copy of each page
+  as plain Markdown, such as `/applying.md`.
+
+Each page names its canonical address, its Markdown, and what a link preview
+shows. `static/_headers` keeps the Markdown copies and the previews out of
+search results, so neither competes with the pages.
+
+The app has a `robots.txt`, `sitemap.xml`, and `llms.txt` of its own in
+`packages/web/static`, and they send agents to the docs.
+
 ## Run it locally
 
 ```sh
