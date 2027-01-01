@@ -1,9 +1,9 @@
 import type { FakeState } from './fake-github.js';
 
 /**
- * The repository of GitHub's REST description, with every field it requires
- * but the addresses, as an admin gets it. GitHub sends null for a description
- * or website never set, and an empty string for a website that was cleared.
+ * A repository as GitHub's REST description has it and GitHub sends it to an
+ * admin, without the addresses. A description or website never set is null, and
+ * a website that was cleared is an empty string.
  */
 export function documentedRepository(changes: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
@@ -65,7 +65,7 @@ export function documentedRepository(changes: Readonly<Record<string, unknown>> 
   };
 }
 
-/** Each endpoint's documented answer for a public repository of a personal account, with what nobody has set as null. */
+/** What GitHub answers for a public repository of a personal account that nobody has changed the settings of. */
 export function documentedSettings(): FakeState['settings'] {
   return {
     '/immutable-releases': { enabled: false, enforced_by_owner: false },

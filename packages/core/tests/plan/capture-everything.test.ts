@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { GitHubError, parseRepo } from '../../src/github/client.js';
+import { type GitHub, GitHubError, parseRepo } from '../../src/github/client.js';
 import { captureEverything, captureProfile } from '../../src/plan/capture.js';
 import { createPlan } from '../../src/plan/plan.js';
 import { parseProfile, stringifyProfile } from '../../src/profiles/profile.js';
@@ -284,4 +284,34 @@ test('a description or website that GitHub sends as null or as an empty string i
       ['repository', 'pull_request_creation_cap', undefined, 'unavailable'],
     ]);
   }
+});
+
+test('a Pages site with no build type is loaded without a warning, so that it can be given one', async () => {
+  const pages = { build_type: null, source: { branch: 'main', path: '/' }, cname: null, https_enforced: true };
+  const github = new FakeGitHub({ ownerType: 'User', settings: { '/pages': pages } });
+
+  const { profile, warnings } = await captureEverything(github, repo);
+
+  expect(profile.pages).toEqual({ source: pages.source, cname: null, https_enforced: true });
+  expect(places(warnings).filter(([section, key]) => section === 'pages' && key !== 'public')).toEqual([]);
+  expect((await createPlan(github, repo, { pages: { build_type: 'workflow' } })).changes).toMatchObject([
+    { fields: [{ field: 'build_type', to: 'workflow' }], request: { body: { build_type: 'workflow' } } },
+  ]);
+});
+
+test('a ruleset that GitHub sends without a target is one of branches, as GitHub documents the default', async () => {
+  const { target: _target, ...ruleset } = liveRuleset(1, 'Main');
+  const github = new FakeGitHub();
+  const answering: GitHub = {
+    request: async (method, path, body) =>
+      path.startsWith('/repos/lunch/app/rulesets?')
+        ? [{ id: 1, name: 'Main' }]
+        : path === '/repos/lunch/app/rulesets/1'
+          ? ruleset
+          : github.request(method, path, body),
+  };
+
+  expect((await captureEverything(answering, repo)).profile.rulesets).toMatchObject([
+    { name: 'Main', target: 'branch' },
+  ]);
 });

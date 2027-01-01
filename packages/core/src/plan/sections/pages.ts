@@ -12,7 +12,7 @@ function orMissing<Schema extends z.ZodType>(schema: Schema) {
 }
 
 const liveSite = z.object({
-  build_type: orMissing(z.enum(['legacy', 'workflow'])),
+  build_type: z.enum(['legacy', 'workflow']).nullish(),
   source: orMissing(z.object({ branch: z.string(), path: z.enum(['/', '/docs']) })),
   cname: z.string().nullable().default(null),
   https_enforced: orMissing(z.boolean()),
@@ -95,7 +95,7 @@ export function planPages(input: PagesEntry, live: LivePages, repo: RepoRef): Se
 
 function settingsNotOfOneRepository(site: LiveSite) {
   return {
-    ...(site.build_type === undefined ? {} : { build_type: site.build_type }),
+    ...(site.build_type === undefined || site.build_type === null ? {} : { build_type: site.build_type }),
     ...(site.source === undefined || site.build_type === 'workflow' ? {} : { source: site.source }),
     ...(site.https_enforced === undefined ? {} : { https_enforced: site.https_enforced }),
   };

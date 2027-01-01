@@ -363,7 +363,7 @@ async function captureRepository(
     warnings.push(
       ...unreportedSettingWarnings(
         ['pages'],
-        ['build_type', 'https_enforced', 'public'],
+        ['https_enforced', 'public', ...(pages.site.build_type === null ? [] : ['build_type'])],
         describeWholePages(pages.site),
         live.owner,
       ),
