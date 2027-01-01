@@ -396,7 +396,15 @@ export function planEnvironmentSecrets(
           ...write,
         })),
       );
-    } else if (read !== undefined && !warnings.some(({ key }) => key === environment)) {
+    } else if (read === undefined) {
+      warnings.push({
+        section: 'environments',
+        key: environment,
+        field: 'secrets',
+        cause: 'not_applicable',
+        message: "GitHub's API has no address for this environment, so delete its secrets on GitHub",
+      });
+    } else if (!warnings.some(({ key }) => key !== undefined && environmentKey(key) === environmentKey(environment))) {
       warnings.push({ section: 'environments', key: environment, field: 'secrets', ...warningForUnavailable(read) });
     }
   }

@@ -229,6 +229,35 @@ describe('deleting secrets', () => {
       ['environments', 'Production', 'secrets', 'refused'],
     ]);
   });
+
+  test('warns once about an environment whose secrets have no address or are refused, whatever the case of its name', async () => {
+    const github = new FakeGitHub({
+      environments: [
+        liveEnvironment('..', { secrets: [{ name: 'KEY', updated_at }] }),
+        liveEnvironment('Production', { secrets: [{ name: 'KEY', updated_at }] }),
+      ],
+    }).fail(
+      'GET /repos/lunch/app/environments/Production/secrets',
+      new GitHubError(403, 'Resource not accessible by integration'),
+    );
+
+    const made = await plan(
+      github,
+      { environments: [{ name: 'production', secrets: [{ name: 'NEW' }] }] },
+      {
+        deleted_secrets: [
+          { name: 'KEY', environment: '..' },
+          { name: 'KEY', environment: 'Production' },
+        ],
+      },
+    );
+
+    expect(made.changes).toEqual([]);
+    expect(made.warnings.map(({ key, field, cause }) => [key, field, cause])).toEqual([
+      ['production', 'secrets', 'refused'],
+      ['..', 'secrets', 'not_applicable'],
+    ]);
+  });
 });
 
 describe('deleting an environment', () => {
