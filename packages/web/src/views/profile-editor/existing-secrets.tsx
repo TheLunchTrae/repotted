@@ -3,6 +3,7 @@ import type { ComponentChildren, JSX } from 'preact';
 
 import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import { dateOfSecret } from '../../app/profile-editor/secret-names.js';
+import { focusFirstButtonIn } from '../layout/focus-first-button.js';
 
 export function WhatExistingSecretsAre(): JSX.Element {
   return (
@@ -27,6 +28,7 @@ export function ExistingSecretRow({
   onDelete,
   onPutBack,
   selectBox,
+  disabled = false,
   children,
 }: {
   readonly editor: ProfileEditor;
@@ -38,6 +40,7 @@ export function ExistingSecretRow({
   readonly onDelete: () => void;
   readonly onPutBack: () => void;
   readonly selectBox?: JSX.Element;
+  readonly disabled?: boolean;
   /** What is wrong with it. */
   readonly children?: ComponentChildren;
 }): JSX.Element {
@@ -92,7 +95,10 @@ export function ExistingSecretRow({
           class="button button-quiet button-small"
           type="button"
           aria-label={`${label}: ${shownName}`}
-          onClick={() => {
+          disabled={disabled}
+          onClick={(event) => {
+            const own = event.currentTarget.closest('li');
+            focusFirstButtonIn(isOnGitHub ? own : own?.nextElementSibling);
             act();
           }}
         >

@@ -42,7 +42,7 @@ export function EntrySelectionBar({ editor, list }: EntryListProps): JSX.Element
   const { many } = entryNouns[list];
   const { selected } = editor.entryListBatches.value[list];
   const listed = editor.entries.value[list].length;
-  if (listed === 0) {
+  if (listed === 0 || (editor.startsFromGitHub && editor.listCannotBeChanged(list))) {
     return null;
   }
   return (

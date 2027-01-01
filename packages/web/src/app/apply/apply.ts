@@ -31,6 +31,7 @@ import { mkdir, rm, stat } from '../../engine/files.js';
 import { dirname, join } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { failureMessage, messageOf, succeeds } from '../failure.js';
+import { entryLists } from '../profile-editor/entry-edits.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
 import { builtInFolder, isBuiltIn } from '../profiles/built-in-profile.js';
 import {
@@ -183,11 +184,31 @@ function existingSettingsFileBeside(file: string): string {
   return join(dirname(file), 'existing.yaml');
 }
 
-/** What could be read before and can't be now, which would look as if the repository no longer had it. */
+/**
+ * What could be read of the lists before and can't be now, which would look
+ * as if the repository no longer had it. An entry that couldn't be loaded says
+ * nothing about the rest of its list.
+ */
 function newlyNotRead(before: readonly Warning[], now: readonly Warning[]): Warning | undefined {
-  const placeOf = ({ section, key, field }: Warning): string => JSON.stringify([section, key, field]);
+  const placeOf = ({ section, key, field, cause }: Warning): string =>
+    JSON.stringify([section, key, field, cause === 'unloadable']);
   const known = new Set(before.map(placeOf));
-  return now.find((warning) => warning.cause !== undefined && !known.has(placeOf(warning)));
+  return now.find(
+    (warning) =>
+      warning.cause !== undefined &&
+      entryLists.some((list) => list === warning.section) &&
+      !known.has(placeOf(warning)),
+  );
+}
+
+/** Why an apply that was reviewed is reviewed again by itself. */
+interface ChangedSinceReview {
+  readonly whatHappened: string;
+  readonly whatTheReviewShows: string;
+}
+
+function noticeOf(since: ChangedSinceReview | undefined): string | undefined {
+  return since === undefined ? undefined : `${since.whatHappened} ${since.whatTheReviewShows}`;
 }
 
 /** Saves one-off edits that aren't saved to their apply, and says whether nothing is left unsaved. */
@@ -403,6 +424,7 @@ export class Apply {
     repository: string,
     file: string,
     current: () => boolean,
+    since?: ChangedSinceReview,
   ): Promise<ApplyState> {
     await editor.addTypedSecretNames();
     await this.#readExistingSettings(repository, file, editor);
@@ -414,8 +436,10 @@ export class Apply {
         editor,
         repository,
         editor.cannotGoOnToReview.value
-          ? `${repository} changed on GitHub since this apply read it. See what holds the review back below.`
-          : `${repository} has every change by now, so there is nothing to review.`,
+          ? `${since?.whatHappened ?? `${repository} changed on GitHub since this apply read it.`} See what holds the review back below.`
+          : [since?.whatHappened, `${repository} has every change by now, so there is nothing to review.`]
+              .filter(Boolean)
+              .join(' '),
       );
     }
     const existing = await resolveStagedApply(existingSettingsFileBeside(file));
@@ -426,7 +450,7 @@ export class Apply {
     );
     await rm(file, { force: true });
     await createStagedApply(file, repository, [], [], settings, oneTime);
-    return this.#review(repository, file, undefined);
+    return this.#review(repository, file, noticeOf(since));
   }
 
   /**
@@ -529,11 +553,16 @@ export class Apply {
   }
 
   /** From its edits, as they are now. */
-  #reviewFrom(repository: string, file: string, current: () => boolean): Promise<ApplyState> {
+  #reviewFrom(
+    repository: string,
+    file: string,
+    current: () => boolean,
+    since?: ChangedSinceReview,
+  ): Promise<ApplyState> {
     const editor = this.editor.value;
     return editor?.startsFromGitHub === true
-      ? this.#reviewChangesOverGitHub(editor, repository, file, current)
-      : this.#review(repository, file, undefined);
+      ? this.#reviewChangesOverGitHub(editor, repository, file, current, since)
+      : this.#review(repository, file, noticeOf(since));
   }
 
   async setAuthoritative(authoritative: readonly AuthoritativeSection[]): Promise<void> {
@@ -750,11 +779,11 @@ export class Apply {
           throw error;
         }
         if (error instanceof StalePlanError) {
-          return this.#review(
-            state.repository,
-            file,
-            `${state.repository} changed since you reviewed this apply, so nothing was written. This is what it needs now.`,
-          );
+          this.#existingSettingsAreOutOfDate = false;
+          return this.#reviewFrom(state.repository, file, current, {
+            whatHappened: `${state.repository} changed since you reviewed this apply, so nothing was written.`,
+            whatTheReviewShows: 'This is what it needs now.',
+          });
         }
         const partly =
           error instanceof ApplyError
@@ -766,7 +795,10 @@ export class Apply {
           throw error;
         }
         try {
-          return await this.#review(state.repository, file, [partly, 'This is what is left.'].join(' '));
+          return await this.#reviewFrom(state.repository, file, current, {
+            whatHappened: partly,
+            whatTheReviewShows: 'This is what is left.',
+          });
         } catch (again) {
           if (isSignedOut(again)) {
             throw again;

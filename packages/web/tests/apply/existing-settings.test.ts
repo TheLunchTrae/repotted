@@ -181,26 +181,133 @@ test('going back to the edits keeps them, and reviewing again takes them as they
   expect(changesIn(apply)).toEqual(['update repository settings']);
 });
 
-test('what changed on GitHub since is never written back, and a change over it waits for a yes', async () => {
+test('what changed on GitHub since is never written back, whatever it is beside', async () => {
   const github = repositoryWithEverything();
+  Object.assign(github.state.rulesets[0] ?? {}, { rules: [{ type: 'deletion' }, { type: 'creation' }] });
   const { apply, editor } = await openedOn(github);
   await editor.choose(field('repository.has_wiki'), false);
   const main = entry(editor, 'rulesets', 'Protect main');
-  await editor.changeEntry(main, { ...main.entry, enforcement: 'disabled' });
+  await editor.changeEntry(main, {
+    ...main.entry,
+    enforcement: 'disabled',
+    rules: [{ type: 'deletion' }, { type: 'required_signatures' }],
+  });
+  const environment = entry(editor, 'environments', 'production');
+  await editor.changeEntry(environment, { ...environment.entry, wait_timer: 30 });
+  await apply.review();
+  const reviewed = changesIn(apply);
+
   Object.assign(github.state.repository, { has_projects: false });
-  Object.assign(github.state.rulesets[0] ?? {}, { rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }] });
+  Object.assign(github.state.rulesets[0] ?? {}, {
+    rules: [{ type: 'deletion' }, { type: 'creation' }, { type: 'non_fast_forward' }],
+  });
+  github.state.environments[0]?.variables?.push({ name: 'ADDED', value: 'x' });
+  github.state.environments[0]?.secrets?.push({ name: 'ADDED', updated_at });
+  await apply.apply();
+
+  const state = apply.state.value;
+  expect(state.kind === 'reviewed' ? state.notice : '').toContain(
+    'changed since you reviewed this apply, so nothing was written',
+  );
+  expect(writes(github)).toEqual([]);
+  expect(changesIn(apply)).toEqual(reviewed);
+  await apply.apply();
+  expect(apply.state.value.kind).toBe('applied');
+  expect(github.state.repository).toMatchObject({ has_wiki: false, has_projects: false });
+  expect(github.state.rulesets.find(({ id }) => id === 1)).toMatchObject({ enforcement: 'disabled' });
+  expect(github.state.rulesets.find(({ id }) => id === 1)?.rules).toEqual([
+    { type: 'deletion' },
+    { type: 'required_signatures' },
+    { type: 'non_fast_forward' },
+  ]);
+  const production = github.state.environments.find(({ name }) => name === 'production');
+  expect(production?.variables).toHaveLength(4);
+  expect(production?.secrets).toHaveLength(3);
+});
+
+test('a change that someone else also made otherwise waits for a yes, which keeps the rest of what they changed', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  const main = entry(editor, 'rulesets', 'Protect main');
+  await editor.changeEntry(main, { ...main.entry, enforcement: 'disabled' });
+  await editor.takeOut(entry(editor, 'environments', 'staging'));
+  Object.assign(github.state.rulesets[0] ?? {}, {
+    enforcement: 'evaluate',
+    rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }],
+  });
+  github.state.environments[1]?.variables?.push({ name: 'ADDED', value: 'x' });
 
   await apply.review();
 
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
   expect(apply.editError.value).toContain('lunch/app changed on GitHub since this apply read it');
   expect(entry(editor, 'rulesets', 'Protect main').applyProblem).toContain('changed on GitHub since you changed it');
-  await editor.resetEntry(entry(editor, 'rulesets', 'Protect main'));
+  expect(entry(editor, 'environments', 'staging').applyProblem).toContain('changed on GitHub since you deleted it');
+  await editor.resetEntry(entry(editor, 'environments', 'staging'));
+  await editor.keepEntry(entry(editor, 'rulesets', 'Protect main'));
   await apply.review();
-  expect(changesIn(apply)).toEqual(['update repository settings']);
+  expect(changesIn(apply)).toEqual(['update Protect main']);
   await apply.apply();
-  expect(github.state.repository).toMatchObject({ has_wiki: false, has_projects: false });
-  expect(github.state.rulesets[0]).toMatchObject({ enforcement: 'active', rules: [{}, {}] });
+  expect(github.state.rulesets.find(({ id }) => id === 1)).toMatchObject({
+    enforcement: 'disabled',
+    rules: [{ type: 'deletion' }, { type: 'non_fast_forward' }],
+  });
+});
+
+test('what could not be read when it opened, and can be by the review, is never deleted', async () => {
+  const github = repositoryWithEverything().fail(
+    'GET /repos/lunch/app/environments/production/secrets',
+    answered(403, 'Resource not accessible by integration'),
+    1,
+  );
+  const { apply, editor } = await openedOn(github);
+  const production = entry(editor, 'environments', 'production');
+  expect(production.entry?.['secrets']).toBeUndefined();
+  await editor.changeEntry(production, { ...production.entry, wait_timer: 30 });
+
+  await apply.review();
+
+  expect(changesIn(apply)).toEqual(['update production']);
+});
+
+test('an apply that stopped inside an environment goes on from there, without calling its own changes news', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  await changeVariable(editor, 'API_URL', (variable) => renamedVariable(variable, 'ADDRESS', variable));
+  await changeVariable(editor, 'LOG_LEVEL', (variable) => ({ ...variable, value: 'debug' }));
+  await apply.review();
+  github.fail('PATCH /repos/lunch/app/environments/production/variables/LOG_LEVEL', answered(500, 'Server Error'), 1);
+
+  await apply.apply();
+
+  expect(changesIn(apply)).toEqual(['update production: variable LOG_LEVEL']);
+  await apply.backToEdits();
+  expect(entry(editor, 'environments', 'production').applyProblem).toBeUndefined();
+  await apply.review();
+  await apply.apply();
+  expect(apply.state.value.kind).toBe('applied');
+  expect(github.state.environments[0]?.variables).toMatchObject([
+    { name: 'ADDRESS', value: 'a' },
+    { name: 'LOG_LEVEL', value: 'debug' },
+    { name: 'OLD_REGION' },
+  ]);
+});
+
+test('a list setting keeps what was added to it on GitHub since', async () => {
+  const github = repositoryWithEverything();
+  Object.assign(github.state.repository, { topics: ['food'] });
+  const permissions = { enabled: true, allowed_actions: 'selected' };
+  github.state.settings['/actions/permissions'] = permissions;
+  github.state.settings['/actions/permissions/selected-actions'] = { patterns_allowed: ['a/b@*', 'c/d@*'] };
+  const { apply, editor } = await openedOn(github);
+  await editor.type(field('actions.selected_actions.patterns_allowed'), 'a/b@*\nmine/x@*');
+  github.state.settings['/actions/permissions/selected-actions'] = {
+    patterns_allowed: ['a/b@*', 'c/d@*', 'theirs/y@*'],
+  };
+
+  await apply.review();
+
+  expect(row(editor, 'actions.selected_actions.patterns_allowed')?.value).toEqual(['a/b@*', 'mine/x@*', 'theirs/y@*']);
 });
 
 test('a change that GitHub has by now is none, and with none left there is nothing to review', async () => {
@@ -379,4 +486,88 @@ test('a secret to replace is dropped with its deletion or a reset, and comes bac
   expect(editor.dirty.value).toBe(false);
   await editor.undoBatch();
   expect(editor.secretsToReplace.value).toEqual([place]);
+});
+
+test('a new environment whose secret was refused is there by now, and only its secret is left', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  await editor.addEntry('environments', {
+    name: 'preview',
+    wait_timer: 5,
+    variables: [{ name: 'URL', value: 'x' }],
+    secrets: [{ name: 'KEY' }],
+  });
+  await apply.review();
+  apply.secretValues.type({ name: 'KEY', environment: 'preview' }, 'hunter2');
+  github.fail('PUT /repos/lunch/app/environments/preview/secrets/KEY', answered(500, 'Server Error'), 1);
+
+  await apply.apply();
+
+  const state = apply.state.value;
+  expect(describeState(state)).toBe('reviewed');
+  expect(changesIn(apply)).toEqual([]);
+  expect(
+    state.kind === 'reviewed' ? state.secretGroups.flatMap(({ secrets }) => secrets.map(({ name }) => name)) : [],
+  ).toEqual(['KEY']);
+});
+
+test('a secret list that can no longer be read stops the review, though part of it never could be', async () => {
+  const github = repositoryWithEverything();
+  github.state.secrets.push({ name: `ghp_${'a1B2'.repeat(9)}`.toUpperCase(), updated_at });
+  const { apply, editor } = await openedOn(github);
+  await editor.takeOut(entry(editor, 'secrets', 'OLD_KEY'));
+  await editor.choose(field('repository.has_wiki'), false);
+  github.fail('GET /repos/lunch/app/actions/secrets', answered(403, 'Resource not accessible by integration'));
+
+  await apply.review();
+
+  expect(describeState(apply.state.value)).toContain("could be read when this apply started, and can't be now");
+});
+
+test('a label keeps a color, however it is written', async () => {
+  const github = repositoryWithEverything();
+  github.state.labels.push({ id: 1, default: false, name: 'bug', color: 'd73a4a', description: '' });
+  const { apply, editor } = await openedOn(github);
+  const bug = entry(editor, 'labels', 'bug');
+
+  await editor.changeEntry(bug, { ...bug.entry, color: '#D73A4A' });
+  expect(editor.holdsChanges.value).toBe(false);
+  const { color: _color, ...withoutColor } = bug.entry ?? {};
+  await editor.changeEntry(entry(editor, 'labels', 'bug'), withoutColor);
+
+  expect(entry(editor, 'labels', 'bug').applyProblem).toContain('A label always has a color');
+  expect(apply.holdsInvalidEdits.value).toBe(true);
+});
+
+test('labeled runners keep a label, which standard runners do without', async () => {
+  const github = repositoryWithEverything();
+  github.state.settings['/code-scanning/default-setup'] = {
+    state: 'configured',
+    runner_type: 'labeled',
+    runner_label: 'big',
+  };
+  const { editor } = await openedOn(github);
+  const label = field('security.code_scanning_default_setup.runner_label');
+
+  await editor.type(label, '');
+
+  expect(row(editor, 'security.code_scanning_default_setup.runner_label')?.typedTextProblem).toContain(
+    'Labeled runners need a runner label',
+  );
+  expect(editor.cannotGoOnToReview.value).toBe(true);
+});
+
+test('what GitHub reports only while another setting is on says so, and can be changed with that one', async () => {
+  const github = repositoryWithEverything();
+  github.state.settings['/actions/permissions'] = { enabled: false };
+  const { apply, editor } = await openedOn(github);
+  const allowed = field('actions.allowed_actions');
+
+  expect(editor.whyNotReported(allowed)).toBe('GitHub reports it only while Actions is on');
+  await editor.choose(field('actions.enabled'), true);
+  expect(row(editor, 'actions.allowed_actions')?.reasonNotRead).toBeUndefined();
+  await editor.choose(allowed, 'local_only');
+  await apply.review();
+
+  expect(changesIn(apply)).toHaveLength(1);
 });

@@ -828,10 +828,13 @@ An apply of no profile to one repository opens on what the repository has
 (`startsFromGitHub`). `captureEverything` reads it into `existing.yaml` beside
 `apply.yaml`, and the editor is over that file, which its edits are never saved
 to: they stay in the editor, which **Back to edits** gives back as it was. Every
-review reads the repository again first, so a setting that changed on GitHub
-since is shown as it is by then, an edit that GitHub has by then is none, and an
-edit of an entry that changed waits for **Keep mine** or a reset. Then
-`oneTimeEdits` writes `apply.yaml` with the edits alone. When something that
+review reads the repository again first, also the one that follows an apply which
+found the repository changed or stopped partway. A setting that changed on GitHub
+since is shown as it is by then, and an edit that GitHub has by then is none. An
+edit holds its entry whole, so `entryOverNewer` makes it on the entry there is by
+then, which keeps what changed there. Where both changed the same part, the edit
+waits for **Keep mine** or a reset. Then `oneTimeEdits` writes `apply.yaml` with
+the edits alone. When something that
 could be read before can't be now, the review fails instead of taking it for
 deleted. What couldn't be read at the start is named, and can't be changed.
 

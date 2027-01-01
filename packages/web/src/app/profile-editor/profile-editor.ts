@@ -45,6 +45,7 @@ import { withMembers } from '../with-members.js';
 import type { ActionPatternChecks } from './action-pattern-checks.js';
 import type { ActionSearch } from './action-search.js';
 import type { GitHubAppLookup } from './bypass-actors.js';
+import { listedSettingOverNewer } from './change-over-newer.js';
 import {
   canBePutBack,
   canBeTakenOut,
@@ -1498,9 +1499,10 @@ export class ProfileEditor {
       return;
     }
     this.#carryReferencesChangeOver(result.saved);
+    const before = this.#saved.value?.profile;
     this.#saved.value = result.saved;
     if (this.startsFromGitHub) {
-      this.#dropSettingsGitHubHasByNow();
+      this.#makeSettingChangesOnWhatGitHubHasNow(before);
     }
     this.configurationProblems.value = result.saved.problems ?? [];
     this.#entryEdits.setSaved(result.saved);
@@ -1511,11 +1513,18 @@ export class ProfileEditor {
     this.#findAgain();
   }
 
-  #dropSettingsGitHubHasByNow(): void {
+  /** A list keeps what was added to it on GitHub since, and a setting that GitHub has as it was changed is no change. */
+  #makeSettingChangesOnWhatGitHubHasNow(before: unknown): void {
     this.#edits.value = new Map(
-      [...this.#edits.value].filter(
-        ([, { path, value }]) => value === undefined || !isDeepEqual(value, getIn(this.#saved.value?.profile, path)),
-      ),
+      [...this.#edits.value].flatMap(([key, edit]) => {
+        const earlier = getIn(before, edit.path);
+        const now = getIn(this.#saved.value?.profile, edit.path);
+        const value =
+          Array.isArray(edit.value) && Array.isArray(now)
+            ? listedSettingOverNewer(Array.isArray(earlier) ? earlier : [], edit.value, now)
+            : edit.value;
+        return value !== undefined && isDeepEqual(value, now) ? [] : [[key, { ...edit, value }]];
+      }),
     );
   }
 
@@ -1570,13 +1579,28 @@ export class ProfileEditor {
   async type(field: SettingField, text: string): Promise<void> {
     this.closePreview();
     this.#batchUndo.value = undefined;
-    const parsed = parse(field, text);
+    const parsed = this.#needsRunnerLabel(field, text)
+      ? { problem: 'Labeled runners need a runner label. Type one, or choose standard runners.' }
+      : parse(field, text);
     const typed = new Map(this.#typed.value);
     typed.set(keyOf(field.path), { text, problem: 'problem' in parsed ? parsed.problem : undefined });
     this.#typed.value = typed;
     if ('value' in parsed) {
       await this.#change(field, parsed.value);
     }
+  }
+
+  /** GitHub refuses to take the label from a setup that runs on labeled runners. */
+  #needsRunnerLabel({ section, key }: SettingField, text: string): boolean {
+    const runnerType = key.endsWith('.runner_label')
+      ? fieldsOf(section).find((other) => other.key === key.replace(/label$/u, 'type'))
+      : undefined;
+    return (
+      this.startsFromGitHub &&
+      runnerType !== undefined &&
+      text.trim() === '' &&
+      this.#valueOf(runnerType, this.#edits.value) === 'labeled'
+    );
   }
 
   /** Undefined while the list doesn't show. */
@@ -2901,13 +2925,28 @@ export class ProfileEditor {
     );
   }
 
-  #reasonSettingNotRead(field: SettingField): string | undefined {
+  #settingNotRead(field: SettingField): Warning | undefined {
     return this.notRead.value.find(
       (warning) =>
         warning.section === field.section &&
         (warning.key === undefined ||
           `${field.key}.`.startsWith(`${[warning.key, warning.field].filter(Boolean).join('.')}.`)),
-    )?.message;
+    );
+  }
+
+  /** What GitHub reports only while another setting is on can still be changed, together with that one. */
+  #reasonSettingNotRead(field: SettingField): string | undefined {
+    const warning = this.#settingNotRead(field);
+    return warning?.cause === 'not_applicable' ? undefined : warning?.message;
+  }
+
+  whyNotReported(field: SettingField): string | undefined {
+    const warning = this.#settingNotRead(field);
+    return warning?.cause === 'not_applicable' ? warning.message : undefined;
+  }
+
+  listCannotBeChanged(list: EntryList): boolean {
+    return this.entryListMissingPermissions.value[list].length > 0 || this.reasonListNotRead(list) !== undefined;
   }
 
   /** Why the whole list couldn't be read, which leaves nothing in it to change. */

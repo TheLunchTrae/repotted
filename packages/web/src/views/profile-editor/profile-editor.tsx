@@ -47,13 +47,18 @@ function stateOverGitHub(editor: ProfileEditor, row: SettingRow): string {
   if (reasonNotRead !== undefined) {
     return asSentence(reasonNotRead);
   }
-  const now = applied === undefined ? 'not set' : describeValue(field, applied);
+  const now =
+    applied === undefined
+      ? editor.whyNotReported(field) === undefined
+        ? 'not set'
+        : 'not reported'
+      : describeValue(field, applied);
   if (editor.isSettingChanged(row)) {
     return `Changed. On GitHub now: ${now}.`;
   }
   return value === undefined
     ? applied === undefined
-      ? 'Not set on GitHub.'
+      ? asSentence(editor.whyNotReported(field) ?? 'Not set on GitHub')
       : `This apply clears it. On GitHub now: ${now}.`
     : '';
 }

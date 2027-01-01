@@ -13,6 +13,7 @@ import {
   secretNamesIn,
   withSecretNames,
 } from '../../app/profile-editor/secret-names.js';
+import { focusFirstButtonIn } from '../layout/focus-first-button.js';
 import { land } from '../layout/land.js';
 import { run } from '../layout/run.js';
 import type { EntryGoTo } from './entries.js';
@@ -40,11 +41,6 @@ function WhatStaysOnGitHub({
       doesn't delete its secret.
     </p>
   );
-}
-
-/** For a button that goes as it is pressed: the last row's hands the keyboard to Add. */
-function focusFirstButtonIn(row: Element | null | undefined): void {
-  row?.querySelector('button')?.focus();
 }
 
 function AddSecretNames({
@@ -207,6 +203,7 @@ function ExistingSecretOfRepository({ editor, row, disabled }: SecretNameRowProp
       shownName={shownName}
       isOnGitHub={row.savedName !== undefined}
       isDeleted={row.entry === undefined}
+      disabled={disabled}
       onDelete={() => {
         run(editor.takeOut(row));
       }}

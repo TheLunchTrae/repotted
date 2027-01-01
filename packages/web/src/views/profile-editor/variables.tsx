@@ -26,6 +26,7 @@ import type { ProfileListing } from '../../app/profiles/profiles.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
 import { dirname, resolve } from '../../engine/path.js';
 import { Check } from '../layout/check.js';
+import { focusFirstButtonIn } from '../layout/focus-first-button.js';
 import { Link } from '../layout/link.js';
 import { run } from '../layout/run.js';
 import { definitionAddress, SharedDefinitionPicker, type SharedDefinitions } from '../profiles/shared-definitions.js';
@@ -229,7 +230,8 @@ function TypedVariable({
             class="button button-quiet button-small"
             type="button"
             aria-label={`Reset ${name}`}
-            onClick={() => {
+            onClick={(event) => {
+              focusFirstButtonIn(event.currentTarget.closest('li'));
               onChange(was);
             }}
           >

@@ -1437,21 +1437,9 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   {kind !== 'variables' && <span class="muted small entry-summary">{summary(row, editor)}</span>}
                   <EntryRowState editor={editor} row={row} />
                 </button>
-                {editor.startsFromGitHub && canBeTakenOut(row) && (
+                {canBePutBack(row) ? (
                   <button
-                    class="button button-quiet button-small"
-                    type="button"
-                    aria-label={`${row.savedName === undefined ? 'Remove' : 'Delete'} ${name === '' ? `new ${noun.one}` : name}`}
-                    disabled={turnedOff}
-                    onClick={() => {
-                      run(editor.takeOut(row));
-                    }}
-                  >
-                    {row.savedName === undefined ? 'Remove' : 'Delete'}
-                  </button>
-                )}
-                {canBePutBack(row) && (
-                  <button
+                    key="change"
                     class="button button-quiet button-small"
                     type="button"
                     aria-label={`Put it back: ${name}`}
@@ -1462,6 +1450,25 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   >
                     Put it back
                   </button>
+                ) : (
+                  editor.startsFromGitHub &&
+                  canBeTakenOut(row) && (
+                    <button
+                      key="change"
+                      class="button button-quiet button-small"
+                      type="button"
+                      aria-label={`${row.savedName === undefined ? 'Remove' : 'Delete'} ${name === '' ? `new ${noun.one}` : name}`}
+                      disabled={turnedOff}
+                      onClick={() => {
+                        if (row.savedName === undefined) {
+                          add.current?.focus();
+                        }
+                        run(editor.takeOut(row));
+                      }}
+                    >
+                      {row.savedName === undefined ? 'Remove' : 'Delete'}
+                    </button>
+                  )
                 )}
               </li>
             );
