@@ -1035,7 +1035,7 @@ export class EntryEdits {
     const others = all.filter((other) => other !== row);
     if (others.some((other) => other.entry !== undefined && identity(list, nameOf(other.entry)) === id)) {
       const { article, one } = entryNouns[list];
-      return { field: 'name', message: `The profile already has ${article} ${one} named ${name}.` };
+      return { field: 'name', message: `There is already ${article} ${one} named ${name} here.` };
     }
     // An entry the draft takes out keeps its name in the file, and the draft can't both take it out and change it.
     if (others.some((other) => other.inDraft === 'taken-out' && identity(list, other.savedName ?? '') === id)) {

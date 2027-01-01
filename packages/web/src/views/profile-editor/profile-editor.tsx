@@ -14,7 +14,7 @@ import {
   type SettingFilter,
   type SettingRow,
 } from '../../app/profile-editor/profile-editor.js';
-import type { SettingField } from '../../app/profile-editor/setting-fields.js';
+import { type SettingField, textFor } from '../../app/profile-editor/setting-fields.js';
 import { BarActions } from '../layout/action-bar.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { land } from '../layout/land.js';
@@ -29,6 +29,7 @@ import { describeValue } from './describe-value.js';
 import { Entries, type EntryGoTo } from './entries.js';
 import { InvalidProfile } from './invalid-profile.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
+import { ChangesOneApply } from './one-time-editing.js';
 import { PatternChecks } from './pattern-checks.js';
 import { SavePreviewDialog } from './save-preview.js';
 import { SaveProblems } from './save-problems.js';
@@ -173,7 +174,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
   const listsPatterns = field.path.join('.') === editor.patternsPath;
   return (
     <div
-      class={`setting${field.indentedUnderPreviousSetting ? ' setting-nested' : ''}${row.typedTextProblem !== undefined ? ' setting-problem' : row.unsaved ? ' setting-unsaved' : ''}${row.turnedOffByChoiceToConfirm ? ' setting-turning-off' : ''}`}
+      class={`setting${field.indentedUnderPreviousSetting ? ' setting-nested' : ''}${row.typedTextProblem !== undefined ? ' setting-problem' : editor.isSettingChanged(row) ? ' setting-unsaved' : ''}${row.turnedOffByChoiceToConfirm ? ' setting-turning-off' : ''}`}
     >
       <div class="setting-head">
         <div class="setting-text">
@@ -194,7 +195,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
               ) : (
                 'Not managed: GitHub keeps what it has.'
               )
-            ) : editor.changesOneApply && (row.source === 'here' || row.source === undefined) ? (
+            ) : editor.changesOneApply && editor.isSettingChanged(row) ? (
               'Changed in this apply.'
             ) : row.source === 'here' ? (
               `Set in ${here}.`
@@ -293,7 +294,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
           )}
         </div>
       )}
-      {field.note !== undefined && <p class="muted small">{field.note}</p>}
+      {field.note !== undefined && <p class="muted small">{textFor(field.note, editor)}</p>}
       {editor.ownSettingsOf !== undefined && field.key === 'selected_actions.patterns_allowed' && (
         <p class="muted small">
           A list set here replaces the one its profiles set. To keep theirs and add to it, use Added action patterns.
@@ -419,7 +420,7 @@ function configurationNoticeId(editor: ProfileEditor, problem: ConfigurationProb
 }
 
 function barStatus(editor: ProfileEditor, saving: EditorSaving): string {
-  if (editor.saving.value) {
+  if (editor.saving.value && !editor.changesOneApply) {
     return 'Saving…';
   }
   const problems = editor.problemsBlockingSave.value.length;
@@ -427,7 +428,7 @@ function barStatus(editor: ProfileEditor, saving: EditorSaving): string {
     return `${problems === 1 ? 'One thing holds' : `${problems} things hold`} the ${editor.changesOneApply ? 'review' : 'save'} back.`;
   }
   if (editor.changesOneApply) {
-    return editor.dirty.value || editor.setsAnything.value
+    return editor.holdsChanges.value
       ? 'Nothing is written to GitHub until you review and apply.'
       : 'Nothing is changed yet.';
   }
@@ -507,15 +508,16 @@ export function ProfileSettings({
       id: section.section,
       name: section.name,
       changed:
-        groups.some((group) => group.rows.some((row) => editor.isChanged(row) || row.typedTextProblem !== undefined)) ||
-        editor.reusableDefinitions.value.some((definition) => definition.section === section.section),
+        groups.some((group) =>
+          group.rows.some((row) => editor.isSettingChanged(row) || row.typedTextProblem !== undefined),
+        ) || editor.reusableDefinitions.value.some((definition) => definition.section === section.section),
       drafted: groups.some((group) => group.rows.some((row) => row.valueShownIsFromDraft)),
     })),
     ...supportedLists.map((item) => ({
       id: item,
       name: sectionTitles[item],
       changed:
-        entries[item].some((row) => editor.isChanged(row)) ||
+        entries[item].some((row) => editor.isEntryChanged(row)) ||
         editor.reusableDefinitions.value.some((definition) => definition.section === item),
       drafted: entries[item].some((row) => row.inDraft !== undefined),
     })),
@@ -617,7 +619,7 @@ export function ProfileSettings({
     </PendingButton>
   );
   return (
-    <>
+    <ChangesOneApply.Provider value={editor.changesOneApply}>
       {listsConfigurationProblems && editor.configurationProblems.value.length > 0 && (
         <InvalidProfile editor={editor} onGoTo={goTo} />
       )}
@@ -752,7 +754,7 @@ export function ProfileSettings({
                 <h2>
                   <span class="muted">{name}</span> {group.title}
                 </h2>
-                <p class="muted small">{group.description}</p>
+                <p class="muted small">{textFor(group.description, editor)}</p>
               </div>
               {missingPermissions.length > 0 && (
                 <MissingPermissionsNote permissions={missingPermissions} settingsUrl={settingsUrl} />
@@ -823,7 +825,7 @@ export function ProfileSettings({
                   <div class="group-head">
                     <div>
                       <h2>{group.title}</h2>
-                      <p class="muted small">{group.description}</p>
+                      <p class="muted small">{textFor(group.description, editor)}</p>
                     </div>
                     <BatchActions
                       editor={editor}
@@ -951,6 +953,6 @@ export function ProfileSettings({
           }
         />
       </div>
-    </>
+    </ChangesOneApply.Provider>
   );
 }

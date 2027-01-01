@@ -651,7 +651,7 @@ test('a new entry needs a name no other has, in any case, before it can be saved
   expect(editor.canSave.value).toBe(false);
 
   await editor.changeEntry(entry(editor, 'labels', ''), { name: 'BUG' });
-  expect(entry(editor, 'labels', 'BUG').applyProblem).toBe('The profile already has a label named BUG.');
+  expect(entry(editor, 'labels', 'BUG').applyProblem).toBe('There is already a label named BUG here.');
 
   await editor.changeEntry(entry(editor, 'labels', 'BUG'), { name: ' docs ', color: '0075ca' });
   expect(entry(editor, 'labels', ' docs ').applyProblem).toBeUndefined();

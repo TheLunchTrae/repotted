@@ -390,9 +390,9 @@ function keyOf(path: readonly string[]): string {
 type SourceSection = keyof ResolvedProfile['sources'];
 
 /** Which of a section's references is meant is for the message to say, by the file it names. */
-function nameOfPathInFile(path: readonly PropertyKey[]): string {
+function nameOfPathInFile(path: readonly PropertyKey[], whole = 'The profile'): string {
   const named = path[0] === 'references' && typeof path.at(-1) === 'number' ? path.slice(0, -1) : path;
-  return named.length === 0 ? 'The profile' : named.map(String).join('.');
+  return named.length === 0 ? whole : named.map(String).join('.');
 }
 
 /** A place as a link to it reads: `Wiki in Repository`, `Label "bug"`, `Label 1`, a tab's name, or a path in the file. */
@@ -886,13 +886,14 @@ export class ProfileEditor {
       }),
     );
     const refused = this.unsavedChangesProblem.value;
+    const wholeFile = this.changesOneApply ? 'This apply' : 'The profile';
     const profile: SaveProblem[] =
       refused === undefined || this.configurationProblems.value.length > 0
         ? []
         : [
             {
               key: 'profile',
-              name: 'The profile',
+              name: wholeFile,
               where: basename(this.file),
               tab: '',
               message: refused,
@@ -908,7 +909,7 @@ export class ProfileEditor {
       return [
         {
           key: `configuration ${index}`,
-          name: nameOfPathInFile(problem.path),
+          name: nameOfPathInFile(problem.path, wholeFile),
           where: basename(problem.file),
           tab,
           message: messageOfInvalidValue(problem.path, problem.message),
@@ -1184,10 +1185,34 @@ export class ProfileEditor {
     });
   }
 
-  /** One apply's edits are saved to it on the way to its review, and are still its changes after that. */
-  isChanged({ unsaved, source }: Pick<SettingRow | EntryRow, 'unsaved' | 'source'>): boolean {
-    return unsaved || (this.changesOneApply && source === 'here');
+  /**
+   * One apply's edits are saved to it on the way to its review, and are still
+   * its changes after that. One that is taken back is none, saved or not.
+   */
+  isSettingChanged({ field, unsaved, source }: SettingRow): boolean {
+    if (!this.changesOneApply) {
+      return unsaved;
+    }
+    const edit = this.#edits.value.get(keyOf(field.path));
+    return edit === undefined ? source === 'here' : edit.value !== undefined;
   }
+
+  /** As `isSettingChanged`. */
+  isEntryChanged({ entry, unsaved, source }: EntryRow): boolean {
+    return this.changesOneApply ? entry !== undefined && (unsaved || source === 'here') : unsaved;
+  }
+
+  readonly holdsChanges = computed(
+    () =>
+      this.#secretNamesNotAdded.value.length > 0 ||
+      this.#someTypedTextCannotBeAValue.value ||
+      this.sections.value.some(({ groups }) =>
+        groups.some(({ rows }) => rows.some((row) => this.isSettingChanged(row))),
+      ) ||
+      Object.values(this.entries.value)
+        .flat()
+        .some((row) => this.isEntryChanged(row)),
+  );
 
   readonly query = computed(() => this.#finding.value.query);
 
@@ -1224,7 +1249,7 @@ export class ProfileEditor {
       return `No settings match this filter. Unsaved changes to ${everyKindOfEntry('many')} are on their own tabs.`;
     }
     if (filter === 'changed') {
-      return entries.some((row) => this.isChanged(row))
+      return entries.some((row) => this.isEntryChanged(row))
         ? `No settings are changed. Changed ${everyKindOfEntry('many')} are on their own tabs.`
         : 'No settings are changed.';
     }
@@ -1620,7 +1645,7 @@ export class ProfileEditor {
         matchesSearch(row.field, words) &&
         (filter !== 'managed' || row.value !== undefined) &&
         (filter !== 'unsaved' || row.unsaved || row.typedTextProblem !== undefined) &&
-        (filter !== 'changed' || row.typedTextProblem !== undefined || this.isChanged(row)) &&
+        (filter !== 'changed' || row.typedTextProblem !== undefined || this.isSettingChanged(row)) &&
         (filter !== 'drafts' || row.savedDraftHasSetting),
     );
     // A setting shows under the one it belongs to, and the one whose value decides whether it shows.

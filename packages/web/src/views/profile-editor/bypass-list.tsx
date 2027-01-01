@@ -29,6 +29,7 @@ import type { Entry } from '../../app/profile-editor/entry-forms.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
 import { run } from '../layout/run.js';
 import { useDismissibleMenu } from '../layout/shell.js';
+import { useWordsForOneApply } from './one-time-editing.js';
 
 type AddForm = 'app' | 'team' | 'custom-role';
 
@@ -338,6 +339,7 @@ export function BypassList({
   organizationActorsOffered,
   disabled,
 }: BypassListProps): JSX.Element {
+  const words = useWordsForOneApply();
   const [selectedKeys, setSelectedKeys] = useState<ReadonlySet<string>>(new Set());
   const [openForm, setOpenForm] = useState<AddForm | undefined>(undefined);
   const section = useRef<HTMLElement>(null);
@@ -411,7 +413,7 @@ export function BypassList({
         <h2>Bypass list</h2>
         <p class="muted small">
           {!managed
-            ? 'Not set here, so each repository keeps its own.'
+            ? words('Not set here, so each repository keeps its own.', 'Not changed, so GitHub keeps what it has.')
             : actors.length === 0
               ? 'Nobody bypasses it. Applying removes every bypass each repository has.'
               : 'Exactly these bypass it on each repository. Applying removes every other bypass.'}
@@ -439,7 +441,7 @@ export function BypassList({
                 change(withBypassListManaged(entry, true, saved));
               }}
             >
-              Manage the bypass list
+              {words('Manage the bypass list', 'Set the bypass list')}
             </button>
           </div>
         ) : (

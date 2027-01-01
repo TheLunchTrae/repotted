@@ -104,7 +104,9 @@ export function EntryRowState({
       ) : (
         row.applyProblem !== undefined && <span class="pill pill-remove">Not finished</span>
       )}
-      {editor.isChanged(row) && <span class="pill pill-drift">{editor.changesOneApply ? 'Changed' : 'Not saved'}</span>}
+      {editor.isEntryChanged(row) && (
+        <span class="pill pill-drift">{editor.changesOneApply ? 'Changed' : 'Not saved'}</span>
+      )}
       {row.inDraft !== undefined && (
         <span class="pill pill-draft">{row.inDraft === 'taken-out' ? 'Taken out in the draft' : 'Draft'}</span>
       )}

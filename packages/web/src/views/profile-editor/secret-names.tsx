@@ -17,6 +17,7 @@ import { run } from '../layout/run.js';
 import type { EntryGoTo } from './entries.js';
 import { EntryRowState, EntrySelectionBar, ReferenceChangeNote } from './entry-list.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
+import { useWordsForOneApply } from './one-time-editing.js';
 
 /** Who can see the names, where the editor knows which repository they are for. */
 export const SecretNamesNotice = createContext<JSX.Element | null>(null);
@@ -58,6 +59,7 @@ function AddSecretNames({
   readonly field: RefObject<HTMLInputElement | null>;
 }): JSX.Element {
   const id = useId();
+  const words = useWordsForOneApply();
   const { leftInField: typed, problem: problemOnceRead, names: added } = editor.secretNamesTypedIn(environment);
   const read = readTypedSecretNames(typed, listed);
   const add = (): void => {
@@ -126,7 +128,7 @@ function AddSecretNames({
         class={problem === undefined ? 'muted small' : 'problem small'}
         role={problem === undefined ? undefined : 'alert'}
       >
-        {problem ?? (isWaiting ? 'Not on the list yet. Saving adds what you typed.' : '')}
+        {problem ?? (isWaiting ? `Not on the list yet. ${words('Saving', 'Review changes')} adds what you typed.` : '')}
       </p>
       <p class="visually-hidden" role="status">
         {added.length > 0 && `Added ${new Intl.ListFormat('en').format(added)}.`}

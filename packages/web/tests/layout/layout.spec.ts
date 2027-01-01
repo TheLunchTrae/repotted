@@ -1483,6 +1483,17 @@ test('full ownership is a choice only in an apply of profiles', async ({ page })
   await expect(ownership).toBeVisible();
 });
 
+test('the settings shown are one choice, moved by the arrow keys', async ({ page }) => {
+  await page.goto('/?repository=lunch/api');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const shown = page.getByRole('radiogroup', { name: 'Show', exact: true });
+  await expect(shown.getByRole('radio', { name: 'All', exact: true })).toBeChecked();
+  await shown.getByRole('radio', { name: 'All', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(shown.getByRole('radio', { name: 'Changed', exact: true })).toBeChecked();
+  await expect(shown.getByRole('radio', { name: 'All', exact: true })).not.toBeChecked();
+});
+
 test('Escape clears the search of a comparison', async ({ page }) => {
   await page.goto('/?repository=lunch/api');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();

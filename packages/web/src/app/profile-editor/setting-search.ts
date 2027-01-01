@@ -1,4 +1,4 @@
-import { type SettingField, settingSections } from './setting-fields.js';
+import { type EditorText, type SettingField, settingSections } from './setting-fields.js';
 
 export const searchSynonymsBySettingPath: Readonly<Record<string, readonly string[]>> = {
   'repository.default_branch': ['main', 'master', 'trunk'],
@@ -54,11 +54,15 @@ export function searchableText(text: string): string {
 }
 
 /** On and Off are left out, since every switch has them. */
+function everyWording(text: EditorText = ''): string {
+  return typeof text === 'string' ? text : Object.values(text).join(' ');
+}
+
 function ownSearchText(field: SettingField): string {
   return [
     field.label,
     field.key,
-    field.note ?? '',
+    everyWording(field.note),
     ...field.options.map((option) => option.label).filter((label) => label !== 'On' && label !== 'Off'),
     ...(searchSynonymsBySettingPath[field.path.join('.')] ?? []),
   ].join(' ');
@@ -81,7 +85,7 @@ function buildSearchIndex(): Map<SettingField, Indexed> {
             [
               section.name,
               group.title,
-              group.description,
+              everyWording(group.description),
               ownSearchText(field),
               owner === undefined ? '' : ownSearchText(owner),
             ].join(' '),

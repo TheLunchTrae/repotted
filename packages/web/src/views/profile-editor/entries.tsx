@@ -59,6 +59,7 @@ import { BypassList } from './bypass-list.js';
 import { Group, TextBox, type TextProps, text } from './entry-fields.js';
 import { EntryRowState, EntrySelectionBar, ReferenceChangeNote } from './entry-list.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
+import { useWordsForOneApply } from './one-time-editing.js';
 import { ReusableDefinitionOption } from './reusable-definition.js';
 import { EnvironmentSecrets } from './secret-names.js';
 import { EntryStateChoice, EnvironmentVariables, VariableNameNote, VariableValue } from './variables.js';
@@ -116,6 +117,7 @@ interface ChoiceProps<Value> {
 
 function Choice<Value>({ label, options, value, onChoose, note, tooltip }: ChoiceProps<Value>): JSX.Element {
   const id = useId();
+  const words = useWordsForOneApply();
   return (
     <div class="setting">
       <div class="setting-head">
@@ -124,7 +126,11 @@ function Choice<Value>({ label, options, value, onChoose, note, tooltip }: Choic
             <strong id={id}>{label}</strong>
             {tooltip !== undefined && <Tooltip about={label} text={tooltip} />}
           </span>
-          {value === undefined && <span class="muted small">Not set here, so each repository keeps its own.</span>}
+          {value === undefined && (
+            <span class="muted small">
+              {words('Not set here, so each repository keeps its own.', 'Not changed, so GitHub keeps what it has.')}
+            </span>
+          )}
         </div>
         <div
           class="segments"
@@ -528,6 +534,7 @@ function RulesetForm({
   readonly appLookup: GitHubAppLookup | undefined;
   readonly disabled: boolean;
 }): JSX.Element {
+  const words = useWordsForOneApply();
   const known = new Set(ruleKinds.map(([type]) => type));
   const others = items(entry['rules'])
     .filter(isEntry)
@@ -577,7 +584,10 @@ function RulesetForm({
         title="Rules"
         description={
           entry['rules'] === undefined
-            ? 'The profile sets no rules for it, so each repository keeps the rules its ruleset has.'
+            ? words(
+                'The profile sets no rules for it, so each repository keeps the rules its ruleset has.',
+                'Its rules are not changed, so GitHub keeps those it has.',
+              )
             : 'The ruleset has exactly these rules on each repository. Applying removes every other rule it has there.'
         }
       >
@@ -610,7 +620,7 @@ function RulesetForm({
                   label={entryFieldNames.required_approving_review_count}
                   tooltip="With 0, a change still needs a pull request, but nobody has to approve it."
                   value={text(pullParameters['required_approving_review_count'])}
-                  placeholder="Each repository's own"
+                  placeholder={words("Each repository's own", 'Not changed')}
                   onText={(typed) => {
                     const approvals = parseWholeNumberUpTo(typed, 10, 'Required approvals');
                     if (typeof approvals === 'string') {
@@ -658,7 +668,10 @@ function RulesetForm({
           </div>
         ))}
         {others.length > 0 && (
-          <p class="setting muted small">Also keeps these rules from the profile file: {others.join(', ')}.</p>
+          <p class="setting muted small">
+            {words('Also keeps these rules from the profile file', 'Also has these rules, which have no field here')}:{' '}
+            {others.join(', ')}.
+          </p>
         )}
       </Group>
     </>
@@ -684,6 +697,7 @@ function EnvironmentForm({
   readonly row: EntryRow;
   readonly shared: SharedDefinitions;
 }): JSX.Element {
+  const words = useWordsForOneApply();
   const branches = deploymentBranches(entry);
   const savedReviewers = items(saved?.['reviewers']);
   const patterns = (type: 'branch' | 'tag'): JSX.Element => (
@@ -703,7 +717,7 @@ function EnvironmentForm({
         <TextBox
           label={entryFieldNames.wait_timer}
           value={text(entry['wait_timer'])}
-          placeholder="Each repository's own"
+          placeholder={words("Each repository's own", 'Not changed')}
           onText={(typed) => {
             const minutes = parseWholeNumberUpTo(typed, 43_200, 'The wait timer');
             if (typeof minutes === 'string') {
@@ -723,15 +737,16 @@ function EnvironmentForm({
             ...(savedReviewers.length > 0
               ? [
                   [
-                    `${savedReviewers.length} ${savedReviewers.length === 1 ? 'reviewer' : 'reviewers'}, as in the profile file`,
+                    `${savedReviewers.length} ${savedReviewers.length === 1 ? 'reviewer' : 'reviewers'}, as ${words('in the profile file', 'before')}`,
                     savedReviewers,
                   ] as const,
                 ]
               : []),
           ]}
-          note={`Reviewers are added in the profile file, by ID. Up to six people${
-            editor.offersWhatOnlyOrganizationsHave.value ? ' or teams' : ''
-          }, and one approval is enough.`}
+          note={[
+            words('Reviewers are added in the profile file, by ID.', "Reviewers can't be added here."),
+            `Up to six people${editor.offersWhatOnlyOrganizationsHave.value ? ' or teams' : ''}, and one approval is enough.`,
+          ].join(' ')}
         />
         <KeyChoice
           entry={entry}
@@ -785,6 +800,7 @@ function LabelForm({
   problemIn,
   savedName,
 }: FormProps & { readonly savedName: string | undefined }): JSX.Element {
+  const words = useWordsForOneApply();
   const id = useId();
   const color = hexColor(entry);
   const typedColor = typeof entry['color'] === 'string' ? entry['color'] : '';
@@ -802,7 +818,10 @@ function LabelForm({
               <strong id={id}>Color</strong>
               <span class="muted small">
                 {entry['color'] === undefined
-                  ? "Not set here, so each repository keeps the label's own."
+                  ? words(
+                      "Not set here, so each repository keeps the label's own.",
+                      'Not changed, so the label keeps its own.',
+                    )
                   : 'One of GitHub’s colors, or six hex digits.'}
               </span>
             </div>
@@ -839,7 +858,7 @@ function LabelForm({
           field="color"
           mono
           value={typedColor}
-          placeholder="Each repository's own"
+          placeholder={words("Each repository's own", 'Not changed')}
           problem={problemIn('color')}
           onText={(typed) => {
             change(withKey(entry, 'color', typed.trim() === '' ? undefined : typed.trim()));
@@ -851,8 +870,8 @@ function LabelForm({
           value={typeof description === 'string' ? description : ''}
           note={
             description === undefined
-              ? 'Each repository keeps its own description.'
-              : 'An empty description clears each repository’s.'
+              ? words('Each repository keeps its own description.', 'Not changed, so the label keeps its own.')
+              : words('An empty description clears each repository’s.', 'An empty description clears it.')
           }
           onText={(typed) => {
             change(withKey(entry, 'description', typed));
@@ -906,10 +925,10 @@ function LabelForm({
   );
 }
 
-function summary(row: EntryRow): string {
+function summary(row: EntryRow, changesOneApply: boolean): string {
   const entry = row.entry;
   if (entry === undefined) {
-    return 'Taken out of the profile.';
+    return changesOneApply ? 'Taken out of this apply.' : 'Taken out of the profile.';
   }
   if (entry['absent'] === true) {
     return 'Removed from each repository.';
@@ -945,6 +964,7 @@ interface EntryFormProps {
 }
 
 function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFormProps): JSX.Element {
+  const words = useWordsForOneApply();
   const noun = entryNouns[row.list];
   const back = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
@@ -1004,7 +1024,7 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
         <span class="muted small">
           {row.source === undefined ? (
             editor.changesOneApply ? (
-              'New in this apply.'
+              'Set in this apply.'
             ) : (
               'New, not saved yet.'
             )
@@ -1102,7 +1122,7 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
               !renamable ? (
                 `It comes from ${row.source}, so it keeps its name.`
               ) : renamed && row.list !== 'labels' ? (
-                `GitHub knows each ${noun.one} by its name, so applying this profile creates ${name.trim()} and leaves ${appliedName} on each repository as it is.`
+                `GitHub knows each ${noun.one} by its name, so ${words('applying this profile', 'this apply')} creates ${name.trim()} and leaves ${appliedName} ${words('on each repository', 'on GitHub')} as it is.`
               ) : row.list === 'variables' && name.trim() !== '' ? (
                 <VariableNameNote name={name} />
               ) : undefined
@@ -1126,7 +1146,10 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
             subject={noun.one}
             removeLabel="Remove it from the repository"
             absent={absent}
-            whenAbsent="Applying deletes it from each repository that follows the profile."
+            whenAbsent={words(
+              'Applying deletes it from each repository that follows the profile.',
+              'Applying deletes it from GitHub.',
+            )}
             onAbsent={(removes) => {
               run(editor.setAbsent(row, removes));
             }}
@@ -1185,6 +1208,7 @@ interface EntriesProps {
 }
 
 export function Entries({ editor, list: kind, goTo, single, shared: sharedDefinitions }: EntriesProps): JSX.Element {
+  const words = useWordsForOneApply();
   const [openKey, setOpenKey] = useState<string | undefined>(goTo?.rowKey);
   // Only the form a go-to opened puts the keyboard in its field; one opened from the list again starts at the top.
   const [goingTo, setGoingTo] = useState<EntryGoTo | undefined>(goTo);
@@ -1252,8 +1276,14 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
       <div class="entry-bar">
         <p class="muted small">
           {rows.length === 0
-            ? `The profile manages no ${noun.many}, so each repository keeps its own.`
-            : `The profile manages only the ${noun.many} it names. Each repository keeps its others.`}
+            ? words(
+                `The profile manages no ${noun.many}, so each repository keeps its own.`,
+                `No ${noun.many} are changed, so GitHub keeps what it has.`,
+              )
+            : words(
+                `The profile manages only the ${noun.many} it names. Each repository keeps its others.`,
+                `Only these ${noun.many} are changed. GitHub keeps the others.`,
+              )}
         </p>
         <button
           class="button"
@@ -1304,7 +1334,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   ) : kind === 'variables' ? (
                     <VariableSummary
                       name={name === '' ? `New ${noun.one}` : name}
-                      value={summary(row)}
+                      value={summary(row, editor.changesOneApply)}
                       struck={entry === undefined}
                     />
                   ) : (
@@ -1315,7 +1345,9 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   {kind === 'rulesets' && entry !== undefined && entry['absent'] !== true && (
                     <RulesetTypePill target={rulesetTarget(entry)} />
                   )}
-                  {kind !== 'variables' && <span class="muted small entry-summary">{summary(row)}</span>}
+                  {kind !== 'variables' && (
+                    <span class="muted small entry-summary">{summary(row, editor.changesOneApply)}</span>
+                  )}
                   <EntryRowState editor={editor} row={row} />
                 </button>
                 {canBePutBack(row) && (

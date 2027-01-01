@@ -12,7 +12,14 @@ function drawEditor(editor: ProfileEditor) {
     h(ProfileSettings, {
       name: 'web',
       editor,
-      saving: { save: () => editor.save(write), discardDraft: () => Promise.resolve(), onGitHub: false },
+      saving: {
+        save: () => editor.save(write),
+        discardDraft: () => Promise.resolve(),
+        onGitHub: false,
+        ...(editor.changesOneApply && {
+          primaryActionInsteadOfSave: h('button', { type: 'button' }, 'Review changes'),
+        }),
+      },
       // eslint-disable-next-line typescript/no-unsafe-type-assertion -- the libraries are read only for what is in them
       sharedDefinitions: { profiles: { definitions: { value: [] } } } as unknown as SharedDefinitions,
     }),
@@ -64,4 +71,79 @@ test('a one-time apply says what it changes, and nothing about managing or savin
   expect(body.text).toContain('Not changed: GitHub keeps what it has.');
   expect(body.text).toContain('Nothing is written to GitHub until you review and apply.');
   expect(body.text).not.toMatch(/managed|saved|saving/iu);
+});
+
+const everyKindOfEntry = `apply_to: lunch/app
+rulesets:
+  - name: Main
+    target: branch
+    enforcement: active
+    conditions: { ref_name: { include: [~DEFAULT_BRANCH], exclude: [] } }
+  - name: Gone
+    target: branch
+    absent: true
+actions_policies:
+  - name: Lockdown
+    enforcement: active
+    rules: [{ type: restrict_action_events, parameters: { allowed_events: [push] } }]
+environments:
+  - name: production
+    variables: [{ name: STAGE, value: live }]
+    secrets: [{ name: DEPLOY_KEY }]
+labels: [{ name: bug }]
+variables: [{ name: REGION, value: us }]
+secrets: [{ name: NPM_TOKEN }]
+`;
+
+test('no tab or entry of a one-time apply speaks of a profile, managing, or saving', async () => {
+  const editor = await opened({ 'web.yaml': everyKindOfEntry });
+  const { body } = drawEditor(editor);
+  const tabs = () => body.all((node) => node.attributes.get('role') === 'tab');
+  const spoken: string[] = [];
+  const listen = (): void => {
+    spoken.push(
+      body.text,
+      ...body
+        .all(({ attributes }) => attributes.has('aria-label'))
+        .map(({ attributes }) => attributes.get('aria-label') ?? ''),
+    );
+  };
+  for (const index of tabs().keys()) {
+    const entryButtons = () =>
+      body.all(({ localName, attributes }) => localName === 'button' && attributes.get('class') === 'row');
+    tabs()[index]?.fire('click');
+    await pageDrawn();
+    listen();
+    for (const entryIndex of entryButtons().keys()) {
+      entryButtons()[entryIndex]?.fire('click');
+      await pageDrawn();
+      listen();
+      tabs()[index]?.fire('click');
+      await pageDrawn();
+    }
+  }
+  expect(tabs()).toHaveLength(11);
+  expect(spoken.join(' ')).toContain('Review changes');
+  expect(
+    spoken.flatMap(
+      (text) => text.match(/.{0,60}\b(?:profile|manage|save\b|saved|saving|not set here).{0,40}/giu) ?? [],
+    ),
+  ).toEqual([]);
+});
+
+test('a change that is taken back is no change, before a review and after one', async () => {
+  const editor = await opened({
+    'web.yaml': 'apply_to: lunch/app\nrepository: { has_wiki: false }\nlabels: [{ name: bug }]\n',
+  });
+  const { body } = drawEditor(editor);
+  const status = () => (body.text.includes('Nothing is changed yet.') ? 'nothing' : 'something');
+  expect(status()).toBe('something');
+
+  await editor.set(field('repository.has_wiki'), undefined);
+  const [bug] = editor.entries.value.labels;
+  await editor.takeOut(bug!);
+  await pageDrawn();
+
+  expect(status()).toBe('nothing');
+  expect(editor.entries.value.labels.map((row) => editor.isEntryChanged(row))).toEqual([false]);
 });
