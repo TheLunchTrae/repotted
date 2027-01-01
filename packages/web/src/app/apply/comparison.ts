@@ -25,6 +25,8 @@ import { settingSections } from '../profile-editor/setting-fields.js';
 import { hasWords, searchWords } from '../profile-editor/setting-search.js';
 import { type FillerRecords, noFillerRecords } from '../repositories/filler-secrets.js';
 import { profileName, profileNameBeside } from '../repositories/repository-profiles.js';
+import { alsoDeletedInWords } from './deletions.js';
+import { narrowed } from './narrowed.js';
 import { bypassActorInWords, type NewEntryField, newEntryFields } from './new-entry-fields.js';
 import { valueInFewWords } from './value-in-few-words.js';
 
@@ -43,6 +45,10 @@ export interface CompareRow {
   /** What a new entry or site holds, on the one row that stands for it. */
   readonly fields?: readonly NewEntryField[];
   readonly lockReason: string | undefined;
+  /** The setting or entry it changes, as a review note's **Edit** goes to it. */
+  readonly about: { readonly section: string; readonly key: string | undefined };
+  /** What goes with an environment that is deleted. */
+  readonly alsoDeletes?: string | undefined;
   /** In an apply, what leaves the row's change out of it, such as `repository.has_wiki` or `rulesets/Main`. */
   readonly leaveOut?: string | undefined;
   /**
@@ -342,50 +348,16 @@ export function draftNote({ section, target, unset }: Skipped): string {
 
 function settingRow(path: string, from: unknown, to: unknown, lock: string | undefined): CompareRow {
   const { label, named } = settingNames(path);
-  return { kind: kindOf(from, to), label, key: path, now: named(from), wanted: named(to), lockReason: lock };
-}
-
-/** What an item of a list is known by, so the same item is compared with itself wherever it sits. */
-function identityOf(item: unknown): string | undefined {
-  if (!isRecord(item)) {
-    return undefined;
-  }
-  if (item['actor_type'] !== undefined) {
-    return `${valueInFewWords(item['actor_type'], '')} ${valueInFewWords(item['actor_id'] ?? undefined, 'any')}`.trim();
-  }
-  if (item['type'] !== undefined && item['id'] !== undefined) {
-    return `${valueInFewWords(item['type'], '')} ${valueInFewWords(item['id'], '')}`;
-  }
-  const known = item['type'] ?? item['context'] ?? item['name'];
-  return typeof known === 'string' ? known : undefined;
-}
-
-/**
- * What differs between two values of an entry's field, narrowed to where
- * they differ: a key of an object, or an item of a list by what it is known
- * by, so a rule with one changed number is that number and not two whole
- * lists of rules.
- */
-export function narrowed(path: string, from: unknown, to: unknown): { path: string; from: unknown; to: unknown }[] {
-  if (JSON.stringify(from) === JSON.stringify(to)) {
-    return [];
-  }
-  if (isRecord(from) && isRecord(to)) {
-    return [...new Set([...Object.keys(from), ...Object.keys(to)])].flatMap((key) =>
-      narrowed(`${path}.${key}`, from[key], to[key]),
-    );
-  }
-  if (Array.isArray(from) && Array.isArray(to)) {
-    const before = new Map(from.map((item: unknown) => [identityOf(item), item]));
-    const after = new Map(to.map((item: unknown) => [identityOf(item), item]));
-    // Items with nothing to know them by, or two known by the same, are compared as the whole list.
-    if (!before.has(undefined) && !after.has(undefined) && before.size === from.length && after.size === to.length) {
-      return [...new Set([...before.keys(), ...after.keys()])].flatMap((key) =>
-        narrowed(`${path}[${key ?? ''}]`, before.get(key), after.get(key)),
-      );
-    }
-  }
-  return [{ path, from, to }];
+  const dot = path.indexOf('.');
+  return {
+    kind: kindOf(from, to),
+    label,
+    key: path,
+    now: named(from),
+    wanted: named(to),
+    lockReason: lock,
+    about: { section: path.slice(0, dot), key: path.slice(dot + 1) },
+  };
 }
 
 /** A group is opened where the editor shows its parts as settings of their own. */
@@ -423,6 +395,7 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
             ? 'secret'
             : (entryNounByList[change.section] ?? 'entry');
     const partOfEntry = policy ?? variable ?? secret;
+    const about = { section: change.section, key: change.entry.name };
     const name = partOfEntry === undefined ? change.entry.name : `${change.entry.name}: ${partOfEntry.name}`;
     if (change.action === 'create') {
       const wanted =
@@ -438,6 +411,7 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
           wanted,
           fields: partOfEntry === undefined && noun !== 'variable' ? fieldsOfCreate(change) : [],
           lockReason: lock,
+          about,
         },
       ];
     }
@@ -453,6 +427,8 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
               : valueInFewWords(change.fields.find(({ field }) => field === 'value')?.from, 'On GitHub'),
           wanted: 'Deleted',
           lockReason: lock,
+          about,
+          alsoDeletes: alsoDeletedInWords(change),
         },
       ];
     }
@@ -465,6 +441,7 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
         now: valueInFewWords(field.from, 'Not set'),
         wanted: valueInFewWords(field.to, 'Not set'),
         lockReason: lock,
+        about,
       }));
   }
   // A settings section GitHub makes or deletes whole, as it does a Pages site, is one row.
@@ -484,6 +461,7 @@ function rowsOf(change: Change, lock: string | undefined): CompareRow[] {
           })),
         ),
         lockReason: lock,
+        about: { section: change.section, key: makes ? undefined : 'absent' },
       },
     ];
   }

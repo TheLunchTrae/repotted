@@ -111,6 +111,7 @@ export {
 } from './staging/staged.js';
 export type { StagedApply, StagedEdit, StagedPlan } from './staging/staged.js';
 export { oneTimeEdits, previousNameKey } from './staging/one-time-edits.js';
+export type { OneTimeEdits } from './staging/one-time-edits.js';
 export {
   addToBatch,
   applyBatch,

@@ -6,6 +6,7 @@ import type { Reviewed } from '../../app/apply/apply.js';
 import { needsValue, type ReviewedSecret, type SecretGroup } from '../../app/apply/secret-groups.js';
 import { environmentInWords, secretInWords, type SecretValues } from '../../app/apply/secret-values.js';
 import { dateOfSecret } from '../../app/profile-editor/secret-names.js';
+import { focusFirstButtonIn } from '../layout/focus-first-button.js';
 import { FillerRisk, NoteWhereNotMasked, SecretField } from './secret-field.js';
 import { Count } from './section-counts.js';
 
@@ -16,15 +17,18 @@ export function canGetFiller({ state, lockReason }: ReviewedSecret): boolean {
 export function SecretRow({
   secret,
   values,
+  onLeaveAsItIs,
 }: {
   readonly secret: ReviewedSecret;
   readonly values: SecretValues;
+  /** Takes it out of an apply that lists it only to give it a value. */
+  readonly onLeaveAsItIs?: (() => void) | undefined;
 }): JSX.Element {
   const id = useId();
   const row = useRef<HTMLLIElement>(null);
   const [changes, setChanges] = useState(() => values.typedFor(secret) !== '');
   const movesFocusToField = useRef(false);
-  const isOpen = needsValue(secret) || changes;
+  const isOpen = needsValue(secret) || changes || onLeaveAsItIs !== undefined;
   useLayoutEffect(() => {
     if (movesFocusToField.current) {
       movesFocusToField.current = false;
@@ -52,7 +56,20 @@ export function SecretRow({
           )}
         </span>
         {secret.lockReason !== undefined && <span class="pill pill-remove">{secret.lockReason}</span>}
-        {!needsValue(secret) && (
+        {onLeaveAsItIs !== undefined && (
+          <button
+            class="button button-small"
+            type="button"
+            aria-label={`${secret.state === 'set' ? 'Keep as it is' : 'Leave out'}: ${secretInWords(secret)}`}
+            onClick={() => {
+              focusFirstButtonIn(row.current?.nextElementSibling ?? row.current?.previousElementSibling);
+              onLeaveAsItIs();
+            }}
+          >
+            {secret.state === 'set' ? 'Keep as it is' : 'Leave out'}
+          </button>
+        )}
+        {!needsValue(secret) && onLeaveAsItIs === undefined && (
           <button
             class="button button-small"
             type="button"
@@ -87,11 +104,26 @@ export function SecretRow({
 export function SecretGroupCounts({
   group,
   values,
+  areChanges = false,
 }: {
   readonly group: SecretGroup;
   readonly values: SecretValues;
+  /** Each is there to get a value, so each is a change. */
+  readonly areChanges?: boolean;
 }): JSX.Element {
   const { secrets } = group;
+  if (areChanges) {
+    return (
+      <>
+        <Count amount={secrets.length} one="change" />
+        <Count
+          amount={secrets.filter((secret) => !values.hasValueFor(secret)).length}
+          one="needs a value"
+          many="need a value"
+        />
+      </>
+    );
+  }
   const withFiller = secrets.filter((secret) => secret.holdsFiller).length;
   const missing = secrets.filter((secret) => secret.state === 'missing').length;
   const toGetFiller = secrets.filter((secret) => canGetFiller(secret) && values.usesFillerFor(secret)).length;
@@ -116,19 +148,28 @@ interface SecretFieldsProps {
   readonly appAccess: Reviewed['appAccess'];
   /** Said once on the page. */
   readonly saysFillerRisk: boolean;
+  readonly onLeaveAsItIs?: ((secret: ReviewedSecret) => void) | undefined;
 }
 
 /** What a collapsible section of the review shows of one place's secrets. */
-export function SecretFields({ group, values, appAccess, saysFillerRisk }: SecretFieldsProps): JSX.Element {
+export function SecretFields({
+  group,
+  values,
+  appAccess,
+  saysFillerRisk,
+  onLeaveAsItIs,
+}: SecretFieldsProps): JSX.Element {
   const isLocked = group.secrets.some((secret) => secret.lockReason !== undefined);
   return (
     <>
       <p class="muted small">
-        {group.isMadeByApply
-          ? 'This apply creates the environment, so none of its secrets has a value yet.'
-          : group.secrets.some(needsValue)
-            ? 'An empty field changes nothing on GitHub. GitHub never shows a value, only when it was last set.'
-            : 'GitHub never shows a value, only when it was last set. Leave these alone to keep them.'}
+        {onLeaveAsItIs !== undefined
+          ? 'Enter the value each one gets. GitHub never shows a value, only when it was last set.'
+          : group.isMadeByApply
+            ? 'This apply creates the environment, so none of its secrets has a value yet.'
+            : group.secrets.some(needsValue)
+              ? 'An empty field changes nothing on GitHub. GitHub never shows a value, only when it was last set.'
+              : 'GitHub never shows a value, only when it was last set. Leave these alone to keep them.'}
       </p>
       {isLocked && (
         <p class="muted small">
@@ -149,7 +190,18 @@ export function SecretFields({ group, values, appAccess, saysFillerRisk }: Secre
       <NoteWhereNotMasked />
       <ul class="rows" role="list">
         {group.secrets.map((secret) => (
-          <SecretRow key={secret.name} secret={secret} values={values} />
+          <SecretRow
+            key={secret.name}
+            secret={secret}
+            values={values}
+            onLeaveAsItIs={
+              onLeaveAsItIs === undefined
+                ? undefined
+                : () => {
+                    onLeaveAsItIs(secret);
+                  }
+            }
+          />
         ))}
       </ul>
     </>

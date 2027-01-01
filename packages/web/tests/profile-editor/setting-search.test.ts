@@ -170,10 +170,13 @@ test("a one-time apply's filter shows what it changes, saved to the apply or not
   await editor.set(field('repository.has_wiki'), undefined);
   await editor.save(write);
   expect(found(editor)).toEqual([]);
-  expect(editor.foundSummary.value).toBe('No settings are changed.');
+  expect(editor.foundSummary.value).toBe('Nothing is changed.');
 
   await editor.addEntry('labels', { name: 'bug' });
-  expect(editor.foundSummary.value).toContain('are on their own tabs');
+  expect(editor.foundSummary.value).toBe('1 entry changed.');
+  expect(editor.changedEntriesFound.value.map(({ nameNowOrBefore }) => nameNowOrBefore)).toEqual(['bug']);
+  editor.search('docs');
+  expect(editor.foundSummary.value).toBe('Nothing that is changed matches “docs”.');
 });
 
 test('a fresh read finds again, and keeps a shown setting whose change is not saved', async () => {

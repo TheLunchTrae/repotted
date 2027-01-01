@@ -201,6 +201,7 @@ function ExistingSecretOfRepository({ editor, row, disabled }: SecretNameRowProp
       editor={editor}
       place={{ name: row.nameNowOrBefore }}
       shownName={shownName}
+      rowKey={row.key}
       isOnGitHub={row.savedName !== undefined}
       isDeleted={row.entry === undefined}
       disabled={disabled}

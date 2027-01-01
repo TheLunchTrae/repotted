@@ -58,6 +58,7 @@ import {
   listedOrLeftOut,
   openWhereTyped,
   type SecretGroup,
+  type ReviewedSecret,
   secretGroupsOf,
   type SecretToWrite,
 } from './secret-groups.js';
@@ -133,6 +134,8 @@ export type ApplyState =
     } & Target)
   | ({ readonly kind: 'reviewed' } & Target & Reviewed)
   | ({ readonly kind: 'applied'; readonly changes: number } & Target);
+
+type ReviewedState = Extract<ApplyState, { readonly kind: 'reviewed' }>;
 
 /** What an imported file holds was never asked about; once the apply went on from its edits, it was. */
 export function editorOfOneOffEdits(
@@ -281,9 +284,15 @@ export class Apply {
 
   readonly counts = computed(() => {
     const state = this.state.value;
-    return state.kind === 'reviewed'
-      ? { changes: state.plan.changes.length, locked: state.lockedChangeCount }
-      : { changes: 0, locked: 0 };
+    if (state.kind !== 'reviewed') {
+      return { changes: 0, locked: 0 };
+    }
+    if (this.editor.value?.startsFromGitHub !== true) {
+      return { changes: state.plan.changes.length, locked: state.lockedChangeCount };
+    }
+    // As the edits count them, where GitHub can take several changes in one request.
+    const rows = state.sections.flatMap((section) => section.rows);
+    return { changes: rows.length, locked: rows.filter(({ lockReason }) => lockReason !== undefined).length };
   });
 
   readonly secretsToSet = computed((): readonly SecretToWrite[] => {
@@ -294,6 +303,14 @@ export class Apply {
           .filter((secret) => secret.lockReason === undefined && this.secretValues.hasValueFor(secret))
           .map((secret) => ({ ...secret, getsFiller: this.secretValues.usesFillerFor(secret) }))
           .filter(({ state: found, getsFiller }) => found === 'missing' || !getsFiller)
+      : [];
+  });
+
+  /** Each secret that changes what the repository has is there to get a value, so none of them is left without one by accident. */
+  readonly secretsWithoutValue = computed((): readonly ReviewedSecret[] => {
+    const state = this.state.value;
+    return state.kind === 'reviewed' && this.editor.value?.startsFromGitHub === true
+      ? state.secretGroups.flatMap(({ secrets }) => secrets).filter((secret) => !this.secretValues.hasValueFor(secret))
       : [];
   });
 
@@ -309,6 +326,7 @@ export class Apply {
       this.state.value.kind === 'reviewed' &&
       this.counts.value.changes + this.secretsToSet.value.length > 0 &&
       this.counts.value.locked === 0 &&
+      this.secretsWithoutValue.value.length === 0 &&
       this.secretsToSet.value.every((secret) => this.secretValues.problemWith(secret) === undefined),
   );
 
@@ -695,6 +713,22 @@ export class Apply {
     }
   }
 
+  /** Takes the secret out of an apply that changes what the repository has: one there stays as it is, and a new one isn't made. */
+  async leaveSecretAsItIs(place: SecretPlace): Promise<void> {
+    const state = this.state.value;
+    const editor = this.editor.value;
+    if (state.kind !== 'reviewed' || editor?.startsFromGitHub !== true) {
+      return;
+    }
+    this.secretValues.forget(place);
+    const secretGroups = state.secretGroups
+      .map((group) => ({ ...group, secrets: group.secrets.filter((secret) => !isSameSecret(place, secret)) }))
+      .filter(({ secrets }) => secrets.length > 0);
+    this.state.value = { ...state, secretGroups };
+    editor.setSecretToReplace(place, false);
+    await editor.takeOutNewSecret(place);
+  }
+
   /** An apply of settings alone, with no profile, goes without them. */
   #ownSettingsChanged(repository: string): boolean {
     return this.#profileFiles.length > 0 && ownSettingsDifferFrom(this.#assignments, repository, this.#profileFiles);
@@ -878,7 +912,7 @@ export class Apply {
     return file;
   }
 
-  async #review(repository: string, file: string, notice: string | undefined): Promise<ApplyState> {
+  async #review(repository: string, file: string, notice: string | undefined): Promise<ReviewedState> {
     const turn = this.#turn;
     if (!this.#appliesWholeAssignment && file === this.#file) {
       if (this.#ownSettingsChanged(repository)) {
@@ -953,12 +987,17 @@ export class Apply {
   }
 
   /** A value typed for a secret that the profiles no longer list goes, and filler for one that has a value by now. */
-  #withTypedSecrets(review: Reviewed & Target & { readonly kind: 'reviewed' }): ApplyState {
+  #withTypedSecrets(review: ReviewedState): ApplyState {
     const secrets = review.secretGroups.flatMap((group) => group.secrets);
     this.#listedSecrets = listedOrLeftOut(secrets, this.#listedSecrets, review.leftOut);
     this.secretValues.forgetAllBut(this.#listedSecrets);
     this.secretValues.forgetFillersOf(secrets.filter(({ state }) => state === 'set'));
-    return { ...review, secretGroups: openWhereTyped(review.secretGroups, this.secretValues) };
+    const groups = openWhereTyped(review.secretGroups, this.secretValues);
+    return {
+      ...review,
+      secretGroups:
+        this.editor.value?.startsFromGitHub === true ? groups.map((group) => ({ ...group, startsOpen: true })) : groups,
+    };
   }
 
   /** A page that is gone can show no problem and hold no value, so the queue keeps both. */

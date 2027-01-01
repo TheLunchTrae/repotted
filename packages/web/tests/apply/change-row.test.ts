@@ -16,6 +16,7 @@ test('a row shows a control or invisible character as an escape, wherever it is'
         wanted: 'Created',
         fields: [{ key: 'description', value: 'one\ntwo\u202E 👩‍💻' }],
         lockReason: undefined,
+        about: { section: 'rulesets', key: 'Main' },
         leaveOut: 'labels/a\u200Bb',
       },
       wantedIntro: '; after the apply, ',

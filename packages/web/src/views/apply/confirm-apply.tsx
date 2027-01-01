@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 
 import type { SecretToSet } from '../../app/apply/batch-secrets.js';
+import type { Deletion } from '../../app/apply/deletions.js';
 import type { SecretToWrite } from '../../app/apply/secret-groups.js';
 import { fillersInWords, secretInWords, secretPlaceKey } from '../../app/apply/secret-values.js';
 import { counted } from '../../app/counted.js';
@@ -10,6 +11,8 @@ import { TextList } from '../layout/text-list.js';
 
 interface ConfirmApplyProps {
   readonly heading: string;
+  /** Named one by one, since GitHub can't bring them back. */
+  readonly deletions?: readonly Deletion[];
   readonly onApply: () => void;
   readonly onClose: () => void;
   /** What applying writes, said under the heading. */
@@ -35,10 +38,13 @@ function UnusedValues({ amount }: { readonly amount: number }): JSX.Element | nu
 /** For one repository. */
 export function WhatIsWritten({
   changes,
+  changesIncludeSecrets = false,
   secrets,
   unusedValues,
 }: {
   readonly changes: number;
+  /** Each secret is one of the changes, where the edits are of what the repository has. */
+  readonly changesIncludeSecrets?: boolean;
   readonly secrets: readonly SecretToWrite[];
   readonly unusedValues: number;
 }): JSX.Element {
@@ -48,8 +54,14 @@ export function WhatIsWritten({
     <>
       <p>
         {changes > 0 &&
-          `This writes ${changes === 1 ? 'the 1 change' : `the ${changes} changes`} you reviewed to the repository on GitHub. `}
-        {secrets.length > 0 && `${changes > 0 ? 'Then it' : 'This'} sets ${listed(secrets)} on GitHub. `}
+          `This writes ${changes === 1 ? 'the 1 change' : `the ${changes} changes`} you reviewed to the repository on GitHub${
+            changesIncludeSecrets && secrets.length > 0
+              ? `, with ${secrets.length === 1 ? 'a value' : 'values'} for ${listed(secrets)}`
+              : ''
+          }. `}
+        {!changesIncludeSecrets &&
+          secrets.length > 0 &&
+          `${changes > 0 ? 'Then it' : 'This'} sets ${listed(secrets)} on GitHub. `}
         {fillers.length > 0 && `${listed(fillers)} ${fillers.length === 1 ? 'gets' : 'get'} a filler value. `}
         Repotted checks the repository first, and writes nothing if its settings changed since the review.
         {secrets.length > 0 && ' A secret that was set, changed or deleted since then is left as it is.'}
@@ -128,18 +140,37 @@ export function WhatIsWrittenToSeveral({
   );
 }
 
-export function ConfirmApply({ heading, onApply, onClose, children }: ConfirmApplyProps): JSX.Element {
+export function ConfirmApply({ heading, deletions = [], onApply, onClose, children }: ConfirmApplyProps): JSX.Element {
   const dialog = useModal();
   return (
     <FormDialog
       dialog={dialog}
       heading={heading}
       startsOn="cancel"
-      submitLabel="Apply now"
+      submitLabel={deletions.length === 0 ? 'Apply now' : `Delete ${deletions.length} and apply`}
+      isDestructive={deletions.length > 0}
       onSubmit={onApply}
       onClose={onClose}
     >
       {children}
+      {deletions.length > 0 && (
+        <>
+          <p>
+            <strong>
+              It deletes {deletions.length === 1 ? 'this' : 'these'} from GitHub, which can't bring{' '}
+              {deletions.length === 1 ? 'it' : 'them'} back:
+            </strong>
+          </p>
+          <ul>
+            {deletions.map(({ kind, name, more }) => (
+              <li key={`${kind} ${name} ${more}`}>
+                {kind} <strong>{name}</strong>
+                {more}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </FormDialog>
   );
 }

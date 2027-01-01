@@ -2214,6 +2214,17 @@ a.row {
     flex-wrap: wrap;
     overflow-wrap: anywhere;
   }
+
+  .rows > .entry-row > .row:has(> .entry-summary) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .rows > .entry-row > .row > .entry-summary {
+    flex-basis: 100%;
+    order: 1;
+    white-space: normal;
+  }
 }
 
 /* A folder inside another sits under its parent's heading, on a line that shows where the parent ends. */

@@ -18,6 +18,7 @@ import {
   type ProfileEdit,
   type ProfileReferences,
   namesReferencedFile,
+  oneTimeEdits,
   profileReferences,
   previewProfileChanges,
   ProfileError,
@@ -38,6 +39,7 @@ import { stringify } from 'yaml';
 import { readFile } from '../../engine/files.js';
 import { basename, dirname, relative, resolve } from '../../engine/path.js';
 import { sectionTitles } from '../apply/comparison.js';
+import { counted } from '../counted.js';
 import { succeeds } from '../failure.js';
 import { profileNameProblem } from '../profiles/profile-name.js';
 import type { ReusableDefinition, ReusableSection } from '../profiles/save-reusable-definitions.js';
@@ -64,6 +66,7 @@ import {
 } from './entry-edits.js';
 import { type Entry, trimmedNonBlank } from './entry-forms.js';
 import { type DiffFold, type DiffLine, diffLines, foldUnchanged } from './line-diff.js';
+import { countOneTimeChanges } from './one-time-change-count.js';
 import { comparableOwnDraft, ownUnsets, type ResolvedProfile } from './own-drafts.js';
 import { ProfileRepair, reasonOf } from './profile-repair.js';
 import {
@@ -84,7 +87,7 @@ import {
   type SettingSection,
   settingSections,
 } from './setting-fields.js';
-import { matchesSearch, parentOf, searchWords } from './setting-search.js';
+import { hasWords, matchesSearch, parentOf, searchWords } from './setting-search.js';
 import {
   isSameVariable,
   type SecretCheck,
@@ -1285,6 +1288,30 @@ export class ProfileEditor {
     ];
   }
 
+  /** Of those that the repository or its environment doesn't have yet. */
+  async takeOutNewSecret({ name, environment }: SecretPlace): Promise<void> {
+    const rows = this.#entryEdits.rows.value;
+    if (environment === undefined) {
+      const row = rows.secrets.find(
+        (item) => item.savedName === undefined && isSameSecretName(item.nameNowOrBefore, name),
+      );
+      if (row !== undefined) {
+        await this.takeOut(row);
+      }
+      return;
+    }
+    const holder = rows.environments.find((row) => isSameEnvironment(row.nameNowOrBefore, environment));
+    if (holder?.entry !== undefined && !secretNamesIn(holder.saved).some((listed) => isSameSecretName(listed, name))) {
+      await this.changeEntry(
+        holder,
+        withSecretNames(
+          holder.entry,
+          secretNamesIn(holder.entry).filter((listed) => !isSameSecretName(listed, name)),
+        ),
+      );
+    }
+  }
+
   secretSetAt(place: SecretPlace): string | undefined {
     return this.#existingSecrets.value.find((secret) => isSameSecret(secret, place))?.updated_at;
   }
@@ -1361,6 +1388,41 @@ export class ProfileEditor {
     ];
   }
 
+  readonly #changedEntries = computed((): readonly EntryRow[] =>
+    Object.values(this.entries.value)
+      .flat()
+      .filter((row) => this.isEntryChanged(row)),
+  );
+
+  /** As the review of them counts them, where the editor starts from what GitHub has. An entry that isn't finished counts as one. */
+  readonly changeCount = computed((): number => {
+    const existing = this.#saved.value?.profile;
+    if (!this.startsFromGitHub || existing === undefined) {
+      return 0;
+    }
+    const edits = this.changesOverGitHub();
+    const changed = this.#changedEntries.value;
+    try {
+      return (
+        changed.filter((row) => row.applyProblem !== undefined).length +
+        countOneTimeChanges(existing, oneTimeEdits(existing, edits, this.secretsToReplace.value))
+      );
+    } catch (error) {
+      if (error instanceof ProfileError) {
+        return changed.length + edits.filter((edit) => 'path' in edit).length;
+      }
+      throw error;
+    }
+  });
+
+  /** What one apply changes of its lists, where only what is changed shows: those whose name the search fits. */
+  readonly changedEntriesFound = computed((): readonly EntryRow[] => {
+    const { query, filter } = this.#finding.value;
+    return filter === 'changed'
+      ? this.#changedEntries.value.filter((row) => hasWords([row.nameNowOrBefore], searchWords(query)))
+      : [];
+  });
+
   readonly query = computed(() => this.#finding.value.query);
 
   readonly filter = computed(() => this.#finding.value.filter);
@@ -1385,6 +1447,18 @@ export class ProfileEditor {
   readonly foundSummary = computed(() => {
     const count = this.foundCount.value;
     const { query, filter } = this.#finding.value;
+    if (filter === 'changed') {
+      const entries = this.changedEntriesFound.value.length;
+      const found = [
+        ...(count > 0 ? [counted(count, 'setting')] : []),
+        ...(entries > 0 ? [counted(entries, 'entry', 'entries')] : []),
+      ];
+      return found.length > 0
+        ? `${found.join(' and ')} changed.`
+        : searchWords(query).length > 0
+          ? `Nothing that is changed matches “${query.trim()}”.`
+          : 'Nothing is changed.';
+    }
     if (count > 0) {
       return count === 1 ? '1 setting found.' : `${count} settings found.`;
     }
@@ -1394,11 +1468,6 @@ export class ProfileEditor {
     const entries = Object.values(this.entries.value).flat();
     if (filter === 'unsaved' && entries.some((row) => row.unsaved)) {
       return `No settings match this filter. Unsaved changes to ${everyKindOfEntry('many')} are on their own tabs.`;
-    }
-    if (filter === 'changed') {
-      return entries.some((row) => this.isEntryChanged(row))
-        ? `No settings are changed. Changed ${everyKindOfEntry('many')} are on their own tabs.`
-        : 'No settings are changed.';
     }
     if (filter === 'drafts' && entries.some((row) => row.inDraft !== undefined)) {
       return `No settings match this filter. Drafts of ${everyKindOfEntry('many')} are on their own tabs.`;

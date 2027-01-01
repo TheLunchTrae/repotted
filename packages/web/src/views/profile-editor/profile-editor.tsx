@@ -25,6 +25,7 @@ import { BarActionHelp, Tooltip } from '../layout/tooltip.js';
 import { SharedDefinition, type SharedDefinitions } from '../profiles/shared-definitions.js';
 import { ActionSearchBox } from './action-search.js';
 import { BatchActions, stopManagingLabels, useBatchUndoConfirmation } from './batch-actions.js';
+import { ChangedEntries } from './changed-entries.js';
 import { describeValue } from './describe-value.js';
 import { Entries, type EntryGoTo } from './entries.js';
 import { InvalidProfile } from './invalid-profile.js';
@@ -466,9 +467,11 @@ function barStatus(editor: ProfileEditor, saving: EditorSaving): string {
     return `${problems === 1 ? 'One thing holds' : `${problems} things hold`} the ${editor.changesOneApply ? 'review' : 'save'} back.`;
   }
   if (editor.changesOneApply) {
-    return editor.holdsChanges.value
-      ? 'Nothing is written to GitHub until you review and apply.'
-      : 'Nothing is changed yet.';
+    return editor.startsFromGitHub && editor.changeCount.value > 0
+      ? `${counted(editor.changeCount.value, 'change')}.`
+      : editor.holdsChanges.value
+        ? 'Nothing is written to GitHub until you review and apply.'
+        : 'Nothing is changed yet.';
   }
   if (editor.dirty.value) {
     return editor.draftProblem.value ?? 'You have changes that are not saved.';
@@ -492,7 +495,8 @@ interface FilterChoice {
 function filterChoices(editor: ProfileEditor): readonly FilterChoice[] {
   const all: FilterChoice = { filter: undefined, name: 'All' };
   if (editor.changesOneApply) {
-    return [all, { filter: 'changed', name: 'Changed' }];
+    const count = editor.changeCount.value;
+    return [all, { filter: 'changed', name: count === 0 ? 'Changed' : `Changed (${count})` }];
   }
   return [
     all,
@@ -724,7 +728,7 @@ export function ProfileSettings({
           />
           <div class="segments" role="radiogroup" aria-label="Show">
             {filterChoices(editor).map(({ filter, name }) => (
-              <label key={name}>
+              <label key={filter ?? 'all'}>
                 <input
                   type="radio"
                   name={filterGroup}
@@ -763,28 +767,30 @@ export function ProfileSettings({
             : `${editor.settingsHiddenForOwnerTypeCount.value} settings that only organizations have are hidden.`}
         </p>
       )}
-      {filtering && (editor.foundBatch.value.namedHere > 0 || editor.foundBatch.value.unsaved > 0) && (
-        <div class="batch-row found-batch">
-          <BatchActions
-            editor={editor}
-            scope="found"
-            actions={[
-              {
-                label: 'Reset all',
-                count: editor.foundBatch.value.unsaved,
-                counted: editor.foundBatch.value.unsaved === 1 ? 'setting' : 'settings',
-                act: () => editor.resetAllFound(),
-              },
-              {
-                label: stopManagingLabels(editor).all,
-                count: editor.foundBatch.value.namedHere,
-                counted: editor.foundBatch.value.namedHere === 1 ? 'setting' : 'settings',
-                act: () => editor.removeAllFound(),
-              },
-            ]}
-          />
-        </div>
-      )}
+      {filtering &&
+        editor.changedEntriesFound.value.length === 0 &&
+        (editor.foundBatch.value.namedHere > 0 || editor.foundBatch.value.unsaved > 0) && (
+          <div class="batch-row found-batch">
+            <BatchActions
+              editor={editor}
+              scope="found"
+              actions={[
+                {
+                  label: 'Reset all',
+                  count: editor.foundBatch.value.unsaved,
+                  counted: editor.foundBatch.value.unsaved === 1 ? 'setting' : 'settings',
+                  act: () => editor.resetAllFound(),
+                },
+                {
+                  label: stopManagingLabels(editor).all,
+                  count: editor.foundBatch.value.namedHere,
+                  counted: editor.foundBatch.value.namedHere === 1 ? 'setting' : 'settings',
+                  act: () => editor.removeAllFound(),
+                },
+              ]}
+            />
+          </div>
+        )}
       {filtering && (
         <div class="groups">
           {editor.found.value.map(({ tab: name, group, rows, missingPermissions }) => (
@@ -805,6 +811,7 @@ export function ProfileSettings({
               </div>
             </section>
           ))}
+          <ChangedEntries editor={editor} onOpen={goTo} />
         </div>
       )}
       {!filtering && (

@@ -1,6 +1,6 @@
 import { visibleText } from '@repotted/core';
 import type { JSX } from 'preact';
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import { loadingTexts } from '../layout/loading-lines.js';
 import { LoadingLine, Spinner } from '../layout/loading.js';
 import { PendingButton, usePendingAction } from '../layout/pending-button.js';
@@ -8,12 +8,8 @@ import { ImportedNotice } from './imported-notice.js';
 
 import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { Apply } from '../../app/apply/apply.js';
-import {
-  type LinkedReviewNote,
-  type ReviewSection,
-  reviewSections,
-  sectionTitles,
-} from '../../app/apply/comparison.js';
+import { type CompareRow, type ReviewSection, reviewSections, sectionTitles } from '../../app/apply/comparison.js';
+import { deletionsOf } from '../../app/apply/deletions.js';
 import { foundAnything, type FoundSection, searchAnswer, searchReview } from '../../app/apply/review-search.js';
 import { neededInWords, type SecretGroup, type SecretToWrite } from '../../app/apply/secret-groups.js';
 import { fillersInWords } from '../../app/apply/secret-values.js';
@@ -95,6 +91,7 @@ export function ApplyPage({
   const [savingProfile, saveProfile] = usePendingAction();
   const [reviewing, review] = usePendingAction();
   const state = apply.state.value;
+  const backToEdits = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   const collapsed = useCollapsedSections(
     state.kind === 'reviewed'
@@ -128,9 +125,7 @@ export function ApplyPage({
   });
   const editor = apply.editor.value;
   // A review note's Edit goes back to the edits at what it names, as a new object each time, so the same note goes again.
-  const [editing, setEditing] = useState<{ readonly about: NonNullable<LinkedReviewNote['about']> } | undefined>(
-    undefined,
-  );
+  const [editing, setEditing] = useState<{ readonly about: CompareRow['about'] } | undefined>(undefined);
   const landOn = useMemo(
     () => (editing === undefined ? undefined : editor?.placeOf(editing.about.section, editing.about.key)),
     [editing, editor],
@@ -162,6 +157,15 @@ export function ApplyPage({
   const missingSecrets = secretGroups.flatMap(({ secrets }) => secrets.filter(canGetFiller));
   const firstWithMissing = secretGroups.find(({ secrets }) => secrets.some(canGetFiller));
   const secretsToSet = apply.secretsToSet.value;
+  const changesExistingSettings = editor?.startsFromGitHub === true;
+  const secretsWithoutValue = apply.secretsWithoutValue.value;
+  const reviewedChanges =
+    counts.changes + (changesExistingSettings ? secretsToSet.length + secretsWithoutValue.length : 0);
+  const editAt = (about: CompareRow['about']): void => {
+    setEditing({ about });
+    showEverything();
+    run(apply.backToEdits());
+  };
   const working = state.kind === 'reading' || state.kind === 'reviewing' || state.kind === 'applying';
   const discard = (
     <button
@@ -209,14 +213,20 @@ export function ApplyPage({
                       ? apply.editor.value === undefined && !state.hasEditsToGoBackTo
                         ? "The apply couldn't start. Try again once that is put right, or discard the apply."
                         : "The apply couldn't be reviewed. Review again once that is put right, or discard the apply."
-                      : counts.changes + secretsToSet.length === 0
-                        ? [
-                            nothingToApply(state.kind === 'reviewed' ? state.secretGroups : []),
-                            unusedValuesInWords(apply.unusedSecretValues.value),
-                          ]
-                            .join(' ')
-                            .trim()
-                        : `Step 2 of 2: ${amountsToApply(counts, secretsToSet)}. Nothing is written until you apply.`}
+                      : changesExistingSettings && reviewedChanges > 0
+                        ? `Step 2 of 2: ${amountsToApply({ ...counts, changes: reviewedChanges }, [])}.${
+                            secretsWithoutValue.length === 0
+                              ? ''
+                              : ` ${counted(secretsWithoutValue.length, 'secret still needs', 'secrets still need')} a value.`
+                          } Nothing is written until you apply.`
+                        : counts.changes + secretsToSet.length === 0
+                          ? [
+                              nothingToApply(state.kind === 'reviewed' ? state.secretGroups : []),
+                              unusedValuesInWords(apply.unusedSecretValues.value),
+                            ]
+                              .join(' ')
+                              .trim()
+                          : `Step 2 of 2: ${amountsToApply(counts, secretsToSet)}. Nothing is written until you apply.`}
             </p>
           </div>
         </div>
@@ -305,7 +315,7 @@ export function ApplyPage({
                       reviewing ||
                       editor.saving.value ||
                       apply.holdsInvalidEdits.value ||
-                      (state.startsFromGitHub && !editor.holdsChanges.value)
+                      (state.startsFromGitHub && editor.changeCount.value === 0)
                     }
                     onClick={() => {
                       run(review(() => apply.review()));
@@ -365,15 +375,7 @@ export function ApplyPage({
             {state.warnings.length > 0 && (
               <div class="notice notice-drift">
                 <p>Review notes:</p>
-                <ReviewNotes
-                  notes={state.warnings}
-                  editDisabled={working}
-                  onEdit={(about) => {
-                    setEditing({ about });
-                    showEverything();
-                    run(apply.backToEdits());
-                  }}
-                />
+                <ReviewNotes notes={state.warnings} editDisabled={working} onEdit={editAt} />
               </div>
             )}
             <SkippedDrafts drafts={state.skippedDrafts} />
@@ -428,7 +430,7 @@ export function ApplyPage({
                   name={section.title}
                   summary={
                     <>
-                      <SectionCounts rows={section.rows} />
+                      <SectionCounts rows={section.rows} one={changesExistingSettings ? 'change' : 'difference'} />
                       <UnchangedCounts rows={section.unchanged ?? []} />
                     </>
                   }
@@ -445,11 +447,7 @@ export function ApplyPage({
                           key={`skipped ${row.label} ${row.key} ${row.reason}`}
                           row={row}
                           editDisabled={working}
-                          onEdit={(about) => {
-                            setEditing({ about });
-                            showEverything();
-                            run(apply.backToEdits());
-                          }}
+                          onEdit={editAt}
                         />
                       ) : (
                         <ChangeRow
@@ -459,6 +457,7 @@ export function ApplyPage({
                           onLeaveOut={(key) => {
                             run(apply.leaveOut(key, true));
                           }}
+                          onEdit={changesExistingSettings ? editAt : undefined}
                         />
                       ),
                     )}
@@ -502,7 +501,9 @@ export function ApplyPage({
                 <CollapsibleSection
                   key={group.section}
                   name={group.title}
-                  summary={<SecretGroupCounts group={group} values={apply.secretValues} />}
+                  summary={
+                    <SecretGroupCounts group={group} values={apply.secretValues} areChanges={changesExistingSettings} />
+                  }
                   open={searching || collapsed.isOpen(group.section)}
                   disabled={searching}
                   onToggle={() => {
@@ -521,6 +522,16 @@ export function ApplyPage({
                     values={apply.secretValues}
                     appAccess={state.appAccess}
                     saysFillerRisk={group === firstWithMissing}
+                    onLeaveAsItIs={
+                      changesExistingSettings
+                        ? (secret) => {
+                            if (group.secrets.length === 1) {
+                              backToEdits.current?.focus();
+                            }
+                            run(apply.leaveSecretAsItIs(secret));
+                          }
+                        : undefined
+                    }
                   />
                 </CollapsibleSection>
               ))}
@@ -531,6 +542,7 @@ export function ApplyPage({
         {confirming && (
           <ConfirmApply
             heading={`Apply to ${state.repository}?`}
+            deletions={state.kind === 'reviewed' ? deletionsOf(state.plan) : []}
             onApply={() => {
               run(apply.apply().then(showEverything));
             }}
@@ -539,7 +551,8 @@ export function ApplyPage({
             }}
           >
             <WhatIsWritten
-              changes={counts.changes}
+              changes={reviewedChanges}
+              changesIncludeSecrets={changesExistingSettings}
               secrets={secretsToSet}
               unusedValues={apply.unusedSecretValues.value}
             />
@@ -579,6 +592,7 @@ export function ApplyPage({
                   <button
                     class="button"
                     type="button"
+                    ref={backToEdits}
                     disabled={working || (state.kind === 'failed' && !state.hasEditsToGoBackTo)}
                     onClick={() => {
                       setEditing(undefined);

@@ -15,7 +15,8 @@ import {
 import { mkdir, readFile, rm } from '../../engine/files.js';
 import { join, relative } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
-import { kindOf, narrowed, entryNounByList, settingNames, sectionTitles } from '../apply/comparison.js';
+import { kindOf, entryNounByList, settingNames, sectionTitles } from '../apply/comparison.js';
+import { narrowed } from '../apply/narrowed.js';
 import { type NewEntryField, newEntryFields } from '../apply/new-entry-fields.js';
 import { valueInFewWords } from '../apply/value-in-few-words.js';
 import { failureMessage, messageOf } from '../failure.js';

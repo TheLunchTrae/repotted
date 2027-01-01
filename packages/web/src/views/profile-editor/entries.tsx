@@ -969,7 +969,7 @@ function summaryOfDeleted({ list, saved }: EntryRow): string {
     : `Deleted with its ${new Intl.ListFormat('en').format(contents)}.`;
 }
 
-function summary(row: EntryRow, editor: ProfileEditor): string {
+export function entrySummary(row: EntryRow, editor: ProfileEditor): string {
   const entry = row.entry;
   if (entry === undefined) {
     return editor.startsFromGitHub
@@ -1290,6 +1290,8 @@ interface EntriesProps {
 export function Entries({ editor, list: kind, goTo, single, shared: sharedDefinitions }: EntriesProps): JSX.Element {
   const words = useWordsForOneApply();
   const [openKey, setOpenKey] = useState<string | undefined>(goTo?.rowKey);
+  const rows = editor.entries.value[kind];
+  const list = useRef<HTMLUListElement>(null);
   // Only the form a go-to opened puts the keyboard in its field; one opened from the list again starts at the top.
   const [goingTo, setGoingTo] = useState<EntryGoTo | undefined>(goTo);
   useEffect(() => {
@@ -1297,8 +1299,16 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
       setOpenKey(goTo.rowKey);
       setGoingTo(goTo);
     }
+    // One that is deleted has no form to open, so the keyboard goes to its row, where it can be put back.
+    const deleted = rows.find((row) => row.key === goTo?.rowKey && row.entry === undefined);
+    const shownRow = [...(list.current?.children ?? [])].find(
+      (item) => item instanceof HTMLElement && item.dataset['entryRow'] === deleted?.key,
+    );
+    const putBack = shownRow?.querySelector<HTMLElement>('button:enabled');
+    if (deleted !== undefined && shownRow instanceof HTMLElement && putBack instanceof HTMLElement) {
+      land(putBack, shownRow);
+    }
   }, [goTo]);
-  const rows = editor.entries.value[kind];
   const noun = entryNouns[kind];
   const missingPermissions = editor.entryListMissingPermissions.value[kind];
   const reasonNotRead = editor.reasonListNotRead(kind);
@@ -1312,7 +1322,6 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
   const previewingReferences = editor.previewingReferences.value;
   const open = single === true ? rows[0] : openKey === undefined ? undefined : editor.entryOpenedAs(kind, openKey);
   const add = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLUListElement>(null);
   const shown = open?.entry === undefined ? undefined : open;
   // Once the open entry is gone, as after a reset of a new one, the list shows.
   useEffect(() => {
@@ -1394,7 +1403,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
             const name = row.nameNowOrBefore;
             const color = entry === undefined ? undefined : hexColor(entry);
             return (
-              <li key={row.key} class="selectable-row entry-row">
+              <li key={row.key} class="selectable-row entry-row" data-entry-row={row.key}>
                 <input
                   class="select-box"
                   type="checkbox"
@@ -1423,7 +1432,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   ) : kind === 'variables' ? (
                     <VariableSummary
                       name={name === '' ? `New ${noun.one}` : name}
-                      value={summary(row, editor)}
+                      value={entrySummary(row, editor)}
                       struck={entry === undefined}
                     />
                   ) : (
@@ -1434,7 +1443,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                   {kind === 'rulesets' && entry !== undefined && entry['absent'] !== true && (
                     <RulesetTypePill target={rulesetTarget(entry)} />
                   )}
-                  {kind !== 'variables' && <span class="muted small entry-summary">{summary(row, editor)}</span>}
+                  {kind !== 'variables' && <span class="muted small entry-summary">{entrySummary(row, editor)}</span>}
                   <EntryRowState editor={editor} row={row} />
                 </button>
                 {canBePutBack(row) ? (

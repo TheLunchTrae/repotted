@@ -838,11 +838,20 @@ the edits alone. When an edit is about something that could be read before and
 can't be now, the review fails instead of taking it for deleted. What couldn't be
 read at the start is named, and can't be changed.
 
+The edits and their review count alike: a change is a setting, a field of an
+entry, an entry added or deleted, or a secret that is deleted or gets a value.
+`countOneTimeChanges` counts the edits without a plan, and a test makes every
+kind of edit and compares it with the rows of the review.
+
 A secret there is shown by name and stays as it is. To replace one is a mark in
 the editor (`secretsToReplace`), which has the review ask for the value, so no
-value is ever in a file. After an apply that stopped among its secrets, only
-those that `SecretsNotSetError` names are asked for again. Batches, and applies of a profile or an imported file,
-still hold only what they change, over `apply.yaml`.
+value is ever in a file. The apply waits until each has its value, or is left as
+it is. After an apply that stopped among its secrets, only those that
+`SecretsNotSetError` names are asked for again. Batches, and applies of a profile
+or an imported file, still hold only what they change, over `apply.yaml`.
+
+Before one repository gets any apply, the question names everything it deletes
+(`deletionsOf`), and what goes with an environment.
 
 Where the store names the owner type of the repositories a file applies to
 (`ownerTypeOfRepositories`), the editor leaves out the settings, choices and

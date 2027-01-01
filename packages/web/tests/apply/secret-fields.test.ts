@@ -10,13 +10,10 @@ import { SharedPreferences } from '../../src/app/preferences/shared-preferences.
 import { Profiles } from '../../src/app/profiles/profiles.js';
 import { noAssignments } from '../../src/app/repositories/assignment-review.js';
 import { FillerSecrets } from '../../src/app/repositories/filler-secrets.js';
-import { Repositories } from '../../src/app/repositories/repositories.js';
-import { RepositoryProfiles } from '../../src/app/repositories/repository-profiles.js';
 import { mkdir, writeFile } from '../../src/engine/files.js';
-import { ApplyPage } from '../../src/views/apply/apply.js';
 import { WhatIsWritten, WhatIsWrittenToSeveral } from '../../src/views/apply/confirm-apply.js';
 import { QueueStatus } from '../../src/views/apply/queue-status.js';
-import { LeaveQuestionDialog } from '../../src/views/layout/leave-question.js';
+import { drawApplyPage } from '../support/apply-page.js';
 import { draw, pageDrawn } from '../support/drawn-page.js';
 import { browser } from '../support/fake-browser.js';
 import { GitHubWithHeldRequests } from '../support/held-github.js';
@@ -36,35 +33,10 @@ async function reviewPage(
     readonly preferences?: Readonly<Record<string, unknown>>;
   } = {},
 ) {
-  const inBrowser = memory();
-  const preferences = new SharedPreferences(github, inBrowser, () => undefined);
   const fillers = new FillerSecrets(store(options.preferences));
   const { apply, queue } = tabOn(github, { assignments: { ...noAssignments, fillers } });
   await reviewOn(apply, options.text);
-  const profiles = new Profiles(github, inBrowser, () => undefined);
-  const { router } = browser('/apply');
-  const page = draw(
-    h('div', {}, [
-      h(LeaveQuestionDialog, { router }),
-      h(ApplyPage, {
-        apply,
-        repositories: new Repositories(github, { login: 'lunch', name: null }, preferences, inBrowser, () => undefined),
-        profiles,
-        assignments: new RepositoryProfiles(preferences, profiles),
-        router,
-        earlierApplies: 0,
-      }),
-    ]),
-    options,
-  );
-  await pageDrawn();
-  const status = (): string =>
-    page.body.all((node) => node.attributes.get('role') === 'status' && node.text.startsWith('Step 2'))[0]?.text ?? '';
-  const applyIsOff = (): boolean => {
-    const [button] = page.body.all((node) => node.localName === 'button' && node.text.startsWith('Apply'));
-    return button?.attributes.get('disabled') === 'true';
-  };
-  return { ...page, apply, queue, router, fillers, status, applyIsOff };
+  return { ...(await drawApplyPage(apply, github, options)), apply, queue, fillers };
 }
 
 test('the review asks for what is missing, and for what is set only on Change', async () => {
