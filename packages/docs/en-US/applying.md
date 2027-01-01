@@ -83,9 +83,10 @@ you leave alone stays as it is, even if someone changes it on GitHub meanwhile.
 - **Names** of rulesets, Actions policies, variables, and labels can change.
   GitHub can't rename environments or secrets.
 - **Topics**, custom properties, autolinks, and the reviewers of environments
-  can't be changed here.
-- **What GitHub wouldn't show** Repotted is listed at the top, and can't be
-  changed either.
+  can't be changed here, and neither can a few parts that the editor names, such
+  as the languages that code scanning checks.
+- **What Repotted couldn't read**, or can't hold, is listed at the top. A setting
+  that GitHub doesn't report says so in its place. Neither can be changed.
 
 For several repositories, **Edit** starts empty. **Import** starts from a file
 instead, for one or several.
