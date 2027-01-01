@@ -72,7 +72,7 @@ export function problemOfValueLikeSecret(value: unknown): string | undefined {
   const secret = typeof value === 'string' ? looksLikeSecret(value) : undefined;
   return secret === undefined
     ? undefined
-    : `This looks like ${secret}. A variable is saved with your profiles and shows in workflow logs, so keep it as a secret on GitHub instead.`;
+    : `This looks like ${secret}. A variable isn't kept secret and shows in workflow logs, so keep it as a secret on GitHub instead.`;
 }
 
 /** A value that holds the save back until the user says it isn't a secret. */

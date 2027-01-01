@@ -23,7 +23,13 @@ interface BatchActionsProps {
   readonly actions: readonly BatchAction[];
 }
 
-export function describeBatchDone({ scope, action, count, hiddenByGitHub }: BatchDone, placeInProse: string): string {
+export function describeBatchDone(
+  { scope, action, count, hiddenByGitHub }: BatchDone,
+  { changesOneApply, placeInProse }: Pick<ProfileEditor, 'changesOneApply' | 'placeInProse'>,
+): string {
+  if (changesOneApply && action === 'reset') {
+    return `${counted(count, 'change is', 'changes are')} undone.`;
+  }
   if (scope === 'profile') {
     return `${counted(count, 'unsaved change was', 'unsaved changes were')} discarded.`;
   }
@@ -77,8 +83,14 @@ export function useBatchUndoConfirmation(editor: ProfileEditor): void {
       done === undefined
         ? undefined
         : notifications?.offerUndo({
-            message: describeBatchDone(done, editor.placeInProse),
-            ...(done.scope === 'profile' ? {} : { detail: 'Nothing changes until you save.' }),
+            message: describeBatchDone(done, editor),
+            ...(done.scope === 'profile'
+              ? {}
+              : {
+                  detail: editor.changesOneApply
+                    ? 'Nothing changes on GitHub until you apply.'
+                    : 'Nothing changes until you save.',
+                }),
             takesFocus: true,
             isOnlyWayBack: true,
             undo: () => {

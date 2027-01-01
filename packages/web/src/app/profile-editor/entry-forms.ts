@@ -386,5 +386,5 @@ export function labelProblem(entry: Entry, others: readonly string[]): string | 
     return 'An old name can be at most 50 characters.';
   }
   const taken = olds.find((old) => others.includes(old.toLowerCase()));
-  return taken === undefined ? undefined : `The profile has a label named ${taken}, so it can't be an old name.`;
+  return taken === undefined ? undefined : `Another label here is named ${taken}, so it can't be an old name.`;
 }

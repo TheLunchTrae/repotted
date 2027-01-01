@@ -28,6 +28,7 @@ import { definitionAddress, SharedDefinitionPicker, type SharedDefinitions } fro
 import { VariableSummary } from '../profiles/variable-summary.js';
 import { text, TextBox } from './entry-fields.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
+import { useWordsForOneApply } from './one-time-editing.js';
 
 export function VariableNameNote({ name }: { readonly name: string }): JSX.Element {
   return (
@@ -89,9 +90,14 @@ export function EntryStateChoice({
   readonly onAbsent: (absent: boolean) => void;
 }): JSX.Element {
   const name = useId();
+  const words = useWordsForOneApply();
   return (
     <div class="setting">
-      <div class="segments" role="radiogroup" aria-label={`What the profile does with the ${subject}`}>
+      <div
+        class="segments"
+        role="radiogroup"
+        aria-label={`What ${words('the profile', 'this apply')} does with the ${subject}`}
+      >
         {[false, true].map((removes) => (
           <label key={String(removes)}>
             <input
@@ -102,7 +108,7 @@ export function EntryStateChoice({
                 onAbsent(removes);
               }}
             />
-            <span>{removes ? removeLabel : 'Manage it'}</span>
+            <span>{removes ? removeLabel : words('Manage it', 'Set it')}</span>
           </label>
         ))}
       </div>

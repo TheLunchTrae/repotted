@@ -462,7 +462,6 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
               save: () => editor.save((work) => work()),
               discardDraft: () => Promise.resolve(),
               onGitHub: false,
-              saveLabel: 'Save edits',
               extraBarActions: discard,
               primaryActionInsteadOfSave: (
                 <PendingButton

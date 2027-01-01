@@ -421,10 +421,15 @@ export class EntryEdits {
   readonly #valuesSaidNotToBeSecrets = signal<ReadonlySet<string>>(new Set());
   readonly #variablesCannotBeWrittenIn = signal({ variables: false, environments: false });
   readonly #fileIsBeingAdded: boolean;
+  readonly #changesOneApply: boolean;
 
   /** What a file that is being added has counts as new, though it is in the file already. */
-  constructor({ fileIsBeingAdded = false }: { readonly fileIsBeingAdded?: boolean } = {}) {
+  constructor({
+    fileIsBeingAdded = false,
+    changesOneApply = false,
+  }: { readonly fileIsBeingAdded?: boolean; readonly changesOneApply?: boolean } = {}) {
     this.#fileIsBeingAdded = fileIsBeingAdded;
+    this.#changesOneApply = changesOneApply;
   }
 
   readonly #slots = computed(() => perEntryList((list): readonly Slot[] => this.#slotsOf(list)));
@@ -1035,7 +1040,7 @@ export class EntryEdits {
     const others = all.filter((other) => other !== row);
     if (others.some((other) => other.entry !== undefined && identity(list, nameOf(other.entry)) === id)) {
       const { article, one } = entryNouns[list];
-      return { field: 'name', message: `The profile already has ${article} ${one} named ${name}.` };
+      return { field: 'name', message: `There is already ${article} ${one} named ${name} here.` };
     }
     // An entry the draft takes out keeps its name in the file, and the draft can't both take it out and change it.
     if (others.some((other) => other.inDraft === 'taken-out' && identity(list, other.savedName ?? '') === id)) {
@@ -1056,7 +1061,9 @@ export class EntryEdits {
     ) {
       return {
         field: 'name',
-        message: `${name} is the saved name of one you renamed or took out. Save that first, or choose another name.`,
+        message: this.#changesOneApply
+          ? `${name} is the name of one you renamed or took out. Choose another name.`
+          : `${name} is the saved name of one you renamed or took out. Save that first, or choose another name.`,
       };
     }
     const secret = this.#firstValueThatMayBeSecret(row);

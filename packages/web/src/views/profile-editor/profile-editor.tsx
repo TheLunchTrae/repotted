@@ -14,7 +14,7 @@ import {
   type SettingFilter,
   type SettingRow,
 } from '../../app/profile-editor/profile-editor.js';
-import type { SettingField } from '../../app/profile-editor/setting-fields.js';
+import { type SettingField, textFor } from '../../app/profile-editor/setting-fields.js';
 import { BarActions } from '../layout/action-bar.js';
 import { FormDialog } from '../layout/form-dialog.js';
 import { land } from '../layout/land.js';
@@ -29,6 +29,7 @@ import { describeValue } from './describe-value.js';
 import { Entries, type EntryGoTo } from './entries.js';
 import { InvalidProfile } from './invalid-profile.js';
 import { MissingPermissionsNote } from './missing-permissions-note.js';
+import { ChangesOneApply } from './one-time-editing.js';
 import { PatternChecks } from './pattern-checks.js';
 import { SavePreviewDialog } from './save-preview.js';
 import { SaveProblems } from './save-problems.js';
@@ -98,7 +99,7 @@ function Control({ row, editor }: { readonly row: SettingRow; readonly editor: P
       aria-invalid={invalid !== undefined}
       aria-describedby={invalid === undefined ? undefined : `${id}-problem`}
       disabled={row.greyedOutOnGitHubWhile !== undefined || row.missingPermissions.length > 0}
-      placeholder={value === undefined ? 'Not managed' : undefined}
+      placeholder={value === undefined ? (editor.changesOneApply ? 'Not changed' : 'Not managed') : undefined}
       value={text ?? (typeof value === 'string' || typeof value === 'number' ? String(value) : '')}
       onInput={(event) => {
         typed(event.currentTarget.value);
@@ -173,7 +174,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
   const listsPatterns = field.path.join('.') === editor.patternsPath;
   return (
     <div
-      class={`setting${field.indentedUnderPreviousSetting ? ' setting-nested' : ''}${row.typedTextProblem !== undefined ? ' setting-problem' : row.unsaved ? ' setting-unsaved' : ''}${row.turnedOffByChoiceToConfirm ? ' setting-turning-off' : ''}`}
+      class={`setting${field.indentedUnderPreviousSetting ? ' setting-nested' : ''}${row.typedTextProblem !== undefined ? ' setting-problem' : editor.isSettingChanged(row) ? ' setting-unsaved' : ''}${row.turnedOffByChoiceToConfirm ? ' setting-turning-off' : ''}`}
     >
       <div class="setting-head">
         <div class="setting-text">
@@ -187,11 +188,15 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
             {row.valueShownIsFromDraft ? (
               `In the draft${managed ? '' : ': not managed'}. Applies now: ${describeValue(field, row.applied)}.`
             ) : !managed ? (
-              editor.ownSettingsOf === undefined ? (
+              editor.changesOneApply ? (
+                'Not changed: GitHub keeps what it has.'
+              ) : editor.ownSettingsOf === undefined ? (
                 'Not managed: each repository keeps its own.'
               ) : (
                 'Not managed: GitHub keeps what it has.'
               )
+            ) : editor.changesOneApply && editor.isSettingChanged(row) ? (
+              'Changed in this apply.'
             ) : row.source === 'here' ? (
               `Set in ${here}.`
             ) : row.source === undefined ? (
@@ -201,7 +206,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
                 From <span class="mono">{row.source}</span>.
               </>
             )}
-            {row.unsaved && managed && row.source !== undefined && ' Not saved yet.'}
+            {row.unsaved && managed && row.source !== undefined && !editor.changesOneApply && ' Not saved yet.'}
             {row.greyedOutOnGitHubWhile !== undefined &&
               ` Off on GitHub with ${row.greyedOutOnGitHubWhile.field.label} set to ${describeValue(row.greyedOutOnGitHubWhile.field, row.greyedOutOnGitHubWhile.value)}.`}
             {row.missingPermissionsItsGroupAndSectionDoNotName.length > 0 &&
@@ -289,7 +294,7 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
           )}
         </div>
       )}
-      {field.note !== undefined && <p class="muted small">{field.note}</p>}
+      {field.note !== undefined && <p class="muted small">{textFor(field.note, editor)}</p>}
       {editor.ownSettingsOf !== undefined && field.key === 'selected_actions.patterns_allowed' && (
         <p class="muted small">
           A list set here replaces the one its profiles set. To keep theirs and add to it, use Added action patterns.
@@ -414,11 +419,52 @@ function configurationNoticeId(editor: ProfileEditor, problem: ConfigurationProb
   return `configuration-${String(editor.configurationProblems.value.indexOf(problem))}`;
 }
 
-const filterNames: readonly { readonly id: SettingFilter; readonly name: string }[] = [
-  { id: 'managed', name: 'Managed' },
-  { id: 'unsaved', name: 'Not saved yet' },
-  { id: 'drafts', name: 'Drafts' },
-];
+function barStatus(editor: ProfileEditor, saving: EditorSaving): string {
+  if (editor.saving.value && !editor.changesOneApply) {
+    return 'Saving…';
+  }
+  const problems = editor.problemsBlockingSave.value.length;
+  if (editor.dirty.value && problems > 0) {
+    return `${problems === 1 ? 'One thing holds' : `${problems} things hold`} the ${editor.changesOneApply ? 'review' : 'save'} back.`;
+  }
+  if (editor.changesOneApply) {
+    return editor.holdsChanges.value
+      ? 'Nothing is written to GitHub until you review and apply.'
+      : 'Nothing is changed yet.';
+  }
+  if (editor.dirty.value) {
+    return editor.draftProblem.value ?? 'You have changes that are not saved.';
+  }
+  if (saving.newFile === true) {
+    return 'Not saved yet.';
+  }
+  if (editor.unknownFields.value.length > 0) {
+    return 'Unrecognized keys will be removed when you save.';
+  }
+  return editor.draftCount.value > 0
+    ? 'Everything is saved, some of it as a draft. Save applies the draft.'
+    : 'Everything is saved.';
+}
+
+interface FilterChoice {
+  readonly filter: SettingFilter | undefined;
+  readonly name: string;
+}
+
+function filterChoices(editor: ProfileEditor): readonly FilterChoice[] {
+  const all: FilterChoice = { filter: undefined, name: 'All' };
+  if (editor.changesOneApply) {
+    return [all, { filter: 'changed', name: 'Changed' }];
+  }
+  return [
+    all,
+    { filter: 'managed', name: 'Managed' },
+    { filter: 'unsaved', name: 'Not saved yet' },
+    ...(editor.draftCount.value > 0 || editor.filter.value === 'drafts'
+      ? [{ filter: 'drafts', name: 'Drafts' } as const]
+      : []),
+  ];
+}
 
 interface ProfileSettingsProps {
   readonly name: string;
@@ -442,6 +488,7 @@ export function ProfileSettings({
   landOn,
   onLanded,
 }: ProfileSettingsProps): JSX.Element {
+  const filterGroup = useId();
   const [savingChanges, saveChanges] = usePendingAction();
   const [savingDraft, saveDraft] = usePendingAction();
   const saveWithFeedback = async (mode?: Parameters<EditorSaving['save']>[0]): Promise<void> => {
@@ -460,16 +507,17 @@ export function ProfileSettings({
     ...sections.map(({ section, groups }) => ({
       id: section.section,
       name: section.name,
-      unsaved:
-        groups.some((group) => group.rows.some((row) => row.unsaved || row.typedTextProblem !== undefined)) ||
-        editor.reusableDefinitions.value.some((definition) => definition.section === section.section),
+      changed:
+        groups.some((group) =>
+          group.rows.some((row) => editor.isSettingChanged(row) || row.typedTextProblem !== undefined),
+        ) || editor.reusableDefinitions.value.some((definition) => definition.section === section.section),
       drafted: groups.some((group) => group.rows.some((row) => row.valueShownIsFromDraft)),
     })),
     ...supportedLists.map((item) => ({
       id: item,
       name: sectionTitles[item],
-      unsaved:
-        entries[item].some((row) => row.unsaved) ||
+      changed:
+        entries[item].some((row) => editor.isEntryChanged(row)) ||
         editor.reusableDefinitions.value.some((definition) => definition.section === item),
       drafted: entries[item].some((row) => row.inDraft !== undefined),
     })),
@@ -560,7 +608,7 @@ export function ProfileSettings({
   const save = (
     <PendingButton
       pending={savingChanges}
-      class={saving.primaryActionInsteadOfSave === undefined ? 'button button-primary' : 'button'}
+      class="button button-primary"
       type="button"
       disabled={!(saving.newFile === true ? editor.canSaveNewFile.value : editor.canSave.value)}
       onClick={() => {
@@ -571,7 +619,7 @@ export function ProfileSettings({
     </PendingButton>
   );
   return (
-    <>
+    <ChangesOneApply.Provider value={editor.changesOneApply}>
       {listsConfigurationProblems && editor.configurationProblems.value.length > 0 && (
         <InvalidProfile editor={editor} onGoTo={goTo} />
       )}
@@ -635,26 +683,21 @@ export function ProfileSettings({
               }
             }}
           />
-          <div class="segments" role="group" aria-label="Show only">
-            {filterNames
-              .filter(({ id }) => id !== 'drafts' || editor.draftCount.value > 0 || editor.filters.value.has(id))
-              .map(({ id, name }) => (
-                <label key={id}>
-                  <input
-                    type="checkbox"
-                    checked={editor.filters.value.has(id)}
-                    onChange={(event) => {
-                      run(editor.addTypedSecretNames());
-                      editor.filter(id, event.currentTarget.checked);
-                      // The Drafts filter goes once it is off on a profile with no draft, and takes the keyboard with it.
-                      if (id === 'drafts' && !event.currentTarget.checked) {
-                        search.current?.focus();
-                      }
-                    }}
-                  />
-                  <span>{name}</span>
-                </label>
-              ))}
+          <div class="segments" role="radiogroup" aria-label="Show">
+            {filterChoices(editor).map(({ filter, name }) => (
+              <label key={name}>
+                <input
+                  type="radio"
+                  name={filterGroup}
+                  checked={editor.filter.value === filter}
+                  onChange={() => {
+                    run(editor.addTypedSecretNames());
+                    editor.showOnly(filter);
+                  }}
+                />
+                <span>{name}</span>
+              </label>
+            ))}
           </div>
           {filtering && (
             <button
@@ -711,7 +754,7 @@ export function ProfileSettings({
                 <h2>
                   <span class="muted">{name}</span> {group.title}
                 </h2>
-                <p class="muted small">{group.description}</p>
+                <p class="muted small">{textFor(group.description, editor)}</p>
               </div>
               {missingPermissions.length > 0 && (
                 <MissingPermissionsNote permissions={missingPermissions} settingsUrl={settingsUrl} />
@@ -728,7 +771,7 @@ export function ProfileSettings({
       {!filtering && (
         <>
           <div class="tabs" role="tablist" aria-label="Settings" ref={tabs}>
-            {tabNames.map(({ id, name, unsaved, drafted }, index) => {
+            {tabNames.map(({ id, name, changed, drafted }, index) => {
               const problemCount = problemCounts.get(id) ?? 0;
               return (
                 <button
@@ -757,10 +800,10 @@ export function ProfileSettings({
                       <span class="visually-hidden">, {problemCount} to fix</span>
                     </>
                   ) : (
-                    unsaved && (
+                    changed && (
                       <>
                         <span class="dot" aria-hidden="true" />
-                        <span class="visually-hidden">, not saved yet</span>
+                        <span class="visually-hidden">{editor.changesOneApply ? ', changed' : ', not saved yet'}</span>
                       </>
                     )
                   )}
@@ -782,7 +825,7 @@ export function ProfileSettings({
                   <div class="group-head">
                     <div>
                       <h2>{group.title}</h2>
-                      <p class="muted small">{group.description}</p>
+                      <p class="muted small">{textFor(group.description, editor)}</p>
                     </div>
                     <BatchActions
                       editor={editor}
@@ -855,19 +898,7 @@ export function ProfileSettings({
         )}
         <SaveProblems editor={editor} onGoTo={goTo} />
         <span class={blocking ? 'visually-hidden' : 'muted small'} role="status">
-          {editor.saving.value
-            ? 'Saving…'
-            : !editor.dirty.value
-              ? saving.newFile === true
-                ? 'Not saved yet.'
-                : editor.unknownFields.value.length > 0
-                  ? 'Unrecognized keys will be removed when you save.'
-                  : editor.draftCount.value > 0
-                    ? 'Everything is saved, some of it as a draft. Save applies the draft.'
-                    : 'Everything is saved.'
-              : blocking
-                ? `${editor.problemsBlockingSave.value.length === 1 ? 'One thing holds' : `${editor.problemsBlockingSave.value.length} things hold`} the save back.`
-                : (editor.draftProblem.value ?? 'You have changes that are not saved.')}
+          {barStatus(editor, saving)}
         </span>
         <BarActions
           mainAction={saving.primaryActionInsteadOfSave ?? save}
@@ -917,12 +948,11 @@ export function ProfileSettings({
                   />
                 </span>
               )}
-              {saving.primaryActionInsteadOfSave !== undefined && save}
               {saving.extraBarActions}
             </>
           }
         />
       </div>
-    </>
+    </ChangesOneApply.Provider>
   );
 }

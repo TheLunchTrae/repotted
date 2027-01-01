@@ -342,7 +342,7 @@ export interface SavePreview {
   readonly unsavedChangeCount: number;
 }
 
-export type SettingFilter = 'managed' | 'unsaved' | 'drafts';
+export type SettingFilter = 'managed' | 'unsaved' | 'drafts' | 'changed';
 
 export interface FoundGroup extends GroupRows {
   readonly tab: string;
@@ -350,13 +350,14 @@ export interface FoundGroup extends GroupRows {
 
 interface Finding {
   readonly query: string;
-  readonly filters: ReadonlySet<SettingFilter>;
+  /** Undefined shows every setting. */
+  readonly filter: SettingFilter | undefined;
   /** The paths of the settings that fit, and with them those they sit under. */
   readonly fits: ReadonlySet<string>;
   readonly shown: ReadonlySet<string>;
 }
 
-const nothingFound: Finding = { query: '', filters: new Set(), fits: new Set(), shown: new Set() };
+const nothingFound: Finding = { query: '', filter: undefined, fits: new Set(), shown: new Set() };
 
 function yamlLines(resolved: ResolvedProfile): string[] {
   const text = stringify(resolved.profile, { lineWidth: 0 }).trimEnd();
@@ -389,9 +390,9 @@ function keyOf(path: readonly string[]): string {
 type SourceSection = keyof ResolvedProfile['sources'];
 
 /** Which of a section's references is meant is for the message to say, by the file it names. */
-function nameOfPathInFile(path: readonly PropertyKey[]): string {
+function nameOfPathInFile(path: readonly PropertyKey[], whole = 'The profile'): string {
   const named = path[0] === 'references' && typeof path.at(-1) === 'number' ? path.slice(0, -1) : path;
-  return named.length === 0 ? 'The profile' : named.map(String).join('.');
+  return named.length === 0 ? whole : named.map(String).join('.');
 }
 
 /** A place as a link to it reads: `Wiki in Repository`, `Label "bug"`, `Label 1`, a tab's name, or a path in the file. */
@@ -540,6 +541,8 @@ export class ProfileEditor {
 
   readonly canHoldDrafts: boolean;
   readonly ownSettingsOf: string | undefined;
+  /** Its edits are one apply's changes, which go with it, and not settings that are kept. */
+  readonly changesOneApply: boolean;
   /** What it saves into, in a sentence: a profile, a repository's own settings, or one apply. */
   readonly placeInProse: string;
   /** The list of allowed action patterns that is checked against GitHub and that a found action goes into. */
@@ -558,10 +561,14 @@ export class ProfileEditor {
   ) {
     this.file = file;
     this.#store = store;
-    this.#entryEdits = new EntryEdits({ fileIsBeingAdded: store.fileBeingAdded !== undefined });
     this.sharedDefinitions = store.sharedDefinitions;
     this.canHoldDrafts = store.canHoldDrafts;
     this.ownSettingsOf = store.ownSettingsOf;
+    this.changesOneApply = !store.canHoldDrafts && store.ownSettingsOf === undefined;
+    this.#entryEdits = new EntryEdits({
+      fileIsBeingAdded: store.fileBeingAdded !== undefined,
+      changesOneApply: this.changesOneApply,
+    });
     this.placeInProse =
       store.ownSettingsOf !== undefined ? 'its own settings' : store.canHoldDrafts ? 'this profile' : 'this apply';
     this.patternsPath = store.ownSettingsOf === undefined ? allowedPatternsPath : addedPatternsPath;
@@ -882,13 +889,14 @@ export class ProfileEditor {
       }),
     );
     const refused = this.unsavedChangesProblem.value;
+    const wholeFile = this.changesOneApply ? 'This apply' : 'The profile';
     const profile: SaveProblem[] =
       refused === undefined || this.configurationProblems.value.length > 0
         ? []
         : [
             {
               key: 'profile',
-              name: 'The profile',
+              name: wholeFile,
               where: basename(this.file),
               tab: '',
               message: refused,
@@ -904,7 +912,7 @@ export class ProfileEditor {
       return [
         {
           key: `configuration ${index}`,
-          name: nameOfPathInFile(problem.path),
+          name: nameOfPathInFile(problem.path, wholeFile),
           where: basename(problem.file),
           tab,
           message: messageOfInvalidValue(problem.path, problem.message),
@@ -1180,12 +1188,41 @@ export class ProfileEditor {
     });
   }
 
+  /**
+   * One apply's edits are saved to it on the way to its review, and are still
+   * its changes after that. One that is taken back is none, saved or not.
+   */
+  isSettingChanged({ field, unsaved, source }: SettingRow): boolean {
+    if (!this.changesOneApply) {
+      return unsaved;
+    }
+    const edit = this.#edits.value.get(keyOf(field.path));
+    return edit === undefined ? source === 'here' : edit.value !== undefined;
+  }
+
+  /** As `isSettingChanged`. */
+  isEntryChanged({ entry, unsaved, source }: EntryRow): boolean {
+    return this.changesOneApply ? entry !== undefined && (unsaved || source === 'here') : unsaved;
+  }
+
+  readonly holdsChanges = computed(
+    () =>
+      this.#secretNamesNotAdded.value.length > 0 ||
+      this.#someTypedTextCannotBeAValue.value ||
+      this.sections.value.some(({ groups }) =>
+        groups.some(({ rows }) => rows.some((row) => this.isSettingChanged(row))),
+      ) ||
+      Object.values(this.entries.value)
+        .flat()
+        .some((row) => this.isEntryChanged(row)),
+  );
+
   readonly query = computed(() => this.#finding.value.query);
 
-  readonly filters = computed(() => this.#finding.value.filters);
+  readonly filter = computed(() => this.#finding.value.filter);
 
   readonly filtering = computed(
-    () => searchWords(this.#finding.value.query).length > 0 || this.#finding.value.filters.size > 0,
+    () => searchWords(this.#finding.value.query).length > 0 || this.#finding.value.filter !== undefined,
   );
 
   /** The settings found themselves, and not those shown only for what sits under them. */
@@ -1203,7 +1240,7 @@ export class ProfileEditor {
 
   readonly foundSummary = computed(() => {
     const count = this.foundCount.value;
-    const { query, filters } = this.#finding.value;
+    const { query, filter } = this.#finding.value;
     if (count > 0) {
       return count === 1 ? '1 setting found.' : `${count} settings found.`;
     }
@@ -1211,13 +1248,18 @@ export class ProfileEditor {
       return `No settings match “${query.trim()}”.`;
     }
     const entries = Object.values(this.entries.value).flat();
-    if (filters.has('unsaved') && entries.some((row) => row.unsaved)) {
-      return `No settings match these filters. Unsaved changes to ${everyKindOfEntry('many')} are on their own tabs.`;
+    if (filter === 'unsaved' && entries.some((row) => row.unsaved)) {
+      return `No settings match this filter. Unsaved changes to ${everyKindOfEntry('many')} are on their own tabs.`;
     }
-    if (filters.has('drafts') && entries.some((row) => row.inDraft !== undefined)) {
-      return `No settings match these filters. Drafts of ${everyKindOfEntry('many')} are on their own tabs.`;
+    if (filter === 'changed') {
+      return entries.some((row) => this.isEntryChanged(row))
+        ? `No settings are changed. Changed ${everyKindOfEntry('many')} are on their own tabs.`
+        : 'No settings are changed.';
     }
-    return 'No settings match these filters.';
+    if (filter === 'drafts' && entries.some((row) => row.inDraft !== undefined)) {
+      return `No settings match this filter. Drafts of ${everyKindOfEntry('many')} are on their own tabs.`;
+    }
+    return 'No settings match this filter.';
   });
 
   /**
@@ -1515,11 +1557,11 @@ export class ProfileEditor {
   }
 
   search(query: string): void {
-    this.#find(query, this.#finding.value.filters);
+    this.#find(query, this.#finding.value.filter);
   }
 
-  filter(filter: SettingFilter, on: boolean): void {
-    this.#find(this.#finding.value.query, withMembers(this.#finding.value.filters, [filter], on));
+  showOnly(filter: SettingFilter | undefined): void {
+    this.#find(this.#finding.value.query, filter);
   }
 
   /**
@@ -1594,19 +1636,20 @@ export class ProfileEditor {
     }
     // A setting with a change that isn't saved stays where it shows, whatever the fresh read finds.
     const kept = [...this.#finding.value.shown].filter((key) => this.#edits.value.has(key));
-    this.#find(this.#finding.value.query, this.#finding.value.filters);
+    this.#find(this.#finding.value.query, this.#finding.value.filter);
     this.#finding.value = { ...this.#finding.value, shown: new Set([...this.#finding.value.shown, ...kept]) };
   }
 
-  #find(query: string, filters: ReadonlySet<SettingFilter>): void {
+  #find(query: string, filter: SettingFilter | undefined): void {
     const words = searchWords(query);
     const rows = this.sections.value.flatMap((section) => section.groups.flatMap((group) => group.rows));
     const fits = rows.filter(
       (row) =>
         matchesSearch(row.field, words) &&
-        (!filters.has('managed') || row.value !== undefined) &&
-        (!filters.has('unsaved') || row.unsaved || row.typedTextProblem !== undefined) &&
-        (!filters.has('drafts') || row.savedDraftHasSetting),
+        (filter !== 'managed' || row.value !== undefined) &&
+        (filter !== 'unsaved' || row.unsaved || row.typedTextProblem !== undefined) &&
+        (filter !== 'changed' || row.typedTextProblem !== undefined || this.isSettingChanged(row)) &&
+        (filter !== 'drafts' || row.savedDraftHasSetting),
     );
     // A setting shows under the one it belongs to, and the one whose value decides whether it shows.
     const above = fits.flatMap(({ field }) => [
@@ -1616,7 +1659,7 @@ export class ProfileEditor {
     const paths = (fields: readonly (SettingField | undefined)[]): Set<string> =>
       new Set(fields.flatMap((field) => (field === undefined ? [] : [keyOf(field.path)])));
     const found = paths(fits.map((row) => row.field));
-    this.#finding.value = { query, filters, fits: found, shown: new Set([...found, ...paths(above)]) };
+    this.#finding.value = { query, filter, fits: found, shown: new Set([...found, ...paths(above)]) };
   }
 
   async addEntry(list: EntryList, entry: Entry): Promise<string> {

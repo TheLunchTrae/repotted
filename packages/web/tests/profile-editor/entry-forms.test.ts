@@ -293,6 +293,6 @@ test("a label's old names are checked as apply would", () => {
     'An old name can be at most 50 characters.',
   );
   expect(labelProblem({ name: 'bug', renamed_from: ['Docs'] }, ['docs'])).toBe(
-    "The profile has a label named Docs, so it can't be an old name.",
+    "Another label here is named Docs, so it can't be an old name.",
   );
 });

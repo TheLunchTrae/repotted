@@ -5,6 +5,13 @@ export interface SettingOption {
   readonly value: unknown;
 }
 
+/** Text that says one thing of a profile and another of one apply's changes. */
+export type EditorText = string | { readonly inProfile: string; readonly inOneApply: string };
+
+export function textFor(text: EditorText, { changesOneApply }: { readonly changesOneApply: boolean }): string {
+  return typeof text === 'string' ? text : changesOneApply ? text.inOneApply : text.inProfile;
+}
+
 interface FieldDetails {
   readonly section: string;
   readonly key: string;
@@ -12,7 +19,7 @@ interface FieldDetails {
   readonly kind: 'choice' | 'number' | 'text' | 'list';
   readonly options: readonly SettingOption[];
   readonly indentedUnderPreviousSetting: boolean;
-  readonly note: string | undefined;
+  readonly note: EditorText | undefined;
   readonly tooltip: string | undefined;
   readonly allowsEmpty: boolean;
   readonly emptyIsNull: boolean;
@@ -23,7 +30,7 @@ interface FieldDetails {
 export interface SettingField extends FieldDetails {
   readonly path: readonly string[];
   readonly under: () => SettingField;
-  readonly noted: (note: string) => SettingField;
+  readonly noted: (note: EditorText) => SettingField;
   readonly explained: (tooltip: string) => SettingField;
   readonly standsAlone: () => SettingField;
 }
@@ -41,7 +48,7 @@ function settingField(details: FieldDetails): SettingField {
 
 export interface SettingGroup {
   readonly title: string;
-  readonly description: string;
+  readonly description: EditorText;
   readonly fields: readonly SettingField[];
 }
 
@@ -127,7 +134,15 @@ function runnerLabel(setup: string): SettingField {
     .noted('Used only with labeled runners. Leave it empty for no label.');
 }
 
-function group(title: string, description: string, fields: readonly SettingField[]): SettingGroup {
+function withNoFieldFor(parts: string, description?: string): EditorText {
+  const start = description === undefined ? '' : `${description} `;
+  return {
+    inProfile: `${start}${parts} are set in the profile file, not here.`,
+    inOneApply: `${start}${parts} can't be changed here.`,
+  };
+}
+
+function group(title: string, description: EditorText, fields: readonly SettingField[]): SettingGroup {
   return { title, description, fields };
 }
 
@@ -139,7 +154,11 @@ export const settingSections: readonly SettingSection[] = [
   section('Repository', 'repository', [
     group(
       'About',
-      'The description, website, and visibility describe one repository, so a captured profile leaves them out. Topics, custom properties, and autolinks are set in the profile file, not here.',
+      {
+        inProfile:
+          'The description, website, and visibility describe one repository, so a captured profile leaves them out. Topics, custom properties, and autolinks are set in the profile file, not here.',
+        inOneApply: "What the repository is. Topics, custom properties, and autolinks can't be changed here.",
+      },
       [
         text('repository', 'description', 'Description', { allowsEmpty: true }),
         text('repository', 'homepage', 'Website', { allowsEmpty: true }),
@@ -321,7 +340,7 @@ export const settingSections: readonly SettingSection[] = [
     ]),
     group(
       'OpenID Connect',
-      'The subject claim in the tokens workflows get from GitHub. Claim keys are set in the profile file, not here.',
+      withNoFieldFor('Claim keys', 'The subject claim in the tokens workflows get from GitHub.'),
       [
         onOff('actions', 'oidc_customization_sub.use_default', 'Use the default subject claim').explained(
           'Cloud providers such as AWS check this text before they let a workflow sign in. If you change it, update what they expect too.',
@@ -345,14 +364,12 @@ export const settingSections: readonly SettingSection[] = [
       onOff('security', 'automated_security_fixes', 'Dependabot security updates')
         .under()
         .noted('To group security updates, use groups in dependabot.yml.'),
-      runnerType('dependabot_runner_settings', 'Dependabot runners').noted(
-        'Runner labels are set in the profile file, not here.',
-      ),
+      runnerType('dependabot_runner_settings', 'Dependabot runners').noted(withNoFieldFor('Runner labels')),
       text('security', 'dependabot_runner_settings.runner_group', 'Runner group', { allowsEmpty: true })
         .under()
         .noted('Used only with labeled runners. Leave it empty for no group.'),
     ]),
-    group('Code scanning', 'Finds problems in the code with CodeQL. Languages are set in the profile file, not here.', [
+    group('Code scanning', withNoFieldFor('Languages', 'Finds problems in the code with CodeQL.'), [
       choice(
         'security',
         'code_scanning_default_setup.state',
@@ -390,28 +407,24 @@ export const settingSections: readonly SettingSection[] = [
         ['Off', 'disabled'],
       ),
     ]),
-    group(
-      'Code quality',
-      'Finds maintainability and reliability problems. Languages are set in the profile file, not here.',
-      [
-        choice(
-          'security',
-          'code_quality_setup.state',
-          'Code quality',
-          ['Configured', 'configured'],
-          ['Not configured', 'not-configured'],
-        ),
-        choice(
-          'security',
-          'code_quality_setup.ai_findings_option',
-          'AI findings',
-          ['Off', 'disabled'],
-          ['On push', 'on_push'],
-        ).under(),
-        runnerType('code_quality_setup', 'Runner type').under(),
-        runnerLabel('code_quality_setup'),
-      ],
-    ),
+    group('Code quality', withNoFieldFor('Languages', 'Finds maintainability and reliability problems.'), [
+      choice(
+        'security',
+        'code_quality_setup.state',
+        'Code quality',
+        ['Configured', 'configured'],
+        ['Not configured', 'not-configured'],
+      ),
+      choice(
+        'security',
+        'code_quality_setup.ai_findings_option',
+        'AI findings',
+        ['Off', 'disabled'],
+        ['On push', 'on_push'],
+      ).under(),
+      runnerType('code_quality_setup', 'Runner type').under(),
+      runnerLabel('code_quality_setup'),
+    ]),
     group('Secret scanning', 'Finds secrets pushed to the repository.', [
       feature('secret_scanning', 'Secret Protection'),
       feature('secret_scanning_push_protection', 'Push protection')
@@ -432,7 +445,7 @@ export const settingSections: readonly SettingSection[] = [
         .explained(
           'People have to ask before they push a secret past the block, and the reviewers you choose approve or refuse.',
         )
-        .noted('Who can approve a bypass is set in the profile file, not here.'),
+        .noted(withNoFieldFor('The reviewers who can approve a bypass')),
     ]),
   ]),
   section('Pages', 'pages', [
@@ -443,7 +456,10 @@ export const settingSections: readonly SettingSection[] = [
       choice('pages', 'build_type', 'Build from', ['A branch', 'legacy'], ['GitHub Actions', 'workflow']),
       text('pages', 'source.branch', 'Branch').under(),
       choice('pages', 'source.path', 'Folder', ['/ (root)', '/'], ['/docs', '/docs']).under(),
-      text('pages', 'cname', 'Custom domain').noted('To clear a domain, set cname to null in the profile file.'),
+      text('pages', 'cname', 'Custom domain').noted({
+        inProfile: 'To clear a domain, set cname to null in the profile file.',
+        inOneApply: 'A domain can be changed here, but not cleared.',
+      }),
       onOff('pages', 'https_enforced', 'Enforce HTTPS'),
       choice('pages', 'public', 'Who can see the site', ['Everyone', true], ['People with access', false]).noted(
         'GitHub Enterprise Cloud only.',

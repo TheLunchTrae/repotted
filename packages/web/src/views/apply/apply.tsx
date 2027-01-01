@@ -266,7 +266,6 @@ export function ApplyPage({
                 save: () => editor.save((work) => work()),
                 discardDraft: () => Promise.resolve(),
                 onGitHub: false,
-                saveLabel: 'Save edits',
                 extraBarActions: (
                   <>
                     {discard}
