@@ -33,6 +33,12 @@ export const troubleshooting: GuidePage = {
             <Ui>Install the App</Ui> if it isn't installed there, have an owner accept the permission, and click{' '}
             <Ui>Review again</Ui>. Or leave the change out, and apply the rest.
           </p>
+          <p>
+            When Repotted starts to need a new permission, GitHub asks the owner of each account or organization to
+            accept it. Until then, the <Ui>Repositories</Ui> page names the owner and what's missing, and settings that
+            need it are turned off while you edit an apply. <Ui>Review on GitHub</Ui> opens the page where an owner can
+            accept it.
+          </p>
         </>
       ),
     },
@@ -171,10 +177,9 @@ export const troubleshooting: GuidePage = {
       title: "GitHub's rate limit is used up",
       body: (
         <p>
-          GitHub allows each account a number of requests an hour, and reading many repositories uses them up. Repotted
-          says when you can go on, if GitHub tells it. Nothing is lost while you wait, but an apply that it stopped
-          doesn't go on by itself. When the time is up, click <Ui>Review again</Ui> on the apply's page, or, if you left
-          that page, <Ui>Try again</Ui> in the card at the top.
+          Repotted says when you can go on, if GitHub tells it. Nothing is lost while you wait, but an apply that it
+          stopped doesn't go on by itself. When the time is up, click <Ui>Review again</Ui> on the apply's page, or, if
+          you left that page, <Ui>Try again</Ui> in the card at the top.
         </p>
       ),
     },
@@ -183,8 +188,7 @@ export const troubleshooting: GuidePage = {
       title: 'Report another problem',
       body: (
         <p>
-          Look through the <a href="https://github.com/TheLunchTrae/repotted/issues">issues on GitHub</a>, or open a new
-          one. Say what you did, what you expected, and what the page said instead. Leave out anything secret.
+          Open an <a href="https://github.com/TheLunchTrae/repotted/issues">issue on GitHub</a>.
         </p>
       ),
     },

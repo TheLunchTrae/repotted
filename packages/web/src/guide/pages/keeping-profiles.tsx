@@ -1,5 +1,5 @@
 import type { GuidePage } from '../page.js';
-import { CodeBlock, GuideLink, Note, Steps, Table, Ui } from '../parts.js';
+import { CodeBlock, GuideLink, Note, Table, Ui } from '../parts.js';
 
 export const keepingProfiles: GuidePage = {
   slug: 'keeping-profiles',
@@ -47,28 +47,15 @@ export const keepingProfiles: GuidePage = {
       title: 'Create a repository for them',
       body: (
         <>
-          <Steps>
-            <li>
-              Open <Ui>Settings</Ui> and click <Ui>Create a repository…</Ui>.
-            </li>
-            <li>
-              Give it a name, and choose who can see it. <Ui>Private</Ui> is selected at first. On GitHub's free plan, a
-              private repository can't have rulesets, so its branch can't be protected. In a <Ui>Public</Ui> one, anyone
-              can read your profiles, the values of your variables, and the names of your secrets.
-            </li>
-            <li>Leave the box that adds the profiles from this browser selected, to take them along.</li>
-            <li>
-              Click <Ui>Create private repository</Ui> or <Ui>Create public repository</Ui>.
-            </li>
-          </Steps>
           <p>
-            Repotted creates it in your own account and starts using it. The App has to be installed on your account for
-            this, on any of its repositories. GitHub then gives it access to the new one.
+            <Ui>Create a repository…</Ui> in <Ui>Settings</Ui> creates one in your own account and starts using it. The
+            Repotted App has to be installed on your account for this, on any of its repositories. GitHub then gives it
+            access to the new one.
           </p>
           <p>
-            If your profiles can't be added right away, Settings says why, and <Ui>Try again</Ui> goes on with the same
-            repository. If you already have a repository of that name, nothing is created, and you can choose to use
-            that one.
+            The repository is private unless you choose otherwise. On GitHub's free plan, a private repository can't
+            have rulesets, so its branch can't be protected. In a public one, anyone can read your profiles, the values
+            of your variables, and the names of your secrets.
           </p>
         </>
       ),
@@ -79,16 +66,13 @@ export const keepingProfiles: GuidePage = {
       body: (
         <>
           <p>
-            Click <Ui>Use a GitHub repository…</Ui> in Settings, and type or pick the repository. It can belong to an
-            organization, and the profiles can be in a folder of it. The Repotted App has to be installed on it.
+            <Ui>Use a GitHub repository…</Ui> in <Ui>Settings</Ui> takes any repository that the Repotted App is
+            installed on, an empty one included. It can belong to an organization, and the profiles can be in a folder
+            of it.
           </p>
           <p>
-            To take your profiles along, select the box that adds the ones from this browser. It isn't selected at
-            first. Then click <Ui>Use this repository</Ui>.
-          </p>
-          <p>
-            An empty repository works. If the repository already has profiles, you get those. Profiles you add from this
-            browser join them, except any whose name is taken: that one stays in the browser.
+            If the repository already has profiles, you get those. The ones from this browser come along only if you
+            select the box that adds them, and one whose name is taken stays in the browser.
           </p>
           <p>
             Syncs commit straight to the default branch. If a ruleset requires pull requests there, GitHub refuses the
@@ -102,10 +86,7 @@ export const keepingProfiles: GuidePage = {
       title: 'Sync with it',
       body: (
         <>
-          <p>
-            What you save goes to GitHub by itself, in the background, and you can go on working. A card at the top says{' '}
-            <Ui>Saving</Ui> while something is on its way. Click it to see what.
-          </p>
+          <p>What you save goes to GitHub by itself, in the background.</p>
           <p>
             To bring in what changed elsewhere, such as in another browser or by a merged pull request, click{' '}
             <Ui>Sync</Ui> at the top. It also reads your list of repositories again. It never applies anything to a
@@ -116,9 +97,9 @@ export const keepingProfiles: GuidePage = {
             <Ui>Profiles</Ui> page ask which to keep: <Ui>Keep mine</Ui> or <Ui>Use GitHub's</Ui>.
           </p>
           <p>
-            If GitHub can't be reached or refuses a save, the card turns red. Click it to see why, and to{' '}
-            <Ui>Try again</Ui>. Your profiles are safe in this browser meanwhile. Changes to folders, hidden
-            repositories, and assigned profiles last only as long as the tab, so keep it open until they're saved.
+            If GitHub can't be reached or refuses a save, your profiles are safe in this browser meanwhile. Changes to
+            folders, hidden repositories, and assigned profiles last only as long as the tab, so keep it open until
+            they're saved.
           </p>
           <p>
             If a profile was deleted, renamed, or moved elsewhere, a sync drops changes to it that you haven't saved
@@ -218,25 +199,10 @@ export const keepingProfiles: GuidePage = {
             saved as that repository's own settings. <Ui>Reset…</Ui> goes back to the defaults, and removes everything
             in that repository's own settings, including what you added elsewhere.
           </p>
-          <p>If you use one of these features there, know what turning it off does:</p>
-          <ul>
-            <li>
-              <strong>Issues and the wiki</strong> are hidden, and come back when you turn them on again.
-            </li>
-            <li>
-              <strong>Projects</strong> stay in your account. Only the tab on the repository goes.
-            </li>
-            <li>
-              <strong>Discussions</strong> can't be reached. GitHub doesn't say whether they come back.
-            </li>
-            <li>
-              <strong>Actions</strong> stop running. The workflow files stay. If a ruleset requires a check from a
-              workflow, pull requests can't be merged.
-            </li>
-            <li>
-              <strong>Pages</strong> goes offline, and its settings are deleted. The files stay.
-            </li>
-          </ul>
+          <p>
+            Turning off Pages takes the site offline and deletes its settings. Turning off Actions also stops the checks
+            that a ruleset may require, and then pull requests can't be merged.
+          </p>
           <Note>
             <p>
               Don't turn on{' '}
@@ -284,10 +250,8 @@ export const keepingProfiles: GuidePage = {
       body: (
         <>
           <p>
-            In <Ui>Settings</Ui>, first select the box that adds your profiles, if you want to take them along. Then
-            click <Ui>Choose a folder…</Ui>. Pick one that holds only profiles, since Repotted reads every{' '}
-            <code>.yaml</code> and <code>.yml</code> file in it and its subfolders as one. It leaves hidden files, and
-            all others, alone.
+            Pick a folder that holds only profiles, since Repotted reads every <code>.yaml</code> and <code>.yml</code>{' '}
+            file in it and its subfolders as one. It leaves hidden files, and all others, alone.
           </p>
           <p>
             Repotted syncs with the folder when it opens, when you click <Ui>Sync</Ui>, and each time you save. If a

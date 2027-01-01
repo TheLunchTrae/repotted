@@ -1,5 +1,4 @@
 import type { GuidePage } from './page.js';
-import { access } from './pages/access.js';
 import { agents } from './pages/agents.js';
 import { applying } from './pages/applying.js';
 import { assigning } from './pages/assigning.js';
@@ -27,7 +26,6 @@ export const guideGroups: readonly GuideGroup[] = [
   {
     title: 'Use Repotted',
     pages: [
-      access,
       keepingProfiles,
       repositories,
       profiles,

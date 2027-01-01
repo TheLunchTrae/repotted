@@ -1,67 +1,21 @@
 import type { GuidePage } from '../page.js';
-import { GuideLink, Note, Steps, Table, Ui } from '../parts.js';
+import { GuideLink, Ui } from '../parts.js';
 
 export const variablesAndSecrets: GuidePage = {
   slug: 'variables-and-secrets',
   title: 'Variables and secrets',
   summary: 'Manage the values of GitHub Actions variables, list the secrets a repository needs, and set missing ones.',
+  introduction: <p>Repotted keeps the name and the value of a variable, but only the name of a secret.</p>,
   sections: [
-    {
-      id: 'the-difference',
-      title: 'Variables compared with secrets',
-      body: (
-        <>
-          <Table headings={['', 'Variable', 'Secret']}>
-            <tr>
-              <td>For</td>
-              <td>Values anyone may see, such as a team ID or a version.</td>
-              <td>Passwords, tokens, and keys.</td>
-            </tr>
-            <tr>
-              <td>Repotted keeps</td>
-              <td>The name and the value.</td>
-              <td>The name only. Never the value.</td>
-            </tr>
-            <tr>
-              <td>GitHub shows it</td>
-              <td>In its settings and in workflow logs.</td>
-              <td>To nobody, once it's set.</td>
-            </tr>
-            <tr>
-              <td>Applying a profile</td>
-              <td>Sets it.</td>
-              <td>Says whether it's missing, and lets you enter it.</td>
-            </tr>
-          </Table>
-          <Note>
-            <p>
-              <strong>Never put a secret in a variable.</strong> Repotted asks when a value looks like a well-known kind
-              of token, but it can't recognize every one.
-            </p>
-          </Note>
-        </>
-      ),
-    },
     {
       id: 'share-a-variable',
       title: 'Share a variable',
       body: (
         <>
-          <Steps>
-            <li>
-              Open <Ui>Variables</Ui> and click <Ui>New variable</Ui>. Enter its name and value, and click{' '}
-              <Ui>Create</Ui>.
-            </li>
-            <li>
-              Go back to the list with <Ui>All variables</Ui>, and select the box beside the variable. In the panel,
-              choose under <Ui>Add to</Ui> who gets it: a folder, a repository, or a reusable environment. Click{' '}
-              <Ui>Add</Ui>.
-            </li>
-            <li>Review and apply, as for a profile.</li>
-          </Steps>
           <p>
-            You can also link it in a profile, on its <Ui>Variables</Ui> tab, with <Ui>Use a shared variable</Ui>. A
-            value that only one profile needs can be typed right there, with <Ui>New variable</Ui>.
+            A variable on the <Ui>Variables</Ui> page can be added to folders, repositories, and reusable environments,
+            with <Ui>Add to</Ui>, or linked in a profile, with <Ui>Use a shared variable</Ui> on its <Ui>Variables</Ui>{' '}
+            tab. Then review and apply, as for a profile.
           </p>
         </>
       ),
@@ -97,10 +51,6 @@ export const variablesAndSecrets: GuidePage = {
           <p>
             <Ui>Show variables only on GitHub</Ui> reads the ones that nothing in Repotted sets. <Ui>Make shared</Ui>{' '}
             beside one starts a shared variable from it.
-          </p>
-          <p>
-            A variable of an environment wins over the repository's variable of the same name, for jobs that use the
-            environment.
           </p>
         </>
       ),

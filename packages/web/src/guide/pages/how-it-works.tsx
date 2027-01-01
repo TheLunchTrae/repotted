@@ -33,7 +33,8 @@ export const howItWorks: GuidePage = {
           <ul>
             <li>
               A <strong>profile</strong> defines the configuration of a repository. You start with an empty one, or
-              capture the configuration of an existing repository.
+              capture the configuration of an existing repository. It's{' '}
+              <GuideLink to="profile-file">a YAML file</GuideLink> that the app's editor writes for you.
             </li>
             <li>
               A <strong>repository</strong> uses one or more profiles. You assign them to the repository itself, or to
@@ -190,50 +191,6 @@ export const howItWorks: GuidePage = {
             </p>
           </Note>
         </>
-      ),
-    },
-    {
-      id: 'words',
-      title: 'Terms',
-      body: (
-        <dl class="guide-words">
-          <dt>Profile</dt>
-          <dd>
-            A YAML file that defines the configuration of repositories. The app's editor writes it for you, except for a
-            few settings that you can change only in the file.
-          </dd>
-          <dt>Capture</dt>
-          <dd>Read a repository's configuration from GitHub into a new profile.</dd>
-          <dt>Compare</dt>
-          <dd>Show the diff between a repository and a profile, without changing anything.</dd>
-          <dt>Review</dt>
-          <dd>The page before an apply. It lists each change, and you can leave changes out.</dd>
-          <dt>Apply</dt>
-          <dd>Write the reviewed changes to a repository on GitHub.</dd>
-          <dt>One-off edit</dt>
-          <dd>A change for one apply only. It isn't saved to any profile.</dd>
-          <dt>Own settings</dt>
-          <dd>Settings for a single repository, which override all of its profiles.</dd>
-          <dt>Draft</dt>
-          <dd>Part of a profile that's saved, but that no apply uses yet.</dd>
-          <dt>Config repository</dt>
-          <dd>The GitHub repository that holds your profiles, if you keep them on GitHub.</dd>
-          <dt>Repotted App</dt>
-          <dd>The GitHub App that gives Repotted access to your repositories. You choose which ones on GitHub.</dd>
-          <dt>Ruleset, environment, Actions policy</dt>
-          <dd>
-            GitHub's own features. A{' '}
-            <a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets">
-              ruleset
-            </a>{' '}
-            protects branches or tags, an{' '}
-            <a href="https://docs.github.com/en/actions/concepts/workflows-and-actions/deployment-environments">
-              environment
-            </a>{' '}
-            controls deployments, and an <a href="https://docs.github.com/en/rest/actions/policies">Actions policy</a>{' '}
-            limits who and what can start workflows.
-          </dd>
-        </dl>
       ),
     },
   ],

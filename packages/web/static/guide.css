@@ -386,23 +386,6 @@
   grid-column: 1 / -1;
 }
 
-.guide-words {
-  display: grid;
-  grid-template-columns: 180px 1fr;
-  margin: 0;
-}
-
-.guide-words :is(dt, dd) {
-  margin: 0;
-  padding: 9px 0;
-  border-top: 1px solid var(--border);
-}
-
-.guide-words dt {
-  padding-inline-end: 16px;
-  font-weight: 700;
-}
-
 .guide-neighbors {
   display: flex;
   justify-content: space-between;
@@ -504,19 +487,6 @@
 
   .guide-example {
     grid-template-columns: 1fr;
-  }
-
-  .guide-words {
-    display: block;
-  }
-
-  .guide-words dt {
-    padding-bottom: 0;
-  }
-
-  .guide-words dd {
-    padding-top: 2px;
-    border-top: 0;
   }
 }
 

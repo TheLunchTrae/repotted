@@ -1,5 +1,5 @@
 import type { GuidePage } from '../page.js';
-import { GuideLink, Note, Steps, Table, Ui } from '../parts.js';
+import { GuideLink, Note, Table, Ui } from '../parts.js';
 
 export const assigning: GuidePage = {
   slug: 'assigning',
@@ -14,40 +14,14 @@ export const assigning: GuidePage = {
   ),
   sections: [
     {
-      id: 'one-repository',
-      title: 'Assign profiles to one repository',
-      body: (
-        <>
-          <p>
-            Open the repository and click <Ui>Edit</Ui> beside <Ui>Profiles</Ui>. Add profiles, put them in order, and
-            click <Ui>Save</Ui>. To apply them all together, click <Ui>Review apply</Ui>, and then{' '}
-            <Ui>Review changes</Ui> on the page that opens.
-          </p>
-          <p>
-            You can also do it while you apply. When you apply a profile that the repository doesn't use yet, the review
-            has a selected box that adds it. Deselect the box to use the profile just this once.
-          </p>
-        </>
-      ),
-    },
-    {
       id: 'folders',
       title: 'Assign profiles to a folder',
       body: (
         <>
-          <Steps>
-            <li>
-              In the folder's <Ui>Edit</Ui> menu, choose <Ui>Profiles and variables</Ui>.
-            </li>
-            <li>Add profiles, and put them in order.</li>
-            <li>
-              Click <Ui>Save</Ui> to keep the list, or <Ui>Save and apply</Ui> to go straight to a review of every
-              repository in the folder.
-            </li>
-          </Steps>
           <p>
-            Each repository in the folder now starts with those profiles, marked <Ui>From folder</Ui> in its panel, and
-            then its own. A new repository only has to be moved into the folder and applied.
+            Each repository in a folder starts with the folder's profiles, marked <Ui>From folder</Ui> in its panel, and
+            then its own. A new repository only has to be moved into the folder and applied. You assign them with{' '}
+            <Ui>Profiles and variables</Ui> in the folder's <Ui>Edit</Ui> menu.
           </p>
           <p>
             With <Ui>Apply profiles and variables to repositories moved here</Ui> on, moving a repository in also opens

@@ -1,5 +1,5 @@
 import type { GuidePage } from '../page.js';
-import { GuideLink, Note, Steps, Table, Ui } from '../parts.js';
+import { GuideLink, Note, Ui } from '../parts.js';
 
 export const applying: GuidePage = {
   slug: 'applying',
@@ -12,13 +12,8 @@ export const applying: GuidePage = {
       body: (
         <>
           <p>
-            Open a repository, pick a profile under <Ui>Compare with a profile</Ui> or{' '}
-            <Ui>Compare with another profile</Ui>, and click <Ui>Compare</Ui>. You see each setting that differs, with
-            what GitHub has now and what the profile wants.
-          </p>
-          <p>
-            To see what already matches too, turn off <Ui>Differs from GitHub</Ui>. <Ui>Compare again</Ui> reads
-            everything once more.
+            <Ui>Compare</Ui> in a repository's panel shows each setting that differs, with what GitHub has now and what
+            the profile wants. It changes nothing.
           </p>
           <p>
             A comparison is about that one profile. It leaves out the repository's other profiles and its own settings.
@@ -28,47 +23,31 @@ export const applying: GuidePage = {
     },
     {
       id: 'start',
-      title: 'Start an apply',
+      title: 'What an apply covers',
       body: (
         <>
           <p>
-            None of these changes a repository yet, not even <Ui>Apply</Ui>. Each leads to a review first.
+            Each of these opens a review first, <Ui>Apply</Ui> included:
           </p>
-          <Table headings={['To apply', 'Do this']}>
-            <tr>
-              <td>All of a repository's profiles, in order</td>
-              <td>
-                Open the repository and click <Ui>Review apply</Ui>.
-              </td>
-            </tr>
-            <tr>
-              <td>One profile</td>
-              <td>
-                Open the repository, pick the profile, and click <Ui>Apply</Ui>.
-              </td>
-            </tr>
-            <tr>
-              <td>One profile to several repositories</td>
-              <td>
-                Select them, pick the profile in the panel, and click <Ui>Review apply</Ui>.
-              </td>
-            </tr>
-            <tr>
-              <td>All the profiles of every repository in a folder</td>
-              <td>
-                Choose <Ui>Profiles and variables</Ui> in the folder's <Ui>Edit</Ui> menu, and click <Ui>Apply</Ui>, or{' '}
-                <Ui>Save and apply</Ui> if you changed something there.
-              </td>
-            </tr>
-            <tr>
-              <td>Changed profiles to every repository that uses them</td>
-              <td>
-                Click <Ui>Review apply to N repositories</Ui> above the list. It covers every repository whose profiles
-                changed, whatever you search or filter for, except those of owners you don't show, those marked{' '}
-                <Ui>Not applied</Ui>, and hidden ones unless <Ui>Show hidden</Ui> is on.
-              </td>
-            </tr>
-          </Table>
+          <ul>
+            <li>
+              <Ui>Review apply</Ui> in a repository's panel covers all of its profiles, in order. <Ui>Apply</Ui> beside
+              one profile covers only that one.
+            </li>
+            <li>
+              With several repositories selected, <Ui>Review apply</Ui> covers the one profile you pick, in each of
+              them.
+            </li>
+            <li>
+              <Ui>Apply</Ui> under <Ui>Profiles and variables</Ui> in a folder's <Ui>Edit</Ui> menu covers all the
+              profiles of every repository in the folder.
+            </li>
+            <li>
+              <Ui>Review apply to N repositories</Ui> above the list covers every repository whose profiles changed,
+              whatever you search or filter for, except those of owners you don't show, those marked{' '}
+              <Ui>Not applied</Ui>, and hidden ones unless <Ui>Show hidden</Ui> is on.
+            </li>
+          </ul>
         </>
       ),
     },
@@ -93,19 +72,9 @@ export const applying: GuidePage = {
             a ruleset or an environment, it lists what the entry holds. It leaves out what is unset or empty. A review
             note names each new ruleset that isn't active, or that someone can bypass.
           </p>
-          <p>You can:</p>
-          <ul>
-            <li>
-              <Ui>Leave out</Ui> a change. The profile keeps it, and <Ui>Put back</Ui> brings it back. To undo a one-off
-              edit, go back to the edits.
-            </li>
-            <li>
-              type in <Ui>Search this review</Ui> to check whether something would change
-            </li>
-            <li>
-              click <Ui>Review again</Ui> to read GitHub and your profiles once more
-            </li>
-          </ul>
+          <p>
+            <Ui>Leave out</Ui> drops a change from this apply only. The profile keeps it.
+          </p>
           <p>
             Until you click <Ui>Apply now</Ui>, the review exists only on this page. If you leave it, your one-off
             edits, what you left out, and the values you entered for secrets are gone. When you go to another page,
@@ -128,9 +97,6 @@ export const applying: GuidePage = {
       title: 'Apply',
       body: (
         <>
-          <p>
-            Click <Ui>Apply</Ui>, check the names in the question, and click <Ui>Apply now</Ui>.
-          </p>
           <p>
             Before it writes, Repotted reads the repository again. If it changed since your review, nothing is written,
             and you see what the apply needs now.
@@ -159,24 +125,11 @@ export const applying: GuidePage = {
       title: 'Apply to several repositories',
       body: (
         <>
-          <Steps>
-            <li>
-              On the <Ui>Repositories</Ui> page, select the repositories. The selection stays while you search.
-            </li>
-            <li>
-              Pick a profile in the panel, and click <Ui>Review apply</Ui>.
-            </li>
-            <li>
-              Read <Ui>All repositories</Ui>, which lists each change and the repositories it affects.{' '}
-              <Ui>Leave out everywhere</Ui> drops a change from all of them.
-            </li>
-            <li>
-              Look at each repository below it. Deselect <Ui>In this batch</Ui> to skip one.
-            </li>
-            <li>
-              Click <Ui>Apply to N repositories</Ui>, check the list, and click <Ui>Apply now</Ui>.
-            </li>
-          </Steps>
+          <p>
+            The review starts with <Ui>All repositories</Ui>, which lists each change and the repositories it affects.{' '}
+            <Ui>Leave out everywhere</Ui> drops a change from all of them, and deselecting <Ui>In this batch</Ui> skips
+            one repository.
+          </p>
           <p>
             Repositories are written one at a time. One that fails doesn't stop the others, and the page lists what
             didn't finish and why.
@@ -190,12 +143,11 @@ export const applying: GuidePage = {
       body: (
         <>
           <p>
-            In the panel of a repository, or of several selected ones, click <Ui>Edit</Ui> under{' '}
-            <Ui>Change settings once</Ui>. You get the same editor. What you set there is reviewed and applied, and
-            nothing is saved to a profile.
+            <Ui>Change settings once</Ui>, in the panel of one or several repositories, opens the same editor. What you
+            set there is reviewed and applied, and nothing is saved to a profile.
           </p>
           <p>
-            <Ui>Import</Ui>, beside it, starts from a file instead. See{' '}
+            <Ui>Import</Ui> there starts from a file instead. See{' '}
             <GuideLink to="import-and-export" part="once">
               Apply a file once
             </GuideLink>

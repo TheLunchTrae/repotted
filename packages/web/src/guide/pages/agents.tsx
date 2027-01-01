@@ -1,5 +1,5 @@
 import type { GuidePage } from '../page.js';
-import { CodeBlock, GuideLink, Note, Steps, Table } from '../parts.js';
+import { CodeBlock, GuideLink, Note, Table } from '../parts.js';
 
 export const agents: GuidePage = {
   slug: 'agents',
@@ -66,27 +66,12 @@ export const agents: GuidePage = {
       body: (
         <>
           <p>
-            If you've signed in on the command line, the agent uses that sign-in, and there's nothing to do. Otherwise:
-          </p>
-          <Steps>
-            <li>
-              Ask the agent for something, such as to capture a repository. It gives you a code instead of an answer.
-            </li>
-            <li>
-              Open <a href="https://github.com/login/device">github.com/login/device</a>, enter the code, and authorize
-              the Repotted App.
-            </li>
-            <li>Tell the agent to try again.</li>
-          </Steps>
-          <p>
-            The App also has to be on the repositories you want to manage. See{' '}
-            <GuideLink to="access" part="choose-repositories">
-              Choose the repositories it can reach
-            </GuideLink>
-            .
+            The agent uses your sign-in on the command line. Without one, the first tool it uses returns a code to enter
+            at <a href="https://github.com/login/device">github.com/login/device</a> instead of an answer. Then tell the
+            agent to try again. The Repotted App also has to be installed on the repositories you want to manage.
           </p>
           <p>
-            The server finds its sign-in the way the command does, so a token in <code>GITHUB_TOKEN</code> works too.{' '}
+            A token in <code>GITHUB_TOKEN</code> works too.{' '}
             <GuideLink to="command-line" part="use-a-token">
               Use a token instead
             </GuideLink>{' '}
