@@ -30,7 +30,8 @@ import { secretsWritten } from '../support/sealed-box.js';
 import { environmentSecret, repositorySecret, reviewBatchOn, tabOn } from '../support/secret-review.js';
 import { signedInApp } from '../support/signed-in-app.js';
 
-const updated_at = '2026-10-04T12:00:00Z';
+// The review leaves the year out of a date in the current one.
+const updated_at = `${new Date().getFullYear()}-10-04T12:00:00Z`;
 /** Made for each repository, since a fake changes what it is given. */
 function tokenIsSet() {
   return { secrets: [{ name: 'NPM_TOKEN', updated_at }] };
