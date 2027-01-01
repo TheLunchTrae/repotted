@@ -36,8 +36,9 @@ variables only on GitHub** also lists the ones that nothing in Repotted sets.
 When you save a new value for a shared variable, Repotted reads it in each
 repository and environment that gets it, and shows the value there now beside
 the new one. **Update N repositories** writes that variable alone, in the places
-you select, without an apply of the profiles. Hidden repositories, and those of
-owners you don't show, aren't included.
+you select, without an apply of the profiles. Hidden repositories aren't
+included unless **Show hidden** is on, and neither are those of owners you don't
+show.
 
 A place that has another value than Repotted last knew starts deselected, and so
 does one that doesn't have the variable yet.

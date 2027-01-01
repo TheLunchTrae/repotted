@@ -28,8 +28,8 @@ assigning profiles changes no repository's settings.
   pick and each repository's own settings.
 - **Apply** on a folder, and **Review apply to N repositories** above the list,
   cover all the profiles of each repository. The second is for the repositories
-  whose profiles changed. It leaves out hidden ones, those of owners you don't
-  show, and those marked **Not applied**.
+  whose profiles changed. It leaves out hidden ones unless **Show hidden** is
+  on, those of owners you don't show, and those marked **Not applied**.
 
 A profile that the repository doesn't use yet applies whole, over its other
 profiles. A box in the review, selected at first, also adds it to the
@@ -51,13 +51,14 @@ Some lines need more than a look:
 - **Deletions** of a whole entry, such as a ruleset or a label, come only from
   one set to be removed, or from [full section
   ownership](repositories.md#full-section-ownership). **Take the site down**
-  deletes the Pages site. A list that a profile sets, such as an environment's
-  branch patterns, loses what isn't in it.
+  deletes the Pages site, and an autolink that changes is deleted and created
+  again. A list that a profile sets, such as an environment's branch patterns,
+  loses what isn't in it.
 - **Secrets** that are missing have [a field for their
   value](secrets.md#when-you-enter-the-values).
-- **Skipped** in a note names something the apply leaves out. Either GitHub
-  doesn't offer it there, such as a ruleset on a private repository on the free
-  plan, or it wouldn't let Repotted read it.
+- **Skipped** in a note names something the apply leaves out, and says why.
+  Usually, GitHub doesn't offer it there, such as a ruleset on a private
+  repository on the free plan, or wouldn't let Repotted read it.
 
 A review isn't saved. If you leave the page before **Apply now**, your one-off
 edits, what you left out, and the values of secrets are gone.
@@ -66,7 +67,8 @@ edits, what you left out, and the values of secrets are gone.
 
 One-off edits are changes on top of the profiles for a single apply. They come
 before the review when you start an apply from a repository's panel. In other
-applies to one repository, **Back to edits** opens them.
+applies to one repository, **Back to edits** opens them. An apply to
+repositories that you selected in the list has none.
 
 **Change settings once** applies settings with no profile at all, to one
 repository or several. **Edit** opens the same editor as for a profile, and

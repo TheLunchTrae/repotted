@@ -55,7 +55,8 @@ around: whatever the profiles don't list is deleted.
 
 Saving a profile changes no repository's settings. If the change gives
 repositories something new, Repotted offers to review an apply to them. After
-**Not now**, their rows say **Profile changed** until you apply.
+**Not now**, their rows say **Profile changed**, or **Not applied** if nothing
+was ever applied to them.
 
 Deleting a profile takes it off the repositories and folders that use it. What
 was already applied stays on GitHub.
@@ -78,8 +79,9 @@ repositories it reaches. For a new value of a shared variable, it offers to
   ruleset, environment, or Actions policy by itself.
 - **Remove** in a profile takes out the link. The entry stays on GitHub, unless
   the repository has full section ownership of that section.
-- A definition can't be deleted while a profile or an environment links to it.
-  Deleting it leaves the entry on GitHub, with the same exception.
+- A definition can't be deleted while a profile, an environment, or a
+  repository's own settings links to it. Deleting it leaves the entry on GitHub,
+  with the same exception.
 
 A profile can't build on another profile. To combine them, [give a repository
 both](repositories.md#which-value-wins).
