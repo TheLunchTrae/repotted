@@ -44,19 +44,17 @@ browser.
   and POSIX paths, the user's local folder through the File System Access API,
   and its GitHub client for the session. It also holds the opener of the
   page's IndexedDB stores, which the local folder and the kept files share.
-- `src/guide/`: the user guide at <https://repotted.dev/guide>, which
-  [The guide](#the-guide) describes.
 - `tests/`: the same folders as `src/app/`, with `engine/` for the engine's
   stand-ins, `support/` for the fake browser, and `layout/` for the layout
   check. `worker.test.ts` tests the Worker.
 - `aliases.ts`: the engine's Node modules and what stands in for each in the
-  page. `build.ts`, `render-guide.ts`, and the root `vitest.config.ts` read it.
+  page. `build.ts` and the root `vitest.config.ts` read it.
 - `static/`: the HTML, the CSS, the fonts, the tab icon, and `_headers`, the
   headers Cloudflare adds to every static file. `favicon.ico` is `favicon.svg`
   drawn at 16, 32, and 48 pixels, for browsers that don't take an SVG icon.
 - `build.ts`: copies `static/` into `dist/`, bundles the page into
-  `dist/app.js`, and writes the guide's pages, which `render-guide.ts`
-  renders. Wrangler runs it before every deploy and dev session.
+  `dist/app.js`, and writes the pages of [the user guide](user-guide.md), which
+  `packages/docs` renders. Wrangler runs it before every deploy and dev session.
 - `wrangler.jsonc`: the Worker's config. `assets.run_worker_first` sends only
   `/api/*` to the Worker; Cloudflare serves every other path from `dist/`, and a
   path with no file gets `index.html`, for the app's own routes. The Worker's
@@ -444,7 +442,7 @@ engine's in-memory files, in one of three folders:
   a config repository, with the engine's sync record in it. `syncFolder`
   brings it and the repository in line through GitHub's API, as it does a
   folder on disk for the CLI, so first syncs follow
-  [the CLI's rules](https://repotted.dev/guide/command-line#sync).
+  [the CLI's rules](https://repotted.dev/guide/command-line#sync-profiles-with-github).
 
 Changes to the folder take turns in one queue (`#folderTurns`), so nothing
 reads it while it is being changed. Syncs run one at a time in a second queue
@@ -1255,48 +1253,6 @@ answer that libsodium made. It is part of `app.js`, of which it is about 18 KB
 of 400 KB compressed. Loaded only when a value is written, it could fail to load
 once the changes are on GitHub, and a browser may remember a failed `import()`
 until the page is reloaded, which would lose the values.
-
-## The guide
-
-The user guide is part of the site, at `/guide`, and has no other copy. Its
-pages are plain HTML files that the build renders from TSX, with no script.
-They aren't routes of the app, for three reasons:
-
-- The app works in one tab at a time, and asks before it leaves unsaved work.
-  A page of its own can be read beside it, so the app's links to the guide open
-  a new tab.
-- Someone who decides whether to sign in can read it first, and a search engine
-  can too.
-- The app's bundle doesn't grow with the text.
-
-`src/guide/` holds it:
-
-- `pages/`: one file for each page: its address, title, summary, and sections.
-  Each section has an `id`, which is its address on the page. Links use it, so
-  it stays when the title changes.
-- `contents.ts`: the pages in reading order, in the groups that the menu shows.
-  A new page goes there, and its address in `GuideSlug` in `page.ts`.
-- `parts.tsx`: what the text is made of. `Ui` holds the words on a control,
-  written as the app shows them. `GuideLink` links to another page or a part of
-  one.
-- `document.tsx` and `render.tsx`: the frame around a page, and the HTML files.
-  On a phone the list of pages is a popover that a button in the header opens,
-  since that needs no script. Its link to the top needs none either: it is far
-  down the page, and `guide.css` sticks it to the bottom once it is scrolled to.
-
-Cloudflare serves `guide.html` at `/guide` and `guide/applying.html` at
-`/guide/applying`; an address under `/guide` with no page gets the app, like any
-other path. The pages take `app.css` for the colors, fonts, and buttons,
-and `static/guide.css` for their own layout, where the text is a step larger
-than the app's, since it's there to be read.
-
-`tests/guide/` checks that each link within the guide leads somewhere, that the
-pages hold nothing the Content Security Policy refuses, and that the page on the
-profile file names every section a profile can hold, with its keys. `scripts/check-docs.mjs` checks
-the links from the repository to the guide and back, and the layout check opens
-every page at each width. Nothing checks what the rest of the text says, so a
-change to what Repotted does or says changes the guide in the same pull request.
-In the app, `views/layout/guide-link.tsx` links to a page.
 
 ## Headers
 

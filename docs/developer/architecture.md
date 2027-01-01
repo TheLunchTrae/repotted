@@ -405,7 +405,7 @@ A profile with an owner type makes `createPlan` read the repository first and
 throw `OwnerMismatchError` when its `owner.type` is the other kind, before any
 section reads. Batch reports it per member as `owner_mismatch`.
 
-[Merge settings](https://repotted.dev/guide/profile-file#dependent-settings) and
+[Merge settings](https://repotted.dev/guide/profile-file#settings-that-need-another-one) and
 [`prevent_self_review`](https://repotted.dev/guide/profile-file#environments) are checked before
 anything is written. `mergeSettingsProblems` in `schema.ts` runs on the
 profile alone when it loads, and again at plan time with the profile laid over

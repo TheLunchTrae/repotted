@@ -147,7 +147,7 @@ function AccountMenu({ account, user, router, onSignOut, holdsPageLinks }: Accou
           </Link>
         )}
         {holdsPageLinks && (
-          <GuideLink class="menu-item" page="">
+          <GuideLink class="menu-item" href="/guide">
             Guide
           </GuideLink>
         )}
@@ -196,7 +196,7 @@ export function Shell({ status, account, user, router, onSignOut, children }: Sh
         )}
         <div class="shell-bar-end">
           {!onPhone && (
-            <GuideLink class="nav-link" page="">
+            <GuideLink class="nav-link" href="/guide">
               Guide
             </GuideLink>
           )}

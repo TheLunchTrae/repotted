@@ -94,29 +94,22 @@ test('reports links between the guide and the repository that lead nowhere', asy
       'See [a page](https://repotted.dev/guide/gone) and [a section](https://repotted.dev/guide/access#gone).',
     ].join('\n'),
     'examples/use.md': '# Use\n',
-    'packages/web/src/guide/pages/introduction.tsx': "export const introduction = {\n  slug: '',\n};\n",
-    'packages/web/src/guide/pages/access.tsx': [
-      'export const access = {',
-      "  slug: 'access',",
-      '  sections: [',
-      '    {',
-      "      id: 'sign-in',",
-      '      body: <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#use">Use</a>,',
-      '    },',
-      '    {',
-      "      id: 'more',",
-      '      body: <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#gone">Gone</a>,',
-      '    },',
-      '  ],',
-      '};',
-      'const gone = <a href="https://github.com/TheLunchTrae/repotted/blob/main/examples/gone.yaml">Gone</a>;',
+    'packages/docs/en-US/introduction.md': 'Start here.\n',
+    'packages/docs/en-US/access.md': [
+      '## Sign in',
+      '',
+      'See [use](https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#use) and',
+      '[gone](https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#gone).',
+      'See [a file](https://github.com/TheLunchTrae/repotted/blob/main/examples/gone.yaml).',
+      'See [the start](introduction.md#gone).',
     ].join('\n'),
   });
 
   expect(violations).toEqual([
     'docs/developer/guide.md:2: link to https://repotted.dev/guide/gone: the guide has no such page',
     'docs/developer/guide.md:2: link to https://repotted.dev/guide/access#gone: the page has no such section',
-    'packages/web/src/guide/pages/access.tsx:10: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#gone: no such heading',
-    'packages/web/src/guide/pages/access.tsx:14: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/gone.yaml: no such file',
+    'packages/docs/en-US/access.md:4: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#gone: no such heading',
+    'packages/docs/en-US/access.md:5: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/gone.yaml: no such file',
+    'packages/docs/en-US/access.md:6: link to introduction.md#gone: no such heading',
   ]);
 });

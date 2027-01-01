@@ -64,7 +64,7 @@ that needs another permission gets its row there.
 ## What a profile covers
 
 `schema.ts` holds every key a profile takes, and
-[The profile file](https://repotted.dev/guide/profile-file#sections) lists them by section. The
+[The profile file](https://repotted.dev/guide/profile-file#what-each-section-holds) lists them by section. The
 repository and merge settings are fields of `PATCH /repos/{owner}/{repo}`,
 except those at endpoints of their own, which `repositoryEndpoints` in
 `packages/core/src/plan/sections/repository.ts` lists with their paths.

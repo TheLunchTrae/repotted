@@ -20,12 +20,12 @@ release, or package:
 
 A change updates its documentation in the same pull request:
 
-- User documentation is the guide at repotted.dev/guide. Its pages are TSX in
-  `packages/web/src/guide/pages`, and they cover the web app, the CLI, the MCP
-  server, and the profile file. Don't add user documentation in Markdown.
+- User documentation is the guide at repotted.dev/guide, which is Markdown in
+  `packages/docs/en-US`. It covers the web app, the CLI, the MCP server, and the
+  profile file.
 - Developer documentation is Markdown in `docs/developer`.
-  [The guide](docs/developer/web-app.md#the-guide) there says how the user
-  guide is built.
+  [The user guide](docs/developer/user-guide.md) there says how the guide is
+  written and built.
 
 ## Checks
 

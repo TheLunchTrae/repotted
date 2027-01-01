@@ -250,6 +250,31 @@ importers:
         specifier: ~4.6.7
         version: 4.6.7
 
+  packages/docs:
+    dependencies:
+      '@repotted/web':
+        specifier: workspace:*
+        version: link:../web
+      marked:
+        specifier: ^18.4.4
+        version: 18.4.4
+      preact:
+        specifier: ^11.2.0
+        version: 11.3.0(preact-render-to-string@6.8.4)
+      preact-render-to-string:
+        specifier: ^6.8.4
+        version: 6.8.4(preact@11.3.0)
+      yaml:
+        specifier: ~2.9.1
+        version: 2.9.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@repotted/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/web:
     dependencies:
       '@noble/ciphers':
@@ -283,9 +308,6 @@ importers:
       fake-indexeddb:
         specifier: ^6.2.8
         version: 6.2.9
-      preact-render-to-string:
-        specifier: ^6.8.4
-        version: 6.8.4(preact@11.3.0)
       wrangler:
         specifier: ^4.171.0
         version: 4.176.0(@types/node@26.6.12)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -2174,6 +2196,11 @@ packages:
 
   magic-string@1.5.1:
     resolution: {integrity: sha512-moag5MKy0yEu7j9XCuhob2sKCCnflNEAS3hIDi1Pra8zmU+V+A2rLXYzIvibdYWyAXW6ZPhYBMcgGsweR+uEWA==}
+
+  marked@18.4.4:
+    resolution: {integrity: sha512-ckL5Z3LCJOwBqkBvc8CyXeLTQEuudO3UPs7aqAt//ffRQX8vsX/T5aIHmyl4ppMXUwQbZCRzGCQVtlYRgPbGkA==}
+    engines: {node: '>= 20'}
+    hasBin: true
 
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
@@ -4214,6 +4241,8 @@ snapshots:
   magic-string@1.5.1:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  marked@18.4.4: {}
 
   math-intrinsics@1.1.0: {}
 

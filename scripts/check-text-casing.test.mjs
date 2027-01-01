@@ -89,3 +89,40 @@ test('reports capitalized words in labels and messages unless they name somethin
     `packages/web/src/views/view.tsx:25: "Branch" in "Copy your Tag to each Branch. Open the Repositories page." ${message}`,
   ]);
 });
+
+test("reads the guide's Markdown, where code and bold words keep their own form", async () => {
+  const violations = await check({
+    'packages/docs/en-US/page.md': [
+      '---',
+      'title: Two Words',
+      'summary: >-',
+      '  What a Profile holds.',
+      '---',
+      '',
+      '## Reusable Rulesets',
+      '',
+      'Click **Review',
+      'apply**, or run `repotted Plan.` Then read [the Diff](plan.md).',
+      '',
+      '- **Saved first.** Each Ruleset is saved.',
+      '',
+      '| Setting | What it does |',
+      '| --- | --- |',
+      '| `Name` | Names a Tag |',
+      '',
+      '```yaml',
+      'name: Two Words In Code',
+      '```',
+    ].join('\n'),
+  });
+
+  const inGuide = violations.filter((violation) => violation.startsWith('packages/docs/'));
+  expect(inGuide.map((violation) => violation.replace(/ is capitalized.*$/u, ''))).toEqual([
+    'packages/docs/en-US/page.md:2: "Words" in "Two Words"',
+    'packages/docs/en-US/page.md:4: "Profile" in "What a Profile holds."',
+    'packages/docs/en-US/page.md:7: "Rulesets" in "Reusable Rulesets"',
+    'packages/docs/en-US/page.md:9: "Diff" in "Click control, or run code. Then read the Diff."',
+    'packages/docs/en-US/page.md:12: "Ruleset" in "Saved first. Each Ruleset is saved."',
+    'packages/docs/en-US/page.md:16: "Tag" in "Names a Tag"',
+  ]);
+});

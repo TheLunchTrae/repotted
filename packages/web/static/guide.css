@@ -139,7 +139,7 @@
   line-height: 1.5;
 }
 
-.guide-content > :is(p, .guide-code, .guide-note) {
+.guide-introduction > * {
   margin-top: 16px;
 }
 
@@ -236,141 +236,6 @@
   line-height: 1.45;
 }
 
-.guide-terms {
-  display: grid;
-  gap: 14px;
-}
-
-.guide-terms > div {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  gap: 4px 14px;
-}
-
-.guide-terms dd {
-  margin: 0;
-}
-
-.guide-flow {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 28px;
-  padding: 0;
-  list-style: none;
-}
-
-.guide-flow li {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--panel-radius);
-  background: var(--surface);
-  line-height: 1.4;
-}
-
-.guide-flow li + li::before {
-  content: '→' / '';
-  position: absolute;
-  inset-inline-start: -23px;
-  top: 14px;
-  color: var(--link);
-  font-size: 18px;
-  line-height: 1.2;
-}
-
-.guide-flow span,
-.guide-layers span {
-  color: var(--muted);
-  font-size: var(--text-detail);
-}
-
-.guide-layers {
-  display: grid;
-  gap: 8px;
-  padding: 0;
-  list-style: none;
-  counter-reset: layer;
-}
-
-.guide-layers li {
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  column-gap: 10px;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--panel-radius);
-  background: var(--surface);
-  counter-increment: layer;
-}
-
-.guide-layers li::before {
-  content: counter(layer);
-  grid-row: span 2;
-  align-self: center;
-  color: var(--link);
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.guide-example {
-  display: grid;
-  grid-template-columns: 5fr 6fr;
-  gap: 12px;
-  margin: 0;
-}
-
-.guide-example-part {
-  padding: 12px 6px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--panel-radius);
-  background: var(--surface);
-}
-
-.guide-example-rows {
-  padding: 0;
-  list-style: none;
-}
-
-.guide-example-rows li {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 37px;
-  padding: 7px 10px;
-  border-top: 1px solid var(--border);
-  font-size: var(--text-detail);
-  line-height: 1.4;
-}
-
-.guide-example-rows li > :last-child {
-  flex: none;
-}
-
-.guide-value {
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: var(--tint);
-  font-weight: 500;
-}
-
-.guide-value-before {
-  background: var(--remove-bg);
-  color: var(--remove);
-}
-
-.guide-value-after {
-  background: var(--add-bg);
-  color: var(--add);
-}
-
-.guide-example figcaption {
-  grid-column: 1 / -1;
-}
-
 .guide-neighbors {
   display: flex;
   justify-content: space-between;
@@ -457,21 +322,6 @@
   .guide-table :is(th, td) {
     padding: 9px;
     hyphens: auto;
-  }
-
-  .guide-flow,
-  .guide-terms > div {
-    grid-template-columns: 1fr;
-  }
-
-  .guide-flow li + li::before {
-    inset-inline-start: 50%;
-    top: -26px;
-    rotate: 90deg;
-  }
-
-  .guide-example {
-    grid-template-columns: 1fr;
   }
 }
 

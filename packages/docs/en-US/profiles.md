@@ -1,0 +1,95 @@
+---
+title: Profiles
+summary: >-
+  What a capture leaves out, how drafts work, and how rulesets, labels, and
+  other entries are matched and replaced.
+---
+
+## Capture a repository
+
+A capture reads a repository into a new profile and changes nothing on it. It
+leaves out what belongs to that one repository: its description, website,
+visibility, topics, the domain of its Pages site, its variables, and the names
+of its secrets. If GitHub wouldn't show Repotted a setting, the new profile's
+page says so.
+
+A captured profile manages everything else the repository had, down to the name
+of its default branch. Before you apply it elsewhere, use **Stop managing** and
+**Take out** for what each repository should decide for itself. Custom
+properties and autolinks are captured too, but the editor doesn't show them:
+[take those out in the file](#what-the-editor-doesnt-show).
+
+## Drafts
+
+**Save as draft** keeps changes that aren't ready. Drafts are saved and synced,
+but no apply uses them. **Save** always finishes the whole draft along with your
+other changes. To keep it waiting, use **Save as draft** again.
+
+## Rulesets in a profile
+
+What you leave alone in a ruleset stays as each repository has it. Three parts
+are taken whole once you set them: the branches it covers, the rules, and the
+bypass list. Applying then removes any other rule or bypass that the ruleset
+has, and all of them if your list is empty. **Leave its rules to GitHub** and
+**Leave it to GitHub** stop managing them instead.
+
+Repotted finds a ruleset by its name. If a repository has one with the same
+name, applying updates it. If you rename a ruleset in a profile, applying makes
+a new one and leaves the old one there. To delete one from repositories, open it
+and choose **Remove it from the repository**. Names, renaming, and removing work
+the same way for environments, variables, and Actions policies. Removing an
+environment also deletes its secrets and variables.
+
+On GitHub's free plan, private repositories can't have rulesets. An apply skips
+them there, and the review says so.
+
+## Allowed action patterns
+
+GitHub accepts a pattern that matches nothing, and says nothing. Repotted looks
+up each pattern under **Allowed action patterns** on GitHub, and says below the
+box what it matches, so you notice a misspelled name.
+
+## Labels
+
+List the labels every repository should have. A label the profile doesn't list
+stays where it is.
+
+To rename one without losing it on issues, put its old name under **Renamed
+from**. Repotted then renames the label where a repository still has the old
+one. If a repository has both, it updates the new one and leaves the old one,
+since GitHub can't merge two labels.
+
+## Personal accounts and organizations
+
+Some settings exist only for repositories that an organization owns, such as
+teams and push rulesets. A profile can be for:
+
+- **Personal accounts**: the editor hides what only organizations have.
+- **Organizations**: everything shows.
+- **Any owner**: everything shows, and what only organizations have is marked.
+
+A new profile is for any owner unless you choose otherwise, and a captured one
+is for the kind of owner its repository has. A profile for one kind can't be
+applied to a repository of the other kind, or together with a profile of the
+other kind. **Change** under the profile's name picks another, and lists what
+the profile would stop managing first.
+
+## Delete a profile
+
+Deleting a profile takes it off the repositories and folders that use it. What
+was already applied stays on GitHub. If you keep profiles in a GitHub
+repository, its history still has the file. If you keep them in this browser, or
+in a folder on your computer, it's gone.
+
+## What the editor doesn't show
+
+A few things can be set only in the profile's file, such as topics, custom
+properties, autolinks, and who has to approve a deployment to an environment.
+The editor keeps them, and reviews show what they change.
+
+**Show YAML** shows the file, but doesn't edit it. To change it, edit the file
+where you keep your profiles, and click **Sync**. If you keep them in this
+browser, **Export** the profile, edit the file, and **Import** it under a new
+name. [The profile file](profile-file.md) describes everything it can hold.
+
+Saving in the editor removes keys that Repotted doesn't know.

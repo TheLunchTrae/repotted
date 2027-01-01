@@ -1,9 +1,11 @@
 import { profileFileJsonSchema } from '@repotted/core';
 import { expect, test } from 'vitest';
 
-import { guideFiles } from '../../src/guide/render.js';
+import { renderMarkdown } from '../src/markdown.js';
+import { renderGuideFolder } from '../src/render.js';
 
-const pages = new Map(guideFiles().map(({ path, html }) => [`/${path.replace('.html', '')}`, html]));
+const files = await renderGuideFolder(new URL('../en-US/', import.meta.url));
+const pages = new Map(files.map(({ address, html }) => [address, html]));
 
 function attributes(html: string, name: string): string[] {
   return [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'gu'))].map((match) => match[1] ?? '');
@@ -55,4 +57,52 @@ test('the pages hold nothing that the Content Security Policy refuses', () => {
   for (const [address, html] of pages) {
     expect(html, address).not.toMatch(/<script|<style|\sstyle=|\son[a-z]+=/u);
   }
+});
+
+test('Markdown becomes the HTML that the style sheet expects', () => {
+  const { introduction, sections } = renderMarkdown(
+    [
+      'See [applying](applying.md#the-review) and [GitHub](https://github.com/?a=1&b=2).',
+      '',
+      '## What `plan` prints',
+      '',
+      '> A note.',
+      '',
+      '| Key | Value |',
+      '| --- | --- |',
+      '| `a\\|b` | 1 < 2 |',
+      '',
+      '```yaml',
+      'name: "<app>"',
+      '```',
+    ].join('\n'),
+    (page) => `/guide/${page}`,
+  );
+
+  expect(introduction).toBe(
+    '<p>See <a href="/guide/applying#the-review">applying</a> and <a href="https://github.com/?a=1&amp;b=2">GitHub</a>.</p>\n',
+  );
+  expect(sections).toEqual([
+    {
+      anchor: 'what-plan-prints',
+      title: 'What plan prints',
+      html: [
+        '<h2 id="what-plan-prints">What <code>plan</code> prints</h2>',
+        '<div class="guide-note"><p>A note.</p>\n</div>',
+        '<div class="guide-table"><table><thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>',
+        '<tbody><tr><td><code>a|b</code></td><td>1 &lt; 2</td></tr></tbody></table></div>',
+        '<pre class="guide-code" tabindex="0" role="region" aria-label="Example: What plan prints">',
+        '<code>name: &quot;&lt;app>&quot;</code></pre>',
+      ].join(''),
+    },
+  ]);
+});
+
+test('a page with HTML in it, or a link to a page that the guide lacks, stops the build', () => {
+  expect(() => renderMarkdown('<br>', (page) => page)).toThrow('Write this in Markdown, not HTML: <br>');
+  expect(() =>
+    renderMarkdown('[Gone](gone.md)', (page) => {
+      throw new Error(`no ${page}`);
+    }),
+  ).toThrow('no gone');
 });

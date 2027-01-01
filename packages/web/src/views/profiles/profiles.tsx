@@ -794,7 +794,7 @@ export function ProfilesPage({
             </Link>
             <p>
               New to profiles? The guide says{' '}
-              <GuideLink class="link link-in-text" page="how-it-works">
+              <GuideLink class="link link-in-text" href="/guide/how-it-works">
                 how Repotted works
               </GuideLink>
               .

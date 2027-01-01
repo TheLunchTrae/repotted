@@ -13,6 +13,7 @@ import ts from 'typescript';
 // is its Cloudflare Worker.
 const properNames = new Set([
   'Actions',
+  'Administration',
   'App',
   'Chrome',
   'Chromium',
@@ -54,13 +55,13 @@ const controlNouns =
   /^(?:button|card|checkbox|column|dialog|editor|field|filter|link|list|menu|option|page|panel|section|switch|tab|toggle)$/iu;
 const sources = execFileSync(
   'git',
-  ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.ts', '*.tsx'],
+  ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.ts', '*.tsx', '*.md'],
   {
     encoding: 'utf8',
   },
 )
   .split('\0')
-  .filter((file) => file.startsWith('packages/web/src/') && existsSync(file));
+  .filter((file) => /^packages\/(?:web\/src|docs\/en-US)\//u.test(file) && existsSync(file));
 
 // `{' '}` between two pieces of text, or whitespace between elements.
 function isSpacer(node) {
@@ -158,12 +159,58 @@ function textsIn(file) {
   return texts;
 }
 
+// The guide's text, a paragraph, list item, heading, or table cell at a time.
+// Code, and bold words that name a control as the app shows it, keep their own
+// form, so a word in lowercase stands in for them.
+function textsInMarkdown(file) {
+  const texts = [];
+  let fenced = false;
+  let paragraph;
+  const finish = () => {
+    const text = (paragraph?.text ?? '')
+      .replaceAll(/`[^`]*?([.!?:…]?)`/gu, 'code$1')
+      .replaceAll(/\*\*[^*]*[^*.]\*\*/gu, 'control')
+      .replaceAll('**', '')
+      .replaceAll(/\[([^\]]*)\]\([^)]*\)/gu, '$1');
+    if (/\p{L}/u.test(text)) {
+      texts.push({ file, line: paragraph.line, text, start: true, end: true });
+    }
+    paragraph = undefined;
+  };
+  for (const [index, source] of readFileSync(file, 'utf8').split('\n').entries()) {
+    const line = source.replace(/^[\s>]+/u, '');
+    if (line.startsWith('```')) {
+      fenced = !fenced;
+    }
+    if (fenced || line === '' || /^(?:```|---$|\|[\s|-]*$)/u.test(line)) {
+      finish();
+      continue;
+    }
+    const opening = /^(?:#+ |- |\d+\. |\||title: |summary: (?:>-)?)/u.exec(line)?.[0];
+    const text = line.slice(opening?.length ?? 0);
+    if (line.startsWith('|')) {
+      finish();
+      for (const cell of text.split('|')) {
+        paragraph = { line: index + 1, text: cell.trim() };
+        finish();
+      }
+    } else if (opening !== undefined || paragraph === undefined) {
+      finish();
+      paragraph = text === '' ? undefined : { line: index + 1, text };
+    } else {
+      paragraph.text += ` ${text}`;
+    }
+  }
+  finish();
+  return texts;
+}
+
 const bare = (word) => word.replace(/^[^\p{L}\p{N}]+/u, '').replace(/(?:['’]s)?[^\p{L}\p{N}]*$/u, '');
 const isCapitalized = (word) => /^\p{Lu}\p{Ll}/u.test(word);
 // Acronyms, identifiers, key names in code, and numbers keep their own form.
 const keepsItsForm = (word) => /^[\p{Lu}\d]{2,}s?$/u.test(word) || /[\d_./@`=+]/u.test(word);
 
-const texts = sources.flatMap(textsIn);
+const texts = sources.flatMap((file) => (file.endsWith('.md') ? textsInMarkdown(file) : textsIn(file)));
 // Text that names another control quotes that control's label as written.
 const labels = new Set(texts.filter(({ start, text }) => start && text.split(' ').length <= 6).map(({ text }) => text));
 // The longest label that text starts with, as whole words.
