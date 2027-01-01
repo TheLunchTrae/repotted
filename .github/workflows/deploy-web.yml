@@ -55,8 +55,8 @@ jobs:
       run:
         shell: bash
     steps:
-      # The environments allow only main too; this says so plainly if its
-      # branch rule is ever loosened.
+      # The environments allow only main too; this says so plainly if
+      # a branch rule is ever loosened.
       - name: Require main
         run: |
           if [[ $GITHUB_REF != refs/heads/main ]]; then
