@@ -3142,6 +3142,10 @@ select.field {
   padding-inline-end: 52px;
 }
 
+.compare-row > .github-link:focus-visible {
+  outline-offset: -2px;
+}
+
 .compare-row > .github-link {
   position: absolute;
   inset-block-start: 6px;
@@ -3299,7 +3303,7 @@ select.field {
   gap: 8px 12px;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 600px) {
   .batch-member-actions {
     flex-basis: 100%;
   }
