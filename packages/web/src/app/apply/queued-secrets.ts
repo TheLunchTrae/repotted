@@ -99,13 +99,21 @@ export class SecretsNotSetError extends Error {
   readonly changes: number;
   readonly secretsSet: number;
   readonly fillersSet: number;
+  readonly secretsNotSet: readonly SecretPlace[];
 
-  constructor(written: Pick<SecretsOfApply, 'changes' | 'secretsSet' | 'fillersSet'>, secretsNotSet: string) {
-    super(secretsNotSet);
+  constructor(
+    written: Pick<SecretsOfApply, 'changes' | 'secretsSet' | 'fillersSet' | 'secrets'>,
+    whyTheyAreNotSet: string,
+  ) {
+    super(whyTheyAreNotSet);
     this.name = 'SecretsNotSetError';
     this.changes = written.changes;
     this.secretsSet = written.secretsSet;
     this.fillersSet = written.fillersSet ?? 0;
+    this.secretsNotSet = written.secrets.map(({ name, environment }) => ({
+      name,
+      ...(environment === undefined ? {} : { environment }),
+    }));
   }
 }
 

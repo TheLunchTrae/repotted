@@ -669,3 +669,71 @@ test('self-review can be prevented only where there are reviewers', async () => 
   expect(entry(editor, 'environments', 'preview').applyProblem).toContain("reviewers can't be added here");
   expect(apply.holdsInvalidEdits.value).toBe(true);
 });
+
+test('a new entry whose name someone else took first is kept over theirs, or reset', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  await editor.addEntry('labels', { name: 'idea', color: '00ff00' });
+  github.state.labels.push({ id: 1, default: false, name: 'Idea', color: 'ffffff', description: 'Theirs' });
+
+  await apply.review();
+
+  expect(editor.problemsBlockingSave.value).toHaveLength(1);
+  await editor.keepEntry(editor.entries.value.labels[0]!);
+  expect(editor.problemsBlockingSave.value).toEqual([]);
+  await apply.review();
+  await apply.apply();
+  expect(github.state.labels).toMatchObject([{ id: 1, name: 'idea', color: '00ff00', description: 'Theirs' }]);
+});
+
+function secretsAsked(apply: Apply): readonly string[] {
+  const state = apply.state.value;
+  return state.kind === 'reviewed'
+    ? state.secretGroups.flatMap(({ secrets }) => secrets.map(({ name, state: found }) => `${name} ${found}`))
+    : [describeState(state)];
+}
+
+test('only the secrets that an apply did set are done, whoever else set one meanwhile', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  editor.setSecretToReplace({ name: 'NPM_TOKEN' }, true);
+  editor.setSecretToReplace({ name: 'OLD_KEY' }, true);
+  await apply.review();
+  apply.secretValues.type({ name: 'NPM_TOKEN' }, 'mine');
+  apply.secretValues.type({ name: 'OLD_KEY' }, 'also mine');
+  Object.assign(github.state.secrets.find(({ name }) => name === 'OLD_KEY') ?? {}, {
+    updated_at: '2026-12-01T00:00:00Z',
+  });
+
+  await apply.apply();
+
+  expect(secretsAsked(apply)).toEqual(['OLD_KEY set']);
+  expect(apply.secretsToSet.value.map(({ name }) => name)).toEqual(['OLD_KEY']);
+  await apply.apply();
+  expect(apply.state.value.kind).toBe('applied');
+});
+
+test('a new secret that someone else added first still gets the value typed here', async () => {
+  const github = repositoryWithEverything();
+  const { apply, editor } = await openedOn(github);
+  await editor.addEntry('secrets', { name: 'FRESH' });
+  const production = entry(editor, 'environments', 'production');
+  await editor.changeEntry(production, {
+    ...production.entry,
+    secrets: [{ name: 'DEPLOY_KEY' }, { name: 'LEGACY_TOKEN' }, { name: 'ADDED' }],
+  });
+  await editor.takeOut(entry(editor, 'environments', 'staging'));
+  await apply.review();
+  apply.secretValues.type({ name: 'FRESH' }, 'one');
+  apply.secretValues.type({ name: 'ADDED', environment: 'production' }, 'two');
+  github.state.secrets.push({ name: 'FRESH', updated_at });
+  github.state.environments[0]?.secrets?.push({ name: 'ADDED', updated_at });
+  github.fail('DELETE /repos/lunch/app/environments/staging', answered(500, 'Server Error'), 1);
+
+  await apply.apply();
+
+  expect(secretsAsked(apply).toSorted()).toEqual(['ADDED set', 'FRESH set']);
+  expect(apply.secretsToSet.value).toHaveLength(2);
+  await apply.apply();
+  expect(apply.state.value.kind).toBe('applied');
+});

@@ -31,6 +31,7 @@ import { dirname, join } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { failureMessage, messageOf, succeeds } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
+import { isSameSecret } from '../profile-editor/secret-names.js';
 import { builtInFolder, isBuiltIn } from '../profiles/built-in-profile.js';
 import {
   assignedProfilesAround,
@@ -239,6 +240,7 @@ export class Apply {
   #startedFromGitHub = false;
   /** Whether what the repository has may have changed by this apply since it was read, as when it stopped partway. */
   #existingSettingsAreOutOfDate = false;
+  #secretsSetSinceRead: readonly SecretPlace[] = [];
   /** Its page is gone, so the queue is what can say that something wasn't written. */
   #leftWhileApplying = false;
   /** Counts what the state can go out of date by, so work that lands late changes nothing. */
@@ -372,12 +374,13 @@ export class Apply {
     const existingFile = existingSettingsFileBeside(file);
     await rm(existingFile, { force: true });
     await createStagedApply(existingFile, repository, [], [], existing.profile);
-    editor.tellWhatWasRead(existing);
+    editor.tellWhatWasRead(existing, this.#secretsSetSinceRead);
     await editor.load();
     if (editor.loadError.value !== undefined) {
       throw new Error(editor.loadError.value);
     }
     this.#existingSettingsAreOutOfDate = false;
+    this.#secretsSetSinceRead = [];
   }
 
   #openOn(editor: ProfileEditor, repository: string, problem?: string): ApplyState {
@@ -761,8 +764,12 @@ export class Apply {
         if (!current() || this.#leftWhileApplying) {
           throw error;
         }
+        if (error instanceof SecretsNotSetError) {
+          this.#secretsSetSinceRead = request.secrets.secrets.filter(
+            (secret) => !error.secretsNotSet.some((place) => isSameSecret(place, secret)),
+          );
+        }
         if (error instanceof StalePlanError) {
-          this.#existingSettingsAreOutOfDate = false;
           return this.#reviewFrom(state.repository, file, current, {
             whatHappened: `${state.repository} changed since you reviewed this apply, so nothing was written.`,
             whatTheReviewShows: 'This is what it needs now.',

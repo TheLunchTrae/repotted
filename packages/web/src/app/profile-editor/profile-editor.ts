@@ -564,6 +564,7 @@ export class ProfileEditor {
   readonly notRead = signal<readonly Warning[]>([]);
   readonly #existingSecrets = signal<readonly ExistingSecret[]>([]);
   readonly #secretsToReplace = signal<readonly SecretPlace[]>([]);
+  #secretsSetSinceLoad: readonly SecretPlace[] = [];
   /** What it saves into, in a sentence: a profile, a repository's own settings, or one apply. */
   readonly placeInProse: string;
   /** The list of allowed action patterns that is checked against GitHub and that a found action goes into. */
@@ -1288,10 +1289,35 @@ export class ProfileEditor {
     return this.#existingSecrets.value.find((secret) => isSameSecret(secret, place))?.updated_at;
   }
 
-  /** Told before a `load` of the file that holds the settings themselves. */
-  tellWhatWasRead({ warnings, secrets }: Pick<ExistingSettings, 'warnings' | 'secrets'>): void {
+  /**
+   * Told before a `load` of the file that holds the settings themselves.
+   * `secretsSet` have got their new values since the last one.
+   */
+  tellWhatWasRead(
+    { warnings, secrets }: Pick<ExistingSettings, 'warnings' | 'secrets'>,
+    secretsSet: readonly SecretPlace[] = [],
+  ): void {
     this.notRead.value = warnings;
     this.#existingSecrets.value = secrets;
+    this.#secretsSetSinceLoad = secretsSet;
+    for (const place of secretsSet) {
+      this.setSecretToReplace(place, false);
+    }
+  }
+
+  /** The names that the edits add, each to get a value on the review. */
+  #newSecrets(): readonly SecretPlace[] {
+    const { secrets, environments } = this.#entryEdits.rows.value;
+    return [
+      ...secrets
+        .filter((row) => row.entry !== undefined && row.savedName === undefined)
+        .map((row) => ({ name: row.nameNowOrBefore })),
+      ...environments.flatMap((row) =>
+        secretNamesIn(row.entry)
+          .filter((name) => !secretNamesIn(row.saved).some((listed) => isSameSecretName(listed, name)))
+          .map((name) => ({ name, environment: row.savedName ?? row.nameNowOrBefore })),
+      ),
+    ];
   }
 
   /**
@@ -1305,7 +1331,7 @@ export class ProfileEditor {
     const known = new Set(this.notRead.value.map(placeOf));
     const changed = Object.values(this.entries.value)
       .flat()
-      .filter((row) => row.savedName !== undefined && this.isEntryChanged(row));
+      .filter((row) => this.isEntryChanged(row));
     return now.find((warning) => {
       const { section, key, field, cause } = warning;
       if (
@@ -1530,6 +1556,7 @@ export class ProfileEditor {
     this.#carryReferencesChangeOver(result.saved);
     const before = this.#saved.value?.profile;
     const secretsToReplace = this.secretsToReplace.value;
+    const newSecrets = this.startsFromGitHub ? this.#newSecrets() : [];
     this.#saved.value = result.saved;
     if (this.startsFromGitHub) {
       this.#makeSettingChangesOnWhatGitHubHasNow(before);
@@ -1537,11 +1564,22 @@ export class ProfileEditor {
     this.configurationProblems.value = result.saved.problems ?? [];
     this.#entryEdits.setSaved(result.saved);
     this.#addSecretsToReplaceThatAreGone(secretsToReplace);
+    this.#replaceNewSecretsThatAreThere(newSecrets);
     this.repair.value = undefined;
     this.loadError.value = undefined;
     await this.#readBaseOwner();
     await this.#previewEdits();
     this.#findAgain();
+  }
+
+  /** A secret that someone else added first gets the value that was to be given here, as one to replace. */
+  #replaceNewSecretsThatAreThere(before: readonly SecretPlace[]): void {
+    for (const place of before) {
+      const isThere = this.#existingSecrets.value.some((secret) => isSameSecret(secret, place));
+      if (isThere && !this.#secretsSetSinceLoad.some((secret) => isSameSecret(secret, place))) {
+        this.setSecretToReplace(place, true);
+      }
+    }
   }
 
   /** A secret that someone deleted is set all the same, as a new one. */

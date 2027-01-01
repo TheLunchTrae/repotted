@@ -840,7 +840,8 @@ read at the start is named, and can't be changed.
 
 A secret there is shown by name and stays as it is. To replace one is a mark in
 the editor (`secretsToReplace`), which has the review ask for the value, so no
-value is ever in a file. Batches, and applies of a profile or an imported file,
+value is ever in a file. After an apply that stopped among its secrets, only
+those that `SecretsNotSetError` names are asked for again. Batches, and applies of a profile or an imported file,
 still hold only what they change, over `apply.yaml`.
 
 Where the store names the owner type of the repositories a file applies to

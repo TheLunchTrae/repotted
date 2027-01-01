@@ -46,13 +46,19 @@ function asGitHubHasIt(entry: Entry): Entry {
   };
 }
 
-/** GitHub takes name patterns only with the policy that they apply under, so they go with the one they were made for. */
+function takesPatterns({ deployment_branch_policy: policy }: Entry): boolean {
+  return isEntry(policy) && policy['custom_branch_policies'] === true;
+}
+
+/** GitHub takes name patterns only with the policy that they apply under, so the two go as the change has them. */
 function withPolicyOfItsPatterns(entry: Entry, changed: Entry): Entry {
-  const policy = entry['deployment_branch_policy'];
-  const takesPatterns = isEntry(policy) && policy['custom_branch_policies'] === true;
-  return entry['branch_policies'] === undefined || takesPatterns
-    ? entry
-    : { ...entry, deployment_branch_policy: changed['deployment_branch_policy'] };
+  if (entry['branch_policies'] === undefined || takesPatterns(entry)) {
+    return entry;
+  }
+  const { branch_policies: _patterns, ...withoutPatterns } = entry;
+  return takesPatterns(changed)
+    ? { ...entry, deployment_branch_policy: changed['deployment_branch_policy'] }
+    : withoutPatterns;
 }
 
 function identifiedBy(item: unknown): string {

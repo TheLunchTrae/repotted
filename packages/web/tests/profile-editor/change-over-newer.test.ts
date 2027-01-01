@@ -140,6 +140,22 @@ test('name patterns take the policy they were made for with them', () => {
   });
 });
 
+test('a policy that takes no name patterns goes without those added meanwhile', () => {
+  const anyBranch: Entry = { name: 'production', deployment_branch_policy: null };
+  const protectedBranches: Entry = {
+    ...anyBranch,
+    deployment_branch_policy: { protected_branches: true, custom_branch_policies: false },
+  };
+
+  expect(
+    entryOverNewer(anyBranch, protectedBranches, {
+      ...anyBranch,
+      deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+      branch_policies: [{ name: 'main', type: 'branch' }],
+    }),
+  ).toEqual({ entry: protectedBranches, conflicts: true });
+});
+
 const production: Entry = {
   name: 'production',
   variables: [

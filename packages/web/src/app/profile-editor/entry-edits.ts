@@ -565,7 +565,7 @@ export class EntryEdits {
       }
       if (slot.key !== key) {
         changes.delete(key);
-        changes.set(slot.key, change);
+        changes.set(slot.key, { ...change, name: nameOf(slot.applied) });
         this.#followTo(key, slot.key);
       }
       if (entry === undefined) {
