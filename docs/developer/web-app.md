@@ -1068,7 +1068,10 @@ repository as changed.
 `Apply` uses saved ownership when its source list matches the assignment;
 an explicit ownership argument overrides it for that apply. The editor offers
 the choice only where profiles apply, since it makes them the whole list for a
-section, which a one-time apply's edits never are. `BatchApply`
+section, which a one-time apply's edits never are. For the same reason the
+editor of one-off edits (`changesOneApply`) speaks of what is changed, where a
+profile's speaks of what is managed and saved: its edits go with the apply, and
+**Review changes** saves them to it, so it has no **Save**. `BatchApply`
 writes each assignment's ownership to its own staged file before planning.
 Both carry a snapshot of effective profile order and ownership through the
 review and check it after engine revalidation, before writes begin. A changed

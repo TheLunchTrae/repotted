@@ -1003,7 +1003,11 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
         )}
         <span class="muted small">
           {row.source === undefined ? (
-            'New, not saved yet.'
+            editor.changesOneApply ? (
+              'New in this apply.'
+            ) : (
+              'New, not saved yet.'
+            )
           ) : row.inDraft === 'new' ? (
             'New in the draft. It applies once you save.'
           ) : row.inDraft === 'changed' ? (
@@ -1040,7 +1044,12 @@ function EntryForm({ editor, row, entry, onBack, goTo, single, shared }: EntryFo
               onBack();
             }}
           >
-            {editor.ownSettingsOf === undefined ? 'Take out of profile' : 'Take out of its own settings'}
+            Take out of{' '}
+            {editor.changesOneApply
+              ? 'this apply'
+              : editor.ownSettingsOf === undefined
+                ? 'profile'
+                : 'its own settings'}
           </button>
         )}
       </div>
@@ -1307,7 +1316,7 @@ export function Entries({ editor, list: kind, goTo, single, shared: sharedDefini
                     <RulesetTypePill target={rulesetTarget(entry)} />
                   )}
                   {kind !== 'variables' && <span class="muted small entry-summary">{summary(row)}</span>}
-                  <EntryRowState row={row} />
+                  <EntryRowState editor={editor} row={row} />
                 </button>
                 {canBePutBack(row) && (
                   <button

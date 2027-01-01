@@ -8,7 +8,7 @@ import {
   searchWords,
 } from '../../src/app/profile-editor/setting-search.js';
 import { mkdir, writeFile } from '../../src/engine/files.js';
-import { field, write } from '../support/profile-editor.js';
+import { field, opened as openedFrom, write } from '../support/profile-editor.js';
 
 const fields = settingSections.flatMap((section) => section.groups.flatMap((group) => group.fields));
 
@@ -67,13 +67,13 @@ test('a found option shows under the setting it belongs to, which is not counted
   expect(editor.query.value).toBe('');
 });
 
-test('the filters show what is managed, unsaved, or drafted, and a row stays while it is edited', async () => {
+test('one filter at a time shows what is managed, unsaved, or drafted, and a row stays while it is edited', async () => {
   const editor = await opened(
     'repository:\n  has_wiki: false\n  has_issues: true\ndrafts:\n  repository:\n    has_projects: true\n',
   );
   await editor.set(field('repository.has_issues'), false);
 
-  editor.filter('unsaved', true);
+  editor.showOnly('unsaved');
   expect(found(editor)).toEqual(['repository.has_issues']);
 
   // Reset leaves the row where it is: what is found changes only with the search or a filter.
@@ -82,12 +82,11 @@ test('the filters show what is managed, unsaved, or drafted, and a row stays whi
   editor.search('wiki');
   expect(found(editor)).toEqual([]);
 
-  editor.filter('unsaved', false);
-  editor.filter('managed', true);
+  editor.showOnly('managed');
   editor.search('');
   expect(found(editor)).toEqual(['repository.has_issues', 'repository.has_projects', 'repository.has_wiki']);
 
-  editor.filter('drafts', true);
+  editor.showOnly('drafts');
   expect(found(editor)).toEqual(['repository.has_projects']);
   // A change over the draft keeps the setting among the drafts.
   await editor.set(field('repository.has_projects'), false);
@@ -118,41 +117,63 @@ test('a setting hidden for the value of the one above it is not found', async ()
   expect(editor.foundSummary.value).toBe('No settings match “who can create”.');
 });
 
-test('a save or a discard finds again, so what it settled leaves the filters', async () => {
+test('a save or a discard finds again, so what it settled leaves the filter', async () => {
   const editor = await opened('repository:\n  has_wiki: false\ndrafts:\n  repository:\n    has_projects: true\n');
   await editor.set(field('repository.has_wiki'), true);
-  editor.filter('unsaved', true);
+  editor.showOnly('unsaved');
   expect(found(editor)).toEqual(['repository.has_wiki']);
 
   await editor.save(write, 'draft');
   expect(found(editor)).toEqual([]);
 
-  editor.filter('unsaved', false);
-  editor.filter('drafts', true);
+  editor.showOnly('drafts');
   expect(found(editor)).toEqual(['repository.has_projects', 'repository.has_wiki']);
   await editor.discardDraft(write);
   expect(found(editor)).toEqual([]);
-  expect(editor.foundSummary.value).toBe('No settings match these filters.');
+  expect(editor.foundSummary.value).toBe('No settings match this filter.');
 });
 
 test('with nothing found, the message says why and where else to look, and an emptied search shows the tabs', async () => {
   const editor = await opened('repository:\n  has_wiki: false\n');
   await editor.addEntry('labels', { name: 'bug' });
 
-  editor.filter('unsaved', true);
+  editor.showOnly('unsaved');
   expect(editor.foundSummary.value).toContain(
     'Unsaved changes to Actions policies, rulesets, environments, variables, secret names, and labels',
   );
-  // Punctuation alone is no word, so the filters are why nothing was found.
+  // Punctuation alone is no word, so the filter is why nothing was found.
   editor.search('-');
-  expect(editor.foundSummary.value).toContain('these filters');
+  expect(editor.foundSummary.value).toContain('this filter');
 
-  editor.filter('unsaved', false);
+  editor.showOnly(undefined);
   expect(editor.filtering.value).toBe(false);
   editor.search('wiki');
   expect(editor.foundSummary.value).toBe('1 setting found.');
   editor.search('');
   expect(editor.filtering.value).toBe(false);
+});
+
+test("a one-time apply's filter shows what it changes, saved to the apply or not", async () => {
+  const editor = await openedFrom(
+    {
+      'base.yaml': 'repository:\n  has_projects: true\n  has_issues: true\n',
+      'apply.yaml': 'apply_to: lunch/app\nextends: base.yaml\nrepository:\n  has_wiki: false\n',
+    },
+    'apply.yaml',
+  );
+  await editor.set(field('repository.has_issues'), false);
+
+  editor.showOnly('changed');
+
+  expect(found(editor)).toEqual(['repository.has_issues', 'repository.has_wiki']);
+  await editor.reset(field('repository.has_issues'));
+  await editor.set(field('repository.has_wiki'), undefined);
+  await editor.save(write);
+  expect(found(editor)).toEqual([]);
+  expect(editor.foundSummary.value).toBe('No settings are changed.');
+
+  await editor.addEntry('labels', { name: 'bug' });
+  expect(editor.foundSummary.value).toContain('are on their own tabs');
 });
 
 test('a fresh read finds again, and keeps a shown setting whose change is not saved', async () => {
@@ -167,6 +188,6 @@ test('a fresh read finds again, and keeps a shown setting whose change is not sa
 
   await editor.reset(field('repository.has_pull_requests'));
   editor.search('wiki');
-  editor.filter('managed', true);
+  editor.showOnly('managed');
   expect(found(editor)).toEqual([]);
 });

@@ -1,6 +1,7 @@
 import type { JSX } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
+import { counted } from '../../app/counted.js';
 import {
   type EditorPlace,
   placeOfProblem,
@@ -72,7 +73,7 @@ export function SaveProblems({ editor, onGoTo }: SaveProblemsProps): JSX.Element
         >
           <div class="fix-summary-head">
             <h2 id={`${id}-heading`}>
-              {count === 1 ? '1 thing to fix before you save' : `${count} things to fix before you save`}
+              {counted(count, 'thing')} to fix before you {editor.changesOneApply ? 'review' : 'save'}
             </h2>
             {resettable > 1 && (
               <button

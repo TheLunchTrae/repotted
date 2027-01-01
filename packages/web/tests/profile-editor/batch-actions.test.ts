@@ -439,9 +439,12 @@ test.each([
     store,
   );
   const said = (scope: BatchDone['scope'], action: BatchDone['action'], count: number): string =>
-    describeBatchDone({ scope, action, count, hiddenByGitHub: 0 }, editor.placeInProse);
+    describeBatchDone({ scope, action, count, hiddenByGitHub: 0 }, editor);
 
   expect(said('found', 'removed', 2)).toBe(`2 settings are no longer set in ${place}.`);
   expect(said('rulesets', 'taken-out', 1)).toBe(`1 ruleset is out of ${place}.`);
   expect(said('rulesets', 'put-back', 2)).toBe(`2 rulesets are back in ${place}.`);
+  expect(said('rulesets', 'reset', 2)).toBe(
+    place === 'this apply' ? '2 changes are undone.' : '2 rulesets are back to what is saved.',
+  );
 });

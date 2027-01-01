@@ -170,7 +170,7 @@ function SecretNameRow({ editor, row, disabled }: SecretNameRowProps): JSX.Eleme
       <div class="secret-name">
         <span class={`row-name mono${isOffTheList ? ' struck' : ''}`}>{name}</span>
         {isOffTheList && <span class="muted small">Off the list. The secret stays on GitHub.</span>}
-        <EntryRowState row={row} />
+        <EntryRowState editor={editor} row={row} />
         {row.applyProblem !== undefined && <p class="problem small">{row.applyProblem}</p>}
       </div>
       {actions.map(({ label, takesRow, act }, index) => (
