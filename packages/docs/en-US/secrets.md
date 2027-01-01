@@ -5,9 +5,8 @@ summary: >-
   values, and asks for the missing ones when you apply.
 ---
 
-Repotted saves only the names of secrets. A profile with a name listed says that
-its repositories need that secret, and each [review](applying.md) says where
-it's missing.
+A name listed in a profile says that its repositories need that secret, and each
+[review](applying.md) says where it's missing.
 
 ## Where you can list a name
 
