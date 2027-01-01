@@ -2896,27 +2896,26 @@ select.field {
   background: none;
 }
 
-.selectable-row > .row:has(+ .row-github-link) {
+.selectable-row > .row:has(+ .github-link) {
   padding-inline-end: 6px;
 }
 
-.row-github-link {
+.github-link {
   display: grid;
   flex: none;
   place-items: center;
   width: 36px;
   height: 36px;
-  margin-inline-end: 6px;
   border-radius: var(--control-radius);
   color: var(--muted);
 }
 
-.row-github-link:hover {
+.github-link:hover {
   background: var(--tint);
   color: var(--fg);
 }
 
-.row-github-link > svg {
+.github-link > svg {
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -2925,9 +2924,18 @@ select.field {
 }
 
 @media (pointer: coarse) {
-  .row-github-link {
+  .github-link {
     width: 44px;
     height: 44px;
+  }
+}
+
+.row + .github-link {
+  margin-inline-end: 6px;
+}
+
+@media (pointer: coarse) {
+  .row + .github-link {
     margin-inline-end: 2px;
   }
 }
@@ -3128,6 +3136,29 @@ select.field {
   padding: 10px 14px;
 }
 
+.compare-row:has(> .github-link) {
+  position: relative;
+  min-height: 48px;
+  padding-inline-end: 52px;
+}
+
+.compare-row > .github-link:focus-visible {
+  outline-offset: -2px;
+}
+
+.compare-row > .github-link {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+}
+
+@media (pointer: coarse) {
+  .compare-row > .github-link {
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+  }
+}
+
 .secret-row {
   display: grid;
   gap: 8px;
@@ -3263,6 +3294,23 @@ select.field {
   gap: 2px;
   margin: 0 0 6px;
   padding-inline-start: 22px;
+}
+
+.batch-member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+@media (max-width: 600px) {
+  .batch-member-actions {
+    flex-basis: 100%;
+  }
+
+  .batch-member-actions > .github-link {
+    margin-inline-start: auto;
+  }
 }
 
 .batch-repositories {
@@ -4473,7 +4521,7 @@ select.field {
   }
 
   /* Beside the name, so the tags under it keep the row's width. */
-  .row:has(.tags, .pill) + .row-github-link {
+  .row:has(.tags, .pill) + .github-link {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: 0;
@@ -4493,7 +4541,7 @@ select.field {
     padding-inline-end: 34px;
   }
 
-  .page-with-panel .row:has(.tags, .pill) + .row-github-link {
+  .page-with-panel .row:has(.tags, .pill) + .github-link {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: 0;

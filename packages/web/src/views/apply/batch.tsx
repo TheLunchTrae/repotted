@@ -16,6 +16,7 @@ import type { Profiles } from '../../app/profiles/profiles.js';
 import { nounsOfAssigned, partsOf } from '../../app/repositories/assigned-variables.js';
 import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import { BarActions } from '../layout/action-bar.js';
+import { GitHubLink } from '../layout/github-link.js';
 import { useLeaveQuestion } from '../layout/leave-question.js';
 import { Link } from '../layout/link.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
@@ -110,7 +111,7 @@ function Member({
         collapsed.toggle(member.repository);
       }}
       besideHeading={
-        <>
+        <div class="batch-member-actions">
           {(out || member.status === 'failed') && (
             <button
               class="button button-quiet button-small"
@@ -136,7 +137,8 @@ function Member({
             />
             <span>In this batch</span>
           </label>
-        </>
+          <GitHubLink repository={member.repository} />
+        </div>
       }
       alwaysShown={<ProblemNotice>{member.comparisonFailureMessage}</ProblemNotice>}
     >
@@ -484,6 +486,7 @@ export function BatchPage({ batch, profiles, assignments, router, earlierApplies
               <li key={result.repository} class="compare-row">
                 <strong class="mono compare-what">{result.repository}</strong>
                 <span class={result.finished ? 'compare-values' : 'compare-values problem'}>{result.said}</span>
+                <GitHubLink repository={result.repository} />
               </li>
             ))}
           </ul>
