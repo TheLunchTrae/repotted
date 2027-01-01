@@ -12,7 +12,8 @@ const camelCase = /^[a-z]+[A-Z][A-Za-z\d]*$/u;
 const pascalCompound = /^[A-Z][a-z\d]+[A-Z][A-Za-z\d]*$/u;
 const guideFolder = 'packages/docs/en-US';
 const guideHome = 'introduction';
-const linkToGuide = /https:\/\/docs\.repotted\.dev(?:\/([\w-]+)(?:\.md)?(?![\w-]|\.\w))?(?:#([\w-]+))?/gu;
+const linkToGuide =
+  /https:\/\/docs\.repotted\.dev(?:\/(?!(?:llms\.txt|robots\.txt|sitemap\.xml)\b)([\w-]+))?(?:\.md)?(?:#([\w-]+))?/gu;
 const guideLinkToRepository = /https:\/\/github\.com\/TheLunchTrae\/repotted\/blob\/main\/([^)#]+)(?:#([^)]+))?/gu;
 const member = /^[A-Za-z_$][\w$]*\.([a-z_$][\w$]*)(?:\(\))?$/u;
 
