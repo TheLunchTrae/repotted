@@ -31,6 +31,9 @@ with `npx`. After `npm install --global repotted`, leave that out.
 
 The examples on this page are written for bash and zsh.
 
+Four options have a short form: `-o` for `--output`, `-p` for `--profile`, `-y`
+for `--yes`, and `-m` for `--message`.
+
 ## Sign in
 
 `npx repotted login` prints a code to enter at

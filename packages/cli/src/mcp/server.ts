@@ -89,7 +89,9 @@ export async function createServer(options: ServerOptions): Promise<McpServer> {
           .string()
           .min(1)
           .optional()
-          .describe('The GitHub name of the Actions policy, ruleset, environment, or variable to capture'),
+          .describe(
+            'The GitHub name of the Actions policy, ruleset, environment, or variable to capture. Needed with kind.',
+          ),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
