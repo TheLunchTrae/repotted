@@ -2,6 +2,8 @@ import { computed, signal } from '@preact/signals';
 import {
   type AppAccess,
   type ConfigurationProblem,
+  type ExistingSecret,
+  type ExistingSettings,
   definitionSectionOf,
   changeOwnerType,
   editProfile,
@@ -21,6 +23,7 @@ import {
   ProfileError,
   readProfileForEditing,
   resolveProfile,
+  type SecretPlace,
   rulesetsWithBypassActorIdsSettledBySave,
   settingPath,
   settingRules,
@@ -28,6 +31,7 @@ import {
   settingValueProblems,
   type Variable,
   variableReferencesOf,
+  type Warning,
 } from '@repotted/core';
 import { stringify } from 'yaml';
 
@@ -62,6 +66,9 @@ import { type DiffFold, type DiffLine, diffLines, foldUnchanged } from './line-d
 import { comparableOwnDraft, ownUnsets, type ResolvedProfile } from './own-drafts.js';
 import { ProfileRepair, reasonOf } from './profile-repair.js';
 import {
+  isSameEnvironment,
+  isSameSecret,
+  isSameSecretName,
   problemOfTypedSecretNames,
   readAsRefusedValue,
   readTypedSecretNames,
@@ -116,6 +123,11 @@ export interface EditorStore {
   ) => Promise<ResolvedProfile>;
   /** Which of its lists can take shared definitions; none when left out. One apply copies a variable's value instead of linking it. */
   readonly sharedDefinitions?: 'link every kind' | 'link variables' | 'copy variables';
+  /**
+   * The file holds what one repository has on GitHub, for one apply that
+   * changes part of it. It is never written: the changes are the apply's.
+   */
+  readonly startsFromGitHub?: true;
   /** Set for a file Repotted is adding, whose values nobody has been asked about, with the variables it brings that have no row. */
   readonly fileBeingAdded?: { readonly variablesBeside: readonly Variable[] };
 }
@@ -194,6 +206,8 @@ export interface SettingRow {
   /** What the repository's installation of the Repotted App lacks to change the setting, which turns it off. */
   readonly missingPermissions: readonly string[];
   readonly missingPermissionsItsGroupAndSectionDoNotName: readonly string[];
+  /** Why there is nothing to show or change, where the file holds what GitHub has and it didn't give this. */
+  readonly reasonNotRead: string | undefined;
 }
 
 export interface GroupRows {
@@ -239,6 +253,7 @@ interface BatchUndo {
   readonly edits: ReadonlyMap<string, SettingEdit>;
   readonly typed: ReadonlyMap<string, TypedText>;
   readonly entries: EntryChanges;
+  readonly secretsToReplace: readonly SecretPlace[];
   readonly reusable: readonly ReusableChoice[];
 }
 
@@ -543,6 +558,11 @@ export class ProfileEditor {
   readonly ownSettingsOf: string | undefined;
   /** Its edits are one apply's changes, which go with it, and not settings that are kept. */
   readonly changesOneApply: boolean;
+  /** Those changes are made over what the repository has, so what isn't changed shows what GitHub has. */
+  readonly startsFromGitHub: boolean;
+  readonly notRead = signal<readonly Warning[]>([]);
+  readonly #existingSecrets = signal<readonly ExistingSecret[]>([]);
+  readonly #secretsToReplace = signal<readonly SecretPlace[]>([]);
   /** What it saves into, in a sentence: a profile, a repository's own settings, or one apply. */
   readonly placeInProse: string;
   /** The list of allowed action patterns that is checked against GitHub and that a found action goes into. */
@@ -561,6 +581,7 @@ export class ProfileEditor {
   ) {
     this.file = file;
     this.#store = store;
+    this.startsFromGitHub = store.startsFromGitHub === true;
     this.sharedDefinitions = store.sharedDefinitions;
     this.canHoldDrafts = store.canHoldDrafts;
     this.ownSettingsOf = store.ownSettingsOf;
@@ -568,6 +589,7 @@ export class ProfileEditor {
     this.#entryEdits = new EntryEdits({
       fileIsBeingAdded: store.fileBeingAdded !== undefined,
       changesOneApply: this.changesOneApply,
+      startsFromGitHub: this.startsFromGitHub,
     });
     this.placeInProse =
       store.ownSettingsOf !== undefined ? 'its own settings' : store.canHoldDrafts ? 'this profile' : 'this apply';
@@ -745,6 +767,7 @@ export class ProfileEditor {
       this.reusableDefinitions.value.length > 0 ||
       this.#secretNamesNotAdded.value.length > 0 ||
       this.#someTypedTextCannotBeAValue.value ||
+      this.secretsToReplace.value.length > 0 ||
       this.repair.value?.dirty.value === true,
   );
 
@@ -795,7 +818,7 @@ export class ProfileEditor {
   readonly preview = signal<SavePreview | undefined>(undefined);
   readonly unknownFields = computed(() => this.#saved.value?.unknownFields ?? []);
 
-  readonly savedWarnings = computed(() => this.#saved.value?.warnings ?? []);
+  readonly savedWarnings = computed(() => (this.startsFromGitHub ? [] : (this.#saved.value?.warnings ?? [])));
 
   /**
    * Save would go through, even with nothing to save: what a file Repotted
@@ -1120,12 +1143,16 @@ export class ProfileEditor {
       const rows = this.#entriesBatchActionsChange(list);
       return {
         selected: this.#entryEdits.rows.value[list].filter((row) => this.selectedEntryKeys.value.has(row.key)).length,
-        unsaved: rows.filter((row) => row.unsaved).length,
+        unsaved: rows.filter((row) => this.#canBeReset(row)).length,
         canBeTakenOut: rows.filter(canBeTakenOut).length,
         canBePutBack: rows.filter(canBePutBack).length,
       };
     }),
   );
+
+  #canBeReset(row: EntryRow): boolean {
+    return row.unsaved || (this.startsFromGitHub && this.isEntryChanged(row));
+  }
 
   readonly batchDone = computed(() => this.#batchUndo.value?.done);
 
@@ -1192,16 +1219,30 @@ export class ProfileEditor {
    * One apply's edits are saved to it on the way to its review, and are still
    * its changes after that. One that is taken back is none, saved or not.
    */
-  isSettingChanged({ field, unsaved, source }: SettingRow): boolean {
+  isSettingChanged({ field, unsaved, source }: Pick<SettingRow, 'field' | 'unsaved' | 'source'>): boolean {
     if (!this.changesOneApply) {
       return unsaved;
     }
     const edit = this.#edits.value.get(keyOf(field.path));
+    if (this.startsFromGitHub) {
+      // GitHub ignores it while the one above it turns it off, so the change waits until that one is turned on again.
+      return edit?.value !== undefined && this.#turnedOffOnGitHub(field) === undefined;
+    }
     return edit === undefined ? source === 'here' : edit.value !== undefined;
   }
 
   /** As `isSettingChanged`. */
-  isEntryChanged({ entry, unsaved, source }: EntryRow): boolean {
+  isEntryChanged({ list, entry, savedName, unsaved, source }: EntryRow): boolean {
+    if (this.startsFromGitHub) {
+      return (
+        unsaved ||
+        this.secretsToReplace.value.some((secret) =>
+          secret.environment === undefined
+            ? list === 'secrets' && isSameSecretName(secret.name, savedName ?? '')
+            : list === 'environments' && isSameEnvironment(secret.environment, savedName ?? ''),
+        )
+      );
+    }
     return this.changesOneApply ? entry !== undefined && (unsaved || source === 'here') : unsaved;
   }
 
@@ -1216,6 +1257,52 @@ export class ProfileEditor {
         .flat()
         .some((row) => this.isEntryChanged(row)),
   );
+
+  /** Those that are still there: one that is deleted, or whose environment is, gets no new value. */
+  readonly secretsToReplace = computed((): readonly SecretPlace[] => {
+    const rows = this.#entryEdits.rows.value;
+    return this.#secretsToReplace.value.filter(({ name, environment }) => {
+      const holder =
+        environment === undefined
+          ? { secrets: rows.secrets.map((row) => row.entry) }
+          : rows.environments.find((row) => isSameEnvironment(row.savedName ?? '', environment))?.entry;
+      return holder !== undefined && secretNamesIn(holder).some((listed) => isSameSecretName(listed, name));
+    });
+  });
+
+  isSecretToReplace(place: SecretPlace): boolean {
+    return this.secretsToReplace.value.some((other) => isSameSecret(other, place));
+  }
+
+  /** Its new value is asked for on the review, and never kept here. */
+  setSecretToReplace(place: SecretPlace, replaces: boolean): void {
+    this.#batchUndo.value = undefined;
+    this.#secretsToReplace.value = [
+      ...this.#secretsToReplace.value.filter((other) => !isSameSecret(other, place)),
+      ...(replaces ? [place] : []),
+    ];
+  }
+
+  secretSetAt(place: SecretPlace): string | undefined {
+    return this.#existingSecrets.value.find((secret) => isSameSecret(secret, place))?.updated_at;
+  }
+
+  /** Told before a `load` of the file that holds the settings themselves. */
+  tellWhatWasRead({ warnings, secrets }: Pick<ExistingSettings, 'warnings' | 'secrets'>): void {
+    this.notRead.value = warnings;
+    this.#existingSecrets.value = secrets;
+  }
+
+  /** What the changes make of the settings GitHub has, as edits over them. */
+  changesOverGitHub(): readonly ProfileEdit[] {
+    return [
+      ...this.#settingWrites(this.#edits.value, 'applies', []).filter(({ path }) => {
+        const field = allFields.find((item) => keyOf(item.path) === keyOf(path));
+        return field === undefined || this.#turnedOffOnGitHub(field) === undefined;
+      }),
+      ...this.#entryEdits.writes(),
+    ];
+  }
 
   readonly query = computed(() => this.#finding.value.query);
 
@@ -1317,6 +1404,7 @@ export class ProfileEditor {
       this.#edits.value.size > 0 ||
       this.#entryEdits.count.value > 0 ||
       this.reusableDefinitions.value.length > 0 ||
+      this.secretsToReplace.value.length > 0 ||
       this.#secretNamesNotAdded.value.length > 0,
   );
 
@@ -1411,6 +1499,9 @@ export class ProfileEditor {
     }
     this.#carryReferencesChangeOver(result.saved);
     this.#saved.value = result.saved;
+    if (this.startsFromGitHub) {
+      this.#dropSettingsGitHubHasByNow();
+    }
     this.configurationProblems.value = result.saved.problems ?? [];
     this.#entryEdits.setSaved(result.saved);
     this.repair.value = undefined;
@@ -1418,6 +1509,14 @@ export class ProfileEditor {
     await this.#readBaseOwner();
     await this.#previewEdits();
     this.#findAgain();
+  }
+
+  #dropSettingsGitHubHasByNow(): void {
+    this.#edits.value = new Map(
+      [...this.#edits.value].filter(
+        ([, { path, value }]) => value === undefined || !isDeepEqual(value, getIn(this.#saved.value?.profile, path)),
+      ),
+    );
   }
 
   /** An undefined value stops setting it here, so a base profile's value applies. */
@@ -1433,7 +1532,8 @@ export class ProfileEditor {
    */
   async choose(field: SettingField, value: unknown): Promise<void> {
     const edits = this.#edits.value;
-    if (this.#settingsNewlyTurnedOffBy(field, value, edits).length > 0) {
+    // What GitHub has for a setting that is turned off stays there, so there is nothing to confirm.
+    if (!this.startsFromGitHub && this.#settingsNewlyTurnedOffBy(field, value, edits).length > 0) {
       this.#pendingChoice.value = { field, value, over: edits };
       return;
     }
@@ -1774,8 +1874,20 @@ export class ProfileEditor {
   }
 
   async resetEntry(row: EntryRow): Promise<void> {
-    this.#entryEdits.reset(row);
+    this.#resetRow(row);
     await this.#entriesChanged();
+  }
+
+  #resetRow(row: EntryRow): void {
+    this.#entryEdits.reset(row);
+    const savedName = row.savedName;
+    if (savedName !== undefined) {
+      this.#secretsToReplace.value = this.#secretsToReplace.value.filter(({ name, environment }) =>
+        row.list === 'secrets'
+          ? environment !== undefined || !isSameSecretName(name, savedName)
+          : row.list !== 'environments' || environment === undefined || !isSameEnvironment(environment, savedName),
+      );
+    }
   }
 
   async keepEntry(row: EntryRow): Promise<void> {
@@ -1831,6 +1943,7 @@ export class ProfileEditor {
     const count =
       new Set([...this.#edits.value.keys(), ...this.#typed.value.keys()]).size +
       this.#entryEdits.count.value +
+      this.secretsToReplace.value.length +
       this.reusableDefinitions.value.length;
     if (canUndo && count > 0) {
       this.#holdUndo({ scope: 'profile', action: 'reset', count, hiddenByGitHub: 0 });
@@ -1845,6 +1958,7 @@ export class ProfileEditor {
     this.#entryEdits.resetAll();
     this.#reusable.value = [];
     this.#secretNamesFields.value = new Map();
+    this.#secretsToReplace.value = [];
     this.#typed.value = new Map();
     this.saveError.value = undefined;
     if (this.repair.value !== undefined) {
@@ -1973,9 +2087,9 @@ export class ProfileEditor {
     await this.#changeEntriesIn(
       list,
       'reset',
-      (row) => row.unsaved,
+      (row) => this.#canBeReset(row),
       (row) => {
-        this.#entryEdits.reset(row);
+        this.#resetRow(row);
       },
     );
   }
@@ -2056,6 +2170,7 @@ export class ProfileEditor {
     }
     this.#batchUndo.value = undefined;
     this.#entryEdits.restore(undo.entries);
+    this.#secretsToReplace.value = undo.secretsToReplace;
     this.#reusable.value = undo.reusable;
     await this.#replaceChanges(undo.edits, undo.typed);
   }
@@ -2071,6 +2186,7 @@ export class ProfileEditor {
       edits: this.#edits.value,
       typed: this.#typed.value,
       entries: this.#entryEdits.snapshot(),
+      secretsToReplace: this.#secretsToReplace.value,
       reusable: this.#reusable.value,
     };
   }
@@ -2437,6 +2553,30 @@ export class ProfileEditor {
       this.#changeIn(edits, field, this.#valueRowStartsFrom(field));
     } else {
       edits.delete(keyOf(field.path));
+      this.#putBackWhatNothingTakesOut(edits, field.section);
+    }
+  }
+
+  /**
+   * A setting that stands alone takes the rest of its section out, and the
+   * other way around. Where nothing does any longer, what GitHub has is there again.
+   */
+  #putBackWhatNothingTakesOut(edits: Map<string, SettingEdit>, section: string): void {
+    if (!this.startsFromGitHub) {
+      return;
+    }
+    const fields = fieldsOf(section);
+    for (const alone of [true, false]) {
+      const isSomeOtherSet = fields.some(
+        (field) => field.excludesOtherSettingsInSection !== alone && edits.get(keyOf(field.path))?.value !== undefined,
+      );
+      for (const field of isSomeOtherSet
+        ? []
+        : fields.filter((item) => item.excludesOtherSettingsInSection === alone)) {
+        if (edits.get(keyOf(field.path))?.value === undefined) {
+          edits.delete(keyOf(field.path));
+        }
+      }
     }
   }
 
@@ -2464,6 +2604,7 @@ export class ProfileEditor {
         }
       }
     }
+    this.#putBackWhatNothingTakesOut(edits, field.section);
   }
 
   /** What a profile for any owner already sets on repositories whose owner lacks it still shows, since an apply includes it. */
@@ -2534,7 +2675,7 @@ export class ProfileEditor {
     if (this.#saved.value === undefined) {
       return { namedHere: 0, namedHereThatGitHubHides: 0, unsaved: 0 };
     }
-    const named = this.#namedHereAmong(fields);
+    const named = this.startsFromGitHub ? [] : this.#namedHereAmong(fields);
     return {
       namedHere: named.length,
       namedHereThatGitHubHides: named.filter((field) => this.#turnedOffOnGitHub(field)?.hidden === true).length,
@@ -2694,7 +2835,9 @@ export class ProfileEditor {
         .filter(
           (field) =>
             this.#configurationProblemFor(field) !== undefined ||
-            (this.#offersSetting(field) && this.#turnedOffOnGitHub(field)?.hidden !== true),
+            (this.#offersSetting(field) &&
+              this.#turnedOffOnGitHub(field)?.hidden !== true &&
+              !this.#hasNothingToTakeOut(field)),
         )
         .map((field) => {
           const turnedOff = this.#turnedOffOnGitHub(field);
@@ -2735,7 +2878,7 @@ export class ProfileEditor {
                 this.#turnedOffOnGitHub(other)?.field === field &&
                 this.#typed.value.get(keyOf(other.path))?.problem !== undefined,
             ),
-            turnsOff: this.#settingsTurnedOffBy(field, edits),
+            turnsOff: this.startsFromGitHub ? [] : this.#settingsTurnedOffBy(field, edits),
             choiceToConfirm: choice?.field === field ? choice : undefined,
             turnedOffByChoiceToConfirm: choice?.turnsOff.includes(field) === true,
             missingPermissions:
@@ -2743,8 +2886,45 @@ export class ProfileEditor {
                 ? []
                 : permissionsMissingForProfilePart(installation, field.section, field.key.split('.')[0]),
             missingPermissionsItsGroupAndSectionDoNotName: [],
+            reasonNotRead: applied === undefined ? this.#reasonSettingNotRead(field) : undefined,
           };
         })
+    );
+  }
+
+  /** As for a Pages site that GitHub doesn't have. */
+  #hasNothingToTakeOut(field: SettingField): boolean {
+    return (
+      this.startsFromGitHub &&
+      field.excludesOtherSettingsInSection &&
+      getIn(this.#saved.value?.profile, field.path) !== undefined
+    );
+  }
+
+  #reasonSettingNotRead(field: SettingField): string | undefined {
+    return this.notRead.value.find(
+      (warning) =>
+        warning.section === field.section &&
+        (warning.key === undefined ||
+          `${field.key}.`.startsWith(`${[warning.key, warning.field].filter(Boolean).join('.')}.`)),
+    )?.message;
+  }
+
+  /** Why the whole list couldn't be read, which leaves nothing in it to change. */
+  reasonListNotRead(list: EntryList): string | undefined {
+    return this.notRead.value.find(
+      (warning) => warning.section === list && warning.key === undefined && warning.cause !== 'unloadable',
+    )?.message;
+  }
+
+  /** What the list leaves out, or leaves out of an entry, with why: all of it where the warning names no entry. */
+  notReadIn(list: EntryList, entryName?: string): readonly Warning[] {
+    return this.notRead.value.filter(
+      (warning) =>
+        warning.section === list &&
+        (entryName === undefined
+          ? warning.field === undefined
+          : warning.field !== undefined && warning.key === entryName),
     );
   }
 

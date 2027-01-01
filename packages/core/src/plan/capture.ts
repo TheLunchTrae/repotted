@@ -16,6 +16,7 @@ import {
   commitPairs,
   type Environment,
   environment,
+  environmentKey,
   identifyingRepositoryFields,
   entryName,
   isListSection,
@@ -31,9 +32,11 @@ import {
   repositorySettings,
   ruleset,
   secretEntry,
+  type SecretEntry,
   securityAndAnalysis,
   securitySettings,
   variable,
+  variableOrSecretKey,
 } from '../profiles/schema.js';
 import { activeProfileSettings } from '../profiles/setting-dependencies.js';
 import { getIn, removeAtPathAndPruneEmptyParents } from '../shared/records.js';
@@ -56,7 +59,7 @@ import { describePages, describeWholePages, readPages } from './sections/pages.j
 import { captureCustomProperties, readCustomProperties } from './sections/properties.js';
 import { readRepository, repositoryEndpoints } from './sections/repository.js';
 import { readRulesets, unreportedBypassActorsWarning } from './sections/rulesets.js';
-import { readSecrets } from './sections/secrets.js';
+import { type LiveSecrets, readSecrets, type SecretPlace } from './sections/secrets.js';
 import { liveSecurityAndAnalysis, securityEndpoints } from './sections/security.js';
 import { readRepositoryVariables } from './sections/variables.js';
 
@@ -242,11 +245,21 @@ function withoutWhatCannotStandTogether(captured: Profile, warnings: Warning[]):
   }
 }
 
+/** A secret the repository has, with when it was last set. */
+export type ExistingSecret = SecretPlace & { readonly updated_at: string };
+
+export interface ExistingSettings {
+  readonly profile: Profile;
+  readonly warnings: readonly Warning[];
+  /** Of the secrets in `profile`, its environments' included. */
+  readonly secrets: readonly ExistingSecret[];
+}
+
 async function captureRepository(
   github: GitHub,
   repo: RepoRef,
   scope: CaptureScope,
-): Promise<{ profile: Profile; warnings: Warning[] }> {
+): Promise<{ profile: Profile; warnings: Warning[]; secrets: readonly ExistingSecret[] }> {
   const takesEverything = scope === 'everything';
   const warnings: Warning[] = [];
   const reads = {
@@ -466,8 +479,31 @@ async function captureRepository(
   );
   warnings.push(...dropped.map(ownerConflictWarning));
   const profile = takesEverything ? withoutWhatCannotStandTogether(fitsOwner, warnings) : fitsOwner;
+  const existingSecretsOf = (
+    list: readonly SecretEntry[] | undefined,
+    read: LiveSecrets | undefined,
+  ): ExistingSecret[] =>
+    read?.available === true
+      ? read.secrets.filter(({ name }) =>
+          (list ?? []).some((entry) => variableOrSecretKey(entry.name) === variableOrSecretKey(name)),
+        )
+      : [];
+  const environmentEntries = new Map(
+    (profile.environments ?? []).flatMap((entry) =>
+      entry.absent === true ? [] : [[environmentKey(entry.name), entry] as const],
+    ),
+  );
   return {
     profile,
+    secrets: [
+      ...existingSecretsOf(profile.secrets, secrets),
+      ...(environments.available ? environments.environments : []).flatMap(({ name: environmentName, secrets: read }) =>
+        existingSecretsOf(environmentEntries.get(environmentKey(environmentName))?.secrets, read).map((secret) => ({
+          ...secret,
+          environment: environmentName,
+        })),
+      ),
+    ],
     warnings: warnings.flatMap((warning): Warning[] => {
       const path = [warning.section, warning.key, warning.field].filter((part) => part !== undefined);
       const cannotHold = partOwnerTypeCannotHold(path, live.owner);
@@ -494,7 +530,10 @@ export async function captureProfile(
   github: GitHub,
   repo: RepoRef,
 ): Promise<{ profile: Profile; warnings: Warning[] }> {
-  return withReadLimit(github, readsAtOnceForOneRepository, (limited) => captureRepository(limited, repo, 'profile'));
+  const { profile, warnings } = await withReadLimit(github, readsAtOnceForOneRepository, (limited) =>
+    captureRepository(limited, repo, 'profile'),
+  );
+  return { profile, warnings };
 }
 
 /**
@@ -505,10 +544,7 @@ export async function captureProfile(
  * read never looks like what isn't there. A setting that its owner can't have
  * is no such thing, though GitHub may report a value for it.
  */
-export async function captureEverything(
-  github: GitHub,
-  repo: RepoRef,
-): Promise<{ profile: Profile; warnings: Warning[] }> {
+export async function captureEverything(github: GitHub, repo: RepoRef): Promise<ExistingSettings> {
   return withReadLimit(github, readsAtOnceForOneRepository, (limited) =>
     captureRepository(limited, repo, 'everything'),
   );

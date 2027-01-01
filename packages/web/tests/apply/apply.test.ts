@@ -330,6 +330,7 @@ test('an apply opens on its one-off edits, which change this apply only and can 
     repository: 'lunch/app',
     profileNames: ['web'],
     fromProfile: true,
+    startsFromGitHub: false,
     offersOwnership: true,
     hasProfileToSaveTo: true,
     builtIn: false,
@@ -386,6 +387,7 @@ test('settings are changed once, with no profile, from the repository as it is',
     repository: 'lunch/app',
     profileNames: [],
     fromProfile: false,
+    startsFromGitHub: true,
     offersOwnership: false,
     hasProfileToSaveTo: false,
     builtIn: false,
@@ -484,7 +486,7 @@ test('one-off edits open without waiting for what the installation was given', a
   const apply = new Apply(github, () => undefined);
   github.hold();
 
-  await apply.startWithoutProfile('lunch/app');
+  await apply.start('lunch/app', profile);
 
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
   expect(pagesTurnedOff(apply)).toBe(false);
@@ -497,12 +499,12 @@ test('an access read that lands after its editor was left changes neither that e
   const github = new GitHubWithHeldRequests({ account: installedWithoutPages });
   const apply = new Apply(github, () => undefined);
   github.hold();
-  await apply.startWithoutProfile('lunch/app');
+  await apply.start('lunch/app', profile);
   const left = apply.editor.value;
 
   await apply.close();
   github.state.account = installedAccount({ ...permissionsWithoutPages, pages: 'write' });
-  await apply.startWithoutProfile('lunch/app');
+  await apply.start('lunch/app', profile);
   await github.release();
 
   expect(left?.installationSettingsUrl.value).toBeNull();

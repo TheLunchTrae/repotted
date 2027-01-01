@@ -70,7 +70,7 @@ test('a comparison says what the profile would change, by section, and leaves ou
     'Repository | Wiki | repository.has_wiki | On -> Off',
     'Actions | Allowed actions | actions.allowed_actions | All -> Selected',
     'Actions | Actions by GitHub | actions.selected_actions.github_owned_allowed | Not set -> On',
-    'Labels | old | label removed | On GitHub -> Removed',
+    'Labels | old | label deleted | On GitHub -> Deleted',
     'Labels | bug | new label | Not on GitHub -> Created',
   ]);
   expect(comparison.state.value).toMatchObject({ skippedDrafts: ['“Projects” in Repository'] });
@@ -399,7 +399,7 @@ test("an environment's branch policy is what is made or removed, not the environ
   });
 
   expect(compared([policy('release/*', 'branch', 'delete'), policy('v*', 'tag', 'create')])).toEqual([
-    'removes | prod: release/* | branch policy removed | On GitHub -> Removed',
+    'removes | prod: release/* | branch policy deleted | On GitHub -> Deleted',
     'adds | prod: v* | new tag policy | Not on GitHub -> Created',
   ]);
 });
@@ -426,7 +426,7 @@ test('a variable of a repository or an environment is a row with its value', () 
     'adds | KEY | new variable | Not on GitHub -> new',
     'changes | production: TEAM | value | old -> new',
     'adds | production: TEAM | new variable | Not on GitHub -> new',
-    'removes | production: TEAM | variable removed | On GitHub -> Removed',
+    'removes | production: TEAM | variable deleted | On GitHub -> Deleted',
   ]);
 });
 

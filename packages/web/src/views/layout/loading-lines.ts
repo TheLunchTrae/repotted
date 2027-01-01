@@ -40,6 +40,15 @@ export const loadingTexts = {
       "Digging up this repository's own settings…",
     ],
   },
+  existingSettings: {
+    spokenStatus: 'Reading what the repository has…',
+    lines: [
+      'Taking stock of everything in the pot…',
+      'Digging up what the repository has…',
+      'Counting leaves, roots, and rulesets…',
+      'Looking over the whole plant…',
+    ],
+  },
   applyReview: {
     spokenStatus: 'Reviewing changes…',
     lines: [

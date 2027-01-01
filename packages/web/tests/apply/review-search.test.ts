@@ -52,7 +52,7 @@ test('a search finds a setting by name, key, value and synonym, and says whether
 
   expect(keys(searchReview(reviewed, 'Wiki'))).toEqual(['changes repository.has_wiki']);
   expect(keys(searchReview(reviewed, 'repository.has_wiki'))).toEqual(['changes repository.has_wiki']);
-  expect(keys(searchReview(reviewed, 'removed'))).toEqual(['removes label removed']);
+  expect(keys(searchReview(reviewed, 'deleted'))).toEqual(['removes label deleted']);
   expect(keys(searchReview(reviewed, 'kanban'))).toEqual(['unchanged repository.has_projects']);
   expect(keys(searchReview(reviewed, 'actions by github'))).toEqual([
     'skipped actions.selected_actions.github_owned_allowed',
@@ -122,7 +122,7 @@ test('a changed rule is found by its name in the editor, and a rule that stays i
   expect(keys(searchReview(reviewed, 'restrict deletions'))).toEqual(['unchanged rest of this ruleset']);
 });
 
-test('an unchanged entry is found by what it holds, and one already removed by its name', async () => {
+test('an unchanged entry is found by what it holds, and one already deleted by its name', async () => {
   const github = new FakeGitHub({
     labels: [{ id: 1, name: 'bug', color: 'd73a4a', description: 'Broken', default: false }],
   });
@@ -137,7 +137,7 @@ test('an unchanged entry is found by what it holds, and one already removed by i
   );
 
   expect(keys(searchReview(reviewed, 'd73a4a'))).toEqual(['unchanged label']);
-  expect(keys(searchReview(reviewed, 'old'))).toEqual(['unchanged label already removed']);
+  expect(keys(searchReview(reviewed, 'old'))).toEqual(['unchanged label already deleted']);
 });
 
 test('a changed field of an entry is found by its name in the editor', async () => {

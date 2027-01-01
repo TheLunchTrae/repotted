@@ -2,6 +2,7 @@ import {
   entryValueProblems,
   getIn,
   looksLikeSecret,
+  previousNameKey,
   type Variable,
   variableOrSecretKey,
   variableReferencesOf,
@@ -30,6 +31,51 @@ export function withVariables(environment: Entry, variables: readonly Entry[]): 
   return withKey(environment, 'variables', variables.length === 0 ? undefined : variables);
 }
 
+export function isSameVariable(left: unknown, right: unknown): boolean {
+  return (
+    typeof left === 'string' &&
+    typeof right === 'string' &&
+    variableOrSecretKey(left.trim()) === variableOrSecretKey(right.trim())
+  );
+}
+
+/** The name that GitHub has the environment's variable under, where that may be another than the one it gets. */
+function nameOnGitHub(variable: Entry): unknown {
+  return variable[previousNameKey] ?? variable['name'];
+}
+
+/** Which of `existing`, as GitHub has them, the variable is. */
+export function existingVariableOf(variable: Entry, existing: readonly Entry[]): Entry | undefined {
+  return existing.find((item) => isSameVariable(item['name'], nameOnGitHub(variable)));
+}
+
+export function deletedVariables(existing: readonly Entry[], variables: readonly Entry[]): readonly Entry[] {
+  return existing.filter((item) => !variables.some((variable) => existingVariableOf(variable, [item]) !== undefined));
+}
+
+/** Marked with the name it had, so that it is renamed on GitHub and not put in the place of another. */
+export function renamedVariable(variable: Entry, name: string, was: Entry | undefined): Entry {
+  return {
+    ...withKey(
+      variable,
+      previousNameKey,
+      was === undefined || isSameVariable(was['name'], name) ? undefined : was['name'],
+    ),
+    name,
+  };
+}
+
+/** In place of the one of that name, where the environment has it. */
+export function withSharedVariable(environment: Entry, { name, value }: Variable): Entry {
+  const variables = variablesOf(environment);
+  return withVariables(
+    environment,
+    variables.some((variable) => isSameVariable(variable['name'], name))
+      ? variables.map((variable) => (isSameVariable(variable['name'], name) ? { ...variable, value } : variable))
+      : [...variables, { name, value }],
+  );
+}
+
 export function withVariableReferences(environment: Entry, references: readonly string[]): Entry {
   return withKey(environment, 'references', references.length === 0 ? undefined : { variables: references });
 }
@@ -49,14 +95,6 @@ export function withVariableValue(variable: Entry, typed: string): Entry {
 /** GitHub keeps variable names in uppercase. */
 export function asVariableName(typed: string): string {
   return typed.trim().toUpperCase();
-}
-
-export function isSameVariable(left: unknown, right: unknown): boolean {
-  return (
-    typeof left === 'string' &&
-    typeof right === 'string' &&
-    variableOrSecretKey(left.trim()) === variableOrSecretKey(right.trim())
-  );
 }
 
 export function variableNameProblem(name: string): string | undefined {

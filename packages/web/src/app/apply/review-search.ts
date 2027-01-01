@@ -85,7 +85,7 @@ function textOfEntry(section: string, entry: unknown): string {
   return [text, entryNamesIn(section, text)].join(' ');
 }
 
-const environmentVariableKeys = new Set(['new variable', 'value', 'variable removed']);
+const environmentVariableKeys = new Set(['new variable', 'name', 'value', 'variable deleted']);
 
 function isEnvironmentVariable(section: string, { key }: Row): boolean {
   return section === 'environments' && environmentVariableKeys.has(key);
@@ -97,7 +97,7 @@ function fieldsBehindRow(section: string, row: Row): readonly string[] {
     return ['variables'];
   }
   const { key } = row;
-  if (section === 'environments' && /\bpolicy(?: removed)?$/u.test(key)) {
+  if (section === 'environments' && /\bpolicy(?: deleted)?$/u.test(key)) {
     return ['deployment_branch_policy', 'branch_policies'];
   }
   return section === 'labels' && key === 'name' ? ['renamed_from'] : [];
@@ -184,7 +184,7 @@ function restOfEntry(
   );
 }
 
-/** Entries that no row stands for whole: what stays of one that changes in part, and one already removed. */
+/** Entries that no row stands for whole: what stays of one that changes in part, and one already deleted. */
 function entriesWithoutRows(
   review: SearchedReview,
   section: string,
@@ -202,7 +202,7 @@ function entriesWithoutRows(
     .filter(({ name }) => !skipsWhole(name) && !unchanged.some((row) => row.label === name))
     .flatMap(({ name, entry }) => {
       const own = rows.filter((row) => row.label === name);
-      if (own.some((row) => row.key === `new ${noun}` || row.key === `${noun} removed`)) {
+      if (own.some((row) => row.key === `new ${noun}` || row.key === `${noun} deleted`)) {
         return [];
       }
       const isAbsent = isRecord(entry) && entry['absent'] === true;
@@ -212,7 +212,7 @@ function entriesWithoutRows(
       }
       return [
         {
-          row: { label: name, key: isAbsent ? `${noun} already removed` : `rest of this ${noun}`, value: undefined },
+          row: { label: name, key: isAbsent ? `${noun} already deleted` : `rest of this ${noun}`, value: undefined },
           text: textOfEntry(section, rest),
         },
       ];
@@ -308,9 +308,7 @@ export function searchReview(review: SearchedReview, search: string): FoundInRev
     },
     holdsUnsearchedEntries:
       review.leftOut.some((key) => entryNounByList[key.split('/')[0] ?? ''] !== undefined) ||
-      review.sections.some(({ rows: changes }) =>
-        changes.some((row) => row.wanted === 'Removed' || row.wanted === 'Deleted'),
-      ),
+      review.sections.some(({ rows: changes }) => changes.some((row) => row.wanted === 'Deleted')),
   };
 }
 

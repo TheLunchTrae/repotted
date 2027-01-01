@@ -50,7 +50,12 @@ describe('repository variables', () => {
         [{ field: 'value', from: 'old', to: 'new' }],
         { method: 'PATCH', path: '/repos/lunch/app/actions/variables/TEAM', body: { value: 'new' } },
       ],
-      ['gone', 'delete', [], { method: 'DELETE', path: '/repos/lunch/app/actions/variables/GONE' }],
+      [
+        'gone',
+        'delete',
+        [{ field: 'value', from: 'x' }],
+        { method: 'DELETE', path: '/repos/lunch/app/actions/variables/GONE' },
+      ],
     ]);
     expect(formatPlan(plan)).toContain('~ update variable "team"\n      value: "old" -> "new"');
     await applyPlan(github, parsePlan(JSON.parse(JSON.stringify(plan))));

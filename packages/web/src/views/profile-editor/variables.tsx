@@ -7,14 +7,18 @@ import type { Entry } from '../../app/profile-editor/entry-forms.js';
 import type { ProfileEditor } from '../../app/profile-editor/profile-editor.js';
 import {
   asVariableName,
+  deletedVariables,
+  existingVariableOf,
   isSameVariable,
   nameSoundsLikeSecret,
   type KeyedVariable,
   keyedVariables,
+  renamedVariable,
   type SecretCheck,
   type VariableLikeSecret,
   variablesOf,
   withVariableReferences,
+  withSharedVariable,
   withVariables,
   withVariableValue,
 } from '../../app/profile-editor/variables.js';
@@ -181,6 +185,11 @@ function TypedVariable({
   const [opened, setOpened] = useState(startsOpen);
   const form = useRef<HTMLDivElement>(null);
   const valueBeforeRemoving = useRef<unknown>(undefined);
+  // Which one it is stays as it was when its row came, whatever names its own passes through as it is typed.
+  const existing = useRef(editor.startsFromGitHub ? existingVariableOf(variable, variablesOf(row.saved)) : undefined);
+  const was = existing.current;
+  const isChanged =
+    was !== undefined && (!isSameVariable(was['name'], variable['name']) || was['value'] !== variable['value']);
   const name = text(variable['name']);
   const absent = variable['absent'] === true;
   const nameProblem = problemIn(`variable-${index}-name`);
@@ -207,15 +216,33 @@ function TypedVariable({
             name={name === '' ? 'New variable' : name}
             value={absent ? 'Removed from the environment.' : text(variable['value'])}
           />
-          <span class="muted small">Only here</span>
+          {!editor.startsFromGitHub ? (
+            <span class="muted small">Only here</span>
+          ) : was === undefined ? (
+            <span class="pill pill-new">New</span>
+          ) : (
+            isChanged && <span class="pill pill-drift">Changed</span>
+          )}
         </button>
+        {isChanged && (
+          <button
+            class="button button-quiet button-small"
+            type="button"
+            aria-label={`Reset ${name}`}
+            onClick={() => {
+              onChange(was);
+            }}
+          >
+            Reset
+          </button>
+        )}
         <button
           class="button button-quiet button-small"
           type="button"
-          aria-label={`Remove ${name === '' ? 'new variable' : name}`}
+          aria-label={`${was === undefined ? 'Remove' : 'Delete'} ${name === '' ? 'new variable' : name}`}
           onClick={onRemove}
         >
-          Remove
+          {was === undefined ? 'Remove' : 'Delete'}
         </button>
       </div>
       {open && (
@@ -227,10 +254,19 @@ function TypedVariable({
             uppercase
             value={name}
             problem={nameProblem}
-            note={name.trim() === '' ? undefined : <VariableNameNote name={name} />}
+            note={
+              name.trim() === '' ? undefined : (
+                <>
+                  {was !== undefined &&
+                    !isSameVariable(was['name'], name) &&
+                    `Renamed. On GitHub now: ${text(was['name'])}. `}
+                  <VariableNameNote name={name} />
+                </>
+              )
+            }
             onText={(typed) => {
               setOpened(true);
-              onChange({ ...variable, name: asVariableName(typed) });
+              onChange(renamedVariable(variable, asVariableName(typed), was));
               return undefined;
             }}
           />
@@ -247,22 +283,24 @@ function TypedVariable({
               problem={valueProblem}
             />
           )}
-          <EntryStateChoice
-            subject="variable"
-            removeLabel="Remove it from the environment"
-            absent={absent}
-            whenAbsent="Applying deletes it from the environment on GitHub."
-            onAbsent={(removes) => {
-              setOpened(true);
-              if (removes) {
-                valueBeforeRemoving.current = variable['value'];
-                onChange({ name, absent: true });
-              } else {
-                const value = valueBeforeRemoving.current;
-                onChange(value === undefined ? { name } : { name, value });
-              }
-            }}
-          />
+          {!editor.startsFromGitHub && (
+            <EntryStateChoice
+              subject="variable"
+              removeLabel="Remove it from the environment"
+              absent={absent}
+              whenAbsent="Applying deletes it from the environment on GitHub."
+              onAbsent={(removes) => {
+                setOpened(true);
+                if (removes) {
+                  valueBeforeRemoving.current = variable['value'];
+                  onChange({ name, absent: true });
+                } else {
+                  const value = valueBeforeRemoving.current;
+                  onChange(value === undefined ? { name } : { name, value });
+                }
+              }}
+            />
+          )}
         </div>
       )}
     </li>
@@ -341,6 +379,8 @@ export function EnvironmentVariables({
   const newButton = useRef<HTMLButtonElement>(null);
   const missingPermissions = editor.environmentPartMissingPermissions.value.variables;
   const typed = variablesOf(entry);
+  const existing = editor.startsFromGitHub ? variablesOf(row.saved) : [];
+  const deleted = deletedVariables(existing, typed);
   const references = variableReferencesOf(entry);
   const folder = dirname(editor.file);
   const listingOf = (reference: string): ProfileListing | undefined =>
@@ -366,7 +406,7 @@ export function EnvironmentVariables({
       )}
       <fieldset class="environment-part" disabled={missingPermissions.length > 0}>
         <legend class="visually-hidden">Variables of the environment</legend>
-        {references.length + typed.length > 0 && (
+        {references.length + typed.length + deleted.length > 0 && (
           <ul class="rows">
             {references.map((reference, at) => {
               const listing = listingOf(reference);
@@ -415,6 +455,35 @@ export function EnvironmentVariables({
                 }}
               />
             ))}
+            {deleted.map((variable) => (
+              <li key={`deleted ${text(variable['name'])}`} class="variable-row">
+                <div class="selectable-row entry-row">
+                  <div class="row">
+                    <VariableSummary name={text(variable['name'])} value={text(variable['value'])} struck />
+                    <span class="pill pill-remove">Deleted</span>
+                  </div>
+                  <button
+                    class="button button-quiet button-small"
+                    type="button"
+                    aria-label={`Put it back: ${text(variable['name'])}`}
+                    onClick={() => {
+                      afterRemoving(
+                        withVariables(entry, [
+                          ...existing.flatMap((item) =>
+                            item === variable
+                              ? [item]
+                              : typed.filter((other) => existingVariableOf(other, [item]) !== undefined),
+                          ),
+                          ...typed.filter((other) => existingVariableOf(other, existing) === undefined),
+                        ]),
+                      );
+                    }}
+                  >
+                    Put it back
+                  </button>
+                </div>
+              </li>
+            ))}
           </ul>
         )}
         <SharedDefinitionPicker
@@ -422,7 +491,14 @@ export function EnvironmentVariables({
           profiles={shared.profiles}
           folder={folder}
           named={references}
-          onPick={(_, reference) => {
+          onPick={({ variable: shared }, reference) => {
+            if (editor.startsFromGitHub) {
+              if (shared !== undefined) {
+                run(editor.sayWhetherSecret(shared.value, false));
+                change(withSharedVariable(entry, shared));
+              }
+              return;
+            }
             change(withVariableReferences(entry, [...references, reference]));
           }}
         />
@@ -438,7 +514,9 @@ export function EnvironmentVariables({
           New variable here
         </button>
       </fieldset>
-      <p class="muted small">Other variables in this environment on GitHub stay as they are.</p>
+      {!editor.startsFromGitHub && (
+        <p class="muted small">Other variables in this environment on GitHub stay as they are.</p>
+      )}
     </section>
   );
 }

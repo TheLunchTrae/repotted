@@ -5,12 +5,9 @@ import { repottedAppInstallUrl } from '../../app/account/github-app.js';
 import type { Reviewed } from '../../app/apply/apply.js';
 import { needsValue, type ReviewedSecret, type SecretGroup } from '../../app/apply/secret-groups.js';
 import { environmentInWords, secretInWords, type SecretValues } from '../../app/apply/secret-values.js';
+import { dateOfSecret } from '../../app/profile-editor/secret-names.js';
 import { FillerRisk, NoteWhereNotMasked, SecretField } from './secret-field.js';
 import { Count } from './section-counts.js';
-
-function dateOf(updatedAt: string): string {
-  return new Date(updatedAt).toLocaleDateString([], { dateStyle: 'medium' });
-}
 
 export function canGetFiller({ state, lockReason }: ReviewedSecret): boolean {
   return state === 'missing' && lockReason === undefined;
@@ -50,7 +47,7 @@ export function SecretRow({
           )}{' '}
           {secret.state === 'set' && (
             <span class="muted small">
-              {secret.holdsFiller ? 'Since' : 'Set'} {dateOf(secret.updated_at)}
+              {secret.holdsFiller ? 'Since' : 'Set'} {dateOfSecret(secret.updated_at)}
             </span>
           )}
         </span>

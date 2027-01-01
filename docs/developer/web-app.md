@@ -824,6 +824,22 @@ over that file, followed by the review. An `EditorStore` gives
 or a staged apply. It reviews with `planStagedApply` and writes through the
 apply queue.
 
+An apply of no profile to one repository opens on what the repository has
+(`startsFromGitHub`). `captureEverything` reads it into `existing.yaml` beside
+`apply.yaml`, and the editor is over that file, which its edits are never saved
+to: they stay in the editor, which **Back to edits** gives back as it was. Every
+review reads the repository again first, so a setting that changed on GitHub
+since is shown as it is by then, an edit that GitHub has by then is none, and an
+edit of an entry that changed waits for **Keep mine** or a reset. Then
+`oneTimeEdits` writes `apply.yaml` with the edits alone. When something that
+could be read before can't be now, the review fails instead of taking it for
+deleted. What couldn't be read at the start is named, and can't be changed.
+
+A secret there is shown by name and stays as it is. To replace one is a mark in
+the editor (`secretsToReplace`), which has the review ask for the value, so no
+value is ever in a file. Batches, and applies of a profile or an imported file,
+still hold only what they change, over `apply.yaml`.
+
 Where the store names the owner type of the repositories a file applies to
 (`ownerTypeOfRepositories`), the editor leaves out the settings, choices and
 ruleset parts that owner lacks, as it does for a profile's own

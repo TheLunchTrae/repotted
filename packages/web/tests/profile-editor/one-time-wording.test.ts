@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { expect, test } from 'vitest';
 
+import { stagedStore } from '../../src/app/apply/apply.js';
 import type { ProfileEditor } from '../../src/app/profile-editor/profile-editor.js';
 import { ProfileSettings } from '../../src/views/profile-editor/profile-editor.js';
 import type { SharedDefinitions } from '../../src/views/profiles/shared-definitions.js';
@@ -95,8 +96,8 @@ variables: [{ name: REGION, value: us }]
 secrets: [{ name: NPM_TOKEN }]
 `;
 
-test('no tab or entry of a one-time apply speaks of a profile, managing, or saving', async () => {
-  const editor = await opened({ 'web.yaml': everyKindOfEntry });
+/** What every tab shows, and every entry that opens from one. */
+async function everythingSaidBy(editor: ProfileEditor): Promise<readonly string[]> {
   const { body } = drawEditor(editor);
   const tabs = () => body.all((node) => node.attributes.get('role') === 'tab');
   const spoken: string[] = [];
@@ -123,6 +124,12 @@ test('no tab or entry of a one-time apply speaks of a profile, managing, or savi
     }
   }
   expect(tabs()).toHaveLength(11);
+  return spoken;
+}
+
+test('no tab or entry of a one-time apply speaks of a profile, managing, or saving', async () => {
+  const spoken = await everythingSaidBy(await opened({ 'web.yaml': everyKindOfEntry }));
+
   expect(spoken.join(' ')).toContain('Review changes');
   expect(
     spoken.flatMap(
@@ -144,6 +151,52 @@ test('the problems of a one-time apply speak of no profile and no save', async (
   );
   expect(problems).toHaveLength(2);
   expect(problems.join(' ')).not.toMatch(/profile|save/iu);
+});
+
+test('over what a repository has, nothing is left to GitHub or to each repository', async () => {
+  const existing = `apply_to: lunch/app
+pages: { build_type: workflow }
+rulesets:
+  - name: Main
+    target: branch
+    enforcement: active
+    bypass_actors: [{ actor_id: 5, actor_type: RepositoryRole, bypass_mode: always }]
+    conditions: { ref_name: { include: [~DEFAULT_BRANCH], exclude: [] } }
+    rules: [{ type: deletion }, { type: pull_request, parameters: { required_approving_review_count: 1 } }]
+actions_policies:
+  - name: Lockdown
+    enforcement: active
+    conditions: { workflow_path: { include: [~ALL], exclude: [] } }
+    rules: [{ type: restrict_action_events, parameters: { allowed_events: [push] } }]
+environments:
+  - name: production
+    wait_timer: 0
+    reviewers: []
+    prevent_self_review: false
+    can_admins_bypass: true
+    deployment_branch_policy: null
+    variables: [{ name: STAGE, value: live }]
+    secrets: [{ name: DEPLOY_KEY }]
+labels: [{ name: bug, color: d73a4a, description: '' }]
+variables: [{ name: REGION, value: us }]
+secrets: [{ name: NPM_TOKEN }]
+`;
+  const editor = await opened({ 'existing.yaml': existing }, 'existing.yaml', {
+    ...stagedStore,
+    startsFromGitHub: true,
+  });
+  expect(editor.loadError.value).toBeUndefined();
+  const spoken = await everythingSaidBy(editor);
+
+  expect(spoken.join(' ')).toContain('As it is on GitHub.');
+  expect(
+    spoken.flatMap(
+      (text) =>
+        text.match(
+          /.{0,60}\b(?:profile|manage|save\b|saved|saving|not set here|taken? out|not changed|each repositor|to GitHub\b).{0,40}/giu,
+        ) ?? [],
+    ),
+  ).toEqual([]);
 });
 
 test('a change that is taken back is no change, before a review and after one', async () => {

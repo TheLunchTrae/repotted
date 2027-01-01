@@ -3,10 +3,12 @@ import {
   type AppAccess,
   type AuthoritativeSection,
   ApplyError,
+  captureEverything,
   createStagedApply,
   editStagedApply,
   type GitHub,
   lockChanges,
+  oneTimeEdits,
   oneTimeSettings,
   type OneTimeSettings,
   type OwnerType,
@@ -22,10 +24,11 @@ import {
   secretLockReason,
   type SecretPlace,
   StalePlanError,
+  type Warning,
 } from '@repotted/core';
 
 import { mkdir, rm, stat } from '../../engine/files.js';
-import { dirname } from '../../engine/path.js';
+import { dirname, join } from '../../engine/path.js';
 import { isSignedOut } from '../account/account.js';
 import { failureMessage, messageOf, succeeds } from '../failure.js';
 import { type EditorStore, ProfileEditor } from '../profile-editor/profile-editor.js';
@@ -109,6 +112,8 @@ export type ApplyState =
   | ({
       readonly kind: 'editing';
       readonly fromProfile: boolean;
+      /** Its editor opens on what the repository has now, and only what is changed there is written. */
+      readonly startsFromGitHub: boolean;
       /** False for edits alone, unless the repository's saved ownership came with them. */
       readonly offersOwnership: boolean;
       /** False when it starts from the repository's own settings or shared variables alone, or from the repository as it is. */
@@ -119,7 +124,7 @@ export type ApplyState =
       readonly leftOut: readonly string[];
       readonly authoritative: readonly AuthoritativeSection[];
     } & Target)
-  | ({ readonly kind: 'reviewing' | 'applying' } & Target)
+  | ({ readonly kind: 'reading' | 'reviewing' | 'applying' } & Target)
   | ({
       readonly kind: 'failed';
       readonly message: string;
@@ -169,8 +174,20 @@ export function holdsOneOffEdits(kind: ApplyState['kind'], editor: ProfileEditor
     kind !== 'applying' &&
     kind !== 'applied' &&
     editor !== undefined &&
-    (editor.dirty.value || editor.setsAnything.value)
+    (editor.dirty.value || (editor.setsAnything.value && !editor.startsFromGitHub))
   );
+}
+
+/** The settings an apply that starts from what the repository has is edited over, beside the changes it makes of them. */
+function existingSettingsFileBeside(file: string): string {
+  return join(dirname(file), 'existing.yaml');
+}
+
+/** What could be read before and can't be now, which would look as if the repository no longer had it. */
+function newlyNotRead(before: readonly Warning[], now: readonly Warning[]): Warning | undefined {
+  const placeOf = ({ section, key, field }: Warning): string => JSON.stringify([section, key, field]);
+  const known = new Set(before.map(placeOf));
+  return now.find((warning) => warning.cause !== undefined && !known.has(placeOf(warning)));
 }
 
 /** Saves one-off edits that aren't saved to their apply, and says whether nothing is left unsaved. */
@@ -178,7 +195,7 @@ export async function saveOneOffEdits(editor: ProfileEditor | undefined): Promis
   if (editor?.cannotGoOnToReview.value === true) {
     return false;
   }
-  if (editor?.dirty.value !== true) {
+  if (editor?.dirty.value !== true || editor.startsFromGitHub) {
     return true;
   }
   await editor.save((work) => work());
@@ -217,6 +234,9 @@ export class Apply {
   #appliesWholeAssignment = false;
   #startedWithOwnership = false;
   #file: string | undefined;
+  #startedFromGitHub = false;
+  /** Whether what the repository has may have changed by this apply since it was read, as when it stopped partway. */
+  #existingSettingsAreOutOfDate = false;
   /** Its page is gone, so the queue is what can say that something wasn't written. */
   #leftWhileApplying = false;
   /** Counts what the state can go out of date by, so work that lands late changes nothing. */
@@ -315,8 +335,98 @@ export class Apply {
     }
   }
 
+  /** Opens on everything the repository has, and writes only what is changed there. */
   async startWithoutProfile(repository: string): Promise<void> {
-    await this.#start(repository, [], false, []);
+    const closing = this.#moveOn();
+    this.#profileFiles = [];
+    this.#appliesWholeAssignment = false;
+    this.#assignmentKey = undefined;
+    this.#startedWithOwnership = false;
+    this.#startedFromGitHub = true;
+    const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
+    this.#file = file;
+    this.addToRepositoryProfiles.value = true;
+    await this.#work({ repository, profileNames: [] }, 'reading', async (current) => {
+      await closing;
+      await mkdir(dirname(file), { recursive: true });
+      const editor = new ProfileEditor(existingSettingsFileBeside(file), undefined, {
+        ...stagedStore,
+        startsFromGitHub: true,
+        ownerTypeOfRepositories: () => this.#ownerTypeOf(repository),
+      });
+      await this.#readExistingSettings(repository, file, editor);
+      return current() ? this.#openOn(editor, repository) : { kind: 'idle' };
+    });
+  }
+
+  async #readExistingSettings(repository: string, file: string, editor: ProfileEditor): Promise<void> {
+    const existing = await captureEverything(this.#github, parseRepo(repository));
+    const isFirstRead = !editor.loaded.value;
+    const lost = isFirstRead ? undefined : newlyNotRead(editor.notRead.value, existing.warnings);
+    if (lost !== undefined) {
+      throw new Error(
+        `Some of what ${repository} has could be read when this apply started, and can't be now: ${lost.message}`,
+      );
+    }
+    const existingFile = existingSettingsFileBeside(file);
+    await rm(existingFile, { force: true });
+    await createStagedApply(existingFile, repository, [], [], existing.profile);
+    editor.tellWhatWasRead(existing);
+    await editor.load();
+    if (editor.loadError.value !== undefined) {
+      throw new Error(editor.loadError.value);
+    }
+    this.#existingSettingsAreOutOfDate = false;
+  }
+
+  #openOn(editor: ProfileEditor, repository: string, problem?: string): ApplyState {
+    this.editor.value = editor;
+    this.#turnOffWhatTheInstallationLacks(editor, repository);
+    this.editError.value = problem;
+    return {
+      kind: 'editing',
+      repository,
+      profileNames: [],
+      fromProfile: false,
+      startsFromGitHub: true,
+      offersOwnership: false,
+      hasProfileToSaveTo: false,
+      builtIn: false,
+      leftOut: [],
+      authoritative: [],
+    };
+  }
+
+  /** The repository is read again first, so a change is never made over something it no longer has. */
+  async #reviewChangesOverGitHub(
+    editor: ProfileEditor,
+    repository: string,
+    file: string,
+    current: () => boolean,
+  ): Promise<ApplyState> {
+    await editor.addTypedSecretNames();
+    await this.#readExistingSettings(repository, file, editor);
+    if (!current()) {
+      return { kind: 'idle' };
+    }
+    if (editor.cannotGoOnToReview.value || !editor.holdsChanges.value) {
+      return this.#openOn(
+        editor,
+        repository,
+        editor.cannotGoOnToReview.value
+          ? `${repository} changed on GitHub since this apply read it. See what holds the review back below.`
+          : `${repository} has every change by now, so there is nothing to review.`,
+      );
+    }
+    const existing = await resolveStagedApply(existingSettingsFileBeside(file));
+    const { settings, oneTime } = oneTimeEdits(
+      existing.profile,
+      editor.changesOverGitHub(),
+      editor.secretsToReplace.value,
+    );
+    await rm(file, { force: true });
+    await createStagedApply(file, repository, [], [], settings, oneTime);
+    return this.#review(repository, file, undefined);
   }
 
   /**
@@ -367,6 +477,7 @@ export class Apply {
     this.#assignmentKey = usesAssignment ? assignmentKey(this.#assignments, repository) : undefined;
     const owned = authoritative ?? (usesAssignment ? this.#assignments.authoritativeOf(repository) : []);
     this.#startedWithOwnership = owned.length > 0;
+    this.#startedFromGitHub = false;
     const file = `/apply/${crypto.randomUUID()}/apply.yaml`;
     this.#file = file;
     this.addToRepositoryProfiles.value = true;
@@ -414,7 +525,15 @@ export class Apply {
     if (state.kind !== 'editing' || !(await saveOneOffEdits(this.editor.value)) || this.state.value !== state) {
       return;
     }
-    await this.#work(state, 'reviewing', (_current, file) => this.#review(state.repository, file, undefined));
+    await this.#work(state, 'reviewing', (current, file) => this.#reviewFrom(state.repository, file, current));
+  }
+
+  /** From its edits, as they are now. */
+  #reviewFrom(repository: string, file: string, current: () => boolean): Promise<ApplyState> {
+    const editor = this.editor.value;
+    return editor?.startsFromGitHub === true
+      ? this.#reviewChangesOverGitHub(editor, repository, file, current)
+      : this.#review(repository, file, undefined);
   }
 
   async setAuthoritative(authoritative: readonly AuthoritativeSection[]): Promise<void> {
@@ -469,6 +588,13 @@ export class Apply {
   }
 
   async #edit(repository: string, file: string, current: () => boolean, justImported = false): Promise<ApplyState> {
+    const open = this.editor.value;
+    if (open?.startsFromGitHub === true) {
+      if (this.#existingSettingsAreOutOfDate) {
+        await this.#readExistingSettings(repository, file, open);
+      }
+      return current() ? this.#openOn(open, repository) : { kind: 'idle' };
+    }
     const staged = await resolveStagedApply(file);
     const editor = editorOfOneOffEdits(file, justImported, () => this.#ownerTypeOf(repository));
     await editor.load();
@@ -476,12 +602,7 @@ export class Apply {
       return { kind: 'idle' };
     }
     this.editor.value = editor;
-    const known = this.#lastAppAccessRead;
-    if (known?.repository === repository) {
-      editor.useInstallation(known.app);
-    } else {
-      this.#turnOffWhatTheInstallationLacks(editor, repository);
-    }
+    this.#turnOffWhatTheInstallationLacks(editor, repository);
     this.editError.value = undefined;
     const ownSettings = ownSettingsFilesOf(this.#assignments, repository);
     return {
@@ -489,6 +610,7 @@ export class Apply {
       repository,
       profileNames: shownNamesOf(this.#assignments, staged.profiles),
       fromProfile: staged.profiles.length > 0,
+      startsFromGitHub: false,
       offersOwnership: staged.profiles.length > 0 || this.#startedWithOwnership,
       hasProfileToSaveTo: staged.profiles.some(
         (profile) =>
@@ -505,6 +627,11 @@ export class Apply {
    * the edits are only checked at review, as they are for any repository.
    */
   #turnOffWhatTheInstallationLacks(editor: ProfileEditor, repository: string): void {
+    const known = this.#lastAppAccessRead;
+    if (known?.repository === repository) {
+      editor.useInstallation(known.app);
+      return;
+    }
     readAccess(this.#github, parseRepo(repository)).then(
       (access) => {
         if (this.editor.value === editor) {
@@ -580,12 +707,14 @@ export class Apply {
       return;
     }
     if (state.kind === 'failed' && !state.hasEditsToGoBackTo) {
+      if (this.#startedFromGitHub) {
+        await this.startWithoutProfile(state.repository);
+        return;
+      }
       await this.#startAgain(state.repository, this.#profileFiles);
       return;
     }
-    await this.#work(state, 'reviewing', (_current, currentFile) =>
-      this.#review(state.repository, currentFile, undefined),
-    );
+    await this.#work(state, 'reviewing', (current, file) => this.#reviewFrom(state.repository, file, current));
   }
 
   /**
@@ -604,6 +733,7 @@ export class Apply {
     // Made before the page leaves the review, which is what tells the secrets to set.
     const request = this.#request(state);
     this.#leftWhileApplying = false;
+    this.#existingSettingsAreOutOfDate = true;
     await this.#work(state, 'applying', async (current, file) => {
       try {
         const written = await this.#queue.add(request, this);
@@ -807,7 +937,7 @@ export class Apply {
   /** One piece of work counts at a time. */
   async #work(
     { repository, profileNames }: Target,
-    kind: 'reviewing' | 'applying',
+    kind: 'reading' | 'reviewing' | 'applying',
     work: (current: () => boolean, file: string) => Promise<ApplyState>,
   ): Promise<void> {
     const file = this.#file;
@@ -839,7 +969,7 @@ export class Apply {
       // The page goes with the sign-in, so what is left is the queue's to say.
       this.#leftWhileApplying ||= kind === 'applying' && isSignedOut(error);
       const message = failureMessage(error, this.#onSignedOut);
-      const hasEditsToGoBackTo = await succeeds(stat(file));
+      const hasEditsToGoBackTo = this.editor.value?.startsFromGitHub === true || (await succeeds(stat(file)));
       if (kind === 'applying') {
         await this.#moveOnIfLeftWhileApplying(turn);
       }

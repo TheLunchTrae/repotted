@@ -3,6 +3,9 @@ import {
   entryValueProblems,
   environmentsAsWritten,
   isDeepEqual,
+  oneTimeEdits,
+  previousNameKey,
+  ProfileError,
   withRewrittenVariableReferences,
 } from '@repotted/core';
 
@@ -332,6 +335,22 @@ function entryRowStartsFrom(slot: Slot): Entry | undefined {
   return slot.openFileDraftTakesOut ? undefined : (slot.openFileDraft ?? slot.applied);
 }
 
+function withoutPreviousNames(entry: Entry): Entry {
+  const variables = entry['variables'];
+  return Array.isArray(variables)
+    ? {
+        ...entry,
+        variables: variables.map((variable: unknown) => {
+          if (!isEntry(variable)) {
+            return variable;
+          }
+          const { [previousNameKey]: _previous, ...rest } = variable;
+          return rest;
+        }),
+      }
+    : entry;
+}
+
 function same(left: Entry | undefined, right: Entry | undefined): boolean {
   return isDeepEqual(
     left === undefined ? undefined : withTrimmedNameFirst(left),
@@ -422,14 +441,21 @@ export class EntryEdits {
   readonly #variablesCannotBeWrittenIn = signal({ variables: false, environments: false });
   readonly #fileIsBeingAdded: boolean;
   readonly #changesOneApply: boolean;
+  readonly #startsFromGitHub: boolean;
 
   /** What a file that is being added has counts as new, though it is in the file already. */
   constructor({
     fileIsBeingAdded = false,
     changesOneApply = false,
-  }: { readonly fileIsBeingAdded?: boolean; readonly changesOneApply?: boolean } = {}) {
+    startsFromGitHub = false,
+  }: {
+    readonly fileIsBeingAdded?: boolean;
+    readonly changesOneApply?: boolean;
+    readonly startsFromGitHub?: boolean;
+  } = {}) {
     this.#fileIsBeingAdded = fileIsBeingAdded;
     this.#changesOneApply = changesOneApply;
+    this.#startsFromGitHub = startsFromGitHub;
   }
 
   readonly #slots = computed(() => perEntryList((list): readonly Slot[] => this.#slotsOf(list)));
@@ -520,13 +546,25 @@ export class EntryEdits {
         change.list === 'secrets' &&
         change.name === undefined &&
         this.#slotNamed('secrets', nameOf(change.entry))?.applied !== undefined;
-      if (takesOutWhatIsGone || addsSecretNameThatIsListed) {
+      if (takesOutWhatIsGone || addsSecretNameThatIsListed || (this.#startsFromGitHub && this.#isDone(key, change))) {
         changes.delete(key);
       }
     }
     if (changes.size !== this.#changes.value.size) {
       this.#changes.value = changes;
     }
+  }
+
+  /** Whether GitHub has the entry as the change would leave it, as after an apply that stopped later. */
+  #isDone(key: string, { list, entry }: EntryChange): boolean {
+    const there = entry === undefined ? undefined : this.#slotNamed(list, nameOf(entry))?.applied;
+    return (
+      entry !== undefined &&
+      there !== undefined &&
+      same(withoutPreviousNames(entry), there) &&
+      (this.#slot(list, key)?.applied === undefined ||
+        same(withoutPreviousNames(entry), this.#slot(list, key)?.applied))
+    );
   }
 
   /** For a preview: only the entries with no problem, each one's draft finished with it. */
@@ -1012,18 +1050,36 @@ export class EntryEdits {
     };
   }
 
+  /** What one apply can't make of the entry GitHub has, as when one of its variables takes the name another gives up. */
+  #conflictWithGitHub({ list, savedName, entry }: Row): string | undefined {
+    const existing = this.#saved.value?.profile;
+    if (!this.#startsFromGitHub || existing === undefined) {
+      return undefined;
+    }
+    try {
+      oneTimeEdits(existing, [{ list, name: savedName ?? nameOf(entry), entry }]);
+      return undefined;
+    } catch (error) {
+      if (error instanceof ProfileError) {
+        return error.message;
+      }
+      throw error;
+    }
+  }
+
   /** Why a row can't be saved: for one that applies, anything; for a draft, which may be unfinished, only its name or a secret. */
   #problem(row: Row, all: readonly Row[], applies: boolean): EntryProblem | undefined {
     const { list, entry } = row;
     const name = nameOf(entry);
     if (row.outOfDate) {
+      const elsewhere = this.#startsFromGitHub ? 'on GitHub' : 'elsewhere';
       const known = row.placeInsteadOfName ?? row.savedName ?? name;
       return {
         field: 'entry',
         message:
           row.saved === undefined && row.applied === undefined
-            ? `${known} was removed elsewhere since you changed it. Keep yours to add it again, or reset it.`
-            : `${known} changed elsewhere since you changed it. Keep yours over that change, or reset it to see it.`,
+            ? `${known} was removed ${elsewhere} since you changed it. Keep yours to add it again, or reset it.`
+            : `${known} changed ${elsewhere} since you changed it. Keep yours over that change, or reset it to see it.`,
       };
     }
     if (entry === undefined) {
@@ -1061,9 +1117,11 @@ export class EntryEdits {
     ) {
       return {
         field: 'name',
-        message: this.#changesOneApply
-          ? `${name} is the name of one you renamed or took out. Choose another name.`
-          : `${name} is the saved name of one you renamed or took out. Save that first, or choose another name.`,
+        message: this.#startsFromGitHub
+          ? `${name} is the name on GitHub of one you renamed or deleted. Apply that first, or choose another name.`
+          : this.#changesOneApply
+            ? `${name} is the name of one you renamed or took out. Choose another name.`
+            : `${name} is the saved name of one you renamed or took out. Save that first, or choose another name.`,
       };
     }
     const secret = this.#firstValueThatMayBeSecret(row);
@@ -1080,6 +1138,10 @@ export class EntryEdits {
         : undefined;
     if (problem !== undefined) {
       return problem;
+    }
+    const conflict = row.unsaved && invalid === undefined ? this.#conflictWithGitHub(row) : undefined;
+    if (conflict !== undefined) {
+      return { field: 'entry', message: conflict };
     }
     return invalid === undefined ? undefined : invalidValue(list, entry, invalid);
   }

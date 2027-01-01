@@ -450,9 +450,10 @@ export const settingSections: readonly SettingSection[] = [
   ]),
   section('Pages', 'pages', [
     group('GitHub Pages', 'The site GitHub publishes from the repository.', [
-      choice('pages', 'absent', 'Take the site down', ['Yes', true])
-        .standsAlone()
-        .noted('It deletes the site on each repository. Leave it out to describe a site instead.'),
+      choice('pages', 'absent', 'Take the site down', ['Yes', true]).standsAlone().noted({
+        inProfile: 'It deletes the site on each repository. Leave it out to describe a site instead.',
+        inOneApply: 'It deletes the GitHub Pages site.',
+      }),
       choice('pages', 'build_type', 'Build from', ['A branch', 'legacy'], ['GitHub Actions', 'workflow']),
       text('pages', 'source.branch', 'Branch').under(),
       choice('pages', 'source.path', 'Folder', ['/ (root)', '/'], ['/docs', '/docs']).under(),

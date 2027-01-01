@@ -77,7 +77,12 @@ export function variableWrites(
     const currentPath = `${path}/${pathSegment(current?.name ?? name)}`;
     if (entry.absent === true) {
       if (current !== undefined) {
-        deletes.push({ name, action: 'delete', fields: [], request: { method: 'DELETE', path: currentPath } });
+        deletes.push({
+          name,
+          action: 'delete',
+          fields: [{ field: 'value', from: current.value }],
+          request: { method: 'DELETE', path: currentPath },
+        });
       }
       continue;
     }

@@ -35,6 +35,28 @@ import { SavePreviewDialog } from './save-preview.js';
 import { SaveProblems } from './save-problems.js';
 import { SecretNames } from './secret-names.js';
 import { VariablesLikeSecrets } from './variables.js';
+import { asSentence, WhatWasNotRead } from './what-was-not-read.js';
+
+function cannotBeChanged({ greyedOutOnGitHubWhile, missingPermissions, reasonNotRead }: SettingRow): boolean {
+  return greyedOutOnGitHubWhile !== undefined || missingPermissions.length > 0 || reasonNotRead !== undefined;
+}
+
+/** For a setting of one apply that is laid over what the repository has. */
+function stateOverGitHub(editor: ProfileEditor, row: SettingRow): string {
+  const { field, value, applied, reasonNotRead } = row;
+  if (reasonNotRead !== undefined) {
+    return asSentence(reasonNotRead);
+  }
+  const now = applied === undefined ? 'not set' : describeValue(field, applied);
+  if (editor.isSettingChanged(row)) {
+    return `Changed. On GitHub now: ${now}.`;
+  }
+  return value === undefined
+    ? applied === undefined
+      ? 'Not set on GitHub.'
+      : `This apply clears it. On GitHub now: ${now}.`
+    : '';
+}
 
 function Control({ row, editor }: { readonly row: SettingRow; readonly editor: ProfileEditor }): JSX.Element {
   const { field, value, typedTextProblem: invalid, textBeingTyped: text } = row;
@@ -54,7 +76,7 @@ function Control({ row, editor }: { readonly row: SettingRow; readonly editor: P
               type="radio"
               name={id}
               checked={isDeepEqual(option.value, value)}
-              disabled={row.greyedOutOnGitHubWhile !== undefined || row.missingPermissions.length > 0}
+              disabled={cannotBeChanged(row)}
               onChange={(event) => {
                 // The browser checks the option at once; it stays as it was while the choice waits for a yes.
                 event.currentTarget.checked = isDeepEqual(option.value, value);
@@ -79,7 +101,7 @@ function Control({ row, editor }: { readonly row: SettingRow; readonly editor: P
         aria-labelledby={`${id}-label`}
         aria-invalid={invalid !== undefined}
         aria-describedby={invalid === undefined ? undefined : `${id}-problem`}
-        disabled={row.greyedOutOnGitHubWhile !== undefined || row.missingPermissions.length > 0}
+        disabled={cannotBeChanged(row)}
         value={text ?? (Array.isArray(value) ? value.join('\n') : '')}
         onInput={(event) => {
           typed(event.currentTarget.value);
@@ -98,8 +120,16 @@ function Control({ row, editor }: { readonly row: SettingRow; readonly editor: P
       aria-labelledby={`${id}-label`}
       aria-invalid={invalid !== undefined}
       aria-describedby={invalid === undefined ? undefined : `${id}-problem`}
-      disabled={row.greyedOutOnGitHubWhile !== undefined || row.missingPermissions.length > 0}
-      placeholder={value === undefined ? (editor.changesOneApply ? 'Not changed' : 'Not managed') : undefined}
+      disabled={cannotBeChanged(row)}
+      placeholder={
+        editor.startsFromGitHub
+          ? 'Empty'
+          : value === undefined
+            ? editor.changesOneApply
+              ? 'Not changed'
+              : 'Not managed'
+            : undefined
+      }
       value={text ?? (typeof value === 'string' || typeof value === 'number' ? String(value) : '')}
       onInput={(event) => {
         typed(event.currentTarget.value);
@@ -187,6 +217,8 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
           <span class="muted small">
             {row.valueShownIsFromDraft ? (
               `In the draft${managed ? '' : ': not managed'}. Applies now: ${describeValue(field, row.applied)}.`
+            ) : editor.startsFromGitHub ? (
+              stateOverGitHub(editor, row)
             ) : !managed ? (
               editor.changesOneApply ? (
                 'Not changed: GitHub keeps what it has.'
@@ -227,7 +259,8 @@ function Setting({ row, editor }: { readonly row: SettingRow; readonly editor: P
               Reset
             </button>
           ) : (
-            row.source === 'here' && (
+            row.source === 'here' &&
+            !editor.startsFromGitHub && (
               <button
                 class="button button-quiet button-small"
                 type="button"
@@ -664,6 +697,7 @@ export function ProfileSettings({
           </div>
         );
       })}
+      <WhatWasNotRead warnings={editor.notRead.value} />
       {editor.definitionSection.value === undefined && (
         <div class="filters" role="search" aria-label="Settings">
           <input
@@ -913,7 +947,7 @@ export function ProfileSettings({
                   run(editor.resetAll({ offerUndo: true }));
                 }}
               >
-                Reset
+                {editor.startsFromGitHub ? 'Reset all' : 'Reset'}
               </button>
               {(editor.canHoldDrafts || editor.ownSettingsOf !== undefined) && (
                 <button
