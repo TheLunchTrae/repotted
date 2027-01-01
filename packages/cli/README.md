@@ -2,8 +2,10 @@
 
 Capture a GitHub repository's setup as a YAML profile, plan the changes a
 profile needs, and apply a reviewed plan. Repotted covers repository settings,
-merge methods, Actions policy, rulesets, deployment environments, and labels, from
-the command line, an agent over MCP, or the web app at [repotted.dev](https://repotted.dev).
+merge methods, Actions and security settings, custom properties, GitHub Pages,
+autolinks, Actions policies, rulesets, deployment environments, variables, the
+names of secrets, and labels, from the command line, an agent over MCP, or the
+web app at [repotted.dev](https://repotted.dev).
 
 ```sh
 npx repotted login
