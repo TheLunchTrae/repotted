@@ -2348,6 +2348,10 @@ test('what only organizations have shows for the repositories of one alone, in a
   await expect(page.getByRole('radiogroup', { name: 'Wiki', exact: true })).toBeVisible();
   await expect(forking).toHaveCount(0);
   await expect(ofOrganizations).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Security/u }).click();
+  await expect(page.getByRole('region', { name: 'Secret scanning', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Code quality', exact: true })).toHaveCount(0);
+  await expect(ofOrganizations).toHaveCount(0);
   await page.getByRole('tab', { name: /^Rulesets/u }).click();
   await page.getByRole('button', { name: 'New ruleset', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Branches', exact: true })).toBeVisible();

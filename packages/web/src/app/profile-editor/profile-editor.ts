@@ -1044,7 +1044,9 @@ export class ProfileEditor {
         (section) => this.definitionSection.value === undefined || section.section === this.definitionSection.value,
       )
       .map((section) => {
-        const groups = section.groups.map((group) => ({ group, rows: this.#rows(group) }));
+        const groups = section.groups
+          .map((group) => ({ group, rows: this.#rows(group) }))
+          .filter(({ rows }) => rows.length > 0);
         const sectionLacks = permissionsEveryRowLacks(groups.flatMap(({ rows }) => rows));
         return {
           section,
@@ -2658,10 +2660,14 @@ export class ProfileEditor {
           const typed = this.#typed.value.get(key);
           const need = needOf(field.path);
           const value = this.#valueOf(field, edits);
+          const applied = getIn(this.#saved.value?.profile, field.path);
           return {
             field,
             optionsOffered: field.options.filter((option) =>
-              this.#offers(needOf(field.path, option.value), isDeepEqual(option.value, value)),
+              this.#offers(
+                needOf(field.path, option.value),
+                isDeepEqual(option.value, value) || isDeepEqual(option.value, applied),
+              ),
             ),
             ownerTag:
               need === 'enterprise'
@@ -2676,7 +2682,7 @@ export class ProfileEditor {
             unsaved: edits.has(key),
             savedDraftHasSetting: this.#draft(field) !== undefined,
             valueShownIsFromDraft: !edits.has(key) && this.#draft(field) !== undefined,
-            applied: getIn(this.#saved.value?.profile, field.path),
+            applied,
             greyedOutOnGitHubWhile:
               turnedOff === undefined ? undefined : { field: turnedOff.field, value: turnedOff.value },
             textBeingTyped: typed?.text,

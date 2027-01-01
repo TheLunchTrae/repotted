@@ -830,7 +830,7 @@ ruleset parts that owner lacks, as it does for a profile's own
 [owner type](architecture.md#owner-types). An apply and a repository's own
 settings take it from the repository list (`Repositories.ownerTypeOf`). A batch
 has one only when all of its repositories do, so a batch of both kinds offers
-everything and marks what only organizations have. What a profile or an
+everything and marks the settings that only organizations have. What a profile or an
 imported file already sets stays on the page even when the owner lacks it,
 since the apply includes it.
 

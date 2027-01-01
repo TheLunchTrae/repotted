@@ -222,11 +222,14 @@ test('an apply to a personal repository still shows what it already sets, until 
   );
   expect(row(editor, 'repository.allow_forking')).toMatchObject({ value: true, ownerTag: 'Organizations' });
   expect(row(editor, 'actions.access_level')?.optionsOffered).toHaveLength(3);
+  await editor.choose(field('actions.access_level'), 'none');
+  expect(row(editor, 'actions.access_level')?.optionsOffered).toHaveLength(3);
 
   await editor.set(field('repository.allow_forking'), undefined);
   expect(row(editor, 'repository.allow_forking')).toMatchObject({ unsaved: true });
   await editor.save(write);
   expect(row(editor, 'repository.allow_forking')).toBeUndefined();
+  expect(row(editor, 'actions.access_level')?.optionsOffered).toHaveLength(2);
   expect(row(editor, 'repository.has_wiki')).toMatchObject({ value: false });
 });
 
