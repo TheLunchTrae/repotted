@@ -20,6 +20,7 @@
 import type { GitHub } from '@repotted/core';
 import { render } from 'preact';
 
+import { documentedSettings } from '../../../core/tests/support/documented-repository.js';
 import { FakeGitRepository } from '../../../core/tests/support/fake-git.js';
 import {
   answered,
@@ -147,7 +148,7 @@ const fakes = names.map((name) => {
       account,
       labels,
       secrets: asksForSecrets || hasExistingSettings ? [{ name: 'NPM_TOKEN', updated_at: npmTokenSetAt }] : [],
-      ...(hasExistingSettings ? existingEntries() : {}),
+      ...(hasExistingSettings ? { ...existingEntries(), settings: documentedSettings() } : {}),
       ownerType: name.startsWith('trae/') ? 'User' : 'Organization',
       variables: assignsVariables
         ? [

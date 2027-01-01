@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 
+import { documentedRepository, documentedSettings } from '../../../core/tests/support/documented-repository.js';
 import { answered, FakeGitHub, liveEnvironment, liveRuleset } from '../../../core/tests/support/fake-github.js';
 import { Apply, type ApplyState } from '../../src/app/apply/apply.js';
 import type { Entry } from '../../src/app/profile-editor/entry-forms.js';
@@ -88,6 +89,40 @@ test('it opens on everything the repository has, with nothing changed and nothin
 
   expect(apply.state.value).toMatchObject({ kind: 'editing' });
   expect(writes(github)).toEqual([]);
+});
+
+test('what GitHub sends as null or an empty string opens as empty, and can be filled in', async () => {
+  for (const empty of [null, '']) {
+    const github = new FakeGitHub({
+      ownerType: 'User',
+      repository: documentedRepository({ description: empty, homepage: empty }),
+      settings: documentedSettings(),
+    });
+    const { apply, editor } = await openedOn(github);
+
+    expect(
+      editor.sections.value.flatMap(({ groups }) =>
+        groups.flatMap(({ rows }) =>
+          rows.filter(({ reasonNotRead }) => reasonNotRead !== undefined).map((each) => each.field.path.join('.')),
+        ),
+      ),
+    ).toEqual(['actions.access_level']);
+    expect(row(editor, 'repository.description')?.value).toBe('');
+    expect(row(editor, 'repository.homepage')?.value).toBe('');
+    expect(row(editor, 'repository.default_branch')?.value).toBe('main');
+    expect(row(editor, 'repository.is_template')?.value).toBe(false);
+
+    await editor.choose(field('repository.description'), 'Lunch orders');
+    await editor.choose(field('repository.homepage'), 'https://lunch.example');
+    await editor.choose(field('pages.cname'), 'lunch.example');
+    await apply.review();
+
+    const state = apply.state.value;
+    expect(state.kind === 'reviewed' ? state.plan.changes.map(({ request }) => request.body) : state).toEqual([
+      { description: 'Lunch orders', homepage: 'https://lunch.example' },
+      { cname: 'lunch.example' },
+    ]);
+  }
 });
 
 test('only what is changed, renamed, deleted, or replaced is reviewed and written', async () => {

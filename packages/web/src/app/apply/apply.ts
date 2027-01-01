@@ -419,7 +419,10 @@ export class Apply {
         editor,
         repository,
         editor.cannotGoOnToReview.value
-          ? `${since?.whatHappened ?? `${repository} changed on GitHub since this apply read it.`} See what holds the review back below.`
+          ? [
+              since?.whatHappened ?? `${repository} changed on GitHub since this apply read it.`,
+              'See what holds the review back below.',
+            ].join(' ')
           : [
               since?.whatHappened,
               `${repository} has every change by now, or no longer has what it was about, so there is nothing to review.`,
