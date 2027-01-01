@@ -4475,7 +4475,27 @@ select.field {
   /* Beside the name, so the tags under it keep the row's width. */
   .row:has(.tags, .pill) + .row-github-link {
     position: absolute;
-    inset-block-start: 2px;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+}
+
+/* A panel beside the list leaves it as narrow on a small tablet. */
+@media (min-width: 761px) and (max-width: 960px) {
+  .page-with-panel .repository-rows .row:has(.tags, .pill) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding-inline-end: 14px;
+  }
+
+  .page-with-panel .repository-rows .row:has(.tags, .pill) .row-name {
+    flex-basis: 100%;
+    padding-inline-end: 34px;
+  }
+
+  .page-with-panel .row:has(.tags, .pill) + .row-github-link {
+    position: absolute;
+    inset-block-start: 0;
     inset-inline-end: 0;
   }
 }

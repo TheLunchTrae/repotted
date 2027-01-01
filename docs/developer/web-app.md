@@ -560,10 +560,10 @@ and `OrderedList`. A mouse drags a whole row with the browser's drag and drop.
 On a touch screen `DragGrip`, the dots at its start, drags it with pointer
 events instead (`views/layout/grip-drag.ts`), which also scrolls near the edges
 and shows the name by the finger, so the rest of the row keeps its scrolling,
-tap and long press. Both ask the same `placeAt` where a drop goes. A link in a
-row needs `draggable={false}`, or a drag that starts on it takes its address
-instead of the row. The batch selection, `Profiles.batch`, which folders are
-closed, and the ruleset type that the Rulesets page shows,
+tap and long press. Both ask the same `placeAt` where a drop goes. Where whole
+rows drag, a link in one needs `draggable={false}`, or a drag that starts on it
+takes its address instead. The batch selection, `Profiles.batch`, which folders
+are closed, and the ruleset type that the Rulesets page shows,
 `Profiles.rulesetTypeShown`, are kept for the visit only, never in shared
 preferences, so opening a folder, selecting a profile or filtering rulesets
 commits nothing. A ruleset's type comes from its listing's `ruleset_target`,

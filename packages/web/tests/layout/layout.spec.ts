@@ -3269,6 +3269,7 @@ test.describe('with a mouse', () => {
     await keepFolders(page, [{ name: 'Work', repositories: ['lunch/api'] }]);
     const work = page.getByRole('region', { name: 'Work', exact: true });
     const infra = repositoryRow(page, 'lunch/infra');
+    await expect(infra.getByRole('link')).toHaveAttribute('draggable', 'false');
     await infra.getByRole('link').hover();
     await page.mouse.down();
     await page.mouse.move(0, 0);
@@ -4162,7 +4163,7 @@ test("a repository's link to GitHub is clear of its name and tags, and leaves th
   await page.goto('/');
   for (const name of ['lunch/api', longestRepository, 'trae/claude-plugins']) {
     const row = repositoryRow(page, name);
-    const link = row.getByRole('link', { name: `Open ${name} on GitHub (opens in a new tab)`, exact: true });
+    const link = row.getByRole('link', { name: `Open ${name} on GitHub in a new tab`, exact: true });
     await expect(link).toHaveAttribute('href', `https://github.com/${name}`);
     await expectTapsAcross44px(page, link);
     const textUnderLink = await row.evaluate((element) => {
@@ -4184,6 +4185,17 @@ test("a repository's link to GitHub is clear of its name and tags, and leaves th
     await expect(row.locator('button.row')).toHaveAttribute('aria-pressed', 'false');
     await expect(row.getByRole('checkbox')).not.toBeChecked();
   }
+});
+
+test("a panel beside the list on a small tablet leaves a row's name a line of its own", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await keepFolders(page, [{ name: 'Work', repositories: ['lunch/api'] }]);
+  const row = repositoryRow(page, 'lunch/docs');
+  await row.locator('button.row').click();
+  await expect(page.locator('.page-with-panel')).toBeVisible();
+  const name = await row.locator('.row-name').boundingBox();
+  const tags = await row.locator('.tags').boundingBox();
+  expect(tags?.y).toBeGreaterThanOrEqual((name?.y ?? Infinity) + (name?.height ?? 0));
 });
 
 test('a batch shows labels and the affected repositories, keeping the confirmation in step with exclusions', async ({
