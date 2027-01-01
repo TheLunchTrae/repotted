@@ -56,13 +56,13 @@ instead](command-line.md#use-a-token-instead) has the order. To sign out, run
 
 ## The tools
 
-| Tool            | What it does                                                                                                                                                                                                   | Changes GitHub |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| `capture`       | Reads a repository and returns its configuration as a profile. With a `kind` and a `name`, it returns one ruleset, environment, variable, or Actions policy as a [reusable definition](shared-definitions.md). | No             |
-| `plan`          | Compares a repository with a profile, given as text or as a file, and lists the changes. If there are any, it returns a `plan_id` for `apply`.                                                                 | No             |
-| `apply`         | Applies one plan, by its `plan_id`.                                                                                                                                                                            | Yes            |
-| `check_actions` | Checks what patterns of allowed actions match on GitHub.                                                                                                                                                       | No             |
-| `find_actions`  | Searches GitHub for actions to allow.                                                                                                                                                                          | No             |
+| Tool            | What it does                                                                                                                                                                                                              | Changes GitHub |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| `capture`       | Reads a repository and returns its configuration as a profile. With a `kind` and a `name`, it returns one ruleset, environment, variable, or Actions policy as a [reusable definition](profiles.md#reusable-definitions). | No             |
+| `plan`          | Compares a repository with a profile, given as text or as a file, and lists the changes. If there are any, it returns a `plan_id` for `apply`.                                                                            | No             |
+| `apply`         | Applies one plan, by its `plan_id`.                                                                                                                                                                                       | Yes            |
+| `check_actions` | Checks what patterns of allowed actions match on GitHub.                                                                                                                                                                  | No             |
+| `find_actions`  | Searches GitHub for actions to allow.                                                                                                                                                                                     | No             |
 
 `apply` checks the repository again before it writes. If it changed since the
 plan, nothing is written, and the agent has to plan again. Each plan works once,

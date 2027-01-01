@@ -16,13 +16,13 @@ title: Review and apply
 summary: What a review shows, and what an apply writes.
 ---
 
-## Read the review
+## The review
 ```
 
 Everything after that is ordinary Markdown, with these few rules:
 
 - Link to another page by its file, and to a section by its heading, as in
-  `[the review](applying.md#read-the-review)`. GitHub and editors follow these
+  `[the review](applying.md#the-review)`. GitHub and editors follow these
   links too. The anchor is the heading in lowercase, with hyphens for its
   spaces, so when a heading changes, the links to it change too. No two
   headings on a page can have the same words. A link to anything outside the

@@ -215,7 +215,7 @@ Only names go here, by the same rules as a variable's. If there's a value beside
 one, Repotted refuses the file, and never repeats what was written.
 
 A review then says which secrets are missing. You can [enter their
-values](variables-and-secrets.md#enter-their-values) there in the web app, or
+values](secrets.md#when-you-enter-the-values) there in the web app, or
 set them with the GitHub CLI, which asks for the value:
 
 ```sh
@@ -381,7 +381,7 @@ set none. `patterns_allowed` replaces the whole list.
 
 ## Reusable definitions
 
-A [reusable](shared-definitions.md) ruleset, environment, Actions policy, or
+A [reusable](profiles.md#reusable-definitions) ruleset, environment, Actions policy, or
 variable is a file of its own that holds exactly one of them, and says so with
 `kind`:
 
@@ -446,7 +446,7 @@ profiles deletes every entry on GitHub that they don't list. If you turn it on
 for an apply of a single profile, that apply deletes too. It works for
 `actions_policies`, `rulesets`, `environments`, `variables`, and `labels`, and
 from the command line or an agent for `autolinks` too. [Full section
-ownership](assigning.md#delete-what-the-profiles-dont-list) says how to turn it
+ownership](repositories.md#full-section-ownership) says how to turn it
 on in the web app, and [the command
 line](command-line.md#delete-what-a-profile-doesnt-list) has an option for it.
 
