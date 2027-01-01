@@ -2896,6 +2896,42 @@ select.field {
   background: none;
 }
 
+.selectable-row > .row:has(+ .row-github-link) {
+  padding-inline-end: 6px;
+}
+
+.row-github-link {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-inline-end: 6px;
+  border-radius: var(--control-radius);
+  color: var(--muted);
+}
+
+.row-github-link:hover {
+  background: var(--tint);
+  color: var(--fg);
+}
+
+.row-github-link > svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+@media (pointer: coarse) {
+  .row-github-link {
+    width: 44px;
+    height: 44px;
+    margin-inline-end: 2px;
+  }
+}
+
 .selectable-row-hidden .row-name {
   color: var(--muted);
 }
@@ -4423,15 +4459,44 @@ select.field {
   gap: 4px;
 }
 
-/* On a phone a row with profiles puts its name on a line of its own, with the tags and pills under it. */
+/* On a phone a row with profiles or pills puts its name on a line of its own, with the tags and pills under it. */
 @media (max-width: 760px) {
-  .repository-rows .row:has(.tags) {
+  .repository-rows .row:has(.tags, .pill) {
     flex-wrap: wrap;
     row-gap: 6px;
+    padding-inline-end: 14px;
   }
 
-  .repository-rows .row:has(.tags) .row-name {
+  .repository-rows .row:has(.tags, .pill) .row-name {
     flex-basis: 100%;
+    padding-inline-end: 34px;
+  }
+
+  /* Beside the name, so the tags under it keep the row's width. */
+  .row:has(.tags, .pill) + .row-github-link {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+}
+
+/* A panel beside the list leaves it as narrow on a small tablet. */
+@media (min-width: 761px) and (max-width: 960px) {
+  .page-with-panel .repository-rows .row:has(.tags, .pill) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding-inline-end: 14px;
+  }
+
+  .page-with-panel .repository-rows .row:has(.tags, .pill) .row-name {
+    flex-basis: 100%;
+    padding-inline-end: 34px;
+  }
+
+  .page-with-panel .row:has(.tags, .pill) + .row-github-link {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
   }
 }
 
