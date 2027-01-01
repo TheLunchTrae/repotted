@@ -34,7 +34,7 @@ jobs:
           cache: true
       - name: Install Chromium
         run: mise exec -- pnpm --filter @repotted/web exec playwright install --with-deps --only-shell chromium
-      - name: Check the web app's layout
+      - name: Check the layout of the web app and the docs
         run: mise run ts:web:layout
       - name: Upload the layout check's screenshots
         if: failure()

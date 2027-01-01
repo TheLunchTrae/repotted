@@ -2,9 +2,10 @@ import { returnToTopClass, returnToTopLabel, UpArrow } from '@repotted/web/retur
 import { stickyHeaderClass } from '@repotted/web/sticky-header';
 import type { JSX } from 'preact';
 
-import { type GuideGroup, guideHome, type GuidePage } from './pages.js';
+import type { GuideGroup, GuidePage } from './pages.js';
 
-const site = 'https://repotted.dev';
+const webApp = 'https://repotted.dev';
+const site = 'https://docs.repotted.dev';
 const menuId = 'all-pages';
 const topId = 'top';
 
@@ -67,13 +68,13 @@ export function GuideDocument({
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="color-scheme" content="light dark" />
-        <title>{`${page.title} - Repotted guide`}</title>
+        <title>{`${page.title} - Repotted docs`}</title>
         <meta name="description" content={page.summary} />
-        <link rel="canonical" href={`${site}${page.address}`} />
+        {position !== -1 && <link rel="canonical" href={`${site}${page.address}`} />}
         <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
         <link rel="stylesheet" href="/app.css" />
-        <link rel="stylesheet" href="/guide.css" />
+        <link rel="stylesheet" href="/docs.css" />
       </head>
       <body class="guide" id={topId}>
         <a class="guide-skip" href="#content">
@@ -81,12 +82,12 @@ export function GuideDocument({
         </a>
         <header class={`guide-bar ${stickyHeaderClass}`}>
           <p class="guide-name">
-            <a class="wordmark" href="/">
+            <a class="wordmark" href={webApp}>
               Repotted
             </a>
-            <a href={guideHome}>Guide</a>
+            <a href="/">Docs</a>
           </p>
-          <a class="button guide-open-app" href="/">
+          <a class="button guide-open-app" href={webApp}>
             Open Repotted
           </a>
           <button class="button guide-menu-button" type="button" popovertarget={menuId} aria-label="All pages">
@@ -94,12 +95,12 @@ export function GuideDocument({
               <path d="M4 7h16M4 12h16M4 17h16" />
             </svg>
           </button>
-          <nav class="guide-menu" id={menuId} popover="auto" aria-label="Guide">
+          <nav class="guide-menu" id={menuId} popover="auto" aria-label="Docs">
             <PageList groups={groups} current={page} />
           </nav>
         </header>
         <div class="guide-columns">
-          <nav class="guide-pages" aria-label="Guide">
+          <nav class="guide-pages" aria-label="Docs">
             <PageList groups={groups} current={page} />
           </nav>
           <main id="content" class="guide-content">
@@ -119,10 +120,12 @@ export function GuideDocument({
             {page.sections.map(({ anchor, html }) => (
               <section key={anchor} aria-labelledby={anchor} dangerouslySetInnerHTML={{ __html: html }} />
             ))}
-            <nav class="guide-neighbors" aria-label="Previous and next">
-              <Neighbor page={pages[position - 1]} direction="Previous" />
-              <Neighbor page={pages[position + 1]} direction="Next" />
-            </nav>
+            {position !== -1 && (
+              <nav class="guide-neighbors" aria-label="Previous and next">
+                <Neighbor page={pages[position - 1]} direction="Previous" />
+                <Neighbor page={pages[position + 1]} direction="Next" />
+              </nav>
+            )}
           </main>
           {page.sections.length > 1 && (
             <nav class="guide-on-this-page" aria-label="On this page">

@@ -90,8 +90,8 @@ test('checks the code names on every line of a paragraph that wraps a code span'
 test('reports links between the guide and the repository that lead nowhere', async () => {
   const violations = await check({
     'docs/developer/guide.md': [
-      'See [the guide](https://repotted.dev/guide) and [sign in](https://repotted.dev/guide/access#sign-in).',
-      'See [a page](https://repotted.dev/guide/gone) and [a section](https://repotted.dev/guide/access#gone).',
+      'See [the guide](https://docs.repotted.dev) and [sign in](https://docs.repotted.dev/access#sign-in).',
+      'See [a page](https://docs.repotted.dev/gone) and [a section](https://docs.repotted.dev/access#gone).',
     ].join('\n'),
     'examples/use.md': '# Use\n',
     'packages/docs/en-US/introduction.md': 'Start here.\n',
@@ -106,8 +106,8 @@ test('reports links between the guide and the repository that lead nowhere', asy
   });
 
   expect(violations).toEqual([
-    'docs/developer/guide.md:2: link to https://repotted.dev/guide/gone: the guide has no such page',
-    'docs/developer/guide.md:2: link to https://repotted.dev/guide/access#gone: the page has no such section',
+    'docs/developer/guide.md:2: link to https://docs.repotted.dev/gone: the guide has no such page',
+    'docs/developer/guide.md:2: link to https://docs.repotted.dev/access#gone: the page has no such section',
     'packages/docs/en-US/access.md:4: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/use.md#gone: no such heading',
     'packages/docs/en-US/access.md:5: link to https://github.com/TheLunchTrae/repotted/blob/main/examples/gone.yaml: no such file',
     'packages/docs/en-US/access.md:6: link to introduction.md#gone: no such heading',

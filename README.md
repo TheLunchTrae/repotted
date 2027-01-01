@@ -33,12 +33,12 @@ own, and profiles kept in the browser on repotted.dev don't show up there.
 
 ## Documentation
 
-- [User guide](https://repotted.dev/guide): what Repotted is for, how it
+- [User guide](https://docs.repotted.dev): what Repotted is for, how it
   works, and each feature of the web app.
-- [The command line](https://repotted.dev/guide/command-line): capture, plan, and
+- [The command line](https://docs.repotted.dev/command-line): capture, plan, and
   apply profiles from a terminal, a script, or
-  [an agent](https://repotted.dev/guide/agents).
-- [The profile file](https://repotted.dev/guide/profile-file): what a profile can
+  [an agent](https://docs.repotted.dev/agents).
+- [The profile file](https://docs.repotted.dev/profile-file): what a profile can
   hold.
 - [Developer guide](docs/developer/README.md): how Repotted works and why, and
   how to build, test, and release it.

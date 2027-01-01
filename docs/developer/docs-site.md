@@ -1,13 +1,13 @@
-# The user guide
+# The docs site
 
-The guide at <https://repotted.dev/guide> is Repotted's user documentation, and
-has no other copy. `packages/docs` holds its text and the code that turns it
-into pages.
+<https://docs.repotted.dev> holds Repotted's user documentation, the user guide,
+which has no other copy. `packages/docs` holds its text and the code that builds
+the site.
 
 ## Change the text
 
 Each page is a Markdown file in `packages/docs/en-US`, named for its address:
-`applying.md` is at `/guide/applying`. It starts with its title and summary,
+`applying.md` is at `/applying`. It starts with its title and summary,
 which also show in search results, and its sections are level 2 headings:
 
 ```markdown
@@ -33,7 +33,7 @@ Everything after that is ordinary Markdown, with these few rules:
 
 `contents.yaml` lists the pages in reading order, in the groups that the menu
 shows. To add a page, write its file and list its name there. The first page is
-the guide's home, at `/guide`.
+the site's home, at `/`.
 
 The folder is named for its language, so a translation would be a folder beside
 it. Only `en-US` is built.
@@ -56,26 +56,47 @@ or says changes the guide in the same pull request.
 ## How it becomes pages
 
 The pages are plain HTML files that the build renders, with no script. They
-aren't routes of the app, for three reasons:
+aren't part of the app, for three reasons:
 
 - The app works in one tab at a time, and asks before it leaves unsaved work.
-  A page of its own can be read beside it, so the app's links to the guide open
-  a new tab, through `packages/web/src/views/layout/guide-link.tsx`.
+  A page of its own can be read beside it, so the app's links to the docs open a
+  new tab, through `packages/web/src/views/layout/docs-link.tsx`.
 - Someone who decides whether to sign in can read it first, and a search engine
   can too.
-- The app's bundle doesn't grow with the text.
+- The app's bundle doesn't grow with the text, and the docs can change while the
+  app stays.
 
 In `packages/docs/src`, `pages.ts` reads the folder, `markdown.ts` turns a
 page's Markdown into HTML with [Marked](https://marked.js.org/), and
 `document.tsx` is the frame around it. On a phone the list of pages is a popover
 that a button in the header opens, since that needs no script. The link to the
-top needs none either: it is far down the page, and `guide.css` sticks it to the
-bottom once it is scrolled to. The header and that link are the app's own, which
-`packages/web/package.json` exports.
+top needs none either: it is far down the page, and `docs.css` sticks it to the
+bottom once it is scrolled to.
 
-`packages/web/build.ts` writes the pages into the site. Cloudflare serves
-`guide.html` at `/guide` and `guide/applying.html` at `/guide/applying`; an
-address under `/guide` with no page gets the app, like any other path. The pages
-take `app.css` for the colors, fonts, and buttons, and
-`packages/web/static/guide.css` for their own layout, where the text is a step
-larger than the app's, since it's there to be read.
+The site looks like the app because it takes the app's own files. `build.ts`
+copies `app.css`, the fonts, and the tab icon from `packages/web/static`, and
+`document.tsx` uses the parts that `packages/web/package.json` exports. So a
+change to a color, a font, or a button reaches both. `packages/docs/static/docs.css`
+holds only the pages' own layout, where the text is a step larger than the
+app's, since it's there to be read.
+
+## Run it locally
+
+```sh
+mise run ts:install
+cd packages/docs
+pnpm run dev
+```
+
+Wrangler serves the site at `http://localhost:8787`, rebuilding on changes.
+`mise run ts:docs:check` builds it and runs `wrangler deploy --dry-run`, which
+uploads nothing. The gate runs it.
+
+## Deploy
+
+The Deploy Web workflow deploys the docs beside the app, as
+[its section](web-app.md#deploy) says. The site is a Cloudflare Worker of its
+own, `repotted-docs`, which has no code, only the files in `dist/`. Cloudflare
+serves `applying.html` at `/applying`, and `404.html` at any address with no
+page. `static/_headers` holds the Content Security Policy, which allows no script
+at all.

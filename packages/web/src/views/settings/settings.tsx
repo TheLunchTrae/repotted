@@ -10,7 +10,7 @@ import type { Profiles } from '../../app/profiles/profiles.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import type { RepositoryProfiles } from '../../app/repositories/repository-profiles.js';
 import type { Keeping } from '../../app/storage/kept-files.js';
-import { GuideLink } from '../layout/guide-link.js';
+import { DocsLink } from '../layout/docs-link.js';
 import { useProfileConfirmation } from '../layout/notifications.js';
 import { ProblemNotice } from '../layout/problem-notice.js';
 import { run } from '../layout/run.js';
@@ -464,12 +464,12 @@ export function SettingsPage({
           <div class="settings">
             <div class="setting-row">
               <div class="setting-text">
-                <strong>Guide</strong>
+                <strong>Docs</strong>
                 <span class="muted small">What Repotted is for, how it works, and how to use each feature.</span>
               </div>
-              <GuideLink class="button button-quiet" href="/guide">
-                Open the guide
-              </GuideLink>
+              <DocsLink class="button button-quiet" href="https://docs.repotted.dev">
+                Open the docs
+              </DocsLink>
             </div>
             <div class="setting-row">
               <div class="setting-text">

@@ -76,8 +76,8 @@ export function SignIn({ account }: { readonly account: Account }): JSX.Element 
               <a class="button button-primary" href="/api/auth/sign-in">
                 Sign in with GitHub
               </a>
-              <a class="button button-quiet" href="/guide">
-                Read the guide
+              <a class="button button-quiet" href="https://docs.repotted.dev">
+                Read the docs
               </a>
             </div>
             <p class="muted small">

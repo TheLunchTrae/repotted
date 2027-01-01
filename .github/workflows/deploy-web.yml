@@ -1,14 +1,16 @@
 name: Deploy Web
 run-name: ${{ inputs.publish && 'Deploy Web' || 'Deploy Web preview' }}
 
-# Without Publish, a run deploys the repotted Worker's Preview named for the
-# branch, main.preview.repotted.dev, so repotted.dev keeps its version. The
-# deploy-web environment holds the Cloudflare values and allows only main.
+# A run deploys the app and the docs, each to a Worker of its own. Without
+# Publish, each goes to its Worker's Preview named for the branch, such as
+# main.preview.repotted.dev, so the sites keep their versions. The deploy-web
+# and deploy-docs environments each hold a token for their own Worker and allow
+# only main.
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish to repotted.dev instead of the preview
+        description: Publish to repotted.dev and docs.repotted.dev instead of the previews
         type: boolean
 
 permissions:
@@ -23,21 +25,38 @@ concurrency:
 
 jobs:
   deploy:
-    name: ${{ inputs.publish && 'Deploy to repotted.dev' || 'Deploy the preview' }}
+    name: ${{ inputs.publish && format('Deploy to {0}', matrix.domain) || format('Deploy the preview of {0}', matrix.domain) }}
     if: github.repository == 'TheLunchTrae/repotted'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
+    strategy:
+      # Each site deploys whether or not the other one does.
+      fail-fast: false
+      matrix:
+        include:
+          - domain: repotted.dev
+            preview-domain: preview.repotted.dev
+            worker: repotted
+            package: packages/web
+            check: ts:web:check
+            environment: deploy-web
+          - domain: docs.repotted.dev
+            preview-domain: docs-preview.repotted.dev
+            worker: repotted-docs
+            package: packages/docs
+            check: ts:docs:check
+            environment: deploy-docs
     environment:
-      name: deploy-web
-      url: ${{ inputs.publish && 'https://repotted.dev' || steps.deploy.outputs.preview-url }}
+      name: ${{ matrix.environment }}
+      url: ${{ inputs.publish && format('https://{0}', matrix.domain) || steps.deploy.outputs.preview-url }}
     env:
       MISE_LOCKED: '1'
     defaults:
       run:
         shell: bash
     steps:
-      # The environment allows only main too; this says so plainly if its
-      # branch rule is ever loosened.
+      # The environments allow only main too; this says so plainly if
+      # a branch rule is ever loosened.
       - name: Require main
         run: |
           if [[ $GITHUB_REF != refs/heads/main ]]; then
@@ -48,19 +67,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and check the web app
+      - name: Build and check the site
         uses: ./.github/actions/gate
         with:
-          task: ts:web:check
-      # The client ID comes from wrangler.jsonc, and every deploy keeps the
+          task: ${{ matrix.check }}
+      # The app's client ID comes from wrangler.jsonc, and every deploy keeps the
       # client secret already set on the Worker or its Preview.
       - name: Upload the Worker and its assets
         id: deploy
-        working-directory: packages/web
+        working-directory: ${{ matrix.package }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_DOMAIN: ${{ matrix.preview-domain }}
           PUBLISH: ${{ inputs.publish }}
+          WORKER: ${{ matrix.worker }}
           WRANGLER_SEND_METRICS: 'false'
         run: |
           if [[ $PUBLISH == true ]]; then
@@ -72,7 +93,7 @@ jobs:
           # The Preview's addresses on a custom domain, not on workers.dev.
           url=$(jq -r 'select(.type == "preview") | [.preview_urls[]? | select(test("\\.workers\\.dev/?$") | not)] | first // empty' "$output")
           if [[ -z $url ]]; then
-            echo "::error::Cloudflare gave the $GITHUB_REF_NAME Preview no address on a custom domain. Check that preview.repotted.dev is attached to the repotted Worker for Previews."
+            echo "::error::Cloudflare gave the $GITHUB_REF_NAME Preview no address on a custom domain. Check that $PREVIEW_DOMAIN is attached to the $WORKER Worker for Previews."
             exit 1
           fi
           echo "preview-url=$url" >>"$GITHUB_OUTPUT"

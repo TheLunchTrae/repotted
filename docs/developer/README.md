@@ -1,8 +1,8 @@
 # Repotted developer guide
 
 These pages explain how Repotted works and why, for anyone changing it. To
-use Repotted, see the [user guide](https://repotted.dev/guide), which is
-part of the site. [The user guide](user-guide.md) says how to change it.
+use Repotted, see the [user guide](https://docs.repotted.dev).
+[The docs site](docs-site.md) says how to change it.
 [CONTEXT.md](../../CONTEXT.md) defines the domain vocabulary these pages use.
 
 - [Architecture](architecture.md): the packages, how a profile becomes a
@@ -15,8 +15,8 @@ part of the site. [The user guide](user-guide.md) says how to change it.
   App's registration settings.
 - [The web app](web-app.md): the Cloudflare Worker that serves repotted.dev
   and its GitHub sign-in, running it locally, and deploying it.
-- [The user guide](user-guide.md): where its text is, how to change it, and how
-  it becomes pages.
+- [The docs site](docs-site.md): where the user guide's text is, how to change
+  it, and how it becomes docs.repotted.dev.
 - [Releasing](releasing.md): publishing the CLI to npm.
 
 ## Layout
@@ -47,11 +47,12 @@ part of the site. [The user guide](user-guide.md) says how to change it.
 - `packages/web`: the web app at repotted.dev: a Cloudflare Worker that serves
   the site and its GitHub sign-in, and the page. Private to the workspace.
   [The web app](web-app.md#layout) lists its folders.
-- `packages/docs`: the user guide, as Markdown, and the code that renders its
-  pages. Private to the workspace. [The user guide](user-guide.md) describes it.
+- `packages/docs`: the docs site at docs.repotted.dev: the user guide, as
+  Markdown, and the code that builds its pages. Private to the workspace.
+  [The docs site](docs-site.md) describes it.
 - `examples/`: example profiles that the tests also load.
 - `.config/mise/`: the pinned tools, the tasks, and the lockfile.
 - `.github/workflows/`: Quality, the gate on every pull request; Release
-  CLI, which publishes the CLI; Deploy Web, which deploys the web app; and
-  PR Title, which checks a pull request's title. All but PR Title run the
-  gate, or a task of it, through `.github/actions/gate`.
+  CLI, which publishes the CLI; Deploy Web, which deploys the web app and the
+  docs; and PR Title, which checks a pull request's title. All but PR Title run
+  the gate, or a task of it, through `.github/actions/gate`.

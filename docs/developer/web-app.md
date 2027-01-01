@@ -52,9 +52,8 @@ browser.
 - `static/`: the HTML, the CSS, the fonts, the tab icon, and `_headers`, the
   headers Cloudflare adds to every static file. `favicon.ico` is `favicon.svg`
   drawn at 16, 32, and 48 pixels, for browsers that don't take an SVG icon.
-- `build.ts`: copies `static/` into `dist/`, bundles the page into
-  `dist/app.js`, and writes the pages of [the user guide](user-guide.md), which
-  `packages/docs` renders. Wrangler runs it before every deploy and dev session.
+- `build.ts`: copies `static/` into `dist/` and bundles the page into
+  `dist/app.js`. Wrangler runs it before every deploy and dev session.
 - `wrangler.jsonc`: the Worker's config. `assets.run_worker_first` sends only
   `/api/*` to the Worker; Cloudflare serves every other path from `dist/`, and a
   path with no file gets `index.html`, for the app's own routes. The Worker's
@@ -344,7 +343,7 @@ away from held work is undone with `history.go` while it asks.
 the browser's own `beforeunload` prompt. A page's own finishing navigation,
 such as after Create, passes `withoutAsking`.
 
-The header stays at the top of a scrolled page, in the app and in the guide,
+The header stays at the top of a scrolled page, in the app and in the docs,
 through the `sticky-header` class. `--header-height` in `app.css` is its height.
 Whatever else sticks to the top or fills the height of the window leaves room
 for it by that, and `scroll-padding` keeps a control or a heading that is
@@ -442,7 +441,7 @@ engine's in-memory files, in one of three folders:
   a config repository, with the engine's sync record in it. `syncFolder`
   brings it and the repository in line through GitHub's API, as it does a
   folder on disk for the CLI, so first syncs follow
-  [the CLI's rules](https://repotted.dev/guide/command-line#sync-profiles-with-github).
+  [the CLI's rules](https://docs.repotted.dev/command-line#sync-profiles-with-github).
 
 Changes to the folder take turns in one queue (`#folderTurns`), so nothing
 reads it while it is being changed. Syncs run one at a time in a second queue
@@ -1291,39 +1290,42 @@ nothing. The gate runs it, and Vitest runs `packages/web/tests`.
 
 ## Deploy
 
-The Deploy Web workflow, `.github/workflows/deploy-web.yml`, deploys `main`.
-Like the [release workflow](releasing.md), only the owner starts it, with **Run
+The Deploy Web workflow, `.github/workflows/deploy-web.yml`, deploys `main`: the
+app, and [the docs site](docs-site.md) beside it. Like the
+[release workflow](releasing.md), only the owner starts it, with **Run
 workflow** on `main`; no push or other event does, so a merge never changes the
-site by itself. It runs `ts:web:check` from the locked downloads, then deploys
-the Worker.
+sites by itself. Each site has a job of its own, which runs its check,
+`ts:web:check` or `ts:docs:check`, from the locked downloads, then deploys its
+Worker. One that fails doesn't stop the other.
 
-Its **Publish** input picks where, as Publish picks a test build or a release
-in the release workflow:
+Its **Publish** input picks where both go, as Publish picks a test build or a
+release in the release workflow:
 
-| Publish          | Command                            | Where it runs                       |
-| ---------------- | ---------------------------------- | ----------------------------------- |
-| Off, the default | `wrangler preview --name <branch>` | <https://main.preview.repotted.dev> |
-| On               | `wrangler deploy`                  | <https://repotted.dev>              |
+| Publish          | Command                            | The app                             | The docs                                 |
+| ---------------- | ---------------------------------- | ----------------------------------- | ---------------------------------------- |
+| Off, the default | `wrangler preview --name <branch>` | <https://main.preview.repotted.dev> | <https://main.docs-preview.repotted.dev> |
+| On               | `wrangler deploy`                  | <https://repotted.dev>              | <https://docs.repotted.dev>              |
 
 A preview deploys a Preview named for the run's branch, one of Cloudflare's
 [Worker Previews](https://developers.cloudflare.com/workers/previews/), under
-the same `repotted` Worker. Deploy Web runs only on main, so today that is the
+each site's own Worker. Deploy Web runs only on main, so today that is the
 `main` Preview. Previews of other branches would need the branch rule loosened
-in the workflow and the environment, a branch name that is a valid DNS label,
-and each Preview's callback URL added to the Repotted App.
+in the workflow and the environments, a branch name that is a valid DNS label,
+and each of the app's Preview callback URLs added to the Repotted App.
 
-repotted.dev keeps serving its own version, and
-each preview replaces the last one at the same address, which the run's
-summary and its environment link give. The Preview keeps its earlier
-deployments, each at its own `<deployment id>-main.preview.repotted.dev`
-address, until it reaches Cloudflare's limit of 100 and drops the oldest.
+The production sites keep serving their own versions, and each preview replaces
+the last one at the same address, which the run's summary and its environment
+links give. A Preview keeps its earlier deployments, each at its own address,
+such as `<deployment id>-main.preview.repotted.dev`, until it reaches
+Cloudflare's limit of 100 and drops the oldest.
 
-Previews take their address from the custom domain `preview.repotted.dev`,
-attached to the Worker for Previews only, as
-`<preview name>.preview.repotted.dev`. Cloudflare adds a wildcard DNS record
-and certificate for `*.preview.repotted.dev`; the first certificate can take a
-while to issue. The preview is public, as repotted.dev is, unless Cloudflare
-Access is put in front of it.
+The app's Previews take their address from the custom domain
+`preview.repotted.dev`, attached to its Worker for Previews only, as
+`<preview name>.preview.repotted.dev`. The docs' do the same under
+`docs-preview.repotted.dev`. Cloudflare adds a wildcard DNS record and
+certificate for each, such as `*.preview.repotted.dev`; the first certificate
+can take a while to issue. The previews are public, as the sites are, unless
+Cloudflare Access is put in front of them.
 
 The client ID is public, so it is a variable in `wrangler.jsonc`, the same ID
 as `repottedGitHubApp.clientId` in `packages/cli/src/auth/sign-in.ts`; a CLI
@@ -1342,24 +1344,22 @@ the `main` Preview, with
 
 The sign-in's cookies are named with `__Host-`, so the browser keeps them for
 the one host that set them: a sign-in on the preview never reaches
-repotted.dev, or the other way round. Each site keeps its own sign-in, and its
-own browser storage.
+repotted.dev, or the other way round. Production and the preview each keep their
+own sign-in and browser storage.
 
-The workflow takes its values from the `deploy-web` environment, which allows
-only `main`:
+The workflow takes its values from two places. `CLOUDFLARE_ACCOUNT_ID`, the
+Cloudflare account that holds the Workers and the `repotted.dev` zone, is a
+variable of the repository, since both jobs need it. `CLOUDFLARE_API_TOKEN` is a
+secret of each job's environment, `deploy-web` and `deploy-docs`, which allow
+only `main`, and each token works only on its own Worker.
 
-| Name                    | Kind     | Value                                                                     |
-| ----------------------- | -------- | ------------------------------------------------------------------------- |
-| `CLOUDFLARE_API_TOKEN`  | Secret   | A Cloudflare API token with the permission below.                         |
-| `CLOUDFLARE_ACCOUNT_ID` | Variable | The Cloudflare account that holds the Worker and the `repotted.dev` zone. |
-
-The API token needs one permission, from Cloudflare's
+A token needs one permission, from Cloudflare's
 [Workers roles](https://developers.cloudflare.com/workers/authorization/workers/):
-Workers, Editor, scoped to the `repotted` Worker. That covers deploying the
-Worker and its Previews with their assets and variables, and setting the
-Worker's `workers.dev` address and Version URLs. Editor can't create a Worker,
-so the Worker is created once in the dashboard, named `repotted`, before the
-first deploy replaces it.
+Workers, Editor, scoped to the `repotted` Worker in `deploy-web` and to
+`repotted-docs` in `deploy-docs`. That covers deploying the Worker and its
+Previews with their assets and variables, and setting the Worker's `workers.dev`
+address and Version URLs. Editor can't create a Worker, so each is created once
+in the dashboard, before the first deploy replaces it.
 
 The custom domains need zone permissions that a token scoped to Workers can't
 have, so they are attached once in the dashboard rather than in
@@ -1383,15 +1383,24 @@ Before the first deploy:
 
 1. Add `repotted.dev` to the Cloudflare account and point its nameservers at
    Cloudflare, so the zone is active.
-2. Create the `repotted` Worker in the dashboard. In its **Settings**, under
-   **Domains & Routes**, add the custom domain `repotted.dev`, enabled for
-   production, and `preview.repotted.dev`, enabled for Preview. Add no
-   Route.
-3. Create the API token above.
+2. Create the `repotted` and `repotted-docs` Workers in the dashboard. In each
+   one's **Settings**, under **Domains & Routes**, add its custom domains, and no
+   Route:
+
+   | Worker          | Enabled for production | Enabled for Preview         |
+   | --------------- | ---------------------- | --------------------------- |
+   | `repotted`      | `repotted.dev`         | `preview.repotted.dev`      |
+   | `repotted-docs` | `docs.repotted.dev`    | `docs-preview.repotted.dev` |
+
+   Cloudflare's free certificates may not cover a Preview one level deeper, such
+   as under `preview.docs.repotted.dev`.
+
+3. Create the two API tokens above.
 4. Set up the Repotted App as [Register the App](github-app.md#register-the-app)
    lists, and generate a client secret.
-5. In the Worker's **Settings**, add the client secret as the secret
+5. In the `repotted` Worker's **Settings**, add the client secret as the secret
    `REPOTTED_APP_CLIENT_SECRET` under both **Production** and **Previews
    Base**, before the first preview.
-6. Create the `deploy-web` environment with the values above, limited to
-   `main`.
+6. Create the `deploy-web` and `deploy-docs` environments, each limited to
+   `main` and with its own token, and the repository variable
+   `CLOUDFLARE_ACCOUNT_ID`.

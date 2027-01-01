@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page, test as base } from '@playwright/test';
 import { build } from 'esbuild';
 
-import { renderGuide } from '../../../docs/render-guide.ts';
 import { pageEsbuildOptions } from '../../aliases.ts';
 import { loadingTexts } from '../../src/views/layout/loading-lines.ts';
+import { boxOf, elementsPastViewportEdges, expectHeaderInViewOnceScrolled } from './page-fit.ts';
 
 interface Screen {
   readonly path: string;
@@ -725,7 +725,7 @@ const screens: Readonly<Record<string, Screen>> = {
 const origin = 'https://repotted.test';
 const site = new URL('../../static/', import.meta.url);
 
-const test = base.extend<object, { bundle: string; guide: ReadonlyMap<string, string> }>({
+const test = base.extend<object, { bundle: string }>({
   bundle: [
     // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its first parameter, and this one has none
     async ({}, use) => {
@@ -738,25 +738,15 @@ const test = base.extend<object, { bundle: string; guide: ReadonlyMap<string, st
     },
     { scope: 'worker' },
   ],
-  guide: [
-    // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its first parameter, and this one has none
-    async ({}, use) => {
-      const files = await renderGuide();
-      await use(new Map(files.map(({ address, html }) => [address, html])));
-    },
-    { scope: 'worker' },
-  ],
-  // Serves static/, the bundle, and the guide, with index.html for the app's own routes, as
-  // the Worker's assets do. Any other address, such as an avatar on GitHub, is refused.
-  context: async ({ context, bundle, guide }, use) => {
+  // Serves static/ and the bundle, with index.html for the app's own routes, as the
+  // Worker's assets do. Any other address, such as an avatar on GitHub, is refused.
+  context: async ({ context, bundle }, use) => {
     await context.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) {
         await route.abort();
       } else if (url.pathname === '/app.js') {
         await route.fulfill({ body: bundle, contentType: 'text/javascript' });
-      } else if (guide.has(url.pathname)) {
-        await route.fulfill({ body: guide.get(url.pathname) ?? '', contentType: 'text/html' });
       } else {
         const file = extname(url.pathname) === '' ? 'index.html' : url.pathname.slice(1);
         await route.fulfill({ path: fileURLToPath(new URL(file, site)) });
@@ -776,85 +766,6 @@ test('creation confirms across navigation and closes after five seconds', async 
   await page.clock.runFor(5000);
   await expect(confirmation.getByRole('button', { name: 'Dismiss confirmation' })).toHaveCount(0);
 });
-
-function elementsPastViewportEdges(): string[] {
-  const width = document.documentElement.clientWidth;
-  const found: string[] = [];
-  const report = (element: Element, problem: string): void => {
-    const name = (element.getAttribute('aria-label') ?? element.textContent).trim().slice(0, 40);
-    found.push(`<${element.localName} class="${element.getAttribute('class') ?? ''}"> ${name} ${problem}`);
-  };
-  for (const element of document.body.querySelectorAll('*')) {
-    if (
-      element.scrollWidth > element.clientWidth + 1 &&
-      ['auto', 'scroll'].includes(getComputedStyle(element).overflowX) &&
-      !element.matches('.code, .guide-code, textarea') &&
-      element.checkVisibility({ visibilityProperty: true })
-    ) {
-      report(element, `is ${element.clientWidth} wide, and what it holds ${element.scrollWidth}`);
-    }
-    const box = element.getBoundingClientRect();
-    if (
-      box.width === 0 ||
-      (box.right <= width + 1 && box.left >= -1) ||
-      !element.checkVisibility({ visibilityProperty: true })
-    ) {
-      continue;
-    }
-    // The page itself doesn't count: clipping it hides what sticks out rather than fitting it.
-    let held = false;
-    for (
-      let parent = element.parentElement;
-      parent !== document.body && parent !== null && !held;
-      parent = parent.parentElement
-    ) {
-      held = getComputedStyle(parent).overflowX !== 'visible';
-    }
-    if (!held) {
-      report(element, `spans ${Math.round(box.left)} to ${Math.round(box.right)}`);
-    }
-  }
-  return found;
-}
-
-test('every page of the guide fits beside its menu and its list of sections on a desktop', async ({ page, guide }) => {
-  for (const width of [821, 1181]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const address of guide.keys()) {
-      await page.goto(address);
-      await page.evaluate(() => document.fonts.ready);
-      expect(await page.evaluate(elementsPastViewportEdges), `${address} fits at ${width}px`).toEqual([]);
-    }
-  }
-});
-
-test('every page of the guide fits, and its menu goes to the other pages', async ({ page, guide }) => {
-  for (const address of guide.keys()) {
-    await page.goto(address);
-    await page.evaluate(() => document.fonts.ready);
-    expect(await page.evaluate(elementsPastViewportEdges), `${address} fits`).toEqual([]);
-  }
-
-  await page.goto('/?signed-out');
-  await page.getByRole('link', { name: 'Read the guide', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'What Repotted is for' })).toBeVisible();
-  const menu = page.getByRole('button', { name: 'All pages', exact: true });
-  if (await menu.isVisible()) {
-    await menu.click();
-  }
-  await page.getByRole('link', { name: 'How Repotted works', exact: true }).first().click();
-  await expect(page).toHaveURL('/guide/how-it-works');
-});
-
-async function expectHeaderInViewOnceScrolled(page: Page): Promise<void> {
-  const header = page.getByRole('banner');
-  await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 480 });
-  await page.evaluate(() => {
-    scrollTo(0, document.documentElement.scrollHeight);
-  });
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
-  await expect(header).toBeInViewport({ ratio: 1 });
-}
 
 test("the app's header and its menu stay in view on a scrolled page", async ({ page }) => {
   await page.goto('/');
@@ -880,26 +791,6 @@ test("a save bar's menu can be pressed on a phone on its side, where it reaches 
   await page.locator('.save-bar').getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.locator('.toast')).toContainText('1 unsaved change was discarded.');
 });
-
-test("the guide's header stays in view, and a link to a section leaves its heading under it", async ({ page }) => {
-  await page.goto('/guide/applying');
-  await expectHeaderInViewOnceScrolled(page);
-
-  await page.goto('/guide/applying#read-the-review');
-  const heading = page.locator('#read-the-review');
-  await expect(heading).toBeInViewport({ ratio: 1 });
-  const headerBottom = await page.getByRole('banner').evaluate((header) => header.getBoundingClientRect().bottom);
-  await expect
-    .poll(() => heading.evaluate((element) => element.getBoundingClientRect().top))
-    .toBeGreaterThanOrEqual(headerBottom);
-});
-
-async function boxOf(locator: Locator): Promise<{ readonly top: number; readonly bottom: number }> {
-  return locator.evaluate((element) => {
-    const { top, bottom } = element.getBoundingClientRect();
-    return { top, bottom };
-  });
-}
 
 test('a scrolled page has a button to its top, which covers nothing at its end', async ({ page }) => {
   await page.setViewportSize({ width: page.viewportSize()?.width ?? 0, height: 480 });
@@ -979,22 +870,6 @@ test('the button to the top stays over the save bar and a confirmation', async (
   await expect
     .poll(async () => (await boxOf(saveBar)).top - (await boxOf(confirmation)).bottom)
     .toBeGreaterThanOrEqual(0);
-});
-
-test('a scrolled page of the guide has a link to its top, which covers nothing at its end', async ({ page }) => {
-  await page.goto('/guide/applying');
-  const toTop = page.getByRole('link', { name: 'Return to top', exact: true });
-  await expect(toTop).not.toBeInViewport();
-  await page.evaluate(() => {
-    scrollTo(0, document.documentElement.scrollHeight);
-  });
-  await expect(toTop).toBeInViewport({ ratio: 1 });
-  const lastLinks = page.getByRole('navigation', { name: 'Previous and next', exact: true });
-  expect((await boxOf(toTop)).top).toBeGreaterThanOrEqual((await boxOf(lastLinks)).bottom);
-
-  await toTop.click();
-  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
-  await expect(toTop).not.toBeInViewport();
 });
 
 function buttonGroupsWithEmptySpace(): string[] {

@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-// Each project is a touch screen the web app must fit. Chromium comes from
+// Each project is a touch screen that the web app and the docs must fit. Chromium comes from
 // `playwright install chromium`, or from the path in CHROMIUM_PATH, for a
 // machine that has its own.
 const screens = {
@@ -14,10 +14,12 @@ const executablePath = process.env['CHROMIUM_PATH'];
 
 // eslint-disable-next-line import/no-default-export -- Playwright reads the config from the module's default export
 export default defineConfig({
+  testDir: '../../..',
+  testMatch: ['web/tests/layout/layout.spec.ts', 'docs/tests/layout/docs.spec.ts'],
   outputDir: '../../../../artifacts/web-layout',
   forbidOnly: process.env['CI'] !== undefined,
   use: {
-    // layout.spec.ts serves the app at this address from memory; nothing reaches the network.
+    // The tests serve the sites at this address from memory; nothing reaches the network.
     baseURL: 'https://repotted.test',
     isMobile: true,
     hasTouch: true,
