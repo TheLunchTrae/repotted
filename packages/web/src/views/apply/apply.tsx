@@ -243,14 +243,16 @@ export function ApplyPage({
                 </ul>
               </div>
             )}
-            <OwnershipChoices
-              value={state.authoritative}
-              ownedByPersonalAccount={repositories.ownerTypeOf(state.repository) === 'user'}
-              disabled={apply.holdsInvalidEdits.value}
-              onChange={(sections) => {
-                run(apply.setAuthoritative(sections));
-              }}
-            />
+            {(state.fromProfile || state.authoritative.length > 0) && (
+              <OwnershipChoices
+                value={state.authoritative}
+                ownedByPersonalAccount={repositories.ownerTypeOf(state.repository) === 'user'}
+                disabled={apply.holdsInvalidEdits.value}
+                onChange={(sections) => {
+                  run(apply.setAuthoritative(sections));
+                }}
+              />
+            )}
             <ProfileSettings
               key={editor.file}
               name={state.profileNames.join(', ')}
