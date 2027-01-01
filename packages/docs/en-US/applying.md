@@ -7,9 +7,9 @@ summary: >-
 
 A **review** reads a repository on GitHub and lists each difference from its
 profiles. An **apply** writes those differences, after you confirm. Saving and
-assigning profiles never writes to a repository.
+assigning profiles changes no repository's settings.
 
-| What you do                     | What changes on GitHub                              |
+| What you do                     | What changes in a repository's settings             |
 | ------------------------------- | --------------------------------------------------- |
 | Capture or compare a repository | Nothing. Both only read.                            |
 | Save or assign a profile        | Nothing.                                            |
@@ -22,13 +22,18 @@ assigning profiles never writes to a repository.
 - **Review apply** on a repository covers all of its profiles and its own
   settings.
 - **Apply**, beside **Compare**, covers one profile and the repository's own
-  settings. If a later profile of the repository overrides something in it, that
-  stays, and the review says so.
+  settings. What a later profile of the repository overrides is left out, and
+  the review says so.
 - **Review apply** with several repositories selected covers the one profile you
-  pick, in each of them.
+  pick and each repository's own settings.
 - **Apply** on a folder, and **Review apply to N repositories** above the list,
-  cover all the profiles of each repository. The second is for every repository
-  whose profiles changed.
+  cover all the profiles of each repository. The second is for the repositories
+  whose profiles changed. It leaves out hidden ones, those of owners you don't
+  show, and those marked **Not applied**.
+
+A profile that the repository doesn't use yet applies whole, over its other
+profiles. A box in the review, selected at first, also adds it to the
+repository's profiles. Deselect it to use the profile just once.
 
 **Compare** shows the differences from one profile by itself, and applies
 nothing.
@@ -43,12 +48,16 @@ Some lines need more than a look:
 
 - **Grayed out** settings aren't applied. Another setting turns them off, or
   another profile wins, and the review says which.
-- **Deletions** come only from an entry set to be removed, or from [full section
-  ownership](repositories.md#full-section-ownership).
+- **Deletions** of a whole entry, such as a ruleset or a label, come only from
+  one set to be removed, or from [full section
+  ownership](repositories.md#full-section-ownership). **Take the site down**
+  deletes the Pages site. A list that a profile sets, such as an environment's
+  branch patterns, loses what isn't in it.
 - **Secrets** that are missing have [a field for their
   value](secrets.md#when-you-enter-the-values).
-- **Skipped** in a note means that GitHub can't do it there, such as a ruleset on
-  a private repository on the free plan.
+- **Skipped** in a note names something the apply leaves out. Either GitHub
+  doesn't offer it there, such as a ruleset on a private repository on the free
+  plan, or it wouldn't let Repotted read it.
 
 A review isn't saved. If you leave the page before **Apply now**, your one-off
 edits, what you left out, and the values of secrets are gone.
@@ -56,7 +65,8 @@ edits, what you left out, and the values of secrets are gone.
 ## Changes for one apply
 
 One-off edits are changes on top of the profiles for a single apply. They come
-before the review when you apply to one repository.
+before the review when you start an apply from a repository's panel. In other
+applies to one repository, **Back to edits** opens them.
 
 **Change settings once** applies settings with no profile at all, to one
 repository or several. **Edit** opens the same editor as for a profile, and
@@ -75,7 +85,8 @@ Applies wait in a queue, and go on while you use the rest of Repotted. If you
 close the tab partway, the apply goes on when you open Repotted again, and after
 more than an hour it asks first. The values of secrets are lost with the tab, so
 it asks for those again. If GitHub's rate limit stops an apply, it waits for you
-to start it again once the limit resets.
+to start it again once the limit resets. You can't sign out while an apply is
+being written, and signing out drops the ones still waiting.
 
 ## Going back
 

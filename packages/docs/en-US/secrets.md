@@ -6,15 +6,15 @@ summary: >-
 ---
 
 Repotted saves only the names of secrets. A profile with a name listed says that
-its repositories need that secret, and each [review](applying.md) says where it's
-missing.
+its repositories need that secret, and each [review](applying.md) says where
+it's missing.
 
 ## Where you can list a name
 
 - **In a profile**, on its **Secrets** tab, for every repository that uses it.
 - **In an environment**, for the secrets of that environment. In a [reusable
-  environment](environments.md), the names come along to every profile that links
-  to it.
+  environment](environments.md), the names come along to every profile that
+  links to it.
 - **In a repository's own settings**, for what only that repository needs.
 
 A secret name isn't a reusable definition of its own. To reuse a set of names,
@@ -25,8 +25,8 @@ list them in a profile or a reusable environment.
 The file holds the name, and nothing else. Repotted refuses a file with a value
 beside a secret's name.
 
-Whoever can read your [config repository](storage.md) can read the names. If it's
-public, that's everyone.
+Whoever can read your [config repository](storage.md) can read the names. If
+it's public, that's everyone.
 
 ## When you enter the values
 
@@ -38,9 +38,10 @@ The review of an apply lists each secret, as one of these:
 | Set          | It has one, and the review says since when. **Change** replaces it, and the old value is lost. |
 | Filler value | Repotted set the filler value below, and the secret still needs its real one.                  |
 
-Any field can stay empty. The rest still applies, and the next review asks again.
-When you apply to several repositories, you enter each value once and select the
-repositories that get it. **Separate values** gives each a field of its own.
+Any field can stay empty. The rest still applies, and the next review asks
+again. When you apply to several repositories, you enter each value once and
+select the repositories that get it. **Separate values** gives each a field of
+its own.
 
 A value you enter stays in the browser tab until it's written. Your browser
 encrypts it with the key GitHub has for the repository, and Repotted saves it

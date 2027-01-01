@@ -51,6 +51,15 @@ way, entry by entry. An apply finds an entry on GitHub by its name:
 [Full section ownership](repositories.md#full-section-ownership) turns this
 around: whatever the profiles don't list is deleted.
 
+## Saving and deleting
+
+Saving a profile changes no repository's settings. If the change gives
+repositories something new, Repotted offers to review an apply to them. After
+**Not now**, their rows say **Profile changed** until you apply.
+
+Deleting a profile takes it off the repositories and folders that use it. What
+was already applied stays on GitHub.
+
 ## Reusable definitions
 
 A ruleset, environment, Actions policy, or variable can be part of one profile.
@@ -58,32 +67,34 @@ It can also be a reusable definition: a file of its own, on the **Rulesets**,
 **Environments**, **Actions policies**, or **Variables** page, which any number
 of profiles link to. When you save a change to a definition, every profile that
 links to it has the change, and Repotted offers to review an apply to the
-repositories it reaches.
+repositories it reaches. For a new value of a shared variable, it offers to
+[write that alone](variables.md#how-a-new-value-is-applied).
 
-- A profile can link to definitions and have entries of its own. If two have the
-  same name on GitHub, the profile's own entry is used.
-- **Target name** is what it's called on GitHub, and **Name** is what its file is
-  called in Repotted. For a variable, these are **Name** and **File name**.
+- A profile can link to definitions and have entries of its own. If one of its
+  own has the same name on GitHub as a linked one, its own is used.
+- **Target name** is what it's called on GitHub, and **Name** is what its file
+  is called in Repotted. For a variable, these are **Name** and **File name**.
 - Where you pick a profile to compare or apply, you can also pick a reusable
   ruleset, environment, or Actions policy by itself.
-- **Remove** in a profile takes out the link, and the entry stays on GitHub.
-- A definition can't be deleted while something links to it. Deleting it leaves
-  the entry on GitHub.
+- **Remove** in a profile takes out the link. The entry stays on GitHub, unless
+  the repository has full section ownership of that section.
+- A definition can't be deleted while a profile or an environment links to it.
+  Deleting it leaves the entry on GitHub, with the same exception.
 
 A profile can't build on another profile. To combine them, [give a repository
 both](repositories.md#which-value-wins).
 
 ## Drafts
 
-**Save as draft** saves an entry, or a change to one, that isn't ready. Drafts
-are stored with the profile, and no apply uses them. **Save** finishes the whole
-draft along with your other changes.
+**Save as draft** saves your changes to a profile without putting them to use.
+Drafts are stored with the profile, and no apply uses them. **Save** finishes
+the whole draft along with your other changes.
 
 ## Owner types
 
 Some settings exist only for repositories that an organization owns, such as
 teams and push rulesets. A profile is for personal accounts, for organizations,
-or for any owner, which is what a new one starts as:
+or for any owner, which is what a new one is unless you choose otherwise:
 
 - **Personal accounts**: the editor hides what only organizations have.
 - **Organizations**: everything shows.
@@ -95,10 +106,12 @@ kind, or together with a profile for the other kind.
 ## Captured profiles
 
 A capture reads a repository into a new profile, and changes nothing on GitHub.
-The profile manages everything the repository had, except what belongs to that
-one repository: its description, website, visibility, topics, the domain of its
-Pages site, its variables, and the names of its secrets. If GitHub wouldn't show
-Repotted a setting, the profile's page says so.
+It leaves out what belongs to that one repository: its description, website,
+visibility, topics, the domain of its Pages site and who can see it, its code
+scanning languages, and its variables and secret names, including those of its
+environments. The profile manages the rest, down to the name of the default
+branch, and is for the kind of owner that the repository has. If GitHub wouldn't
+show Repotted a setting, the profile's page says so.
 
 ## Exported and imported files
 

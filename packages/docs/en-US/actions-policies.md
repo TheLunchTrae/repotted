@@ -24,8 +24,8 @@ on a profile's **Actions** tab instead.
 
 ## How it's applied
 
-An apply finds the policy by its exact name, and creates it if the repository has
-none. A new policy covers all workflows unless you select some.
+An apply finds the policy by its exact name, and creates it if the repository
+has none. A new policy covers all workflows unless you select some.
 
 In a policy that's already there, what you don't set stays as the repository has
 it, and its list of rules is replaced whole once you set it.

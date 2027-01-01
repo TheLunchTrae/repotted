@@ -11,20 +11,20 @@ several profiles link to.
 
 ## What you can set
 
-| Setting                         | Values                                                                                              |
-| ------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Wait timer                      | Up to 43,200 minutes, which is 30 days.                                                             |
-| Required reviewers              | None, or up to six users and teams that you list by ID in [the file](profile-file.md#environments). |
-| Prevent self-review             | On or off. On needs at least one reviewer.                                                          |
-| Administrators bypass the rules | On or off.                                                                                          |
-| Deployment branches             | Any branch, protected branches, or chosen branches and tags by pattern.                             |
-| Variables                       | Values that only this environment has, and links to [shared variables](variables.md).               |
-| Secrets                         | The names of the [secrets](secrets.md) that the environment needs.                                  |
+| Setting                        | Values                                                                                              |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Wait timer                     | Up to 43,200 minutes, which is 30 days.                                                             |
+| Required reviewers             | None, or up to six users and teams that you list by ID in [the file](profile-file.md#environments). |
+| Prevent self-review            | On or off. On needs at least one reviewer.                                                          |
+| Allow administrators to bypass | On or off.                                                                                          |
+| Deployment branches            | Any branch, protected branches, or chosen branches and tags by pattern.                             |
+| Variables                      | Values that only this environment has, and links to [shared variables](variables.md).               |
+| Secrets                        | The names of the [secrets](secrets.md) that the environment needs.                                  |
 
 The variables and secret names belong to the environment. A reusable one brings
-them along to every profile that links to it, and that's how a set of secret
-names can be reused. In a workflow, a job that uses the environment sees its
-variables and secrets over the repository's.
+them along to every profile that links to it. If the repository has a variable
+or secret of the same name, a job that uses the environment gets the
+environment's.
 
 ## How it's saved
 

@@ -36,7 +36,8 @@ variables only on GitHub** also lists the ones that nothing in Repotted sets.
 When you save a new value for a shared variable, Repotted reads it in each
 repository and environment that gets it, and shows the value there now beside
 the new one. **Update N repositories** writes that variable alone, in the places
-you select, without an apply of the profiles.
+you select, without an apply of the profiles. Hidden repositories, and those of
+owners you don't show, aren't included.
 
 A place that has another value than Repotted last knew starts deselected, and so
 does one that doesn't have the variable yet.
@@ -49,8 +50,8 @@ a normal [review and apply](applying.md).
 Taking a variable out of a profile, folder, or repository leaves it on GitHub,
 unless the repository has [full section
 ownership](repositories.md#full-section-ownership) of variables. **Remove it
-from the repository**, on the **Variables** tab of a profile, deletes it from
-every repository that uses the profile.
+from the repository**, on the **Variables** tab of a profile, makes the next
+apply delete it from each repository that uses the profile.
 
 ## Who can read the values
 

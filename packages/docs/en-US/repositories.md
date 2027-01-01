@@ -36,6 +36,10 @@ A repository's configuration comes from these, and a later one wins:
 3. The repository's own settings.
 4. One-off edits, for one apply.
 
+A profile that both lists have is used once, in the folder's place. One that an
+apply adds to the repository goes last in the repository's own list, after its
+variables.
+
 Single settings are decided one by one. A ruleset, environment, Actions policy,
 variable, or label is taken whole: if two profiles have a ruleset named `Main`,
 the later one is used, and nothing of the earlier one. Names of repository
@@ -47,10 +51,10 @@ repository has its wiki on, and gets everything else from `base`.
 
 ## Own settings
 
-**Own settings** are for what a single repository needs differently. They set the
-same things as a profile, in the same editor, and win over every profile. They
-can link to shared variables, but not to other reusable definitions, and they
-have no drafts.
+**Own settings** are for what a single repository needs differently. They set
+the same things as a profile, in the same editor, and win over every profile.
+They can link to shared variables, but not to other reusable definitions, and
+they have no drafts.
 
 **Added action patterns**, which only own settings have, adds to the allowed
 action patterns that the profiles set, or that GitHub has if they set none.
@@ -60,13 +64,16 @@ action patterns that the profiles set, or that GitHub has if they set none.
 The list says when a repository's configuration in Repotted differs from what
 you last applied to it:
 
-| The row says                                | What it means                                                                        |
-| ------------------------------------------- | ------------------------------------------------------------------------------------ |
-| **Profile changed**                         | A profile, or the list of them, changed since the last apply.                        |
-| **Not applied**                             | It has profiles, and none has been applied yet.                                      |
-| **Variable changed**                        | A shared variable changed since the last apply.                                      |
-| **Assignment changed**                      | Full section ownership was turned on or off since the last apply.                    |
-| **Missing profile** or **Missing variable** | It uses one that was deleted or can't be read. Take it off the repository or folder. |
+| The row says                                | What it means                                                                                               |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Profile changed**                         | A profile, something it links to, its own settings, or the list of profiles changed since the last apply.   |
+| **Not applied**                             | It has profiles, and none has been applied yet.                                                             |
+| **Variable changed**                        | A shared variable on the repository or its folder changed, or was added or taken off, since the last apply. |
+| **Assignment changed**                      | Full section ownership was turned on or off since the last apply.                                           |
+| **Missing profile** or **Missing variable** | It uses one that was deleted or can't be read. Take it off the repository or folder.                        |
+
+When a profile and a variable are both the reason, the row says just **Changed**
+or **Missing**. On a phone, any change says **Changed**.
 
 An apply that leaves something out, has one-off edits, or covers only one of the
 repository's profiles doesn't count as complete, so the status stays. **Mark as
@@ -84,8 +91,8 @@ these sections, the profiles are the complete list: an apply of all the
 repository's profiles deletes everything else in the section. You turn it on for
 a repository beside its profiles, or for a single apply.
 
-- Deleting an environment deletes its secrets and variables, and deleting a label
-  takes it off issues and pull requests.
+- Deleting an environment deletes its secrets and variables, and deleting a
+  label takes it off issues and pull requests.
 - If the profiles list nothing for a section you own, everything in it is
   deleted.
 - It never deletes a repository's secrets, the variables inside an environment

@@ -7,17 +7,19 @@ summary: >-
 
 Profiles, reusable definitions, and own settings are YAML files, kept in one of
 three places. They start out in the browser. **Settings** shows where they are,
-and moves them.
+and changes it.
 
-| Place                     | What to know                                                                                                                                 |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| This browser              | Only this browser has them, and clearing the site's data deletes them. Anyone who signs in to Repotted in the same browser sees them.        |
-| A GitHub repository       | The **config repository**. Every browser you sign in with finds it, and each change is a commit. Whoever can read it can read your profiles. |
-| A folder on this computer | You can edit the files with other tools. It needs Chrome, Edge, or another Chromium browser.                                                 |
+| Place                     | What to know                                                                                                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| This browser              | Only this browser has them, and clearing the site's data deletes them. Anyone who signs in to Repotted in the same browser sees them.                      |
+| A GitHub repository       | The **config repository**. Repotted finds it when you sign in with a new browser, and each change is a commit. Whoever can read it can read your profiles. |
+| A folder on this computer | You can edit the files with other tools. It needs Chrome, Edge, or another Chromium browser.                                                               |
 
-> Moving your profiles doesn't move your repository folders, hidden
-> repositories, or the lists of which repository uses which profile. Each place
-> has its own, so pick one before you set those up.
+> Your profiles move to a repository or a folder only if you select the box that
+> adds them. Your repository folders, hidden repositories, and the lists of
+> which repository uses which profile never move. A config repository has its
+> own, and the browser and a folder on this computer share one set. So pick a
+> place before you set those up.
 
 Repotted's server stores none of this. Tokens, and the values of secrets, aren't
 saved in any of the three.
@@ -37,8 +39,13 @@ Each commit's message says what you did, such as
 profile file](profile-file.md) says what they can hold.
 
 Repotted finds the repository in a new browser by the topic `repotted-config`
-and `.repotted.json`. If you apply a profile that sets topics to it, list that
-topic too, because a profile replaces all of a repository's topics.
+and `.repotted.json`. It asks first if that browser already has profiles, if
+several repositories have the topic, or if another account or an organization
+owns the repository. A browser where you've already chosen a place doesn't
+switch by itself.
+
+If you apply a profile that sets topics to it, list that topic too, because a
+profile replaces all of a repository's topics.
 
 ## Syncing with GitHub
 
@@ -48,9 +55,9 @@ repository.
 
 - If a profile changed in both places, Repotted joins the two. If both changed
   the same thing, the **Profiles** page asks which to keep.
-- If GitHub can't be reached or refuses a commit, a card at the top says so. Your
-  profiles stay in this browser until they're saved. Changes to folders, hidden
-  repositories, and assigned profiles last only as long as the tab.
+- If GitHub can't be reached or refuses a commit, a card at the top says so.
+  Your profiles stay in this browser until they're saved. Changes to folders,
+  hidden repositories, and assigned profiles last only as long as the tab.
 - If a ruleset requires pull requests on the default branch, GitHub refuses the
   commits unless you, or the Repotted App, can bypass it.
 - If a profile was deleted, renamed, or moved elsewhere, a sync drops changes to
@@ -67,12 +74,14 @@ before they're applied, and **Edit** changes them. Your changes are saved as the
 repository's own settings.
 
 On GitHub's free plan, a private repository can't have rulesets, so there the
-defaults only turn features off.
+defaults only turn features off. Turning off Pages takes the site offline and
+deletes its settings, and turning off Actions stops the checks that a ruleset
+may require.
 
-> Don't turn on [full section
-> ownership](repositories.md#full-section-ownership) of this repository's
-> rulesets. An apply from the **Repositories** page doesn't include the
-> defaults, so it would delete the rulesets that protect the main branch.
+> Don't turn on [full section ownership](repositories.md#full-section-ownership)
+> of this repository's rulesets. An apply from the **Repositories** page doesn't
+> include the defaults, so it would delete the rulesets that protect the main
+> branch.
 
 ## Previewing a branch
 
