@@ -93,6 +93,10 @@ export const introduction: GuidePage = {
             GitHub Pages, Actions policies, rulesets, deployment environments, variables, the names of secrets, and
             labels, or only some of these.
           </p>
+          <p>
+            Besides the web app, Repotted has <GuideLink to="command-line">a command line</GuideLink> and{' '}
+            <GuideLink to="agents">an MCP server</GuideLink> for AI agents.
+          </p>
         </>
       ),
     },
@@ -138,7 +142,11 @@ export const introduction: GuidePage = {
             </li>
             <li>
               <strong>Access is limited to the repositories you choose.</strong> You install the Repotted App on them,
-              and can remove it on GitHub.
+              and can remove it on GitHub.{' '}
+              <GuideLink to="command-line" part="permissions">
+                Permissions
+              </GuideLink>{' '}
+              lists what it asks for and why.
             </li>
             <li>
               <strong>Your own GitHub permissions apply.</strong> Repotted acts as you, so it can't do more than your
@@ -146,30 +154,14 @@ export const introduction: GuidePage = {
             </li>
             <li>
               <strong>The app runs in your browser.</strong> It calls the GitHub API directly. Repotted's own server
-              handles only sign-in, and stores none of your profiles or settings.
+              handles only sign-in, and stores none of your profiles, settings, or tokens. Your sign-in stays in your
+              browser, in cookies that scripts can't read. The page itself gets only a short-lived access token.
             </li>
           </ul>
           <p>
             Repotted doesn't monitor repositories or change them on its own. It reads them while you use it, and changes
             their settings only after you confirm. It manages the settings of an organization's repositories, but not
             those of the organization itself.
-          </p>
-        </>
-      ),
-    },
-    {
-      id: 'next',
-      title: 'Where to go next',
-      body: (
-        <>
-          <p>
-            <GuideLink to="how-it-works">How Repotted works</GuideLink> explains the core concepts. The pages under{' '}
-            <strong>Use Repotted</strong> each cover one feature.
-          </p>
-          <p>
-            Most of this guide covers the web app. Repotted also has{' '}
-            <GuideLink to="command-line">a command line</GuideLink>, for scripts and terminals, and{' '}
-            <GuideLink to="agents">an MCP server</GuideLink>, for AI agents.
           </p>
         </>
       ),

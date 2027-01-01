@@ -830,7 +830,7 @@ fi
             </Named>
             <Named name="settings_url">
               The installation's settings page, where an owner can{' '}
-              <GuideLink to="access" part="missing-permissions">
+              <GuideLink to="troubleshooting" part="needs-access">
                 accept permissions
               </GuideLink>
               .

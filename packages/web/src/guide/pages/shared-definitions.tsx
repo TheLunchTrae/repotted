@@ -1,5 +1,5 @@
 import type { GuidePage } from '../page.js';
-import { GuideLink, Steps, Ui } from '../parts.js';
+import { GuideLink, Ui } from '../parts.js';
 
 export const sharedDefinitions: GuidePage = {
   slug: 'shared-definitions',
@@ -26,29 +26,13 @@ export const sharedDefinitions: GuidePage = {
     },
     {
       id: 'make',
-      title: 'Make one',
+      title: 'Names and captures',
       body: (
         <>
-          <Steps>
-            <li>
-              Open the page for its kind, and click <Ui>New ruleset</Ui>, <Ui>New environment</Ui>, or{' '}
-              <Ui>New Actions policy</Ui>.
-            </li>
-            <li>
-              Enter a <Ui>Target name</Ui>, which is its name on GitHub, and a <Ui>Name</Ui>, which is what its file is
-              called in Repotted.
-            </li>
-            <li>
-              Start from nothing, from a repository, or from a copy of another. For a repository, the target name has to
-              be the name it already has there.
-            </li>
-            <li>
-              Click <Ui>Create definition</Ui>, or <Ui>Capture</Ui> for a repository.
-            </li>
-          </Steps>
           <p>
-            You can also make one while you edit a profile. When you add a new ruleset there, select{' '}
-            <Ui>Also save as a reusable ruleset</Ui>. The profile then links to it.
+            A definition has a <Ui>Target name</Ui>, which is its name on GitHub, and a <Ui>Name</Ui>, which is what its
+            file is called in Repotted. To capture one from a repository, the target name has to be the name it already
+            has there.
           </p>
           <p>Capturing an environment leaves out its variables and the names of its secrets. Add those yourself.</p>
         </>
@@ -60,9 +44,9 @@ export const sharedDefinitions: GuidePage = {
       body: (
         <>
           <p>
-            In the profile, open the tab for its kind and pick it under <Ui>Use a reusable ruleset</Ui>, or the same for
-            an environment or policy. Then save. <Ui>Remove</Ui> takes the link out again, and leaves what's on GitHub
-            as it is, unless the repository has{' '}
+            A profile links to a definition, under <Ui>Use a reusable ruleset</Ui> or the same for an environment or
+            policy. <Ui>Remove</Ui> takes the link out again, and leaves what's on GitHub as it is, unless the
+            repository has{' '}
             <GuideLink to="assigning" part="ownership">
               full section ownership
             </GuideLink>{' '}
@@ -85,9 +69,8 @@ export const sharedDefinitions: GuidePage = {
       body: (
         <>
           <p>
-            Open it from its page, change it, and save. Every profile that links to it now has the new version. Its page
-            lists them under <Ui>Used by</Ui>. As with a profile, Repotted then offers to review an apply to the
-            repositories it reaches.
+            When you save a change to a definition, every profile that links to it has the new version. As with a
+            profile, Repotted then offers to review an apply to the repositories it reaches.
           </p>
           <p>
             Before you can delete one, take it out of the profiles that link to it. Deleting it leaves the ruleset,

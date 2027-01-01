@@ -4,7 +4,6 @@ import type { JSX } from 'preact';
 export type GuideSlug =
   | ''
   | 'how-it-works'
-  | 'access'
   | 'keeping-profiles'
   | 'repositories'
   | 'profiles'

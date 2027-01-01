@@ -1,10 +1,11 @@
 import type { GuidePage } from '../page.js';
-import { CodeBlock, GuideLink, Note, Steps, Table } from '../parts.js';
+import { CodeBlock, GuideLink, Note, Table } from '../parts.js';
 
 export const commandLine: GuidePage = {
   slug: 'command-line',
   title: 'The command line',
-  summary: 'Capture, plan, and apply from a terminal or a script, with profiles stored as local files.',
+  summary:
+    'Capture, plan, and apply from a terminal or a script, with profiles stored as local files, and the permissions that the Repotted App asks for.',
   introduction: (
     <>
       <p>
@@ -35,24 +36,10 @@ npx repotted apply plan.json
       body: (
         <>
           <p>
-            You need <a href="https://nodejs.org/">Node.js</a> 22 or later. There's nothing else to install:{' '}
-            <code>npx</code> downloads Repotted and runs it.
+            You need <a href="https://nodejs.org/">Node.js</a> 22 or later. The examples run Repotted with{' '}
+            <code>npx</code>. After <code>npm install --global repotted</code>, leave that out.
           </p>
-          <CodeBlock label="Run it with npx">{`npx repotted --help`}</CodeBlock>
-          <p>
-            If you use it often, install it once and leave out <code>npx</code>:
-          </p>
-          <CodeBlock label="Install it once">{`
-npm install --global repotted
-repotted --help
-`}</CodeBlock>
-          <p>
-            <code>--help</code> lists every command and option, and <code>--version</code> says which version you have.
-          </p>
-          <p>
-            The examples on this page are written for bash and zsh. On Windows, use Git Bash, or quote them the way your
-            shell needs.
-          </p>
+          <p>The examples on this page are written for bash and zsh.</p>
         </>
       ),
     },
@@ -61,24 +48,11 @@ repotted --help
       title: 'Sign in',
       body: (
         <>
-          <Steps>
-            <li>
-              Run <code>npx repotted login</code>. It prints a code.
-            </li>
-            <li>
-              Open <a href="https://github.com/login/device">github.com/login/device</a> and enter the code.
-            </li>
-            <li>Authorize the Repotted App. The command notices by itself and finishes.</li>
-            <li>
-              Install the App on the repositories you want to manage, with the link that the command prints. Skip this
-              if you did it for the web app already. See{' '}
-              <GuideLink to="access" part="permissions">
-                the permissions that the App asks for
-              </GuideLink>
-              .
-            </li>
-          </Steps>
-          <p>Then check that it worked:</p>
+          <p>
+            <code>npx repotted login</code> prints a code to enter at{' '}
+            <a href="https://github.com/login/device">github.com/login/device</a>, and a link to install the Repotted
+            App on your repositories, if you haven't done that for the web app. Then check that it worked:
+          </p>
           <CodeBlock label="Check the sign-in">{`
 npx repotted status
 npx repotted repos
@@ -97,11 +71,9 @@ npx repotted repos
           </p>
           <p>
             <code>npx repotted logout</code> removes the sign-in from this computer. If you also have a token or the
-            GitHub CLI set up, Repotted goes on with that. To end every sign-in at once,{' '}
-            <GuideLink to="access" part="take-access-away">
-              revoke the App on GitHub
-            </GuideLink>
-            .
+            GitHub CLI set up, Repotted goes on with that. To end every sign-in at once, in every browser too, revoke
+            the Repotted App under <strong>Authorized GitHub Apps</strong> in your GitHub settings. That doesn't
+            uninstall it.
           </p>
         </>
       ),
@@ -137,11 +109,8 @@ npx repotted repos
             <tr>
               <td>Fine-grained, to apply</td>
               <td>
-                The same repository permissions as{' '}
-                <GuideLink to="access" part="permissions">
-                  the App
-                </GuideLink>
-                . Leave out Contents unless you <a href="#sync">sync profiles</a>.
+                The same repository permissions as <a href="#permissions">the App</a>. Leave out Contents unless you{' '}
+                <a href="#sync">sync profiles</a>.
               </td>
             </tr>
             <tr>
@@ -173,6 +142,75 @@ npx repotted repos
             With a token, <code>repos</code> lists every repository your account administers, even those that the token
             can't change.
           </p>
+        </>
+      ),
+    },
+    {
+      id: 'permissions',
+      title: 'Permissions',
+      body: (
+        <>
+          <p>The Repotted App asks for these, for the web app and the command line alike:</p>
+          <Table headings={['Permission', 'What Repotted uses it for']}>
+            <tr>
+              <td>Administration, read and write</td>
+              <td>
+                Read and change repository settings and rulesets. Create a repository for your profiles, only when you
+                ask.
+              </td>
+            </tr>
+            <tr>
+              <td>Contents, read and write</td>
+              <td>
+                Keep your profiles in a GitHub repository. Repotted reads and writes only its own files there, never
+                your code.
+              </td>
+            </tr>
+            <tr>
+              <td>Actions, read and write</td>
+              <td>
+                Read environments and Actions limits, and set how workflows identify themselves to other services.
+              </td>
+            </tr>
+            <tr>
+              <td>Variables, read and write</td>
+              <td>Manage a repository's Actions variables.</td>
+            </tr>
+            <tr>
+              <td>Environments, read and write</td>
+              <td>
+                Manage the variables of environments, see the names of their secrets, and set a secret when you enter
+                its value.
+              </td>
+            </tr>
+            <tr>
+              <td>Secrets, read and write</td>
+              <td>
+                See which secrets a repository has, by name, and set one when you enter its value. GitHub never shows an
+                app a secret's value.
+              </td>
+            </tr>
+            <tr>
+              <td>Pages, read and write</td>
+              <td>Manage GitHub Pages.</td>
+            </tr>
+            <tr>
+              <td>Custom properties, read and write</td>
+              <td>Set a repository's custom property values.</td>
+            </tr>
+            <tr>
+              <td>Issues, read and write</td>
+              <td>Manage labels.</td>
+            </tr>
+            <tr>
+              <td>Code scanning alerts, read</td>
+              <td>Read one code scanning setting.</td>
+            </tr>
+            <tr>
+              <td>Metadata, read</td>
+              <td>GitHub requires it for every app.</td>
+            </tr>
+          </Table>
         </>
       ),
     },
@@ -914,13 +952,7 @@ actions/*: any repository from actions, an organization
 docker/build-push-action@v6: docker/build-push-action, tag v6
 !octo-org/old-deploy@*: blocks octo-org/old-deploy, archived
 `}</CodeBlock>
-          <p>Put each pattern in single quotes, since a shell gives * and ! a meaning of its own.</p>
           <ul>
-            <li>
-              A pattern is <code>owner/repository@ref</code>. The ref is a tag, a branch, or a full commit SHA, and you
-              can leave it out. For an action in a folder, or a reusable workflow, add its path before the @. A * stands
-              for anything, and a ! in front blocks instead of allows.
-            </li>
             <li>
               The command looks up every part that has no *. If the repository has one, it checks only the owner. If the
               owner has one, it checks nothing.
@@ -951,7 +983,7 @@ docker/build-push-action@v6: docker/build-push-action, tag v6
             mistakes. It works in editors that use the YAML language server, such as Visual Studio Code with the Red Hat
             YAML extension.
           </p>
-          <Steps>
+          <ol>
             <li>
               Save the schema beside your profiles: <code>npx repotted schema &gt; profile.schema.json</code>
             </li>
@@ -959,7 +991,7 @@ docker/build-push-action@v6: docker/build-push-action, tag v6
               Put this comment on the first line of each profile, with a blank line after it. For a profile in a folder
               below, write the path from there, such as <code>../profile.schema.json</code>.
             </li>
-          </Steps>
+          </ol>
           <CodeBlock label="A profile that names its schema">{`
 # yaml-language-server: $schema=profile.schema.json
 

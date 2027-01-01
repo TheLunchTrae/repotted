@@ -2,8 +2,9 @@
 
 Repotted signs in with its own GitHub App, the Repotted App. A GitHub App
 reaches only the repositories it is installed on, with only the permissions it
-asks for. The user-facing steps are in the guide, for
-[the web app](https://repotted.dev/guide/access) and
+asks for. The guide lists
+[the permissions](https://repotted.dev/guide/command-line#permissions) and says
+how to sign in on
 [the command line](https://repotted.dev/guide/command-line#sign-in).
 
 ## Sign-in
