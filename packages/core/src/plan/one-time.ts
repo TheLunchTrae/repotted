@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ProfileError } from '../profiles/profile-error.js';
-import { environmentKey, listSectionEntries, type Profile } from '../profiles/schema.js';
+import { environmentKey, listSectionEntries, type Profile, secretName } from '../profiles/schema.js';
 import type { SecretPlace } from './sections/secrets.js';
 
 const renamedSection = z.enum(['actions_policies', 'rulesets', 'variables']);
@@ -25,7 +25,7 @@ export const oneTimeChanges = z.strictObject({
   /** Each `to` is an entry that the apply sets. */
   renames: z.array(rename).exactOptional(),
   deleted_secrets: z
-    .array(z.strictObject({ name: z.string().min(1), environment: z.string().min(1).exactOptional() }))
+    .array(z.strictObject({ name: secretName, environment: z.string().min(1).exactOptional() }))
     .exactOptional(),
 });
 
@@ -95,6 +95,9 @@ export function previousNamesIn(
       continue;
     }
     const has = (name: string): boolean => liveNames.some((live) => keyOf(item, live) === keyOf(item, name));
+    if (liveNames.filter((live) => keyOf(item, live) === keyOf(item, item.from)).length > 1) {
+      throw new Error(`Cannot rename ${described(item, item.from)}, since the repository has more than one`);
+    }
     if (has(item.from) && has(item.to)) {
       throw new Error(`Cannot rename ${described(item, item.from)} to "${item.to}", since the repository has both`);
     }

@@ -11,6 +11,7 @@ import {
 } from '../../github/client.js';
 import { begin, readInOrder } from '../../github/reads.js';
 import { type Environment, type EnvironmentEntry, environmentKey } from '../../profiles/schema.js';
+import { holdsSecretInName } from '../../profiles/variable-values.js';
 import { type Change, nameNotInPathWarning, type SectionPlan, type Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches } from '../match.js';
@@ -98,6 +99,11 @@ function namesOf(entries: readonly { readonly name: string }[]): readonly string
   return entries.map(({ name }) => name);
 }
 
+function nameUnlessToken(name: string): string {
+  const format = holdsSecretInName(name);
+  return format === undefined ? name : `a secret whose name looks like ${format}`;
+}
+
 function settingsFrom(listed: z.infer<typeof environmentList>['environments'][number]): EnvironmentSettings {
   const rules = listed.protection_rules ?? [];
   const reviewers = rules.find((rule) => rule.type === 'required_reviewers');
@@ -113,8 +119,8 @@ function settingsFrom(listed: z.infer<typeof environmentList>['environments'][nu
 interface EnvironmentReads {
   /** Leaves the other environments unread and out of the result, for a caller that looks at none of them. */
   readonly onlyNamed?: ReadonlySet<string> | undefined;
-  readonly withVariables?: ReadonlySet<string> | undefined;
-  readonly withSecrets?: ReadonlySet<string> | undefined;
+  readonly withVariables?: (key: string) => boolean;
+  readonly withSecrets?: (key: string) => boolean;
 }
 
 async function readAll(
@@ -129,16 +135,17 @@ async function readAll(
   const wanted = onlyNamed === undefined ? listed : listed.filter((entry) => onlyNamed.has(environmentKey(entry.name)));
   return readInOrder(github, wanted, async (entry) => {
     const settings = settingsFrom(entry);
+    const hasAddress = fitsInPath(entry.name);
     const variables =
-      withVariables?.has(environmentKey(entry.name)) === true
+      hasAddress && withVariables?.(environmentKey(entry.name)) === true
         ? begin(github, () => readVariables(github, environmentPath(repo, entry.name), 'its variables'))
         : undefined;
     const secrets =
-      withSecrets?.has(environmentKey(entry.name)) === true
+      hasAddress && withSecrets?.(environmentKey(entry.name)) === true
         ? begin(github, () => readSecrets(github, repo, entry.name))
         : undefined;
     const branchPolicies =
-      settings.deployment_branch_policy?.custom_branch_policies === true && fitsInPath(entry.name)
+      settings.deployment_branch_policy?.custom_branch_policies === true && hasAddress
         ? await readAllPages(`${environmentPath(repo, entry.name)}/deployment-branch-policies`, async (url) => {
             const page = policyList.parse(await github.request('GET', url));
             return {
@@ -153,7 +160,7 @@ async function readAll(
 
 /**
  * An environment's name patterns, its variables and its secrets each take a
- * read of their own. The sets hold `environmentKey`s.
+ * read of their own. What asks for them goes by `environmentKey`.
  */
 export async function readEnvironments(
   github: GitHub,
@@ -254,9 +261,23 @@ export function planEnvironments(
           request: { method: 'DELETE', path },
           also_deletes: {
             ...(current.variables?.available === true ? { variables: namesOf(current.variables.variables) } : {}),
-            ...(current.secrets?.available === true ? { secrets: namesOf(current.secrets.secrets) } : {}),
+            ...(current.secrets?.available === true
+              ? { secrets: namesOf(current.secrets.secrets).map(nameUnlessToken) }
+              : {}),
           },
         });
+        for (const [list, read] of [
+          ['variables', current.variables],
+          ['secrets', current.secrets],
+        ] as const) {
+          if (read?.available === false) {
+            warnings.push({
+              section: 'environments',
+              key: entry.name,
+              message: `Deleting environment "${name}" also deletes its ${list}, which this plan can't name: ${read.reason}`,
+            });
+          }
+        }
       }
       continue;
     }

@@ -358,6 +358,19 @@ merge: { allow_rebase_merge: false }
     expect(github.state.secrets).toEqual([]);
   });
 
+  test.each([
+    ['secrets/key', { name: 'KEY' }],
+    ['secrets', { name: 'KEY' }],
+    ['environments/PRODUCTION', { name: 'KEY', environment: 'production' }],
+  ])('cannot leave out %s when it deletes a secret of it', async (exclude, secret) => {
+    const files = await freshFolderWithProfile(base);
+    await createStagedApply(files.staged, 'lunch/app', [files.profile], [], {}, { deleted_secrets: [secret] });
+
+    await expect(editStagedApply(files.staged, [{ exclude, excluded: true }])).rejects.toThrow(
+      `${exclude} is both excluded and edited`,
+    );
+  });
+
   test('has no profile to save edits to when it starts from the repository', async () => {
     const files = await freshFolderWithProfile(base);
     await createStagedApply(files.staged, 'lunch/app', []);

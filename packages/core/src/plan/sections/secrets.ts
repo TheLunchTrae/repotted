@@ -146,8 +146,9 @@ export function secretDeletes(
   repo: RepoRef,
 ): (Pick<Change, 'action' | 'fields' | 'request'> & { readonly name: string })[] {
   const byKey = new Map(live.map((item) => [variableOrSecretKey(item.name), item.name]));
-  return deleted.flatMap((place) => {
-    const name = byKey.get(variableOrSecretKey(place.name));
+  const placeByKey = new Map(deleted.map((place) => [variableOrSecretKey(place.name), place]));
+  return [...placeByKey].flatMap(([key, place]) => {
+    const name = byKey.get(key);
     return name === undefined
       ? []
       : [

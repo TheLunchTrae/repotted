@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { GitHubError, parseRepo } from '../../src/github/client.js';
 import { applyPlan, StalePlanError } from '../../src/plan/apply.js';
 import { formatPlan } from '../../src/plan/format.js';
-import type { OneTimeChanges } from '../../src/plan/one-time.js';
+import { type OneTimeChanges, oneTimeChanges } from '../../src/plan/one-time.js';
 import { createPlan, type Plan } from '../../src/plan/plan.js';
 import { parsePlan } from '../../src/plan/saved-plan.js';
 import type { Profile } from '../../src/profiles/schema.js';
@@ -106,7 +106,7 @@ describe('a rename', () => {
     expect((await plan(github, desired, oneTime)).changes).toEqual([]);
   });
 
-  test('is refused when the repository has both names, or neither', async () => {
+  test('is refused when the repository has both names, neither, or two of the old one', async () => {
     const desired: Profile = { rulesets: [{ name: 'Primary' }] };
     const oneTime: OneTimeChanges = { renames: [{ section: 'rulesets', from: 'Main', to: 'Primary' }] };
 
@@ -114,6 +114,9 @@ describe('a rename', () => {
       plan(new FakeGitHub({ rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Primary')] }), desired, oneTime),
     ).rejects.toThrow('Cannot rename ruleset "Main" to "Primary", since the repository has both');
     await expect(plan(new FakeGitHub(), desired, oneTime)).rejects.toThrow('the repository no longer has it');
+    await expect(
+      plan(new FakeGitHub({ rulesets: [liveRuleset(1, 'Main'), liveRuleset(2, 'Main')] }), desired, oneTime),
+    ).rejects.toThrow('the repository has more than one');
   });
 
   test.each<[string, Profile, OneTimeChanges]>([
@@ -200,6 +203,18 @@ describe('deleting secrets', () => {
     expect((await plan(github, {}, oneTime)).changes).toEqual([]);
   });
 
+  test('deletes one that is named twice once, and never repeats a name that looks like a token', async () => {
+    const github = withSecrets();
+    const token = `ghp_${'a1B2'.repeat(9)}`;
+
+    const made = await plan(github, {}, { deleted_secrets: [{ name: 'OTHER' }, { name: 'other' }] });
+
+    expect(made.changes).toHaveLength(1);
+    const parsed = oneTimeChanges.safeParse({ deleted_secrets: [{ name: token }] });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.message).not.toContain(token);
+  });
+
   test('is skipped with why where GitHub refuses to list them', async () => {
     const refused = new GitHubError(403, 'Resource not accessible by integration');
     const github = withSecrets()
@@ -251,6 +266,37 @@ describe('deleting an environment', () => {
     const made = await plan(github, desired, { deleted_secrets: [{ name: 'KEY', environment: 'staging' }] });
 
     expect(made.changes.map((change) => change.also_deletes)).toEqual([{ variables: ['URL'] }]);
-    expect(made.changes).toHaveLength(1);
+    expect(made.warnings.map(({ key, message }) => [key, message])).toEqual([
+      ['staging', expect.stringContaining("also deletes its secrets, which this plan can't name: GitHub refused")],
+    ]);
+  });
+
+  test('that full ownership deletes names what goes with it too', async () => {
+    const github = withStaging();
+
+    const made = await createPlan(github, repo, { environments: [] }, [], { authoritative: ['environments'] });
+
+    expect(made.changes).toMatchObject([
+      { action: 'delete', target: 'staging', also_deletes: { variables: ['URL'], secrets: ['KEY'] } },
+    ]);
+  });
+
+  test('counts a secret whose name looks like a token without repeating the name', async () => {
+    const token = `ghp_${'a1B2'.repeat(9)}`;
+    const github = new FakeGitHub({
+      environments: [
+        liveEnvironment('staging', {
+          secrets: [
+            { name: token.toUpperCase(), updated_at },
+            { name: token, updated_at },
+          ],
+        }),
+      ],
+    });
+
+    const made = await createPlan(github, repo, desired);
+
+    expect(made.changes[0]?.also_deletes?.secrets).toHaveLength(2);
+    expect(JSON.stringify(made)).not.toContain(token);
   });
 });

@@ -5,7 +5,6 @@ import { Document } from 'yaml';
 import { z } from 'zod';
 
 import { type GitHub, parseRepo, repoPattern } from '../github/client.js';
-import type { Change } from '../plan/change.js';
 import { type OneTimeChanges, oneTimeChanges } from '../plan/one-time.js';
 import { authoritativeSchema, type AuthoritativeSection } from '../plan/ownership.js';
 import { createPlan, OwnerMismatchError, type Plan, skippedDrafts } from '../plan/plan.js';
@@ -104,6 +103,14 @@ function sets(layer: Readonly<Record<string, unknown>>, exclusion: Exclusion): b
   return exclusion.kind === 'section' ? layer[exclusion.section] !== undefined : setsWhatUnsetNames(layer, exclusion);
 }
 
+/** A secret that is deleted is in no entry of its own, so an exclusion would leave it out of nothing. */
+function deletesSecretOf(layer: { readonly one_time?: OneTimeChanges | undefined }, exclusion: Exclusion): boolean {
+  return (layer.one_time?.deleted_secrets ?? []).some(({ name, environment }) => {
+    const [list, entry] = environment === undefined ? ['secrets', name] : ['environments', environment];
+    return exclusion.kind === 'section' ? exclusion.section === list : namesEntry(exclusion, list, entry);
+  });
+}
+
 /** Full ownership deletes entries that no profile names, so leaving one out changes what applies. */
 function ownsWhatIsNamed(authoritative: readonly AuthoritativeSection[], exclusion: Exclusion): boolean {
   const named = exclusion.kind === 'section' ? exclusion.section : exclusion.kind === 'entry' ? exclusion.list : null;
@@ -185,7 +192,7 @@ const stagedFile = profileFile
         context.addIssue({ code: 'custom', message: `${key} is excluded more than once`, path: ['exclude', index] });
       }
       seen.add(exclusionKey(key));
-      if (sets(value, exclusion)) {
+      if (sets(value, exclusion) || deletesSecretOf(value, exclusion)) {
         context.addIssue({
           code: 'custom',
           message: `${key} is both excluded and edited; keep one`,
@@ -806,17 +813,12 @@ function settingKey(section: string, field: string): string | undefined {
   return key !== undefined && settingPath([section, key]) !== undefined ? `${section}.${key}` : undefined;
 }
 
-/** Only the apply's own edits can, since a profile never says it. */
-function deletesSecret(change: Change | undefined): boolean {
-  return change?.action === 'delete' && (change.section === 'secrets' || change.entry?.secret !== undefined);
-}
-
 function planExclusions(plan: Plan, own: StagedFile): PlanExclusion[] {
   const exclusion = (change: number, field: string | null, key: string | undefined): PlanExclusion[] => {
     const parsed = key === undefined ? undefined : parseExclusion(key);
     return key === undefined || parsed === undefined
       ? []
-      : [{ change, field, key, edited: sets(own, parsed) || deletesSecret(plan.changes[change]) }];
+      : [{ change, field, key, edited: sets(own, parsed) || deletesSecretOf(own, parsed) }];
   };
   return plan.changes.flatMap((change, index) => {
     // A branch policy leaves out with its environment.

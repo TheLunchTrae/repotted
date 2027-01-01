@@ -25,8 +25,8 @@ import {
 import {
   type AuthoritativeSection,
   authoritativeSchema,
-  type Ownership,
   excludedEntry,
+  type Ownership,
   owns,
   ownershipWarnings,
   pruneEntries,
@@ -65,7 +65,8 @@ export interface Plan extends Ownership {
   /**
    * Each secret the profile names, the repository's before its environments',
    * less those GitHub wouldn't list. None is a change, so what they say never
-   * makes a repository differ from its profile. One to delete is a change, and not here.
+   * makes a repository differ from its profile. One that an apply deletes is a
+   * change instead.
    */
   readonly secrets: readonly NamedSecret[];
   /** The profile's drafts, which the plan leaves out. */
@@ -181,19 +182,21 @@ async function planRepositoryChanges(
             ...(section === 'rulesets' ? oldNames(oneTime, section) : environmentsLosingSecrets),
           ].map(keyOf),
         );
+  const environmentsByKey = new Map((desired.environments ?? []).map((entry) => [environmentKey(entry.name), entry]));
   // One that is deleted takes its variables and secrets with it, and the plan names them.
-  const keysOfEnvironmentsThatList = (
-    list: 'variables' | 'secrets',
-    alsoNamed: readonly string[] = [],
-  ): ReadonlySet<string> =>
-    new Set(
-      [
-        ...(desired.environments ?? [])
-          .filter((entry) => entry.absent === true || (entry[list] ?? []).length > 0)
-          .map((entry) => entry.name),
-        ...alsoNamed,
-      ].map(environmentKey),
-    );
+  const isEnvironmentDeleted = (key: string): boolean =>
+    environmentsByKey.get(key)?.absent === true ||
+    (!environmentsByKey.has(key) && owns(ownership, 'environments') && !excludedEntry(ownership, 'environments', key));
+  const needsListOfEnvironment =
+    (list: 'variables' | 'secrets', alsoNamed: readonly string[] = []) =>
+    (key: string): boolean => {
+      const entry = environmentsByKey.get(key);
+      return (
+        isEnvironmentDeleted(key) ||
+        (entry !== undefined && entry.absent !== true && (entry[list] ?? []).length > 0) ||
+        alsoNamed.some((name) => environmentKey(name) === key)
+      );
+    };
   const reads = {
     actions: actions !== undefined ? begin(github, () => readActions(github, repo)) : undefined,
     repository: readsRepository
@@ -220,8 +223,8 @@ async function planRepositoryChanges(
         ? begin(github, () =>
             readEnvironments(github, repo, {
               onlyNamed: keysOfNamedEntriesUnlessOwned('environments', environmentKey),
-              withVariables: keysOfEnvironmentsThatList('variables'),
-              withSecrets: keysOfEnvironmentsThatList('secrets', environmentsLosingSecrets),
+              withVariables: needsListOfEnvironment('variables'),
+              withSecrets: needsListOfEnvironment('secrets', environmentsLosingSecrets),
             }),
           )
         : undefined,

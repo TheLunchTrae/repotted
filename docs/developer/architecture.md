@@ -601,8 +601,8 @@ apply plans again from, so a later profile that changes makes the plan stale.
 
 A profile goes by names and says what a repository should have, so it can't
 rename what has a name already, and it never holds that a secret is to go. A
-staged apply's `one_time` key can say both (`plan/one-time.ts`), and a profile
-file refuses it:
+staged apply's `one_time` key can say both (`plan/one-time.ts`). In a profile
+file it is an unknown key, so it does nothing:
 
 ```yaml
 apply_to: lunch/app
@@ -625,7 +625,8 @@ plan pairs that entry with the one GitHub has under the old name, and updates
 it in place, so a ruleset keeps its ID and what the entry leaves out. Once the
 repository has only the new name, the rename is done and the entry is planned
 like any other, which is how what is left of an apply that stopped is planned.
-With both names there, or neither, the plan is refused, and `checkRenames`
+With both names there, neither, or two entries of the old name, the plan is
+refused, and `checkRenames`
 refuses one that also sets or renames something else to either name, since the
 order of the writes would decide the outcome. A label's old names are in its own
 entry, as `renamed_from`, in a profile too. Environments and secrets have no
@@ -637,7 +638,9 @@ rename in GitHub's API.
 The delete of an environment carries the names of the variables and secrets that
 go with it, as `also_deletes`. One added after the review changes them, so the
 plan is stale, and nothing is deleted that a review didn't name. A list that
-GitHub refuses to show is left out of it.
+GitHub refuses to show is left out of it, and a warning says so. A secret whose
+name looks like a token is counted but not named. `exclude` can't name a secret
+that the same file deletes, or its environment.
 
 `planStagedApply` also names the exclusion that leaves out each change of the
 plan, so a program can offer to leave out a row without knowing how plan
