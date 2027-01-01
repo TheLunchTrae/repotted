@@ -204,7 +204,7 @@ rather than leave something out without telling you.
 
 > **No Repotted command takes a secret's value.** Your shell's history would
 > keep it. Set it with the GitHub CLI, on GitHub, or [in the web
-> app](variables-and-secrets.md#enter-their-values).
+> app](secrets.md#when-you-enter-the-values).
 
 ## Change something for one apply only
 
@@ -472,7 +472,7 @@ The command prints what's still wrong as warnings.
 
 ## Reuse one ruleset, environment, variable, or policy
 
-A [reusable definition](shared-definitions.md) is a file with one entry that
+A [reusable definition](profiles.md#reusable-definitions) is a file with one entry that
 several profiles can use. Capture one from a repository that has it already:
 
 ```sh
@@ -590,7 +590,7 @@ computer.
 ## Sync profiles with GitHub
 
 Keep a folder of profiles in a GitHub repository, your [config
-repository](keeping-profiles.md), and you have the same ones on each computer
+repository](storage.md), and you have the same ones on each computer
 and in the web app, with their history.
 
 ```sh

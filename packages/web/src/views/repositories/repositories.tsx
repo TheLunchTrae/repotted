@@ -1561,9 +1561,9 @@ export function RepositoriesPage({
               </a>
             )}
             <p>
-              New to Repotted? See{' '}
-              <DocsLink class="link link-in-text" href="https://docs.repotted.dev/how-it-works">
-                how it works
+              New to Repotted? The docs say{' '}
+              <DocsLink class="link link-in-text" href="https://docs.repotted.dev">
+                what it is for
               </DocsLink>
               .
             </p>

@@ -485,12 +485,12 @@ change them. The last two members are then empty.
 | `topics`               | A list of its topics.                                          |
 | `pushed_at`            | When it was last pushed to, or `null` when GitHub doesn't say. |
 
-| Member of an installation | What it holds                                                                                                                     |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `owner`                   | The account that the App is installed on.                                                                                         |
-| `permissions`             | In `missing_permissions`: the permissions to accept, by their names on the App's settings page.                                   |
-| `reason`                  | In `refused_installations`: GitHub's own words.                                                                                   |
-| `settings_url`            | The installation's settings page, where an owner can [accept permissions](troubleshooting.md#a-change-says-that-it-needs-access). |
+| Member of an installation | What it holds                                                                                                    |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `owner`                   | The account that the App is installed on.                                                                        |
+| `permissions`             | In `missing_permissions`: the permissions to accept, by their names on the App's settings page.                  |
+| `reason`                  | In `refused_installations`: GitHub's own words.                                                                  |
+| `settings_url`            | The installation's settings page, where an owner can [accept permissions](applying.md#changes-that-need-access). |
 
 `missing_permissions` names only installations that hold a listed repository.
 

@@ -794,8 +794,8 @@ export function ProfilesPage({
             </Link>
             <p>
               New to profiles? The docs say{' '}
-              <DocsLink class="link link-in-text" href="https://docs.repotted.dev/how-it-works">
-                how Repotted works
+              <DocsLink class="link link-in-text" href="https://docs.repotted.dev/profiles">
+                what a profile is
               </DocsLink>
               .
             </p>

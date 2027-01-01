@@ -465,7 +465,9 @@ export function SettingsPage({
             <div class="setting-row">
               <div class="setting-text">
                 <strong>Docs</strong>
-                <span class="muted small">What Repotted is for, how it works, and how to use each feature.</span>
+                <span class="muted small">
+                  What Repotted is for, what you can set, and how it is saved and applied.
+                </span>
               </div>
               <DocsLink class="button button-quiet" href="https://docs.repotted.dev">
                 Open the docs

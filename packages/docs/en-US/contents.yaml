@@ -3,18 +3,21 @@
 - title: Start here
   pages:
     - introduction
-    - how-it-works
-- title: Use Repotted
+- title: Concepts
   pages:
-    - keeping-profiles
-    - repositories
     - profiles
-    - assigning
+    - repositories
+- title: What a profile holds
+  pages:
+    - rulesets
+    - environments
+    - actions-policies
+    - variables
+    - secrets
+- title: Saving and applying
+  pages:
+    - storage
     - applying
-    - shared-definitions
-    - variables-and-secrets
-    - import-and-export
-    - troubleshooting
 - title: Reference
   pages:
     - profile-file

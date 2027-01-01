@@ -69,16 +69,16 @@ test('every page fits, and its menu goes to the other pages', async ({ page, pag
   if (await menu.isVisible()) {
     await menu.click();
   }
-  await page.getByRole('link', { name: 'How Repotted works', exact: true }).first().click();
-  await expect(page).toHaveURL('/how-it-works');
+  await page.getByRole('link', { name: 'Rulesets', exact: true }).first().click();
+  await expect(page).toHaveURL('/rulesets');
 });
 
 test('the header stays in view, and a link to a section leaves its heading under it', async ({ page }) => {
   await page.goto('/applying');
   await expectHeaderInViewOnceScrolled(page);
 
-  await page.goto('/applying#read-the-review');
-  const heading = page.locator('#read-the-review');
+  await page.goto('/applying#the-review');
+  const heading = page.locator('#the-review');
   await expect(heading).toBeInViewport({ ratio: 1 });
   const headerBottom = await page.getByRole('banner').evaluate((header) => header.getBoundingClientRect().bottom);
   await expect
