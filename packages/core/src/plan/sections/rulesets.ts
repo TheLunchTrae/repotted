@@ -8,6 +8,7 @@ import type { SectionPlan, Warning } from '../change.js';
 import { type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { planEntriesById } from '../entries.js';
 import { overlay } from '../match.js';
+import type { PreviousNames } from '../one-time.js';
 
 // The name only saves reads, so one in an unexpected form counts as left out.
 const summary = z.object({
@@ -180,7 +181,12 @@ function withBypassActorIdsGitHubKeeps(entry: RulesetEntry): RulesetEntry {
     : { ...entry, bypass_actors: withIdsGitHubKeeps(entry.bypass_actors) };
 }
 
-export function planRulesets(desired: readonly RulesetEntry[], live: LiveRulesets, repo: RepoRef): SectionPlan {
+export function planRulesets(
+  desired: readonly RulesetEntry[],
+  live: LiveRulesets,
+  repo: RepoRef,
+  previousNames: PreviousNames = new Map(),
+): SectionPlan {
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'rulesets', ...warningForUnavailable(live) }] };
   }
@@ -189,7 +195,11 @@ export function planRulesets(desired: readonly RulesetEntry[], live: LiveRuleset
   );
   const warnings: Warning[] = [];
   const comparable = desired.map((entry): RulesetEntry => {
-    if (entry.absent === true || entry.bypass_actors === undefined || !unreported.has(entry.name)) {
+    if (
+      entry.absent === true ||
+      entry.bypass_actors === undefined ||
+      !unreported.has(previousNames.get(entry.name) ?? entry.name)
+    ) {
       return withBypassActorIdsGitHubKeeps(entry);
     }
     warnings.push(unreportedBypassActorsWarning(entry.name));
@@ -201,6 +211,7 @@ export function planRulesets(desired: readonly RulesetEntry[], live: LiveRuleset
     base: `${repoPath(repo)}/rulesets`,
     desired: comparable,
     live: new Map(live.rulesets.map(({ id, ruleset }) => [ruleset.name, { id, stored: ruleset }])),
+    previousNames,
     write: writeRuleset,
   });
   return { changes, warnings };

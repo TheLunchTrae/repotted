@@ -176,15 +176,15 @@ describe('the secrets of a plan', () => {
   });
 });
 
-test('a saved plan with a change to a secret is refused', async () => {
+test('a saved plan that would set a secret is refused', async () => {
   const plan = await createPlan(new FakeGitHub(), repo, { secrets: [{ name: 'NPM_TOKEN' }] });
   const change = {
     section: 'secrets',
-    action: 'delete',
+    action: 'update',
     target: 'NPM_TOKEN',
     entry: { name: 'NPM_TOKEN' },
     fields: [],
-    request: { method: 'DELETE', path: '/repos/lunch/app/actions/secrets/NPM_TOKEN' },
+    request: { method: 'PUT', path: '/repos/lunch/app/actions/secrets/NPM_TOKEN' },
   };
 
   expect(() => parsePlan({ ...plan, changes: [change] })).toThrow('Invalid');

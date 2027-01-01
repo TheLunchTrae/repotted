@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { type GitHub, GitHubError, pathSegment, readAllPages, repoPath, type RepoRef } from '../../github/client.js';
 import { type Access, lockReason, permissionMissingFor } from '../../github/permissions.js';
 import { type SecretEntry, variableOrSecretKey } from '../../profiles/schema.js';
-import type { Warning } from '../change.js';
+import { type Change, entryChange, type Warning } from '../change.js';
 import { type Unavailable, unavailableFrom, warningForUnavailable } from '../endpoints.js';
 
 const secretList = z.object({
@@ -40,6 +40,8 @@ export type NamedSecret = SecretPlace &
 
 export interface SecretsPlan {
   readonly secrets: readonly NamedSecret[];
+  /** Only deletes: a secret is set apart from the plan, since a plan never holds its value. */
+  readonly changes: readonly Change[];
   readonly warnings: readonly Warning[];
 }
 
@@ -137,8 +139,41 @@ export function namedSecrets(
   });
 }
 
-export function planSecrets(entries: readonly SecretEntry[], live: LiveSecrets): SecretsPlan {
+/** One that is gone already needs no delete. */
+export function secretDeletes(
+  deleted: readonly SecretPlace[],
+  live: readonly LiveSecret[],
+  repo: RepoRef,
+): (Pick<Change, 'action' | 'fields' | 'request'> & { readonly name: string })[] {
+  const byKey = new Map(live.map((item) => [variableOrSecretKey(item.name), item.name]));
+  return deleted.flatMap((place) => {
+    const name = byKey.get(variableOrSecretKey(place.name));
+    return name === undefined
+      ? []
+      : [
+          {
+            name,
+            action: 'delete',
+            fields: [],
+            request: { method: 'DELETE', path: secretPath(repo, { ...place, name }) },
+          },
+        ];
+  });
+}
+
+export function planSecrets(
+  entries: readonly SecretEntry[],
+  live: LiveSecrets,
+  repo: RepoRef,
+  deleted: readonly SecretPlace[] = [],
+): SecretsPlan {
   return live.available
-    ? { secrets: namedSecrets(entries, live.secrets), warnings: [] }
-    : { secrets: [], warnings: [{ section: 'secrets', ...warningForUnavailable(live) }] };
+    ? {
+        secrets: namedSecrets(entries, live.secrets),
+        changes: secretDeletes(deleted, live.secrets, repo).map(({ name, action, fields, request }) =>
+          entryChange('secrets', action, name, fields, request),
+        ),
+        warnings: [],
+      }
+    : { secrets: [], changes: [], warnings: [{ section: 'secrets', ...warningForUnavailable(live) }] };
 }

@@ -5,6 +5,8 @@ import { Document } from 'yaml';
 import { z } from 'zod';
 
 import { type GitHub, parseRepo, repoPattern } from '../github/client.js';
+import type { Change } from '../plan/change.js';
+import { type OneTimeChanges, oneTimeChanges } from '../plan/one-time.js';
 import { authoritativeSchema, type AuthoritativeSection } from '../plan/ownership.js';
 import { createPlan, OwnerMismatchError, type Plan, skippedDrafts } from '../plan/plan.js';
 import {
@@ -150,6 +152,7 @@ const stagedFields = {
    * apply is of only some of them. It leaves out what the others override.
    */
   assigned_profiles: z.array(namedFile).min(1).optional(),
+  one_time: oneTimeChanges.optional(),
 };
 
 const stagedFile = profileFile
@@ -317,6 +320,7 @@ const stagedLayer: Layer<StagedRead> = {
       assigned_profiles: _assigned,
       exclude = [],
       extends: listed,
+      one_time: _oneTime,
       ...layer
     } = own;
     const aliases: string[] = [];
@@ -332,7 +336,7 @@ const stagedLayer: Layer<StagedRead> = {
     };
   }),
   settle: withoutWhatOthersOverride,
-  ownTopLevelKeys: new Set(['exclude', 'authoritative', 'assigned_profiles']),
+  ownTopLevelKeys: new Set(['exclude', 'authoritative', 'assigned_profiles', 'one_time']),
   tidyBeforeSave: tidyStagedDocument,
   check: () => undefined,
 };
@@ -376,6 +380,7 @@ export interface StagedApply {
    */
   readonly profiles: readonly string[];
   readonly exclude: readonly string[];
+  readonly one_time?: OneTimeChanges;
   readonly chain: readonly string[];
   readonly profile: Profile;
   readonly linked_environments?: ResolvedProfile['linked_environments'];
@@ -416,6 +421,7 @@ function staged({
     authoritative: own.authoritative ?? [],
     profiles: listedProfiles,
     exclude,
+    ...(own.one_time === undefined ? {} : { one_time: own.one_time }),
     chain: resolved.chain,
     profile: resolved.profile,
     ...(resolved.linked_environments === undefined ? {} : { linked_environments: resolved.linked_environments }),
@@ -458,6 +464,7 @@ export async function createStagedApply(
   authoritative: readonly AuthoritativeSection[] = [],
   /** One-off edits it starts with, as a profile writes them. */
   edits: Readonly<Record<string, unknown>> = {},
+  oneTime: OneTimeChanges = {},
 ): Promise<StagedApply> {
   const repo = parseRepo(repository);
   const lines = [
@@ -481,7 +488,11 @@ export async function createStagedApply(
     const relativePaths = await pathsFrom(file, profiles);
     data['extends'] = relativePaths.length === 1 ? relativePaths[0] : relativePaths;
   }
-  const document = new Document({ ...data, ...edits });
+  const document = new Document({
+    ...data,
+    ...(Object.keys(oneTime).length === 0 ? {} : { one_time: oneTime }),
+    ...edits,
+  });
   tidyStagedDocument(document);
   try {
     await writeFile(file, `${lines.join('\n')}\n${document.toString({ lineWidth: 0 })}`, { flag: 'wx' });
@@ -566,8 +577,11 @@ const copiedEditKeys = ['owner_type', ...settingsSections, ...listSections] as c
  * result is a valid staged apply.
  */
 export async function copyStagedEdits(from: string, to: string): Promise<StagedApply> {
-  const { layer } = (await resolveLayer(from, stagedLayer)).head;
-  const uncopied = Object.keys(layer).filter((key) => !(copiedEditKeys as readonly string[]).includes(key));
+  const { layer, own } = (await resolveLayer(from, stagedLayer)).head;
+  const uncopied = [
+    ...Object.keys(layer).filter((key) => !(copiedEditKeys as readonly string[]).includes(key)),
+    ...(own.one_time === undefined ? [] : ['one_time']),
+  ];
   if (uncopied.length > 0) {
     throw new ProfileError(`Cannot copy the edits of ${from}: it sets ${uncopied.join(', ')}`);
   }
@@ -646,6 +660,11 @@ function editsOverriddenBy(later: Profile, edits: readonly ProfileEdit[]): strin
 export async function saveStagedEdits(file: string): Promise<StagedApply> {
   const read = await resolveLayer(file, stagedLayer);
   const before = staged(read);
+  if (before.one_time !== undefined) {
+    throw new ProfileError(
+      `${file} renames entries or deletes secrets, which a profile cannot do, so copy its edits by hand`,
+    );
+  }
   // Only a repository's own settings name one, and they are always the last file.
   const ownSettings = before.profile.apply_to === undefined ? undefined : before.profiles.at(-1);
   const sources = ownSettings === undefined ? before.profiles : before.profiles.slice(0, -1);
@@ -787,10 +806,17 @@ function settingKey(section: string, field: string): string | undefined {
   return key !== undefined && settingPath([section, key]) !== undefined ? `${section}.${key}` : undefined;
 }
 
+/** Only the apply's own edits can, since a profile never says it. */
+function deletesSecret(change: Change | undefined): boolean {
+  return change?.action === 'delete' && (change.section === 'secrets' || change.entry?.secret !== undefined);
+}
+
 function planExclusions(plan: Plan, own: StagedFile): PlanExclusion[] {
   const exclusion = (change: number, field: string | null, key: string | undefined): PlanExclusion[] => {
     const parsed = key === undefined ? undefined : parseExclusion(key);
-    return key === undefined || parsed === undefined ? [] : [{ change, field, key, edited: sets(own, parsed) }];
+    return key === undefined || parsed === undefined
+      ? []
+      : [{ change, field, key, edited: sets(own, parsed) || deletesSecret(plan.changes[change]) }];
   };
   return plan.changes.flatMap((change, index) => {
     // A branch policy leaves out with its environment.
@@ -828,6 +854,7 @@ export async function planStagedApply(
       ...(resolved.authoritative.length === 0 ? {} : { authoritative: resolved.authoritative }),
       ...(keptFromOwnership.length === 0 ? {} : { exclude: keptFromOwnership }),
     },
+    resolved.one_time,
   ).catch((error: unknown) => {
     // With no profile, the owner type came with the edits, so there is no profile to copy.
     if (error instanceof OwnerMismatchError && resolved.profiles.length === 0) {
@@ -845,6 +872,7 @@ export async function planStagedApply(
     value.profile,
     value.authoritative,
     value.exclude,
+    value.one_time,
     head.aliases,
     suppliedByOtherProfiles(head, value),
   ];

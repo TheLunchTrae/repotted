@@ -101,8 +101,9 @@ send GitHub a file whose secrets aren't only names (`secretNamesProblem`), which
 covers a file changed by hand.
 
 `secrets` is a list section, so layers, sources, drafts and exclusions treat it
-as they do the others. It isn't a `WrittenListSection`: a `Change` can't have it
-as its section, and full section ownership can't name it.
+as they do the others. It isn't a `WrittenListSection`, so full section ownership
+can't name it, and the only `Change` it can have is a delete that a
+[staged apply](#what-only-one-apply-can-do) asks for.
 
 ### A repository's own settings
 
@@ -329,8 +330,9 @@ Pages sites listed their fields gets them from its requests as `parsePlan` reads
 it, so it still shows and applies.
 
 `Plan.secrets` stands beside `changes` and lists each secret the profile names as
-`set` or `missing`. `plan/sections/secrets.ts` reads the lists,
-only for the repository or an existing environment whose entries name some; the
+`set` or `missing`. `plan/sections/secrets.ts` reads the lists, only for the
+repository or an existing environment whose entries name some, or that is
+deleted, or that loses one; the
 secrets of an environment that the plan creates are missing without a request.
 Apply compares `changes`, ownership and exclusions, so a secret set after the review
 doesn't make a plan stale, and everything that asks whether a repository is in
@@ -594,6 +596,48 @@ the apply. A fully owned section keeps the entries the other profiles supply,
 which would otherwise read as unlisted, whether or not the list holds the
 profiles the apply starts from. What was left out is part of what
 apply plans again from, so a later profile that changes makes the plan stale.
+
+### What only one apply can do
+
+A profile goes by names and says what a repository should have, so it can't
+rename what has a name already, and it never holds that a secret is to go. A
+staged apply's `one_time` key can say both (`plan/one-time.ts`), and a profile
+file refuses it:
+
+```yaml
+apply_to: lunch/app
+one_time:
+  renames:
+    - { section: rulesets, from: Main, to: Primary }
+    - { section: variables, environment: production, from: URL, to: ADDRESS }
+  deleted_secrets:
+    - { name: NPM_TOKEN }
+    - { name: KEY, environment: production }
+rulesets:
+  - name: Primary
+environments:
+  - name: production
+    variables: [{ name: ADDRESS, value: https://example.com }]
+```
+
+Each `to` is an entry that the file sets, which holds whatever else changes. The
+plan pairs that entry with the one GitHub has under the old name, and updates
+it in place, so a ruleset keeps its ID and what the entry leaves out. Once the
+repository has only the new name, the rename is done and the entry is planned
+like any other, which is how what is left of an apply that stopped is planned.
+With both names there, or neither, the plan is refused, and `checkRenames`
+refuses one that also sets or renames something else to either name, since the
+order of the writes would decide the outcome. A label's old names are in its own
+entry, as `renamed_from`, in a profile too. Environments and secrets have no
+rename in GitHub's API.
+
+`Plan.one_time` carries the key, so a plan with no source replans with it.
+`saveStagedEdits` and `copyStagedEdits` refuse a file that has one.
+
+The delete of an environment carries the names of the variables and secrets that
+go with it, as `also_deletes`. One added after the review changes them, so the
+plan is stale, and nothing is deleted that a review didn't name. A list that
+GitHub refuses to show is left out of it.
 
 `planStagedApply` also names the exclusion that leaves out each change of the
 plan, so a program can offer to leave out a row without knowing how plan

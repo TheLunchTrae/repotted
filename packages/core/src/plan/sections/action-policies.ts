@@ -8,6 +8,7 @@ import type { SectionPlan } from '../change.js';
 import { readResource, type Unavailable, unavailableFrom, warningForUnavailable } from '../endpoints.js';
 import { planEntriesById } from '../entries.js';
 import { matches, overlay } from '../match.js';
+import type { PreviousNames } from '../one-time.js';
 
 const policySummary = z.object({ id: z.number().int(), source_type: z.string() });
 const policyList = z.object({ total_count: z.number().int(), policies: z.array(policySummary) });
@@ -108,6 +109,7 @@ export function planActionPolicies(
   desired: readonly ActionPolicyEntry[],
   live: LivePolicies,
   repo: RepoRef,
+  previousNames: PreviousNames = new Map(),
 ): SectionPlan {
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'actions_policies', ...warningForUnavailable(live) }] };
@@ -126,6 +128,7 @@ export function planActionPolicies(
     base: `${repoPath(repo)}/actions/policies`,
     desired: differing,
     live: byName,
+    previousNames,
     write: writePolicy,
   });
   return { changes, warnings: [] };

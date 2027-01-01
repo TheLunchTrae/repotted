@@ -28,6 +28,13 @@ interface ChangeEntry {
   readonly name: string;
   readonly branch_policy?: { readonly name: string; readonly type: 'branch' | 'tag' };
   readonly variable?: { readonly name: string };
+  readonly secret?: { readonly name: string };
+}
+
+/** A list that is left out couldn't be read. */
+interface EnvironmentContents {
+  readonly variables?: readonly string[];
+  readonly secrets?: readonly string[];
 }
 
 interface Write {
@@ -38,17 +45,27 @@ interface Write {
 }
 
 export type Change =
-  | (Write & { readonly section: WrittenListSection; readonly entry: ChangeEntry })
-  | (Write & { readonly section: SettingsSection; readonly entry?: never });
+  | (Write & {
+      readonly section: ListSection;
+      readonly entry: ChangeEntry;
+      /** What goes with an environment that is deleted. */
+      readonly also_deletes?: EnvironmentContents;
+    })
+  | (Write & { readonly section: SettingsSection; readonly entry?: never; readonly also_deletes?: never });
 
-/** Whether the change is to the entry itself, rather than to a branch policy or variable of an environment. */
+/** Whether the change is to the entry itself, rather than to a branch policy, variable or secret of an environment. */
 export function changesWholeEntry({ entry }: Change): boolean {
-  return entry !== undefined && entry.branch_policy === undefined && entry.variable === undefined;
+  return (
+    entry !== undefined &&
+    entry.branch_policy === undefined &&
+    entry.variable === undefined &&
+    entry.secret === undefined
+  );
 }
 
 /** A change to the list entry that `name` targets. */
 export function entryChange(
-  section: WrittenListSection,
+  section: ListSection,
   action: Write['action'],
   name: string,
   fields: readonly FieldChange[],

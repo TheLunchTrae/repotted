@@ -14,7 +14,15 @@ import { type Environment, type EnvironmentEntry, environmentKey } from '../../p
 import { type Change, nameNotInPathWarning, type SectionPlan, type Warning } from '../change.js';
 import { refusedRead, type Unavailable, warningForUnavailable } from '../endpoints.js';
 import { bodyChanges, matches } from '../match.js';
-import { type LiveSecrets, type NamedSecret, namedSecrets, readSecrets, type SecretsPlan } from './secrets.js';
+import { type OneTimeChanges, previousNamesIn, secretsDeletedFrom } from '../one-time.js';
+import {
+  type LiveSecrets,
+  type NamedSecret,
+  namedSecrets,
+  readSecrets,
+  secretDeletes,
+  type SecretsPlan,
+} from './secrets.js';
 import { type LiveVariables, readVariables, variableWrites } from './variables.js';
 
 type Reviewer = NonNullable<Environment['reviewers']>[number];
@@ -84,6 +92,10 @@ const policyList = z.object({
 
 function environmentPath(repo: RepoRef, name: string): string {
   return `${repoPath(repo)}/environments/${pathSegment(name)}`;
+}
+
+function namesOf(entries: readonly { readonly name: string }[]): readonly string[] {
+  return entries.map(({ name }) => name);
 }
 
 function settingsFrom(listed: z.infer<typeof environmentList>['environments'][number]): EnvironmentSettings {
@@ -209,6 +221,7 @@ export function planEnvironments(
   desired: readonly EnvironmentEntry[],
   live: LiveEnvironments,
   repo: RepoRef,
+  oneTime: OneTimeChanges = {},
 ): SectionPlan {
   if (!live.available) {
     return { changes: [], warnings: [{ section: 'environments', ...warningForUnavailable(live) }] };
@@ -239,6 +252,10 @@ export function planEnvironments(
           entry: { name: entry.name },
           fields: [],
           request: { method: 'DELETE', path },
+          also_deletes: {
+            ...(current.variables?.available === true ? { variables: namesOf(current.variables.variables) } : {}),
+            ...(current.secrets?.available === true ? { secrets: namesOf(current.secrets.secrets) } : {}),
+          },
         });
       }
       continue;
@@ -265,10 +282,12 @@ export function planEnvironments(
         ...warningForUnavailable(current.variables),
       });
     } else {
+      const liveVariables = current?.variables?.variables ?? [];
       for (const { name: variable, ...write } of variableWrites(
         entry.variables ?? [],
-        current?.variables?.variables ?? [],
+        liveVariables,
         path,
+        previousNamesIn(oneTime, 'variables', namesOf(liveVariables), entry.name),
       )) {
         variables.push({
           section: 'environments',
@@ -317,9 +336,14 @@ export function planEnvironments(
 }
 
 /** Every secret named for an environment that the repository doesn't have yet is missing. */
-export function planEnvironmentSecrets(desired: readonly EnvironmentEntry[], live: LiveEnvironments): SecretsPlan {
+export function planEnvironmentSecrets(
+  desired: readonly EnvironmentEntry[],
+  live: LiveEnvironments,
+  repo: RepoRef,
+  oneTime: OneTimeChanges = {},
+): SecretsPlan {
   if (!live.available) {
-    return { secrets: [], warnings: [] };
+    return { secrets: [], changes: [], warnings: [] };
   }
   const byName = new Map(live.environments.map((entry) => [environmentKey(entry.name), entry]));
   const secrets: NamedSecret[] = [];
@@ -335,5 +359,25 @@ export function planEnvironmentSecrets(desired: readonly EnvironmentEntry[], liv
       secrets.push(...namedSecrets(entry.secrets, read?.secrets ?? [], name));
     }
   }
-  return { secrets, warnings };
+  const goesWhole = new Set(desired.filter((entry) => entry.absent === true).map(({ name }) => environmentKey(name)));
+  const changes: Change[] = [];
+  for (const { name: environment, secrets: read } of live.environments) {
+    const deleted = secretsDeletedFrom(oneTime, environment).map(({ name }) => ({ name, environment }));
+    if (deleted.length === 0 || goesWhole.has(environmentKey(environment))) {
+      continue;
+    }
+    if (read?.available === true) {
+      changes.push(
+        ...secretDeletes(deleted, read.secrets, repo).map(({ name, ...write }): Change => ({
+          section: 'environments',
+          target: `${environment}: secret ${name}`,
+          entry: { name: environment, secret: { name } },
+          ...write,
+        })),
+      );
+    } else if (read !== undefined && !warnings.some(({ key }) => key === environment)) {
+      warnings.push({ section: 'environments', key: environment, field: 'secrets', ...warningForUnavailable(read) });
+    }
+  }
+  return { secrets, changes, warnings };
 }
