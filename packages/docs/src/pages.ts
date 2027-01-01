@@ -22,8 +22,6 @@ export interface GuideFile {
   readonly html: string;
 }
 
-export const guideHome = '/guide';
-
 const contentsFile = 'contents.yaml';
 const contentsSchema = z.array(z.strictObject({ title: z.string(), pages: z.array(z.string()) }));
 const frontmatterSchema = z.strictObject({ title: z.string(), summary: z.string() });
@@ -43,7 +41,7 @@ export async function readGuide(folder: URL): Promise<readonly GuideGroup[]> {
     if (!names.includes(name)) {
       throw new Error(`${contentsFile} lists no page for the link to ${name}.md.`);
     }
-    return name === names[0] ? guideHome : `${guideHome}/${name}`;
+    return name === names[0] ? '/' : `/${name}`;
   };
   const readPage = async (name: string): Promise<GuidePage> => {
     const source = await readFile(new URL(`${name}.md`, folder), 'utf8');

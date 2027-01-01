@@ -28,11 +28,11 @@ import {
   visibilityLabels,
 } from '../../app/repositories/sort-and-filters.js';
 import type { VariablesOnGitHub } from '../../app/repositories/variables-on-github.js';
+import { DocsLink } from '../layout/docs-link.js';
 import { FolderHeading, type FolderOrderDrag, FolderSection, useFolderOrderDrag } from '../layout/folder-order.js';
 import { FolderMenu, FolderPicker, FolderSelectButton, FolderToggle, newFolderChoice } from '../layout/folder-parts.js';
 import { type FolderedDrag, FolderedRow, useFolderedDrag } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
-import { GuideLink } from '../layout/guide-link.js';
 import { loadingTexts } from '../layout/loading-lines.js';
 import { Loading, LoadingLine, LoadingList } from '../layout/loading.js';
 import { useMenuPanelKeptOnPage } from '../layout/menu-placement.js';
@@ -1562,9 +1562,9 @@ export function RepositoriesPage({
             )}
             <p>
               New to Repotted? See{' '}
-              <GuideLink class="link link-in-text" href="/guide/how-it-works">
+              <DocsLink class="link link-in-text" href="https://docs.repotted.dev/how-it-works">
                 how it works
-              </GuideLink>
+              </DocsLink>
               .
             </p>
           </div>

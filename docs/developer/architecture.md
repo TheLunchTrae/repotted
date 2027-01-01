@@ -186,7 +186,7 @@ as GitHub can report such a setting for a repository that doesn't have it.
 
 ### Drafts
 
-A [draft](https://repotted.dev/guide/profile-file#drafts) is a ruleset, environment, variable, secret, label or autolink
+A [draft](https://docs.repotted.dev/profile-file#drafts) is a ruleset, environment, variable, secret, label or autolink
 with `draft: true`, or a setting under the profile's `drafts` section. Each file
 is split into what applies and its drafts as it is read, and the two merge
 separately. So drafts never change what applies: the resolved `profile` is
@@ -405,8 +405,8 @@ A profile with an owner type makes `createPlan` read the repository first and
 throw `OwnerMismatchError` when its `owner.type` is the other kind, before any
 section reads. Batch reports it per member as `owner_mismatch`.
 
-[Merge settings](https://repotted.dev/guide/profile-file#settings-that-need-another-one) and
-[`prevent_self_review`](https://repotted.dev/guide/profile-file#environments) are checked before
+[Merge settings](https://docs.repotted.dev/profile-file#settings-that-need-another-one) and
+[`prevent_self_review`](https://docs.repotted.dev/profile-file#environments) are checked before
 anything is written. `mergeSettingsProblems` in `schema.ts` runs on the
 profile alone when it loads, and again at plan time with the profile laid over
 the live settings; `commitPairs` lists the title and message pairs the
@@ -651,7 +651,7 @@ interface: the GitHub client, the output streams, the prompt, and the sign-in.
 Tests run the real commands against the in-memory GitHub in
 `packages/core/tests/support/fake-github.ts`, and `main.ts` only wires in the token,
 the terminal, and the version. With `--json`, each command prints the
-documents described in [JSON output](https://repotted.dev/guide/json-output).
+documents described in [JSON output](https://docs.repotted.dev/json-output).
 `commands.test.ts` holds these documents to fixtures in
 `packages/cli/tests/fixtures`, with the test folder's paths and random ids as
 placeholders, so a change to what scripts read fails the tests until its

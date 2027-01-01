@@ -11,7 +11,7 @@ release, or package:
   settings, rulesets, or branch protection.
 - Running Release CLI, publishing to npm, pushing a tag, or publishing a
   release.
-- Running Deploy Web or `wrangler deploy`, or changing the Worker's secrets
+- Running Deploy Web or `wrangler deploy`, or changing a Worker's secrets
   or domain.
 - Letting a package run install scripts through `allowBuilds` in
   `pnpm-workspace.yaml`, or exempting one from its `minimumReleaseAge` hold.
@@ -20,11 +20,11 @@ release, or package:
 
 A change updates its documentation in the same pull request:
 
-- User documentation is the guide at repotted.dev/guide, which is Markdown in
+- User documentation is the guide at docs.repotted.dev, which is Markdown in
   `packages/docs/en-US`. It covers the web app, the CLI, the MCP server, and the
   profile file.
 - Developer documentation is Markdown in `docs/developer`.
-  [The user guide](docs/developer/user-guide.md) there says how the guide is
+  [The docs site](docs/developer/docs-site.md) there says how the guide is
   written and built.
 
 ## Checks

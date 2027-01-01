@@ -3,9 +3,9 @@
 Repotted signs in with its own GitHub App, the Repotted App. A GitHub App
 reaches only the repositories it is installed on, with only the permissions it
 asks for. The guide lists
-[the permissions](https://repotted.dev/guide/command-line#permissions) and says
+[the permissions](https://docs.repotted.dev/command-line#permissions) and says
 how to sign in on
-[the command line](https://repotted.dev/guide/command-line#sign-in).
+[the command line](https://docs.repotted.dev/command-line#sign-in).
 
 ## Sign-in
 
@@ -33,7 +33,7 @@ ID.
 ## Where the token comes from
 
 `resolveToken` in `auth/sign-in.ts` takes the first token it finds, in the order
-[the guide](https://repotted.dev/guide/command-line#use-a-token-instead) lists. The environment
+[the guide](https://docs.repotted.dev/command-line#use-a-token-instead) lists. The environment
 variables come first so CI and scripts can override a sign-in. The GitHub CLI's
 token is read with `gh auth token --hostname github.com`, since requests go to
 api.github.com. `findExecutableOnPath` finds `gh` in the absolute folders on

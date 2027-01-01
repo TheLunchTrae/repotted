@@ -48,5 +48,5 @@ mise.*.local.lock
 /packages/cli/LICENSE
 # Wrangler's local state and the web app's local secrets; see
 # docs/developer/web-app.md.
-/packages/web/.wrangler/
+/packages/*/.wrangler/
 /packages/web/.dev.vars

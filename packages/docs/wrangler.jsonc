@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The docs site has no code of its own on Cloudflare, only files.
+  "name": "repotted-docs",
+  "compatibility_date": "2026-11-01",
+  "build": {
+    "command": "node build.ts",
+  },
+  "assets": {
+    "directory": "dist",
+    "not_found_handling": "404-page",
+  },
+  // Wrangler makes a Preview only for a config with this block.
+  "previews": {},
+  // The custom domains are attached once in the dashboard, docs.repotted.dev
+  // for production and docs-preview.repotted.dev for Previews, so deploys need
+  // no zone permission and leave them alone. The workers.dev address and its
+  // Version URLs stay off; Wrangler leaves preview_urls as it was when it's unset.
+  "workers_dev": false,
+  "preview_urls": false,
+}

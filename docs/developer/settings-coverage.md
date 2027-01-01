@@ -64,7 +64,7 @@ that needs another permission gets its row there.
 ## What a profile covers
 
 `schema.ts` holds every key a profile takes, and
-[The profile file](https://repotted.dev/guide/profile-file#what-each-section-holds) lists them by section. The
+[The profile file](https://docs.repotted.dev/profile-file#what-each-section-holds) lists them by section. The
 repository and merge settings are fields of `PATCH /repos/{owner}/{repo}`,
 except those at endpoints of their own, which `repositoryEndpoints` in
 `packages/core/src/plan/sections/repository.ts` lists with their paths.
@@ -212,7 +212,7 @@ with the engine's `checkActionPatterns` and `findActions`.
 
 Some settings exist only for repositories that organizations own, and a few
 only for organizations on GitHub Enterprise Cloud. A profile's
-[owner type](https://repotted.dev/guide/profile-file#owner-type) refuses them on a personal
+[owner type](https://docs.repotted.dev/profile-file#owner-type) refuses them on a personal
 profile, and the web app hides them there. `settingRules` and the sets
 under it in `packages/core/src/profiles/owner.ts` list them, and the web app reads
 them from there. Push rulesets and team reviewers are checked further down that

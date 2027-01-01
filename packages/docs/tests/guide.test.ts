@@ -11,10 +11,10 @@ function attributes(html: string, name: string): string[] {
   return [...html.matchAll(new RegExp(`\\s${name}="([^"]*)"`, 'gu'))].map((match) => match[1] ?? '');
 }
 
-test('every link within the guide leads to a page, and to a part of it that exists', () => {
+test('every link within the docs leads to a page, and to a part of it that exists', () => {
   const broken = [...pages].flatMap(([address, html]) =>
     attributes(html, 'href')
-      .filter((href) => href.startsWith('#') || href === '/guide' || href.startsWith('/guide/'))
+      .filter((href) => href.startsWith('#') || (href.startsWith('/') && !href.includes('.')))
       .filter((href) => {
         const [path = '', part] = href.split('#');
         const target = pages.get(path === '' ? address : path);
@@ -45,7 +45,7 @@ function keysOf({ properties = {}, items, oneOf = [], anyOf = [] }: JsonSchema):
 }
 
 test('the page on the profile file names every section that a profile can hold, with its keys', () => {
-  const page = pages.get('/guide/profile-file') ?? '';
+  const page = pages.get('/profile-file') ?? '';
   const { properties = {} } = profileFileJsonSchema() as JsonSchema;
   const keys = Object.entries(properties).flatMap(([section, schema]) => [section, ...keysOf(schema)]);
 
@@ -59,7 +59,7 @@ test('the pages hold nothing that the Content Security Policy refuses', () => {
   }
 });
 
-const addressOf = (name: string): string => `/guide/${name}`;
+const addressOf = (name: string): string => `/${name}`;
 
 test('Markdown becomes the HTML that the style sheet expects', () => {
   const { introduction, sections } = renderMarkdown({
@@ -88,7 +88,7 @@ test('Markdown becomes the HTML that the style sheet expects', () => {
 
   expect(introduction).toBe(
     [
-      '<p>See <a href="/guide/applying#review">applying</a> and <a href="https://github.com/?a=1&amp;b=2">GitHub</a>.</p>\n',
+      '<p>See <a href="/applying#review">applying</a> and <a href="https://github.com/?a=1&amp;b=2">GitHub</a>.</p>\n',
       '<pre class="guide-code" tabindex="0" role="group" aria-label="Example: The plan"><code>repotted plan</code></pre>',
     ].join(''),
   );

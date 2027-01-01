@@ -62,8 +62,14 @@ depends = ["ts:install"]
 env = { WRANGLER_SEND_METRICS = "false" }
 run = "pnpm --filter @repotted/web run check"
 
+[tasks."ts:docs:check"]
+description = "Build the docs site and check that it is ready to deploy"
+depends = ["ts:install"]
+env = { WRANGLER_SEND_METRICS = "false" }
+run = "pnpm --filter @repotted/docs run check"
+
 [tasks."ts:web:layout"]
-description = "Check that the web app's screens fit phone and tablet widths in Chromium"
+description = "Check that the web app and the docs fit phone and tablet widths in Chromium"
 depends = ["ts:install"]
 # Not part of ts:standards:check, which runs without a browser. Install
 # Playwright's Chromium once with
@@ -74,7 +80,7 @@ run = "pnpm --filter @repotted/web run layout"
 
 [tasks."ts:standards:check"]
 description = "Run the TypeScript standards CI gate"
-# Tests and the Node and web checks run after the static checks, so a
+# Tests and the Node, web, and docs checks run after the static checks, so a
 # test that writes temporary files cannot race the static scans.
 depends = ["ts:lint", "ts:type", "ts:fmt:check", "ts:audit", "ts:knip"]
-run = [{ task = "ts:test" }, { task = "ts:node:check" }, { task = "ts:web:check" }]
+run = [{ task = "ts:test" }, { task = "ts:node:check" }, { task = "ts:web:check" }, { task = "ts:docs:check" }]

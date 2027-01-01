@@ -159,7 +159,7 @@ The GitHub token comes from GITHUB_TOKEN or GH_TOKEN, then repotted login, then
 the GitHub CLI (gh auth token).
 
 Options:
-  --json         Print JSON for programs; see https://repotted.dev/guide/json-output
+  --json         Print JSON for programs; see https://docs.repotted.dev/json-output
   -h, --help     Show this help
   -v, --version  Show the version`;
 

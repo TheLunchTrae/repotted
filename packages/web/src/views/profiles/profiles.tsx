@@ -12,9 +12,9 @@ import type { ProfileAssignee, ProfileListing, Profiles } from '../../app/profil
 import type { ApplyAfterSave, BeforeSave } from '../../app/repositories/apply-after-save.js';
 import type { Repositories } from '../../app/repositories/repositories.js';
 import { profileName } from '../../app/repositories/repository-profiles.js';
+import { DocsLink } from '../layout/docs-link.js';
 import type { FolderedDrag } from '../layout/foldered-drag.js';
 import { FormDialog } from '../layout/form-dialog.js';
-import { GuideLink } from '../layout/guide-link.js';
 import { Link } from '../layout/link.js';
 import { loadingTexts } from '../layout/loading-lines.js';
 import { Loading, LoadingLine, LoadingList } from '../layout/loading.js';
@@ -793,10 +793,10 @@ export function ProfilesPage({
               New profile
             </Link>
             <p>
-              New to profiles? The guide says{' '}
-              <GuideLink class="link link-in-text" href="/guide/how-it-works">
+              New to profiles? The docs say{' '}
+              <DocsLink class="link link-in-text" href="https://docs.repotted.dev/how-it-works">
                 how Repotted works
-              </GuideLink>
+              </DocsLink>
               .
             </p>
           </div>
