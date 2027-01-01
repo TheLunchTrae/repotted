@@ -28,7 +28,8 @@
   the open tab alone, never saved, and set after the apply's changes. A missing
   secret can get the **filler value** instead, a fixed text that is no secret.
   Repotted records where it is, and it still counts as something to do. An apply
-  deletes a secret only when a staged apply asks for it by name.
+  deletes a secret only when a staged apply asks for it by name, or along with
+  its environment.
 - **Full section ownership**: an explicit apply choice that makes the complete
   resolved combination the desired set for selected list sections: autolinks,
   Actions policies, rulesets, environments, variables, or labels. It removes unlisted
