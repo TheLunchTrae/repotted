@@ -21,11 +21,11 @@ else
 fi
 ```
 
-| Exit code | Meaning                                                                                                          |
-| --------- | ---------------------------------------------------------------------------------------------------------------- |
-| `0`       | It worked.                                                                                                       |
-| `1`       | It failed, and the document is a [failure](#failures). Or it ran and something is left for you, as listed below. |
-| `2`       | The command was given wrongly, such as with an unknown option.                                                   |
+| Exit code | Meaning                                                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `0`       | It worked.                                                                                                             |
+| `1`       | It failed, and the document is a [failure](#failures). Or it ran and something is left for you, as listed below.       |
+| `2`       | The command was written wrong, such as an unknown command or option, a missing one, or options that don't go together. |
 
 These also exit 1, with their usual document:
 
@@ -667,7 +667,7 @@ A command that fails prints an `error` in place of its document, and exits 1, or
 
 | Kind             | Meaning                                                                                                               |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `usage`          | The command was given wrongly. The only kind that exits 2.                                                            |
+| `usage`          | The command was written wrong. The only kind that exits 2.                                                            |
 | `signed_out`     | There's no sign-in, or GitHub rejects the sign-in or token. [status](#status) says which.                             |
 | `owner_mismatch` | The profile is for the other [owner type](profile-file.md#owner-type) than the repository's. From `plan` and `apply`. |
 | `stale_plan`     | The repository or its profile changed since the plan, and nothing was written. From `apply`.                          |

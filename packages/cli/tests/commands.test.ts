@@ -208,6 +208,18 @@ describe('apply', () => {
       args: ['stage', 'any.yaml', '--set', 'made-up-value-0123'],
       message: '--set takes key=value, as in repository.has_wiki=false',
     },
+    {
+      args: ['capture', 'lunch/app', '--kind', 'ruleset'],
+      message: '--kind needs --name, the name on GitHub of what to capture.',
+    },
+    {
+      args: ['stage', 'any-batch', '--batch'],
+      message: '--batch needs --new or --join for each repository to start with.',
+    },
+    {
+      args: ['plan', 'lunch/app', '--profile', 'rulesets.yaml', '--profile', 'labels.yaml'],
+      message: 'plan takes one --profile. To apply several together, give them to stage, then plan that.',
+    },
     { args: ['toString'], message: 'Unknown command: toString' },
     { args: ['__proto__'], message: 'Unknown command: __proto__' },
   ])('refuses as misuse: $message', async ({ args, message }) => {
@@ -215,6 +227,13 @@ describe('apply', () => {
 
     expect(document(result)).toEqual({ error: { kind: 'usage', message } });
     expect(result.code).toBe(2);
+  });
+
+  test('without a command, prints the usage as misuse', async () => {
+    const result = await cli(new FakeGitHub());
+
+    expect(result).toMatchObject({ code: 2, out: '' });
+    expect(result.err).toContain('Usage: repotted <command>');
   });
 
   test('--help lists full ownership for plan and stage', async () => {
