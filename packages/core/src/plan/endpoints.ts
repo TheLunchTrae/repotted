@@ -333,11 +333,18 @@ export function loadable(
   return kept;
 }
 
+/**
+ * `profile` is for settings that other repositories can have too, and for
+ * `everything` nothing that one repository has is left out without a warning.
+ */
+export type CaptureScope = 'profile' | 'everything';
+
 export function captureEndpoints(
   section: Section,
   endpoints: readonly Endpoint[],
   values: ReadonlyMap<string, EndpointValue>,
   warnings: Warning[],
+  scope: CaptureScope = 'profile',
 ): Record<string, unknown> {
   const settings: Record<string, unknown> = {};
   for (const endpoint of endpoints) {
@@ -348,7 +355,8 @@ export function captureEndpoints(
     if (value.available) {
       // An object's fields are checked one by one, so one GitHub reports in a
       // form a profile cannot hold leaves out only that field.
-      const repositorySpecificFields = endpoint.kind === 'object' ? (endpoint.repositorySpecificFields ?? []) : [];
+      const repositorySpecificFields =
+        scope === 'profile' && endpoint.kind === 'object' ? (endpoint.repositorySpecificFields ?? []) : [];
       const kept =
         endpoint.kind === 'object' && isRecord(value.value)
           ? loadable(
@@ -363,7 +371,7 @@ export function captureEndpoints(
       if (kept !== undefined && !(isRecord(kept) && Object.keys(kept).length === 0)) {
         settings[endpoint.key] = kept;
       }
-    } else if (value.cause === 'refused') {
+    } else if (value.cause === 'refused' || scope === 'everything') {
       // A setting the repository does not have is no news; one GitHub hides is.
       warnings.push({ section, key: endpoint.key, ...warningForUnavailable(value) });
     }

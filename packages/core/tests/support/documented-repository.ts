@@ -1,0 +1,107 @@
+import type { FakeState } from './fake-github.js';
+
+/**
+ * A repository as GitHub's REST description has it and GitHub sends it to an
+ * admin, without the addresses. A description or website never set is null, and
+ * a website that was cleared is an empty string.
+ */
+export function documentedRepository(changes: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
+  return {
+    id: 1296269,
+    node_id: 'MDEwOlJlcG9zaXRvcnkxMjk2MjY5',
+    private: false,
+    description: null,
+    fork: false,
+    homepage: null,
+    language: null,
+    forks_count: 9,
+    stargazers_count: 80,
+    watchers_count: 80,
+    size: 108,
+    default_branch: 'main',
+    open_issues_count: 0,
+    is_template: false,
+    topics: [],
+    has_issues: true,
+    has_projects: true,
+    has_wiki: true,
+    has_pages: true,
+    has_downloads: true,
+    has_discussions: false,
+    has_pull_requests: true,
+    pull_request_creation_policy: 'all',
+    archived: false,
+    disabled: false,
+    visibility: 'public',
+    pushed_at: '2011-01-26T19:06:43Z',
+    created_at: '2011-01-26T19:01:12Z',
+    updated_at: '2011-01-26T19:14:43Z',
+    allow_rebase_merge: true,
+    template_repository: null,
+    temp_clone_token: null,
+    allow_squash_merge: true,
+    allow_auto_merge: false,
+    delete_branch_on_merge: false,
+    allow_merge_commit: true,
+    allow_update_branch: false,
+    use_squash_pr_title_as_default: false,
+    squash_merge_commit_title: 'COMMIT_OR_PR_TITLE',
+    squash_merge_commit_message: 'COMMIT_MESSAGES',
+    merge_commit_title: 'MERGE_MESSAGE',
+    merge_commit_message: 'PR_TITLE',
+    allow_forking: true,
+    web_commit_signoff_required: false,
+    subscribers_count: 42,
+    network_count: 0,
+    license: null,
+    security_and_analysis: {
+      secret_scanning: { status: 'enabled' },
+      secret_scanning_push_protection: { status: 'enabled' },
+      dependabot_security_updates: { status: 'disabled' },
+      secret_scanning_non_provider_patterns: { status: 'disabled' },
+      secret_scanning_validity_checks: { status: 'disabled' },
+    },
+    ...changes,
+  };
+}
+
+/** What GitHub answers for a public repository of a personal account that nobody has changed the settings of. */
+export function documentedSettings(): FakeState['settings'] {
+  return {
+    '/immutable-releases': { enabled: false, enforced_by_owner: false },
+    '/interaction-limits/pulls/creation-cap': { enabled: false, max_open_pull_requests: 10 },
+    '/vulnerability-alerts': false,
+    '/automated-security-fixes': { enabled: false, paused: false },
+    '/private-vulnerability-reporting': { enabled: false },
+    '/code-scanning/default-setup': {
+      state: 'not-configured',
+      languages: ['actions', 'javascript', 'javascript-typescript', 'typescript'],
+      runner_type: 'standard',
+      runner_label: null,
+      query_suite: 'default',
+      threat_model: 'remote',
+      updated_at: null,
+      schedule: null,
+    },
+    '/code-scanning/ai-scan': { pr_scan: 'disabled' },
+    '/dependabot/runner-settings': { runner_type: 'standard', runner_labels: [], runner_group: null },
+    '/actions/permissions/fork-pr-contributor-approval': { approval_policy: 'first_time_contributors' },
+    '/actions/permissions/artifact-and-log-retention': { days: 90, maximum_allowed_days: 90 },
+    '/actions/cache/retention-limit': { max_cache_retention_days: 7 },
+    '/actions/cache/storage-limit': { max_cache_size_gb: 10 },
+    '/actions/oidc/customization/sub': { use_default: true, use_immutable_subject: false, sub_claim_prefix: '' },
+    '/pages': {
+      url: 'https://api.github.com/repos/lunch/app/pages',
+      status: null,
+      cname: null,
+      protected_domain_state: null,
+      pending_domain_unverified_at: null,
+      custom_404: false,
+      html_url: 'https://lunch.github.io/app/',
+      build_type: 'legacy',
+      source: { branch: 'main', path: '/' },
+      public: true,
+      https_enforced: true,
+    },
+  };
+}

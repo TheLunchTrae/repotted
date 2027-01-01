@@ -38,7 +38,7 @@ export interface StoredRuleset {
 const liveRuleset = z.object({
   id: z.number().int(),
   name: z.string(),
-  target: z.enum(['branch', 'tag', 'push']),
+  target: z.enum(['branch', 'tag', 'push']).default('branch'),
   enforcement: z.enum(['active', 'evaluate', 'disabled']),
   bypass_actors: z
     .array(
