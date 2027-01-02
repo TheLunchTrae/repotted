@@ -435,7 +435,7 @@ const screens: Readonly<Record<string, Screen>> = {
   },
   'sign-in': {
     path: '/?signed-out',
-    visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'Configuration management for GitHub repositories' }),
+    visibleOnceDrawn: (page) => page.getByRole('heading', { name: 'GitHub repository configuration management' }),
   },
   repositories: {
     path: '/',
@@ -825,7 +825,7 @@ test.describe('without scripts', () => {
   test('the home page says what Repotted is, and leads to the docs', async ({ page }) => {
     await page.goto('/');
     const heading = page.getByRole('heading', {
-      name: 'Configuration management for GitHub repositories',
+      name: 'GitHub repository configuration management',
       exact: true,
     });
     await expect(heading).toBeInViewport();
