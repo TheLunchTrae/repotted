@@ -5,11 +5,11 @@ reusable setups, including settings, rulesets, Actions policies, environments,
 variables, and labels. You apply them to all of your repositories, and update
 them all at once when a setup changes.
 
-Each setup is a profile. Repotted can also capture one from a repository: its
-settings, merge methods, Actions and security settings, Pages site, custom
-properties, autolinks, rulesets, deployment environments, and labels. A profile
-manages only what it defines, so it can describe one repository or a standard
-that many share.
+Each setup is a profile. Repotted can also capture a repository's configuration
+as a profile: its settings, merge methods, Actions and security settings, Pages
+site, custom properties, autolinks, Actions policies, rulesets, deployment
+environments, and labels. A profile manages only what it defines, so it can
+describe one repository or a standard that many share.
 
 ## Use it
 
