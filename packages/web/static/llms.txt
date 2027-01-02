@@ -1,6 +1,6 @@
 # Repotted
 
-> Repotted is configuration management for GitHub repositories. You define settings, rulesets, environments, and Actions policies in reusable profiles, review the diff, and apply it.
+> Repotted is a GitHub repository configuration management tool. You create reusable setups, including settings, rulesets, Actions policies, environments, variables, and labels. You apply them to all of your repositories, and update them all at once when a setup changes.
 
 This site is the web app, which needs JavaScript and a GitHub sign-in. Agents can use Repotted through its command line and MCP server, the npm package `repotted`.
 
